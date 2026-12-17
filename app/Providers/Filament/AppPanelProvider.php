@@ -38,12 +38,17 @@ class AppPanelProvider extends PanelProvider
             ->tenant(Tenant::class, slugAttribute: 'slug')
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
                 $builder->items(Overview::getNavigationItems());
+                $registries = [];
                 if (CustomerResource::canViewAny()) {
-                    $builder->items(CustomerResource::getNavigationItems());
+                    $registries = CustomerResource::getNavigationItems();
                 }
                 if (AssetResource::canViewAny()) {
-                    $builder->items(AssetResource::getNavigationItems());
+                    $registries = [...$registries, ...AssetResource::getNavigationItems()];
                 }
+                if ($registries !== []) {
+                    $builder->group('Cadastros', $registries);
+                }
+
                 $settings = [];
                 if (CompanySettings::canAccess()) {
                     $settings = CompanySettings::getNavigationItems();
@@ -51,7 +56,9 @@ class AppPanelProvider extends PanelProvider
                 if (AssetTypeResource::canViewAny()) {
                     $settings = [...$settings, ...AssetTypeResource::getNavigationItems()];
                 }
-                $builder->group('Configurações', $settings);
+                if ($settings !== []) {
+                    $builder->group('Configurações', $settings);
+                }
 
                 $previewItems = [];
                 foreach ($previewPages as $page) {

@@ -7,11 +7,11 @@ use App\Enums\AssetStatus;
 use App\Enums\SpecificationType;
 use App\Filament\Resources\AssetResource\Pages\CreateAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAsset;
+use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Models\Asset;
 use App\Models\AssetType;
-use App\Models\AssetTypeVersion;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
 use BackedEnum;
@@ -22,7 +22,6 @@ use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -73,8 +72,7 @@ class AssetResource extends Resource
                 Select::make('asset_type_id')->label('Tipo de equipamento')->required()->searchable()->live()
                     ->options(fn (?Asset $record) => AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
                     ->helperText(fn (?Asset $record) => $record ? 'A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.' : null)
-                    ->afterStateUpdated(fn (Set $set, Get $get, ?Asset $record) => self::selectType($set, $get, $record)),
-                Hidden::make('asset_type_version_id'),
+                    ->afterStateUpdated(fn (Set $set) => $set('confirm_type_change', false)),
                 Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
                 TextInput::make('name')->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
@@ -95,44 +93,10 @@ class AssetResource extends Resource
                         ->orderBy('name')->pluck('name', 'id')),
                 TextInput::make('location_detail')->label('Detalhamento da localização')->maxLength(255),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Especificações técnicas')->key('technicalFields')
-                ->description(fn (Get $get) => self::version($get) ? 'Versão '.self::version($get)->version_no.' dos campos técnicos' : 'Selecione o tipo de equipamento para carregar os campos.')
-                ->schema(fn (Get $get) => self::technicalFields(self::version($get)?->schema['fields'] ?? []))
-                ->headerActions([
-                    Action::make('reloadSchema')->label('Atualizar campos')->icon('heroicon-o-arrow-path')
-                        ->visible(fn (Get $get, ?Asset $record) => self::schemaIsStale($get, $record))
-                        ->requiresConfirmation()
-                        ->modalHeading('Carregar versão atual dos campos técnicos')
-                        ->modalDescription('Os valores de campos sem alterações serão mantidos. Copie os demais antes de continuar e revise os campos atualizados.')
-                        ->modalSubmitActionLabel('Atualizar campos')
-                        ->action(function (Set $set, Get $get): void {
-                            $previous = self::version($get);
-                            $current = AssetType::query()->findOrFail($get('asset_type_id'))->currentVersion;
-                            $oldFields = array_column($previous?->schema['fields'] ?? [], null, 'key');
-                            $retained = [];
-                            foreach ($current->schema['fields'] as $field) {
-                                $key = $field['key'];
-                                if (($oldFields[$key] ?? null) === $field) {
-                                    $retained[$key] = $get('specifications.'.$key);
-                                }
-                            }
-                            $set('asset_type_version_id', $current->id);
-                            $set('specifications', $retained);
-                        }),
-                ])->columns(2)->columnSpanFull(),
             Section::make('Observações')->schema([
                 Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(3)->maxLength(10000),
             ])->columnSpanFull(),
         ]);
-    }
-
-    private static function selectType(Set $set, Get $get, ?Asset $record): void
-    {
-        $type = AssetType::query()->find($get('asset_type_id'));
-        $originalType = $record && $record->asset_type_id === $type?->id;
-        $set('asset_type_version_id', $originalType ? $record->asset_type_version_id : $type?->current_version_id);
-        $set('specifications', $originalType ? self::formSpecifications($record->specifications) : []);
-        $set('confirm_type_change', false);
     }
 
     public static function formSpecifications(array $values): array
@@ -140,25 +104,7 @@ class AssetResource extends Resource
         return array_map(fn ($value) => is_bool($value) ? ($value ? '1' : '0') : $value, $values);
     }
 
-    private static function version(Get $get): ?AssetTypeVersion
-    {
-        $type = $get('asset_type_id');
-        $version = $get('asset_type_version_id');
-        if (! is_numeric($type) || ! is_numeric($version)) {
-            return null;
-        }
-
-        return AssetTypeVersion::query()->where('asset_type_id', $type)->find($version);
-    }
-
-    private static function schemaIsStale(Get $get, ?Asset $record): bool
-    {
-        $type = AssetType::query()->find($get('asset_type_id'));
-
-        return $type && $type->id !== $record?->asset_type_id && $type->current_version_id !== (int) $get('asset_type_version_id');
-    }
-
-    private static function technicalFields(array $fields): array
+    public static function technicalFields(array $fields): array
     {
         $components = [];
         foreach ($fields as $field) {
@@ -171,7 +117,8 @@ class AssetResource extends Resource
                 SpecificationType::Select => Select::make($name)->options(array_combine($field['options'], $field['options'])),
                 SpecificationType::Text => TextInput::make($name)->maxLength($field['max_length'] ?? 10000),
             };
-            $components[] = $component->label($field['label'])->required($field['required']);
+            $components[] = $component->label($field['label'])
+                ->helperText($field['required'] ? 'Obrigatório na conferência e aprovação, quando aplicável.' : null);
         }
 
         return $components;
@@ -210,7 +157,13 @@ class AssetResource extends Resource
                 TextEntry::make('location_detail')->label('Detalhamento da localização')->placeholder('—'),
             ])->columns(2)->columnSpanFull(),
             Section::make('Especificações técnicas')
-                ->description(fn (Asset $record) => 'Versão '.$record->schemaVersion->version_no.' dos campos técnicos')
+                ->description(fn (Asset $record) => 'Versão '.$record->schemaVersion->version_no.' · '.($record->specifications === [] ? 'Nenhuma especificação informada' : 'Especificações registradas'))
+                ->collapsible()->collapsed()
+                ->headerActions([
+                    Action::make('editSpecifications')->label('Editar especificações')->icon('heroicon-o-pencil-square')
+                        ->authorize(fn (Asset $record) => Gate::allows('update', $record))
+                        ->url(fn (Asset $record) => self::getUrl('specifications', ['record' => $record])),
+                ])
                 ->schema(fn (Asset $record) => array_map(function (array $field) use ($record) {
                     $value = $record->specifications[$field['key']] ?? null;
                     if (is_bool($value)) {
@@ -290,6 +243,7 @@ class AssetResource extends Resource
             'create' => CreateAsset::route('/create'),
             'view' => ViewAsset::route('/{record}'),
             'edit' => EditAsset::route('/{record}/edit'),
+            'specifications' => EditAssetSpecifications::route('/{record}/specifications'),
         ];
     }
 }

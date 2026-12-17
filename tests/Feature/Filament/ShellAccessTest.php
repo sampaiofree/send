@@ -52,6 +52,22 @@ class ShellAccessTest extends TestCase
         $this->get('/app/'.$first->tenant->slug.'/preview/formulario')->assertOk();
     }
 
+    public function test_registry_navigation_only_exposes_implemented_authorized_modules(): void
+    {
+        $member = $this->membership('registro-amplo');
+        $this->grant($member, PermissionKey::CustomersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CompanyManage);
+        $url = '/app/'.$member->tenant->slug;
+        $this->actingAs($member->user)->get($url)->assertOk()
+            ->assertSeeInOrder(['Cadastros', 'Clientes', 'Equipamentos e Instrumentos', 'Configurações'])
+            ->assertDontSee('Recebimento de equipamentos')->assertDontSee('Ordens de serviço')
+            ->assertDontSee('Propostas')->assertDontSee('Certificados');
+
+        $limited = $this->membership('registro-limitado', $member->user);
+        $this->grant($limited, PermissionKey::CompanyManage);
+        $this->get('/app/'.$limited->tenant->slug)->assertOk()
+            ->assertDontSee('Cadastros')->assertDontSee('Equipamentos e Instrumentos')->assertSee('Configurações');
+    }
+
     public function test_operational_shell_denies_foreign_tenants_and_preview_is_not_available_on_real_tenants(): void
     {
         $first = $this->membership('atlas');

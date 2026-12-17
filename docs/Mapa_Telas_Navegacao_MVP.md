@@ -51,13 +51,14 @@ As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DE
 ```text
 Visão geral
 Comercial
-  Clientes
   Propostas
 Operacional
   Ordens de serviço
-  Equipamentos e instrumentos
-Documentação
+  Recebimento de equipamentos
   Certificados
+Cadastros
+  Clientes
+  Equipamentos e Instrumentos
 Configurações
   Empresa
   Tipos de equipamentos
@@ -68,7 +69,7 @@ Configurações
 Minha conta / Sair
 ```
 
-Categorias de serviços ficam em Serviços; contatos, unidades e acesso ao portal ficam em Clientes; execuções, recebimento e divergências ficam na OS; registros técnicos, padrões manuais e revisões documentais ficam no editor/detalhe de certificado ou item da execução. Não expor tabela de junção, anexos, sequências internas ou snapshots como cadastros isolados. A ordem dos menus acima é uma proposta; não criar um menu por função do banco. Filtros/atalhos internos podem levar às mesmas telas com contexto selecionado.
+Agrupamento homologado da navegação empresarial. Exibir somente módulos implementados e autorizados, omitindo grupos vazios. Na DEV-011, Visão geral, Cadastros (Clientes e Equipamentos e Instrumentos) e Configurações conforme permissões; Homologação visual permanece restrita aos ambientes e tenants fictícios previstos. Categorias de serviços ficam em Serviços; contatos, unidades e acesso ao portal ficam em Clientes. Recebimento de equipamentos terá entrada operacional própria e acesso contextual na OS; execuções e divergências permanecem na OS. Registros técnicos e resultados metrológicos ficam na execução, padrões manuais e revisões documentais no fluxo de certificado. Filtros/atalhos internos podem levar às mesmas telas com contexto selecionado.
 
 ### 3.2 Administração SaaS — `/admin`
 
@@ -96,7 +97,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | CLI-03 | Cadastro/edição de cliente | Formulário sob demanda; endereços integrados | RF-02 |
 | ATV-01 | `/assets` | Listar equipamentos e consultar prazos por serviço | RF-03,12 |
 | ATV-02 | `/assets/:id` | Dados técnicos, serviços e certificados, histórico | RF-03,12 |
-| ATV-03 | Cadastro/edição de equipamento | Formulário dinâmico conforme tipo, também acessível na execução | RF-03 |
+| ATV-03 | Cadastro/edição de equipamento | Identificação básica, com ação de edição técnica independente conforme versão do tipo; cadastro reutilizável no recebimento e na execução | RF-03 |
 | CFG-01 | `/settings/asset-types` | Tipos e campos técnicos versionados; prévia do formulário | RF-03 |
 | CFG-02 | `/settings/services` | Serviços, categorias e compatibilidade | RF-04 |
 | PRO-01 | `/proposals` | Buscar, filtrar e acompanhar propostas | RF-05 |
@@ -105,6 +106,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | OS-01 | `/work-orders` | Listar, filtrar, criar OS direta ou originada de proposta | RF-06 |
 | OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
 | OS-03 | `/work-orders/create` e editor de revisão | Editar planejamento em rascunho; liberar quando apto | RF-06,08 |
+| REC-01 | Recebimento de equipamentos (futuro) | Registrar custódia com OS existente ou em rascunho; cadastrar/selecionar ativos diretamente | RF-06,07 |
 | EXE-01 | `/work-orders/:id/executions/:execution` | Registrar visita, itens e fatos de campo/laboratório | RF-07 |
 | EXE-02 | Item de execução (subpágina) | Identificar equipamento, serviço, resultado, registros técnicos, anexos, autorização | RF-07,08,12 |
 | DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
@@ -148,7 +150,7 @@ Detalhe: cabeçalho cliente + status, editar; abas Resumo/Dados, Equipamentos, P
 
 Lista: busca TAG, série, identificador interno e nome; filtros cliente, tipo, endereço/instalação, situação e prazo por serviço. Mostrar cliente, identificação, tipo, local, situação. Se filtro por prazo, apresentar serviço e próxima intervenção correspondentes; sem único vencimento genérico quando houver vários. Detalhe: cadastro e especificações, intervenções por serviço, certificados e histórico. Exibir ausência de prazo como “Não definido”.
 
-Formulário: cliente, tipo, identificação interna e dados comuns; campos técnicos tipados do schema vigente, unidade do cliente e observações. Em execução, botão contextual “Cadastrar equipamento encontrado”; fixa o cliente autorizado e retorna ao item com ativo selecionado. Não criar registros duplicados silenciosamente: alertar possíveis coincidências por TAG/série/identificação no cliente, respeitando chaves e casos de identificadores ausentes. Configuração de tipos em CFG-01 não altera registros históricos.
+Cadastro inicial e edição básica: cliente, tipo, identificação interna, TAG, série, demais dados comuns, unidade do cliente e observações. A seção própria Especificações técnicas no detalhe abre inicialmente recolhida e possui ação de edição para usuário autorizado. Renderiza os campos tipados da versão vinculada ao equipamento; valida apenas valores informados, com indicação das informações aplicáveis à futura conferência/aprovação. Permitir cadastrar/selecionar diretamente no recebimento ou na execução em campo pelo mesmo fluxo básico, com cliente autorizado preselecionado. Alertar possíveis coincidências por TAG/série/identificação no cliente, respeitando casos de identificadores ausentes. Configuração de tipos em CFG-01 não altera registros históricos.
 
 ## 7. Propostas e ordens de serviço
 
@@ -179,6 +181,7 @@ Conteúdo da aba selecionada (paginação e ações contextuais)
 
 - Resumo: dados principais, próximas ações, contagem e pendências com link para a aba correspondente.
 - Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização; comparar revisões e criar nova quando permitido. Não editar revisão liberada.
+- Recebimento: atalho para REC-01 e histórico dos eventos de custódia associados à OS.
 - Execuções: visitas de campo/laboratório com datas reais, técnico, local e status; ação Registrar execução. Itens detalhados na visita; resumo acumulado para facilitar comparação.
 - Divergências: fatos e conciliação (DIV-01). Ações disponíveis sem bloquear registro técnico.
 - Certificados: documentos por ocorrência, status, classificação, aprovação/pendência e publicação individual; atalhos para CER-02/CER-03. Um documento apto não aguarda toda a OS.
@@ -188,9 +191,11 @@ Encerrar OS apenas conforme RN-OS-013 e regras aplicáveis; mostrar pendências 
 
 ## 8. Execução em campo e conciliação
 
+REC-01 (futuro): listagem e registro de recebimentos físicos vinculados à OS, inclusive em rascunho, sem exigir proposta. Permitir pesquisar/selecionar ou cadastrar o equipamento com dados básicos e registrar a identificação e integridade recebidas. O evento de custódia permanece vinculado à OS e ao ativo, sem liberar a execução. Em atendimento em campo, recebimento físico é opcional.
+
 EXE-01: página otimizada para celular. Cabeçalho OS/cliente, modalidade, local, data real, técnico, referência à revisão liberada. Em campo não mostrar recebimento/devolução obrigatório; laboratório exibe controle físico quando aplicável. Lista de itens planejados e efetivamente registrados, com estado explícito e ação “Registrar item”. Ações: identificar ativo para item genérico, registrar serviço previsto, adicionar item, substituir equipamento, registrar não localizado/não executado. Cada alteração grava origem quando conhecida, motivo e evidências aplicáveis. Identificação de equipamento para previsão genérica não é automaticamente divergência; não classificar saldo parcial como redução definitiva antes do fechamento.
 
-EXE-02: ativo/serviço, datas reais, modalidade, classificação efetiva, status, observações, registros técnicos e anexos (planilha externa/fotos). Se informação obrigatória ainda faltar, salvar rascunho quando permitido e identificar pendências. Registrar autorização com data verdadeira, forma, responsável e alcance. Não bloquear registro de fatos por falta de autorização; execução física permanece sujeita às normas e procedimentos. Interface diferencia “Registro salvo” de “Serviço autorizado”. Ações de refazer/corrigir preservam história. Botão Elaborar certificado somente para item/documento elegível ao rascunho; não exigir OS conciliada para começar. PDF importado segue mesma aprovação.
+EXE-02: ativo/serviço, datas reais, modalidade, classificação efetiva, status, observações, registros técnicos, resultados metrológicos da execução e anexos (planilha externa/fotos). O técnico autorizado pode complementar as especificações permanentes do próprio equipamento durante o atendimento, preservando os dados formalizados. Se informação obrigatória ainda faltar, salvar rascunho quando permitido e identificar pendências. Registrar autorização com data verdadeira, forma, responsável e alcance. Não bloquear registro de fatos por falta de autorização; execução física permanece sujeita às normas e procedimentos. Interface diferencia “Registro salvo” de “Serviço autorizado”. Ações de refazer/corrigir preservam história. Botão Elaborar certificado somente para item/documento elegível ao rascunho; não exigir OS conciliada para começar. PDF importado segue mesma aprovação.
 
 DIV-01: lista por tipo, itens afetados, impacto comercial/técnico, estado, motivo, responsável. Detalhe apresenta lado a lado planejamento e fato real, evidência e eventos. Decisões permitidas: vincular correspondência, solicitar autorização, resolver com justificativa/evidência, encaminhar revisão de OS, marcar impedimento conforme competência. Não oferecer botão genérico para ignorar pendência. Exibir se bloqueia determinado documento ou toda OS por impacto formal. Reprocessar não cria duplicatas. Validação PV-01 define quais atos exigem prévia autorização e quem pode resolver.
 
@@ -250,7 +255,7 @@ PUB-01: título “Verificação de certificado”, identidade emissora e metada
 
 ## 11. Configurações e administração
 
-CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidade/obrigatório e prévia. Alteração de schema cria versão conforme modelagem, não reinterpreta dados emitidos. CFG-02: categorias de serviços no contexto do catálogo; cadastro nome, código, preço sugerido, compatibilidades, modalidade, exigência de ativo/documento/aprovação, classificação padrão e modelo habilitado; classificação efetiva no item. CFG-03: dados de uma empresa por tenant, logo, endereço, contatos, informações de acreditação e responsáveis conforme escopo. Sem gestão de CNPJ faturador adicional. CFG-04: usuários/papéis/permissões e autorizações técnicas com validade/escopo; não confiar em ocultação de menu. CFG-05: sequências e prévia de formato, confirmar alteração de contador conforme regra, não reutilizar número; não expor reserva como CRUD. AUD-01: filtros por período, ação, usuário e entidade autorizada; detalhe somente leitura, sem dados secretos. ADM-01: administração de tenants, contexto separado, não conceder acesso a dados de clientes por padrão.
+CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidade/obrigatório na conferência/aprovação e prévia. Alteração de schema cria versão conforme modelagem, não reinterpreta dados emitidos. CFG-02: categorias de serviços no contexto do catálogo; cadastro nome, código, preço sugerido, compatibilidades, modalidade, exigência de ativo/documento/aprovação, classificação padrão e modelo habilitado; classificação efetiva no item. CFG-03: dados de uma empresa por tenant, logo, endereço, contatos, informações de acreditação e responsáveis conforme escopo. Sem gestão de CNPJ faturador adicional. CFG-04: usuários/papéis/permissões e autorizações técnicas com validade/escopo; não confiar em ocultação de menu. CFG-05: sequências e prévia de formato, confirmar alteração de contador conforme regra, não reutilizar número; não expor reserva como CRUD. AUD-01: filtros por período, ação, usuário e entidade autorizada; detalhe somente leitura, sem dados secretos. ADM-01: administração de tenants, contexto separado, não conceder acesso a dados de clientes por padrão.
 
 ## 12. Critérios de aceite de UX e segurança
 
@@ -276,7 +281,7 @@ CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidad
 
 ## 13. Decisões propostas e limitações
 
-- Paleta, sidebar, nomes finais de menus, agrupamento de abas, 25 linhas e meta de latência são propostas de UX, não requisitos aprovados anteriormente. Endereços integrados seguem a arquitetura existente; não remover `customer_locations` da modelagem.
+- Paleta, sidebar, agrupamento de abas, 25 linhas e meta de latência permanecem conforme homologações aplicáveis. Os grupos e destinos de navegação da seção 3.1 foram aprovados no ajuste da DEV-011. Endereços integrados seguem a arquitetura existente; não remover `customer_locations` da modelagem.
 - Os wireframes de módulos continuam sendo propostas conceituais. A DEV-005 entregou o shell e uma demonstração visual isolada. Validar fluxos de negócio com comercial, técnico e signatário nas etapas respectivas e preservar o padrão visual homologado.
 - Pendências PV-01 a PV-12 do BRD continuam válidas, principalmente autorização em campo, encerramento de OS, modelos de manômetro, aprovação/assinatura, QR em PDF importado, metadados públicos e download histórico. Laudo multiativo permanece questão de modelagem a validar. Não ampliar escopo para resolver hipótese sem aprovação.
 - A organização visual exige testes de performance, acessibilidade e segurança nos fluxos reais. A demonstração não homologa módulos de negócio.
@@ -311,3 +316,7 @@ A página **Homologação visual → Estados da interface** (`/app/{tenant}/prev
 ### Registro incremental DEV-011 — ATV-01/02/03
 
 Menu Equipamentos e Instrumentos, com identificação interna visível, pesquisa por nome, código, TAG e série, filtros por cliente, tipo, localização e situação, ordenação e paginação. Em celular, os dados de identificação e relacionamento aparecem na descrição da linha junto à situação e às ações contextuais. Cadastro e edição em página dedicada reutilizável, com campos técnicos declarativos da versão associada, cliente preselecionado quando a entrada parte da aba Equipamentos e instrumentos de CLI-02, e alerta de coincidências com links para os equipamentos encontrados. O detalhe apresenta os dados comuns, a localização e as especificações da versão registrada. As ações de situação usam modais centrais com consequências explícitas. A entrada em um novo schema após mudança concorrente requer confirmação e preserva valores de campos cuja definição permanece idêntica. Ver [evidências DEV-011](evidencias/DEV-011/README.md).
+
+### Ajuste de homologação DEV-011
+
+Cadastros agrupa Clientes e Equipamentos e Instrumentos. O cadastro inicial e a edição básica de equipamentos são independentes da seção Especificações técnicas do detalhe, com edição própria e proteção do schema associado. Comercial e Operacional serão exibidos conforme os módulos previstos na seção 3.1 forem efetivamente implementados. Ver [relatório e evidências dos ajustes](evidencias/DEV-011-Ajustes/README.md).

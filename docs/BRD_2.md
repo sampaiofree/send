@@ -58,12 +58,12 @@ A matriz é uma sugestão de papéis padrão, não uma hierarquia fixa. Permiss�
 | RN-CLI-002 | Um cliente pode ter diversas unidades, instalações ou embarcações. A unidade não cria um cliente independente. |
 | RN-CLI-003 | Desativar cliente ou unidade impede novos usos operacionais incompatíveis com a desativação, sem eliminar histórico, documentos ou vínculos anteriores. |
 | RN-CLI-004 | Informações cadastrais atualizadas podem preencher novos documentos; dados históricos já formalizados devem ser preservados em snapshots. |
-| RN-ATV-001 | Todo ativo pertence a um cliente e tenant, possui tipo, código interno e situação operacional. A unidade é opcional, mas, se indicada, deve pertencer ao mesmo cliente. |
-| RN-ATV-002 | TAG, número de série, fabricante, modelo, localização e observações são opcionais no cadastro geral. Um modelo técnico pode exigir determinados dados antes de sua emissão. |
+| RN-ATV-001 | O cadastro de ativos representa a base permanente de equipamentos dos clientes. Todo ativo pertence a um cliente e tenant, possui tipo, código interno automático e situação operacional. A unidade é opcional, mas, se indicada, deve pertencer ao mesmo cliente. |
+| RN-ATV-002 | TAG, número de série, fabricante, modelo, localização, observações e especificações técnicas são opcionais no cadastro geral. O cadastro inicial apresenta os dados básicos; as especificações ficam em seção própria acessível a usuários autorizados. Os campos técnicos aplicáveis devem ser completados e validados na conferência e aprovação, conforme o procedimento/modelo. |
 | RN-ATV-003 | O código interno identifica o ativo de forma inequívoca dentro do tenant; TAG e número de série não são chaves únicas globais. O sistema deve permitir equipamentos sem TAG ou série. |
-| RN-ATV-004 | Tipos de ativos e campos técnicos podem ser configurados por tenant. Campos comuns permanecem relacionais; especificações específicas são armazenadas de forma estruturada, com tipo, chave estável e validação. |
+| RN-ATV-004 | Tipos de ativos e campos técnicos podem ser configurados por tenant. Campos comuns permanecem relacionais; especificações são armazenadas em JSON com chave estável e versão exata do schema, validando tipo, formato, limites e opções de valores preenchidos. O atributo obrigatório aplica-se à conferência e aprovação quando pertinente; a ausência de valores é admitida no cadastro básico e na complementação técnica. |
 | RN-ATV-005 | Alterar definições de campos não pode reinterpretar silenciosamente valores históricos. Campos descontinuados devem permanecer legíveis nos registros antigos. |
-| RN-ATV-006 | O técnico autorizado pode cadastrar ativo encontrado durante atendimento, mesmo que não exista na proposta ou na OS. Deve registrar a identificação disponível e verificar possíveis duplicidades; a ausência de TAG não deve impedir esse cadastro. |
+| RN-ATV-006 | Usuário autorizado pode cadastrar ou selecionar um ativo diretamente durante o recebimento físico ou a execução em campo, mesmo que não esteja previsto em proposta ou OS. Deve registrar a identificação disponível e verificar possíveis duplicidades. A ausência de TAG, série ou especificações não impede esse cadastro. O técnico autorizado pode complementar as especificações do cadastro durante a execução. |
 | RN-ATV-007 | Alterar dados ou localização de ativo não altera retrospectivamente os dados do atendimento e dos certificados formalizados. Ativos com histórico não são excluídos fisicamente pelo fluxo normal. |
 
 ## 4. Catálogo de serviços (RF-04)
@@ -108,7 +108,7 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | ID | Regra de negócio |
 |---|---|
 | RN-OS-001 | Uma OS possui identidade e número permanentes dentro do tenant. O planejamento é versionado em revisões vinculadas a essa identidade. |
-| RN-OS-002 | A OS pode ser originada de proposta aprovada ou criada diretamente por usuário com permissão específica, registrando justificativa e autorização aplicável. |
+| RN-OS-002 | A OS pode ser originada de proposta aprovada ou criada diretamente por usuário com permissão específica, registrando justificativa e autorização aplicável. O recebimento físico independe de proposta e pode ser vinculado à OS ainda em rascunho, sem implicar liberação do planejamento ou autorização da execução. |
 | RN-OS-003 | Uma OS pertence a um cliente e pode conter vários serviços, quantidades, ativos, locais e responsáveis. Os vínculos de ativos e unidades devem corresponder ao cliente. |
 | RN-OS-004 | Itens planejados podem indicar ativos específicos ou quantidades genéricas por serviço/tipo de ativo. Identificação individual completa não é obrigatória no planejamento. |
 | RN-OS-005 | A liberação inicial exige dados mínimos de cliente, responsável, escopo, itens e autorização aplicável. A primeira revisão liberada é preservada. |
@@ -140,8 +140,8 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | RN-EXE-002 | Um item de execução referencia um serviço, um ativo individual quando exigido e, quando identificável, o item planejado de origem. Deve ser possível registrar vários ativos contra uma única previsão de quantidade. |
 | RN-EXE-003 | O técnico pode iniciar e registrar a execução real mesmo quando as quantidades, ativos ou serviços diferirem do planejamento. O registro não é autorização automática para executar atividade fora de escopo, competência ou segurança. |
 | RN-EXE-004 | Adições, substituições, omissões e serviços diferentes devem registrar motivo, data, autor e vínculos de origem quando conhecidos. O sistema deve abrir/sinalizar divergência correspondente. |
-| RN-EXE-005 | Em campo, não exigir recebimento ou devolução física. Em laboratório, registrar recebimento, conferência da identificação/integridade e devolução/liberação quando aplicáveis, por ativo ou grupo rastreável. |
-| RN-EXE-006 | Dados técnicos, observações, fotos e planilhas externas podem ser anexados à execução. Os cálculos continuam externos; o sistema não valida matematicamente resultados no MVP. |
+| RN-EXE-005 | Em campo, não exigir recebimento ou devolução física. Em laboratório, registrar recebimento, conferência da identificação/integridade e devolução/liberação quando aplicáveis, por ativo ou grupo rastreável. O recebimento é um evento de custódia vinculado à OS e aos ativos recebidos, inclusive com OS em rascunho e sem proposta; não depende da existência de item de execução. Permitir selecionar ou cadastrar o equipamento no recebimento. |
+| RN-EXE-006 | Dados técnicos, observações, fotos e planilhas externas podem ser anexados à execução. O técnico autorizado pode complementar especificações permanentes dos equipamentos durante a execução. Resultados metrológicos pertencem à ocorrência de execução, com histórico técnico preservado. Os cálculos continuam externos; o sistema não valida matematicamente resultados no MVP. |
 | RN-EXE-007 | Datas reais da execução devem ser distintas das datas de registro. Permitir lançamento posterior ao atendimento, preservando autor e horário do registro, sem simular que foi registrado em tempo real. |
 | RN-EXE-008 | Registrar autorização em campo quando aplicável, com responsável, data, forma, alcance e evidência/referência. Uma autorização obtida posteriormente não pode ser retrodatada nem apresentada como prévia. |
 | RN-EXE-009 | Um registro técnico já utilizado em documento aprovado/publicado não pode ser sobrescrito silenciosamente. Correções exigem trilha auditável e avaliação de impacto nos documentos associados; se afetarem documento publicado, seguir o fluxo de revisão. |
@@ -193,7 +193,7 @@ OS revisão 00 prevê ativos A e B. Na visita, A é atendido, B não é localiza
 | RN-CER-005 | Padrões utilizados serão informados manualmente de modo estruturado. Identificação, certificado de referência, validade quando aplicável e demais dados exigidos pelo modelo devem integrar o snapshot. Não haverá cadastro central, nem validação automática de validade dos padrões. |
 | RN-CER-006 | A classificação efetiva acreditado/não acreditado é confirmada na execução e na aprovação. O modelo e identificação documental devem corresponder a essa classificação. Não utilizar marca ou declaração de acreditação sem validação aplicável. |
 | RN-CER-007 | O documento em rascunho pode ser preparado mesmo com divergências pendentes; deve informar claramente que não foi publicado. Rascunhos não aparecem no portal nem são apresentados publicamente como documentos válidos. |
-| RN-CER-008 | Antes de publicar, verificar campos obrigatórios, correspondência entre cliente/ativo/serviço e documento, aprovação técnica aplicável, autorização do aprovador e inexistência de pendências impeditivas. Nos PDFs importados, o responsável deve conferir o conteúdo do arquivo e sua correspondência com os metadados registrados. |
+| RN-CER-008 | Na conferência e aprovação, verificar a completude das informações técnicas aplicáveis, inclusive as especificações necessárias à revisão do documento. Antes de publicar, verificar campos obrigatórios, correspondência entre cliente/ativo/serviço e documento, aprovação técnica aplicável, autorização do aprovador e inexistência de pendências impeditivas. Nos PDFs importados, o responsável deve conferir o conteúdo do arquivo e sua correspondência com os metadados registrados. |
 | RN-CER-009 | A aprovação deve se vincular ao conteúdo e revisão exatos, com identidade do aprovador e data/hora. Qualquer alteração material no conteúdo aprovado antes da publicação exige nova aprovação. |
 | RN-CER-010 | A publicação deve preservar a revisão, os dados da emissão, identificação/versão do modelo, PDF final, hash SHA-256, autorizações e datas. A disponibilização somente ocorre após o arquivo final ser persistido e validado pelo fluxo aplicável. |
 | RN-CER-011 | Publicação individual é permitida independentemente do encerramento da OS. Pendência em outro item não bloqueia o documento apto, salvo impacto comum formalmente identificado. |
@@ -305,18 +305,18 @@ As regras abaixo não ampliam o escopo aprovado; detalham comportamentos ainda n
 
 ## 16. Cenários mínimos de teste e rastreabilidade
 
-Os testes abaixo complementam os critérios de aceite CA-01 a CA-12 do PRD. Devem ser automatizados no Laravel quando possível; a validação de conteúdo e procedimentos técnicos exige homologação humana.
+Os testes abaixo complementam os critérios de aceite CA-01 a CA-13 do PRD. Devem ser automatizados no Laravel quando possível; a validação de conteúdo e procedimentos técnicos exige homologação humana.
 
 | ID | Cenário | Resultado esperado | Referência |
 |---|---|---|---|
 | CT-01 | Usuário de tenant A tenta acessar OS, ativo, PDF ou exportação do tenant B por ID direto. | Acesso negado; nenhum dado de B é retornado. | CA-01; RN-TEN-002/003; RN-AUD-008 |
 | CT-02 | Cliente A tenta baixar documento de cliente B, inclusive em ZIP misto. | Nenhum PDF de B é incluído ou entregue. | CA-02/09; RN-POR-001/004 |
-| CT-03 | Comercial cria proposta para 20 manômetros sem TAG e sem cadastro individual. | Proposta válida com quantidade genérica; identificação fica para a execução. | CA-03; RN-PRO-002 |
+| CT-03 | Comercial cria proposta para 20 manômetros sem TAG e sem cadastro individual. | Proposta válida com quantidade genérica; identificação fica para o recebimento ou a execução. | CA-03; RN-PRO-002 |
 | CT-04 | Usuário sem permissão tenta abrir OS direta; depois usuário autorizado informa justificativa e autorização. | Primeira tentativa negada; segunda permitida e auditada. | CA-03; RN-OS-002 |
 | CT-05 | Proposta formalizada sofre alteração de preço após envio. | Nova revisão; preço/PDF originais e aceite anterior preservados. | RN-PRO-005/008 |
 | CT-06 | OS prevê 20 ativos genéricos e técnico identifica os primeiros cinco na visita. | Não há cinco adicionais indevidos nem falta final prematura; saldo permanece em andamento. | RN-DIV-001/002 |
 | CT-07 | OS prevê A e B; técnico registra A, B ausente, C substituto, D adicional. | Execução salva, divergências rastreadas, OS original intacta. | CA-04; RN-EXE-003/004 |
-| CT-08 | Técnico inicia visita em campo sem recebimento físico. | Registro permitido; etapa de recebimento não exigida. | CA-05; RN-EXE-005 |
+| CT-08 | Técnico inicia visita em campo sem recebimento físico; em laboratório, usuário autorizado recebe equipamento com OS em rascunho e sem proposta. | Campo sem exigência de custódia; recebimento de laboratório vinculado à OS e ao ativo, sem liberar execução. | CA-05; RN-EXE-005; RN-OS-002 |
 | CT-09 | Técnico registra atendimento de ontem após voltar a ter internet. | Data real e data do registro ficam distintas e auditáveis. | RN-EXE-007 |
 | CT-10 | Responsável concilia divergências mediante revisão 01. | Revisão 00 e execução original preservadas; referência da revisão liberada consistente. | CA-04; RN-OS-006/008; RN-DIV-009 |
 | CT-11 | Documento A está apto; documento B tem divergência impeditiva. | A pode ser publicado; B não pode; OS permanece em andamento. | CA-06; RN-DIV-007; RN-CER-011 |
@@ -334,6 +334,7 @@ Os testes abaixo complementam os critérios de aceite CA-01 a CA-12 do PRD. Deve
 | CT-23 | Gerar ZIP de documentos vigentes; um deles é cancelado antes da entrega. | Revalidar situação e autorização; não entregar arquivo cancelado como vigente. | RN-POR-004; RN-AUD-005 |
 | CT-24 | Desativar usuário após aprovação de certificado. | Acesso futuro bloqueado; histórico da aprovação permanece. | RN-ACL-005; RN-AUD-003 |
 | CT-25 | Tentar concluir OS com item sem destinação final ou pendência obrigatória. | Encerramento negado com motivo explícito; nenhum registro é apagado. | RN-OS-013 |
+| CT-26 | Cadastrar equipamento sem especificações; complementar parcialmente os campos e editar identificação após versões novas do tipo; posteriormente conferir/aprovar documento com campo técnico aplicável ausente. | Cadastro e complementação válidos com valores informados verificados, versão e dados registrados preservados; completude exigida na conferência/aprovação. | CA-13; RN-ATV-002/004/005/006; RN-CER-008 |
 
 ## 17. Limites de implementação e próxima etapa
 
@@ -342,3 +343,5 @@ Permanecem fora do MVP: motor metrológico, gestão central de padrões, modelos
 **Próximo entregável após aprovação:** modelagem lógica do banco de dados, com entidades, cardinalidades, chaves, unicidades, estratégia de isolamento por tenant, snapshots, relacionamentos de versões e regras de integridade. Nenhuma migration ou biblioteca específica fica determinada exclusivamente por este BRD.
 
 Este BRD v0.1 consolida decisões do PRD e da conversa de levantamento. Os estados, limites de aprovação, detalhes de encerramento e políticas conservadoras explicitadas na seção 15 são propostas de refinamento, não confirmação de procedimento oficial da SEND.
+
+**Ajuste de homologação DEV-011 (17/12/2026):** aprovados os esclarecimentos de RN-ATV-001/002/004/006, RN-OS-002, RN-EXE-005/006 e RN-CER-008 sobre base permanente, cadastro básico, complementação técnica, recebimento independente de proposta e vínculo à OS em rascunho. As exigências técnicas e autorizações das etapas futuras permanecem sujeitas aos procedimentos aplicáveis e aos PV correspondentes.

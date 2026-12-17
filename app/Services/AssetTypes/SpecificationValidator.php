@@ -70,7 +70,7 @@ final class SpecificationValidator
         return ['fields' => $normalized];
     }
 
-    public function values(array $schema, array $values): array
+    public function values(array $schema, array $values, bool $requireComplete = true): array
     {
         $fields = array_column($schema['fields'], null, 'key');
         foreach (array_diff_key($values, $fields) as $key => $value) {
@@ -81,7 +81,7 @@ final class SpecificationValidator
             $path = "specifications.$key";
             $value = $values[$key] ?? null;
             if ($value === null || $value === '') {
-                if ($field['required']) {
+                if ($requireComplete && $field['required']) {
                     $this->fail($path, 'Campo obrigatório.');
                 }
 

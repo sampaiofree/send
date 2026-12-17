@@ -57,7 +57,7 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 |---|---|---|---|
 | DEV-009 | Cadastro de clientes, contatos e endereços | 005/007 | CLI-01–03; PF/PJ, um endereço principal com opção de adicionar; unidades gerenciadas dentro do cliente, sem menu próprio; tenant isolado; RF-02 |
 | DEV-010 | Tipos e schemas técnicos versionados | 009 | CFG-01; campos tipados, chave estável, validação server-side, versão histórica; RF-03 |
-| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; campos comuns relacionais e JSON validado; ativo pertence ao cliente e local corretos; RN-ATV |
+| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro básico sem especificações, seção técnica independente com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
 | DEV-012 | Catálogo de serviços | 010 | CFG-02; categorias, compatibilidade, preço sugestivo, padrão de documento e classificação; RN-SRV |
 | DEV-013 | Numeração transacional e configuração | 003/007, G02 | Séries por tenant/período/tipo, reserva única sob concorrência MySQL, sem reutilização cancelada; CT-22, RF-14 |
 
@@ -65,10 +65,10 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-014 | OS direta, revisão inicial e liberação | 009/011/012/013, G03 | OS sem proposta só com permissão, motivo e autorização aplicável; itens genéricos permitidos; planejamento formalizado imutável; CT-04 |
+| DEV-014 | OS direta, revisão inicial e liberação | 009/011/012/013, G03 | OS sem proposta só com permissão, motivo e autorização aplicável; admitir rascunho apto a vínculo de recebimento futuro; itens genéricos permitidos; planejamento formalizado imutável; CT-04 |
 | DEV-015 | Central da OS e visita técnica | 014 | OS-02/EXE-01; múltiplas visitas, indicadores de planejamento e execução; atendimento em campo não exige recebimento; CT-08 |
-| DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, ativo novo, resultados manuais e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
-| DEV-017 | Custódia condicional e destinação | 016 | Recebimento/devolução em laboratório, não obrigatório em campo; trilha de custódia quando aplicável; CA-05 |
+| DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, selecionar/cadastrar ativo, complementar especificações permanentes por técnico autorizado, guardar resultados metrológicos manuais na execução e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
+| DEV-017 | Custódia condicional e destinação | 016 | REC-01; recebimento/devolução como eventos operacionais por equipamento e OS, inclusive em rascunho e sem proposta; selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
 | DEV-018 | Registro estruturado de próxima intervenção | 016 | Prazo opcional por ativo + serviço; origem, histórico; não presumir 12 meses nem sobrescrever com registro antigo; CT-20/21 |
 
 ### F04 — Primeira jornada completa (demonstração)
@@ -76,7 +76,7 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
 | DEV-019 | Identidade documental, versões e editor manual | 008/013/016/018, G04 | Rascunho de manômetro não acreditado; snapshot, dados técnicos e padrões manuais; layout Blade versionado; nenhuma fórmula metrológica; RF-09 |
-| DEV-020 | Conferência e aprovação | 019/004, G03/G04 | Enviar, devolver, aprovar por signatário com escopo; aprovação ligada ao conteúdo exato, alteração invalida aprovação; CT-12/13 |
+| DEV-020 | Conferência e aprovação | 019/004, G03/G04 | Enviar, conferir completude das informações técnicas aplicáveis, devolver, aprovar por signatário com escopo; aprovação ligada ao conteúdo exato, alteração invalida aprovação; CT-12/13/26 |
 | DEV-021 | Geração e publicação segura | 020/007/008/013 | Job idempotente, PDF final privado, hash SHA-256, numeração/token, publicação só após arquivo íntegro e pendências aplicáveis resolvidas; falha não publica; CT-15/16 |
 | DEV-022 | Página pública por QR | 021, G05 | Token opaco por revisão, metadados mínimos, sem download, rate limit; rascunho não aparece como válido; autenticidade separada de prazo; CT-19/20 |
 | DEV-023 | Portal: conta, lista básica e PDF individual | 009/021/022 | Uma conta ativa por cliente; download autorizado no servidor; cliente B não acessa A, inclusive URL direta; CA-02/09 |
@@ -122,7 +122,7 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-041 | Regressão de segurança e integridade | 040 | Executar CA-01–12 e CT-01–25, testar IDs, downloads, jobs, concorrência e restrições em MySQL; registrar resultados reais |
+| DEV-041 | Regressão de segurança e integridade | 040 | Executar CA-01–13 e CT-01–26, testar IDs, downloads, jobs, concorrência e restrições em MySQL; registrar resultados reais |
 | DEV-042 | Performance e operação de staging | 040 | Medir listas com dados representativos fictícios; corrigir consultas, configurar workers/TLS/logs; backup externo e restauração íntegra comprovada |
 | DEV-043 | Homologação técnica e funcional SEND | 041/042, G03–G07 | Responsável técnico e usuários-chave validam modelos, assinatura, autorização, campos, QR, acesso e processos; registrar aceite e pendências |
 | DEV-044 | Preparação de implantação | 043, G07 | Confirmar domínio, licenciamento, contadores iniciais, dados a importar, plano de rollback e suporte; ambiente de produção autorizado e validado para PHP 8.5.x em CLI/FPM/workers, extensões, Composer e dependências do renderizador PDF |
@@ -159,7 +159,7 @@ Riscos prioritários: vazamento entre tenants/clientes; publicação indevida; d
 | Requisitos / critérios | Fases | Testes de referência |
 |---|---|---|
 | RF-01/15, CA-01/02 | F01/F04/F08/F09 | CT-01/02/12/24 |
-| RF-02/03/04 | F02/F03 | RN-CLI/ATV/SRV, validação de schemas |
+| RF-02/03/04, CA-13 | F02/F03/F04 | RN-CLI/ATV/SRV, validação de schemas, CT-26 |
 | RF-05/06, CA-03 | F03/F06 | CT-03/04/05 |
 | RF-07/08, CA-04/05/06 | F03/F05 | CT-06–11/25 |
 | RF-09/10/11, CA-06/07/08/10 | F04/F05/F07 | CT-11–19 |
@@ -217,3 +217,5 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 **Atualização DEV-010 (17/12/2026):** DEV-010 autorizada e implementada localmente. CFG-01 disponibiliza configuração de tipos e schemas versionados, prévia, validação centralizada, auditoria e isolamento por tenant. Evidências e validação em `docs/evidencias/DEV-010/`. A DEV-011 aguarda homologação e autorização específica.
 
 **Atualização DEV-011 (17/12/2026):** DEV-011 autorizada e implementada localmente, aguardando homologação técnica e visual. ATV-01–03 e RN-ATV-001–007 entregues com identificação transacional, versão explícita de schema, alerta de duplicidade, auditoria, vínculos validados e FKs compostas. Evidências e validação em [DEV-011](evidencias/DEV-011/README.md). DEV-012 aguarda homologação e autorização específica.
+
+**Ajuste de homologação DEV-011 (17/12/2026):** aprovados cadastro básico independente, complementação técnica opcional e menu organizado em Comercial, Operacional, Cadastros e Configurações, com somente módulos implementados e autorizados. Os critérios de DEV-014, DEV-016, DEV-017 e DEV-020 foram atualizados conforme o fluxo futuro de recebimento, execução e completude técnica. Ajuste implementado localmente em DEV-011. Ver [relatório e evidências](evidencias/DEV-011-Ajustes/README.md). DEV-012 aguarda autorização específica.

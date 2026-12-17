@@ -34,7 +34,7 @@ final readonly class SaveAsset
                 'customer_id' => ['required', 'integer', 'min:1'],
                 'customer_location_id' => ['nullable', 'integer', 'min:1'],
                 'asset_type_id' => ['required', 'integer', 'min:1'],
-                'asset_type_version_id' => ['required', 'integer', 'min:1'],
+                'asset_type_version_id' => [Rule::requiredIf(array_key_exists('specifications', $data)), 'integer', 'min:1'],
                 'name' => ['nullable', 'string', 'max:255'],
                 'tag' => ['nullable', 'string', 'max:120'],
                 'serial_number' => ['nullable', 'string', 'max:120'],
@@ -66,8 +66,8 @@ final readonly class SaveAsset
             }
             $sameType = $asset->exists && $asset->asset_type_id === $type->id;
             $versionId = $sameType ? $asset->asset_type_version_id : $type->current_version_id;
-            if ((int) $validated['asset_type_version_id'] !== $versionId) {
-                $this->fail('asset_type_id', 'A versão dos campos técnicos mudou. Os valores preenchidos foram mantidos. Use Atualizar campos e revise a nova versão antes de salvar.');
+            if (isset($validated['asset_type_version_id']) && (int) $validated['asset_type_version_id'] !== $versionId) {
+                $this->fail('asset_type_id', 'A versão dos campos técnicos mudou. Os valores preenchidos foram mantidos. Confira a versão vinculada antes de salvar.');
             }
             $version = $type->versions()->findOrFail($versionId);
             if (! $creating && ! $sameType && ! ($validated['confirm_type_change'] ?? false)) {
@@ -78,7 +78,12 @@ final readonly class SaveAsset
                 $validated[$field] = filled($validated[$field] ?? null) ? trim($validated[$field]) : null;
             }
             $validated['customer_location_id'] = $locationId;
-            $validated['specifications'] = $this->validator->values($version->schema, $validated['specifications'] ?? []);
+            $validated['asset_type_version_id'] = $version->id;
+            if (array_key_exists('specifications', $validated)) {
+                $validated['specifications'] = $this->validator->values($version->schema, $validated['specifications'], requireComplete: false);
+            } elseif (! $sameType) {
+                $validated['specifications'] = [];
+            }
             $duplicates = Asset::query()->possibleDuplicates($customer->id, $validated['tag'], $validated['serial_number'], $asset->id)->exists();
             if ($duplicates && ! ($validated['confirm_duplicates'] ?? false)) {
                 $this->fail('confirm_duplicates', 'Confira os equipamentos com TAG ou número de série coincidentes e confirme para salvar.');
@@ -100,6 +105,34 @@ final readonly class SaveAsset
             ksort($after['specifications']);
             if ($before !== $after) {
                 $this->audit->current($actor, $creating ? 'asset.created' : 'asset.updated', 'asset', $asset->id, $before, $after, ['duplicates_confirmed' => $duplicates], $customer->id);
+            }
+
+            return $asset;
+        });
+    }
+
+    public function saveSpecifications(User $actor, Asset $record, int $expectedVersionId, array $expectedValues, array $values): Asset
+    {
+        return $this->transaction->run(function () use ($actor, $record, $expectedVersionId, $expectedValues, $values) {
+            $asset = Asset::query()->lockForUpdate()->findOrFail($record->id);
+            Gate::forUser($actor)->authorize('update', $asset);
+
+            $before = $asset->specifications;
+            ksort($before);
+            ksort($expectedValues);
+            if ($asset->asset_type_version_id !== $expectedVersionId || $before !== $expectedValues) {
+                $this->fail('specifications', 'As especificações foram alteradas em outra edição. Confira os valores preenchidos e reabra a página antes de salvar.');
+            }
+
+            $after = $this->validator->values($asset->schemaVersion->schema, $values, requireComplete: false);
+            ksort($after);
+            if ($before !== $after) {
+                $asset->specifications = $after;
+                $asset->save();
+                $this->audit->current($actor, 'asset.specifications_updated', 'asset', $asset->id,
+                    ['asset_type_version_id' => $expectedVersionId, 'specifications' => $before],
+                    ['asset_type_version_id' => $expectedVersionId, 'specifications' => $after],
+                    customerId: $asset->customer_id);
             }
 
             return $asset;

@@ -62,6 +62,9 @@ trait BelongsToTenant
         }
 
         $this->setAttribute('tenant_id', $tenantId);
+        // Eloquent fires created before finishSave syncs the model. Register only the
+        // server-validated owner now so observers can safely resolve tenant().
+        $this->syncOriginalAttribute('tenant_id');
 
         return parent::getAttributesForInsert();
     }

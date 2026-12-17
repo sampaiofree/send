@@ -44,14 +44,14 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 |---|---|---|
 | RF-01 | Multiempresa | Banco compartilhado, isolamento por `tenant_id`, cadastro administrativo de empresas, razão social, CNPJ, endereço, logotipo, contatos, informações de acreditação, responsáveis técnicos, configurações e sequências próprias. Um cadastro de empresa emissora por tenant; outros CNPJs de faturamento tratados manualmente. |
 | RF-02 | Clientes | Cadastro de clientes PF/PJ, contatos, solicitantes, endereços e unidades/instalações (inclusive embarcações). Consulta e histórico. |
-| RF-03 | Equipamentos e instrumentos | Entidade `assets`: cliente, tipo, identificador interno, TAG, série, fabricante, modelo, unidade/local, situação e observações. Tipos configuráveis por tenant, campos técnicos tipados e validados em JSON (`specifications`), mantendo campos comuns relacionais. Cadastro durante o atendimento permitido. |
+| RF-03 | Equipamentos e instrumentos | Base permanente de equipamentos dos clientes (`assets`), com cliente, tipo, identificador interno automático, TAG, série, fabricante, modelo, unidade/local, situação e observações. Cadastro básico independente das especificações, que ficam em seção própria para usuários autorizados. Schemas configuráveis e versionados por tenant; valores preenchidos validados em JSON (`specifications`). Exigir as informações técnicas aplicáveis na conferência e aprovação. Permitir cadastrar ou selecionar equipamento durante o recebimento ou a execução em campo. |
 | RF-04 | Serviços | Categorias, código, nome, descrição, preço sugerido, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
 | RF-05 | Propostas | Modelos comercial simples e técnico-comercial em PDF, com itens, quantidades, preços negociados, descontos, escopo, responsabilidades quando aplicáveis, prazos, condições, validade e revisão. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Aprovação registrada manualmente com evidências quando aplicáveis. |
-| RF-06 | Ordens de serviço | Criar a partir de proposta aprovada ou diretamente com permissão, justificativa e autorização aplicável. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
-| RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. Atendimento em laboratório ou campo, recebimento/devolução físicos apenas quando aplicáveis. Registrar técnico, datas, ativos identificados, serviços, dados técnicos, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
+| RF-06 | Ordens de serviço | Criar a partir de proposta aprovada ou diretamente com permissão, justificativa e autorização aplicável. Admitir OS em rascunho quando o recebimento físico preceder a liberação. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
+| RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. O recebimento físico é evento operacional vinculado à OS, inclusive em rascunho, sem necessidade de proposta. Recebimento e devolução são registrados quando aplicáveis e facultativos em campo. Permitir selecionar/cadastrar equipamento durante recebimento ou execução e complementar especificações durante a execução por técnico autorizado. Registrar técnico, datas, ativos identificados, serviços, resultados metrológicos da execução, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
 | RF-08 | Divergências | Comparar planejado e executado, sinalizar diferenças por item e quantidade, registrar motivo, autorização/evidência, responsável e resolução. Revisar a OS quando necessário, preservando versões anteriores e sem alterar os fatos registrados na execução. |
 | RF-09 | Documentos técnicos | Geração nativa de dois modelos Blade para manômetros: acreditado e não acreditado. Reutilizar dados da empresa, cliente, ativo, OS e execução; preencher manualmente resultados, padrões utilizados, rastreabilidade, procedimento, condições ambientais e observações. Importação de PDF para demais certificados/laudos. Modelos controlados e versionados, sem editor visual. |
-| RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
+| RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Exigir a completude das informações técnicas aplicáveis na conferência e aprovação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
 | RF-11 | Revisões e autenticidade | Número permanente, revisão independente e identificador público não sequencial por revisão. QR Code, hash SHA-256 do PDF final, status publicado/substituído/cancelado e motivo de revisão ou cancelamento. Página pública sem download de PDF, com somente metadados autorizados, sem expor resultados confidenciais. |
 | RF-12 | Próximas intervenções | Registrar data prevista por ativo + serviço, periodicidade quando definida, origem da data e observações, preservando histórico e permitindo consulta/filtros por prazo. Data opcional quando não definida. Não presumir validade anual universal. |
 | RF-13 | Portal do cliente | Login, lista de certificados publicados, histórico, consulta a equipamentos, filtros por TAG, série, unidade, OS e próxima intervenção; download individual e em lote (ZIP). Página inicial simples com documentos recentes e atalhos. Sem dashboard visual avançado ou notificações. |
@@ -64,14 +64,15 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 ### 5.1 Comercial e operacional
 
 ```text
-Cliente → Proposta (opcional) → OS liberada (revisão inicial)
-        → Execução real (uma ou mais visitas)
+Cliente → Proposta (opcional) → OS (rascunho ou liberada)
+        → Recebimento físico quando aplicável (inclusive em rascunho)
+        → OS liberada (revisão inicial) → Execução real (uma ou mais visitas)
         → Registro e conciliação de divergências, quando houver
         → Conferência / aprovação técnica por documento
         → Publicação → Portal do cliente
 ```
 
-A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
+O recebimento registra a custódia e identifica os equipamentos, inclusive antes da liberação da OS. A execução continua sujeita à autorização aplicável. O técnico pode complementar especificações do cadastro permanente durante o atendimento; os resultados metrológicos são mantidos na ocorrência de execução. A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
 
 **Cenário de campo:** OS prevê dois manômetros A e B. No local, A é atendido, B não é localizado, C o substitui e D é adicionado. O técnico registra os fatos, justificativas e autorizações aplicáveis. O sistema sinaliza as diferenças. O responsável concilia e revisa a mesma OS, preservando a versão original. A e os demais itens aptos podem ter certificados liberados separadamente.
 
@@ -133,7 +134,7 @@ Os registros de padrões usados no certificado serão preenchidos manualmente e 
 | CA-02 | Um cliente autenticado não consulta documentos de outro cliente, inclusive tentando acessar IDs ou URLs diretamente. |
 | CA-03 | Comercial gera proposta sem identificar todos os ativos e cria OS a partir da aprovação; usuário autorizado também cria OS direta com justificativa. |
 | CA-04 | Técnico registra equipamento adicional, substituição ou item ausente sem sobrescrever planejamento; divergência e revisão ficam auditáveis. |
-| CA-05 | Atendimento em campo não exige recebimento físico; atendimento em laboratório permite recebimento e devolução. |
+| CA-05 | Atendimento em campo não exige recebimento físico; no laboratório, registra-se recebimento/devolução conforme aplicável, podendo receber com OS em rascunho e sem proposta. |
 | CA-06 | Um certificado apto é publicado enquanto outros itens da OS permanecem pendentes; documento com pendência impeditiva não é publicado. |
 | CA-07 | Manômetro gera certificado pelos dois modelos nativos com dados técnicos manuais; demais modelos podem ser importados e publicados após aprovação. |
 | CA-08 | QR Code identifica a revisão correta; a página pública informa situação sem permitir download do PDF. Revisões substituídas/canceladas são sinalizadas. |
@@ -141,6 +142,7 @@ Os registros de padrões usados no certificado serão preenchidos manualmente e 
 | CA-10 | Alterar cadastro do ativo não modifica PDF nem snapshot de certificado publicado; correção documental exige revisão. |
 | CA-11 | Um ativo mantém datas distintas para diferentes serviços, inclusive datas não definidas; autenticidade não muda apenas porque a próxima intervenção passou. |
 | CA-12 | Emissões simultâneas não geram números duplicados na mesma sequência; número cancelado não é reaproveitado. |
+| CA-13 | Equipamento pode ser cadastrado apenas com dados básicos, inclusive sem especificações. Usuário autorizado complementa os campos na versão associada; valores informados são validados, e a completude técnica aplicável é exigida na conferência e aprovação. |
 
 ## 9. Fora do escopo inicial
 
@@ -176,3 +178,5 @@ Documentos disponibilizados pela SEND na pasta do Google Drive informada no proj
 ## 13. Próxima etapa
 
 Após aprovação deste PRD, detalhar as regras de negócio (transições de estados, autorização em campo, conciliação, emissão/revisão e permissões), antes da modelagem do banco de dados e da implementação.
+
+**Ajuste de homologação DEV-011 (17/12/2026):** os esclarecimentos de RF-03, RF-06, RF-07, CA-05 e CA-13 relativos à identificação, complementação técnica e custódia estão aprovados. A implantação das etapas operacionais e da conferência/aprovação segue o planejamento correspondente.

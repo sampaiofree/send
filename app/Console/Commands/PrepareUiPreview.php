@@ -234,7 +234,7 @@ class PrepareUiPreview extends Command
             }
             // The demo schemas may have been edited during homologation.
             try {
-                app(SpecificationValidator::class)->values($type->currentVersion->schema, $specifications);
+                app(SpecificationValidator::class)->values($type->currentVersion->schema, $specifications, requireComplete: false);
             } catch (ValidationException) {
                 $this->warn('Campos técnicos modificados. Amostra preservada: '.$name);
 

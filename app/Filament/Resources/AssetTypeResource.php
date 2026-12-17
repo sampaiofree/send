@@ -57,7 +57,7 @@ class AssetTypeResource extends Resource
                         Hidden::make('key'),
                         TextInput::make('label')->label('Rótulo')->required()->maxLength(160)->live(onBlur: true),
                         Select::make('type')->label('Tipo de campo')->options(collect(SpecificationType::cases())->mapWithKeys(fn (SpecificationType $type) => [$type->value => $type->getLabel()])->all())->default('string')->required()->live(),
-                        Toggle::make('required')->label('Obrigatório')->default(false),
+                        Toggle::make('required')->label('Obrigatório na conferência e aprovação')->default(false),
                         TextInput::make('unit')->label('Unidade de medida')->maxLength(80)->visible($numeric),
                         TextInput::make('min')->label('Valor mínimo')->visible($numeric),
                         TextInput::make('max')->label('Valor máximo')->visible($numeric),
@@ -98,7 +98,7 @@ class AssetTypeResource extends Resource
                 }
                 $component->helperText(implode(' · ', $limits));
             }
-            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->required((bool) ($field['required'] ?? false));
+            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->hint(($field['required'] ?? false) ? 'Obrigatório na conferência e aprovação' : null);
         }
 
         return $components;

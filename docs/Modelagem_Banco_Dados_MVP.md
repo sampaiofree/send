@@ -56,6 +56,9 @@ erDiagram
     SERVICE_EXECUTIONS ||--o{ SERVICE_EXECUTION_ITEMS : records
     WORK_ORDER_REVISION_ITEMS o|--o{ SERVICE_EXECUTION_ITEMS : planned_origin
     ASSETS o|--o{ SERVICE_EXECUTION_ITEMS : serviced
+    WORK_ORDERS ||--o{ ASSET_CUSTODY_EVENTS : custody
+    ASSETS ||--o{ ASSET_CUSTODY_EVENTS : received
+    SERVICE_EXECUTION_ITEMS o|--o{ ASSET_CUSTODY_EVENTS : reference
     SERVICES ||--o{ SERVICE_EXECUTION_ITEMS : performed
     SERVICE_EXECUTION_ITEMS ||--o{ TECHNICAL_RECORDS : versions
     WORK_ORDERS ||--o{ EXECUTION_DISCREPANCIES : flags
@@ -145,7 +148,7 @@ Permissões de conferência, aprovação, publicação e cancelamento são disti
 | `asset_types` | `code! str(80)`, `name! str(160)`, `description? text`, `active! bool`, `current_version_id? FK asset_type_versions`; UQ(tenant_id,code) |
 | `asset_type_versions` | `asset_type_id! FK asset_types`, `version_no! uint`, `schema! json`, `created_by_membership_id! FK tenant_user`, `change_reason? text`; UQ(tenant_id,asset_type_id,version_no) |
 
-O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `decimal`, `integer`, `boolean`, `date`, `select`), unidade, obrigatório, opções e limites permitidos. Sem código arbitrário, HTML livre ou fórmulas executáveis. Cada versão é imutável depois de referenciada; alterar rótulo, tipo ou regra cria nova versão. A versão vigente do tipo é referência para novos registros; atualizar ativo existente de versão exige validação e mapeamento explícitos. Campos antigos não são descartados silenciosamente.
+O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `decimal`, `integer`, `boolean`, `date`, `select`), unidade, obrigatório na conferência/aprovação quando aplicável, opções e limites permitidos. Sem código arbitrário, HTML livre ou fórmulas executáveis. Cada versão é imutável depois de referenciada; alterar rótulo, tipo ou regra cria nova versão. A versão vigente do tipo é referência para novos registros; atualizar ativo existente de versão exige validação e mapeamento explícitos. Campos antigos não são descartados silenciosamente.
 
 ```json
 {
@@ -172,11 +175,11 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 | `tag`, `serial_number` | str(120)? / str(120)? |
 | `manufacturer`, `model` | str(160)? / str(160)? |
 | `location_detail` | str(255)? |
-| `specifications` | json! valores tipados conforme versão do schema |
+| `specifications` | json! valores preenchidos tipados conforme versão do schema; coleção vazia admitida no cadastro |
 | `status` | str(32)! `active`, `inactive`, `out_of_service` |
 | `notes` | text? |
 
-`UQ(tenant_id,internal_code)`. `IDX(tenant_id,customer_id,tag)`, `IDX(tenant_id,customer_id,serial_number)`, `IDX(tenant_id,customer_id,customer_location_id)`, `IDX(tenant_id,asset_type_id,status)`. TAG/série não são únicos; pesquisa de possíveis duplicidades é alerta. Identificador interno gerado mesmo se TAG desconhecida. Não armazenar `expiration_date` genérico. Local e especificações históricos ficam nos snapshots da execução e documento.
+`UQ(tenant_id,internal_code)`. `IDX(tenant_id,customer_id,tag)`, `IDX(tenant_id,customer_id,serial_number)`, `IDX(tenant_id,customer_id,customer_location_id)`, `IDX(tenant_id,asset_type_id,status)`. TAG/série não são únicos; pesquisa de possíveis duplicidades é alerta. Identificador interno gerado mesmo se TAG desconhecida. Não armazenar `expiration_date` genérico. Local e especificações históricos ficam nos snapshots da execução e documento. A base permanente admite especificações vazias ou incompletas; os valores informados são validados pela versão vinculada. Resultados metrológicos pertencem aos registros técnicos da execução.
 
 ## 6. Catálogo de serviços
 
@@ -288,7 +291,7 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 ### 9.3 `asset_custody_events` — recebimento/devolução (condicional)
 
-`execution_item_id! FK`, `customer_id! FK`, `event_type! str(32)` (`received`,`condition_checked`,`released`,`returned`), `occurred_at! ts`, `recorded_by_membership_id! FK`, `external_person_name? str(255)`, `condition_notes? text`, `evidence_file_id? FK stored_files`. Append-only; `IDX(tenant_id,execution_item_id,occurred_at)`. Registro por ativo; recebimento não é pré-requisito de atendimento em campo. Múltiplos ativos recebidos juntos podem compartilhar evidência, mantendo evento por item.
+`work_order_id! FK`, `customer_id! FK`, `asset_id! FK`, `execution_item_id? FK` (quando já houver item de execução correspondente), `event_type! str(32)` (`received`,`condition_checked`,`released`,`returned`), `occurred_at! ts`, `recorded_by_membership_id! FK`, `external_person_name? str(255)`, `condition_notes? text`, `evidence_file_id? FK stored_files`. Append-only; `IDX(tenant_id,work_order_id,occurred_at)`, `IDX(tenant_id,asset_id,occurred_at)`. A OS, ativo e item de execução indicado devem pertencer ao mesmo tenant e cliente; o item também deve corresponder à OS e ao ativo. O recebimento pode ser registrado com OS em rascunho e sem item de execução ou proposta. Múltiplos ativos recebidos juntos podem compartilhar evidência, mantendo evento por ativo. A identificação do vínculo posterior à execução deve preservar a trilha original de custódia. Recebimento não é pré-requisito de atendimento em campo. Especificação conceitual atualizada para a DEV-017; sem migration nesta homologação da DEV-011.
 
 ### 9.4 `technical_records` — versões dos dados técnicos
 
@@ -527,7 +530,7 @@ Adicionar chaves candidatas necessárias no momento de criação, mesmo quando F
 | Área / referência BRD | Verificação mínima da modelagem |
 |---|---|
 | RN-TEN, RN-ACL / CT-01,02,12,24 | FK cross-tenant e cross-client rejeitada; papéis isolados; vínculo portal único ativo; signatário sem autorização negado |
-| RN-ATV, RN-SRV / CT-03,06,16 | ativo sem TAG; versão de schema preservada; serviço genérico sem identificação; atualização cadastral não muda snapshot |
+| RN-ATV, RN-SRV / CT-03,06,16,26 | ativo sem TAG; versão de schema preservada; serviço genérico sem identificação; atualização cadastral não muda snapshot |
 | RN-PRO / CT-03,04,05 | revisão e itens históricos, aceite exato e OS direta autorizada |
 | RN-OS, RN-EXE / CT-07,08,09,10,25 | substituição/adicional registrados; campo sem custódia; várias visitas; data real; revisão não reescreve execução; encerramento coerente |
 | RN-DIV / CT-06,07,10,11 | alerta deduplicado; impacto granular; resolução não apaga fato; decisão não publicar continua impeditiva |
@@ -586,3 +589,5 @@ A constraint temporária `files_customer_deferred_check` foi substituída pela F
 **Ajuste de homologação — telefones:** `customers.phones` e `customer_contacts.phones` são listas JSON ordenadas de objetos com `country` (ISO 3166-1 alpha-2) e `number` (DDI e número nacional em dígitos, formato E.164 sem o sinal +). Cada telefone informado é validado segundo o plano de numeração do país, incluindo código de área quando aplicável. Números repetidos no mesmo cadastro são rejeitados. O campo legado `phone` é preservado para rastreabilidade; números válidos são migrados, e valores não reconhecidos continuam visíveis para correção. Após informar a lista, ela passa a ser a fonte dos telefones atuais. O cadastro pode permanecer sem telefone.
 
 **Registro DEV-011 — identificação do equipamento:** `tenants.next_asset_number` é um contador BIGINT UNSIGNED inicializado em 1. A Action reserva o próximo identificador no formato EQP-000001 com lock do tenant, transação e UQ(tenant_id,internal_code), preservando o código nas edições. A tabela `assets` segue a seção 5.5, inclui UQ(tenant_id,customer_id,id) para futuras referências e FKs compostas de cliente, localização, tipo e versão. Um CHECK restringe as três situações operacionais. TAG e série permanecem índices não únicos. O cadastro associa a versão exata do schema e preserva a versão em edições do mesmo tipo.
+
+**Ajuste de homologação DEV-011:** as especificações inicialmente vazias utilizam a versão do tipo vigente sob lock no cadastro; a identificação pode ser editada sem alterar valores ou a versão técnica já vinculada. A edição técnica é independente, com validação dos valores informados e auditoria. A futura custódia vincula-se à OS e ao equipamento, inclusive antes de uma execução; ver seção 9.3. A estrutura física já criada para os equipamentos permanece válida.

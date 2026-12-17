@@ -9,6 +9,7 @@ use App\Enums\AssetStatus;
 use App\Enums\PermissionKey;
 use App\Filament\Resources\AssetResource\Pages\CreateAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAsset;
+use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
@@ -18,6 +19,9 @@ use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\TenantMembership;
+use App\Services\AssetTypes\SpecificationValidator;
+use DOMDocument;
+use DOMXPath;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
@@ -178,6 +182,7 @@ class AssetTest extends AuthorizationTestCase
         $save = app(SaveAsset::class);
         $this->assertNull(Asset::find($asset->id));
         $this->assertDenied(fn () => $save->execute($second->user, $asset, $ownData));
+        $this->assertDenied(fn () => $save->saveSpecifications($second->user, $asset, $asset->asset_type_version_id, [], []));
         $this->invalid(fn () => $save->execute($second->user, null, array_replace($ownData, ['customer_id' => $customer->id])), 'customer_id');
         $this->invalid(fn () => $save->execute($second->user, null, $ownData + ['customer_location_id' => $another->locations()->sole()->id]), 'customer_location_id');
         $this->invalid(fn () => $save->execute($second->user, null, array_replace($ownData, ['asset_type_version_id' => $otherType->current_version_id])), 'asset_type_id');
@@ -206,11 +211,14 @@ class AssetTest extends AuthorizationTestCase
         $this->actingAs($second->user);
         $this->get('/app/'.$second->tenant->slug.'/assets/'.$asset->id)->assertNotFound();
         $this->get('/app/'.$second->tenant->slug.'/assets/'.$asset->id.'/edit')->assertNotFound();
+        $this->get('/app/'.$second->tenant->slug.'/assets/'.$asset->id.'/specifications')->assertNotFound();
         $unauthorized = TenantMembership::factory()->for($second->tenant)->create();
         $this->activate($unauthorized);
         $this->assertDenied(fn () => $save->execute($unauthorized->user, null, $ownData));
+        $this->assertDenied(fn () => $save->saveSpecifications($unauthorized->user, $ownAsset, $ownAsset->asset_type_version_id, [], []));
         $this->actingAs($unauthorized->user);
         $this->get('/app/'.$second->tenant->slug.'/assets')->assertForbidden();
+        $this->get('/app/'.$second->tenant->slug.'/assets/'.$ownAsset->id.'/specifications')->assertForbidden();
     }
 
     public function test_authorized_technician_can_change_type_explicitly_with_historical_audit(): void
@@ -240,13 +248,13 @@ class AssetTest extends AuthorizationTestCase
         $this->assertSame('3.000', $log->before_data['specifications'][$key]);
     }
 
-    public function test_stale_form_preserves_entered_values_and_historical_edit(): void
+    public function test_basic_registration_is_independent_of_the_schema_required_fields(): void
     {
         $member = $this->manager();
         $customer = $this->customer($member);
         $type = $this->type($member, [
             ['label' => 'Faixa', 'type' => 'decimal', 'required' => true],
-            ['label' => 'Resolução', 'type' => 'decimal', 'required' => false],
+            ['label' => 'Resolução', 'type' => 'decimal', 'required' => true],
         ]);
         $old = $type->currentVersion;
         [$key, $unchanged] = array_column($old->schema['fields'], 'key');
@@ -255,23 +263,125 @@ class AssetTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
         $page = Livewire::test(CreateAsset::class)
             ->set('data.customer_id', $customer->id)->set('data.asset_type_id', $type->id)
-            ->fillForm(['name' => 'Dados preenchidos', 'specifications' => [$key => '12.345', $unchanged => '0.001']]);
+            ->fillForm(['name' => 'Dados preenchidos'])
+            ->assertFormFieldDoesNotExist('specifications.'.$key);
+
+        // A new identification can safely use the latest schema because no technical values were collected.
         $fields = $old->schema['fields'];
         $fields[0]['label'] = 'Faixa nominal';
         $updated = app(SaveAssetType::class)->execute($member->user, $type, [
             'name' => $type->name, 'active' => true, 'fields' => $fields,
         ], $old->id);
-        $page->call('create')->assertHasFormErrors(['asset_type_id'])
-            ->assertSet('data.name', 'Dados preenchidos')
-            ->assertSet('data.specifications.'.$key, '12.345')->assertSee('Atualizar campos')
-            ->callAction(TestAction::make('reloadSchema')->schemaComponent('technicalFields'))->assertHasNoActionErrors();
-        $this->assertSame($updated->current_version_id, $page->get('data.asset_type_version_id'));
-        $page->assertSet('data.specifications.'.$unchanged, '0.001')
-            ->fillForm(['specifications' => [$key => '12.345', $unchanged => '0.001']])
-            ->call('create')->assertHasNoFormErrors();
+
+        $page->call('create')->assertHasNoFormErrors();
         $asset = Asset::query()->sole();
         $this->assertSame($updated->current_version_id, $asset->asset_type_version_id);
-        $this->assertSame('0.001', $asset->specifications[$unchanged]);
+        $this->assertSame([], $asset->specifications);
+        $validator = app(SpecificationValidator::class);
+        $this->invalid(fn () => $validator->values($updated->currentVersion->schema, []), 'specifications.'.$key);
+
+        Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->assertFormFieldDoesNotExist('customer_id')
+            ->assertFormFieldExists('specifications.'.$key)
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame([], $asset->fresh()->specifications);
+        Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->fillForm(['specifications' => [$key => 'inválido']])
+            ->call('save')->assertHasFormErrors(['specifications.'.$key])
+            ->fillForm(['specifications' => [$key => '12.345']])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame([$key => '12.345'], $asset->fresh()->specifications);
+        $this->invalid(fn () => app(SaveAsset::class)->execute($member->user, $asset, [
+            'customer_id' => $customer->id, 'asset_type_id' => $type->id, 'specifications' => [],
+        ]), 'asset_type_version_id');
+        $this->assertSame([$key => '12.345'], $asset->fresh()->specifications);
+        $this->invalid(fn () => $validator->values($updated->currentVersion->schema, [$key => '12.345']), 'specifications.'.$unchanged);
+
+        // A later schema change may not reinterpret or erase the saved specifications.
+        $fields = array_slice($updated->currentVersion->schema['fields'], 1);
+        app(SaveAssetType::class)->execute($member->user, $updated, [
+            'name' => $type->name, 'active' => true, 'fields' => $fields,
+        ], $updated->current_version_id);
+        Livewire::test(EditAsset::class, ['record' => $asset->id])
+            ->assertFormFieldDoesNotExist('specifications.'.$key)
+            ->fillForm(['name' => 'Identificação atualizada'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame($updated->current_version_id, $asset->fresh()->asset_type_version_id);
+        $this->assertSame([$key => '12.345'], $asset->fresh()->specifications);
+        Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->assertFormFieldExists('specifications.'.$key)
+            ->assertSet('data.specifications.'.$key, '12.345')
+            ->fillForm(['specifications' => [$unchanged => '0.001']])->call('save')->assertHasNoFormErrors();
+        $this->assertSame('12.345', $asset->fresh()->specifications[$key]);
+        $this->assertSame('0.001', $asset->fresh()->specifications[$unchanged]);
+        $this->assertDatabaseHas('activity_logs', ['subject_id' => $asset->id, 'subject_type' => 'asset', 'action' => 'asset.specifications_updated']);
+    }
+
+    public function test_technical_form_rejects_concurrent_value_and_type_changes_preserving_input(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member, [['label' => 'Faixa', 'type' => 'decimal', 'required' => true]]);
+        $key = $type->currentVersion->schema['fields'][0]['key'];
+        $save = app(SaveAsset::class);
+        $asset = $save->execute($member->user, null, [
+            'customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active',
+        ]);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $stale = Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->fillForm(['specifications' => [$key => '12.345']]);
+        $save->saveSpecifications($member->user, $asset, $asset->asset_type_version_id, [], [$key => '23.456']);
+        $stale->call('save')->assertHasErrors(['data.specifications'])
+            ->assertSet('data.specifications.'.$key, '12.345');
+        $this->assertSame([$key => '23.456'], $asset->fresh()->specifications);
+
+        $staleType = Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->fillForm(['specifications' => [$key => '34.567']]);
+        $newType = $this->type($member);
+        $save->execute($member->user, $asset, [
+            'customer_id' => $customer->id, 'asset_type_id' => $newType->id, 'confirm_type_change' => true,
+        ]);
+        $staleType->call('save')->assertHasErrors(['data.specifications'])
+            ->assertSet('data.specifications.'.$key, '34.567');
+        $this->assertSame([], $asset->fresh()->specifications);
+        $this->assertSame($newType->current_version_id, $asset->fresh()->asset_type_version_id);
+    }
+
+    public function test_http_livewire_creates_basic_asset_with_filament_tenancy_observer(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member, $this->fields());
+        $html = $this->actingAs($member->user)
+            ->get('/app/'.$member->tenant->slug.'/assets/create?customer='.$customer->id)->assertOk()->getContent();
+
+        $document = new DOMDocument;
+        @$document->loadHTML($html);
+        $snapshot = null;
+        foreach ((new DOMXPath($document))->query('//*[@*[name()="wire:snapshot"]]') as $node) {
+            $candidate = $node->getAttribute('wire:snapshot');
+            $memo = json_decode($candidate, true)['memo'];
+            if (str_contains(strtolower(str_replace('-', '', $memo['name'] ?? '')), 'createasset')) {
+                $snapshot = $candidate;
+                break;
+            }
+        }
+        $this->assertNotNull($snapshot);
+        $this->withHeader('X-Livewire', 'true')->postJson(app('livewire')->getUpdateUri(), [
+            'components' => [[
+                'snapshot' => $snapshot,
+                'updates' => ['data.asset_type_id' => (string) $type->id, 'data.name' => 'Equipamento HTTP'],
+                'calls' => [['path' => '', 'method' => 'create', 'params' => []]],
+            ]],
+        ])->assertOk();
+
+        $this->activate($member);
+        $asset = Asset::query()->sole();
+        $this->assertSame($member->tenant_id, $asset->tenant_id);
+        $this->assertSame($type->current_version_id, $asset->asset_type_version_id);
+        $this->assertSame([], $asset->specifications);
+        $this->assertSame('Equipamento HTTP', $asset->name);
     }
 
     public function test_filament_dynamic_create_duplicate_warning_edit_detail_and_customer_context(): void
@@ -287,13 +397,17 @@ class AssetTest extends AuthorizationTestCase
         Livewire::withQueryParams(['customer' => $customer->id])->test(CreateAsset::class)
             ->assertSet('data.customer_id', $customer->id)
             ->set('data.asset_type_id', $type->id)
-            ->assertSet('data.asset_type_version_id', $type->current_version_id)
-            ->fillForm(['specifications' => $values, 'name' => 'Instrumento XP', 'tag' => 'DEMO'])
+            ->assertFormFieldDoesNotExist('specifications.'.$keys[0])
+            ->fillForm(['name' => 'Instrumento XP', 'tag' => 'DEMO'])
             ->call('create')->assertHasNoFormErrors();
         $asset = Asset::query()->sole();
-        $this->assertFalse($asset->specifications[$keys[3]]);
+        $this->assertSame([], $asset->specifications);
+        Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
+            ->fillForm(['specifications' => $values])->call('save')->assertHasNoFormErrors();
+        $this->assertFalse($asset->fresh()->specifications[$keys[3]]);
+        Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])->assertSet('data.specifications.'.$keys[3], '0');
         Livewire::test(EditAsset::class, ['record' => $asset->id])
-            ->assertSet('data.specifications.'.$keys[3], '0')
+            ->assertFormFieldDoesNotExist('specifications.'.$keys[3])
             ->fillForm(['name' => 'Instrumento editado'])->call('save')->assertHasNoFormErrors();
         Livewire::test(ViewAsset::class, ['record' => $asset->id])->assertSee('Instrumento editado')->assertSee('Não')->assertSee('Versão 1');
         Livewire::test(ListAssets::class)->searchTable('DEMO')->assertCanSeeTableRecords([$asset])
@@ -303,7 +417,7 @@ class AssetTest extends AuthorizationTestCase
         Livewire::test(AssetsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
             ->assertCanSeeTableRecords([$asset])->assertSee('Novo equipamento');
         Livewire::test(CreateAsset::class)->set('data.customer_id', $customer->id)->set('data.asset_type_id', $type->id)
-            ->fillForm(['specifications' => $values, 'tag' => 'DEMO'])
+            ->fillForm(['tag' => 'DEMO'])
             ->assertSee('Possíveis equipamentos duplicados')->assertSee($asset->internal_code)
             ->call('create')->assertHasFormErrors(['confirm_duplicates'])
             ->fillForm(['confirm_duplicates' => true])->call('create')->assertHasNoFormErrors();

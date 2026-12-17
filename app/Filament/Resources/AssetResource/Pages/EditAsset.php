@@ -16,7 +16,8 @@ class EditAsset extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $data['specifications'] = AssetResource::formSpecifications($data['specifications']);
+        // The identification editor must never submit a snapshot of technical values.
+        unset($data['specifications'], $data['asset_type_version_id']);
 
         return $data;
     }
