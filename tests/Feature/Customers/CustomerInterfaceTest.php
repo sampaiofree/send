@@ -34,6 +34,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->roleFor($member, PermissionKey::CustomersManage);
 
         Livewire::test(CreateCustomer::class)
+            ->assertDontSee('Código da localização')
             ->fillForm([
                 'person_type' => 'company',
                 'legal_name' => 'Cliente Demo UX',
@@ -58,6 +59,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
             ->callAction(TestAction::make('addContact')->table(), data: ['name' => 'Contato de teste', 'email' => 'demo@example.test'])
             ->assertHasNoActionErrors();
         Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
+            ->assertSee('Local integrado')->assertDontSee('LOC-002')->assertDontSee('Código da localização')
             ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Unidade de teste', 'type' => 'site'])
             ->assertHasNoActionErrors();
 

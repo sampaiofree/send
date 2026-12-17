@@ -204,6 +204,42 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $this->assertSame('LOC-001', $other->primaryLocation->code);
     }
 
+    public function test_location_allocation_serializes_competing_mysql_connections(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        $customer = $manage->save($member->user, null, $this->data());
+        $first = $manage->saveLocation($member->user, $customer, null, ['name' => 'Primeiro local', 'type' => 'site']);
+        $this->assertSame('LOC-003', $first->code);
+
+        // The test transaction retains the tenant row lock until rollback.
+        // A second MySQL session must wait at the authorization lock before allocating.
+        $original = DB::getDefaultConnection();
+        $competitor = DB::build(array_replace(DB::connection()->getConfig(), ['name' => 'location_competitor']));
+        try {
+            $competitor->statement('SET SESSION innodb_lock_wait_timeout = 1');
+            DB::setDefaultConnection($competitor->getName());
+            try {
+                $manage->saveLocation($member->user, $customer, null, ['name' => 'Local concorrente', 'type' => 'site']);
+                $this->fail('The competing transaction bypassed the tenant lock.');
+            } catch (QueryException $exception) {
+                $this->assertSame(1205, (int) $exception->errorInfo[1]);
+                $this->assertStringContainsString('for update', strtolower($exception->getSql()));
+                $this->assertStringContainsString('tenants', $exception->getSql());
+            }
+        } finally {
+            DB::setDefaultConnection($original);
+            DB::purge($competitor->getName());
+        }
+
+        $manage->changeStatus($member->user, $customer, false, $first);
+        $retry = $manage->saveLocation($member->user, $customer, null, ['name' => 'Local concorrente', 'type' => 'site']);
+        $this->assertSame('LOC-004', $retry->code);
+        $this->assertSame('LOC-003', $first->fresh()->code);
+        $this->assertFalse($first->fresh()->active);
+        $this->assertSame(5, $customer->fresh()->next_location_number);
+    }
+
     public function test_permission_and_cross_customer_or_tenant_relationships_are_denied(): void
     {
         $first = $this->member();
@@ -248,6 +284,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
             fn () => DB::table('customers')->where('id', $a->id)->update(['primary_location_id' => $c->primary_location_id]),
             fn () => DB::table('customer_contacts')->insert(['tenant_id' => $first->tenant_id, 'customer_id' => $c->id, 'name' => 'Indevido']),
             fn () => DB::table('customer_locations')->insert(['tenant_id' => $first->tenant_id, 'customer_id' => $c->id, 'code' => 'X', 'name' => 'Indevido', 'type' => 'site']),
+            fn () => DB::table('customer_locations')->insert(['tenant_id' => $first->tenant_id, 'customer_id' => $a->id, 'code' => 'LOC-001', 'name' => 'Código duplicado', 'type' => 'site']),
             fn () => DB::table('stored_files')->where('id', $file->id)->update(['customer_id' => $c->id]),
             fn () => DB::table('activity_logs')->where('customer_id', $a->id)->update(['customer_id' => $c->id]),
             fn () => DB::table('customers')->where('id', $b->id)->update(['internal_code' => $a->internal_code]),
