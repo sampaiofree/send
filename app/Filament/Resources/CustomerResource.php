@@ -25,6 +25,7 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Alignment;
 use Illuminate\Validation\ValidationException;
 
 class CustomerResource extends Resource
@@ -60,12 +61,12 @@ class CustomerResource extends Resource
             ])->columnSpanFull(),
             Section::make('Adicionar contatos')->schema([
                 Repeater::make('new_contacts')->hiddenLabel()->schema(self::contactFields())
-                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar contato')->reorderable(false)
+                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar contato')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
             Section::make('Adicionar endereços e instalações')->schema([
                 Repeater::make('new_locations')->hiddenLabel()->schema(self::locationFields())
-                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar endereço ou instalação')->reorderable(false)
+                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar endereço ou instalação')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
         ]);
