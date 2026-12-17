@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Filament\Resources\CustomerResource\RelationManagers;
+
+use App\Actions\Customers\ManageCustomers;
+use App\Filament\Resources\CustomerResource;
+use App\Models\CustomerContact;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Support\Enums\Width;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+
+class ContactsRelationManager extends RelationManager
+{
+    protected static string $relationship = 'contacts';
+
+    protected static ?string $title = 'Contatos';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return Gate::allows('view', $ownerRecord);
+    }
+
+    public function isReadOnly(): bool
+    {
+        return ! Gate::allows('update', $this->getOwnerRecord());
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->heading('Contatos adicionais')
+            ->modifyQueryUsing(function (Builder $query): Builder {
+                Gate::authorize('view', $this->getOwnerRecord());
+
+                return $query;
+            })
+            ->columns([
+                TextColumn::make('name')->label('Nome')->description(fn (CustomerContact $record) => view('filament.customers.contact-description', ['record' => $record]))->searchable()->wrap()->sortable(),
+                TextColumn::make('email')->label('E-mail')->placeholder('—')->visibleFrom('md')->searchable(),
+                TextColumn::make('phone')->label('Telefone')->placeholder('—')->searchable()->visibleFrom('lg'),
+                TextColumn::make('active')->badge()->label('Situação')->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
+            ])->defaultSort('name')->paginated([10, 25, 50])->defaultPaginationPageOption(10)->loadingSkeleton()
+            ->emptyStateHeading('Nenhum contato adicional')
+            ->headerActions([
+                $this->formAction('addContact')->label('Adicionar contato')->icon('heroicon-m-plus')
+                    ->action(fn (array $data, ManageCustomers $manage) => $this->saveContact($manage, null, $data)),
+            ])
+            ->recordActions([
+                ActionGroup::make([
+                    $this->formAction('editContact')->label('Editar')->icon('heroicon-o-pencil-square')
+                        ->fillForm(fn (CustomerContact $record) => $record->only(['name', 'position', 'email', 'phone', 'notes']))
+                        ->action(fn (CustomerContact $record, array $data, ManageCustomers $manage) => $this->saveContact($manage, $record, $data)),
+                    Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
+                        ->label(fn (CustomerContact $record) => $record->active ? 'Desativar' : 'Ativar')
+                        ->color(fn (CustomerContact $record) => $record->active ? 'danger' : 'success')->requiresConfirmation()
+                        ->modalDescription('O contato permanecerá no histórico do cliente.')
+                        ->action(function (CustomerContact $record, ManageCustomers $manage): void {
+                            $manage->changeStatus(Filament::auth()->user(), $this->getOwnerRecord(), ! $record->active, $record);
+                            Notification::make()->success()->title('Situação atualizada')->send();
+                        }),
+                ]),
+            ]);
+    }
+
+    private function formAction(string $name): Action
+    {
+        return Action::make($name)->authorize(fn () => ! $this->isReadOnly())
+            ->slideOver()->modalWidth(Width::ExtraLarge)->closeModalByClickingAway(false)->unsavedChangesAlert()
+            ->schema(CustomerResource::contactFields())->modalSubmitActionLabel('Salvar contato');
+    }
+
+    private function saveContact(ManageCustomers $manage, ?CustomerContact $contact, array $data): void
+    {
+        try {
+            $manage->saveContact(Filament::auth()->user(), $this->getOwnerRecord(), $contact, $data);
+        } catch (ValidationException $failure) {
+            throw CustomerResource::formErrors($failure, path: $this->getMountedActionSchema()->getStatePath());
+        }
+        Notification::make()->success()->title('Contato salvo')->send();
+    }
+}

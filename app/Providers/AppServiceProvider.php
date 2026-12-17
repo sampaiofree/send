@@ -5,12 +5,14 @@ namespace App\Providers;
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
 use App\Http\Middleware\ResolveTenantContext;
+use App\Models\Customer;
 use App\Models\Role;
 use App\Models\Service;
 use App\Models\StoredFile;
 use App\Models\TechnicalAuthorization;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Policies\CustomerPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\StoredFilePolicy;
 use App\Policies\TechnicalAuthorizationPolicy;
@@ -44,6 +46,7 @@ class AppServiceProvider extends ServiceProvider
                 ->withQuery(fn (Builder $query) => $query->whereNull('disabled_at'));
         });
 
+        Gate::policy(Customer::class, CustomerPolicy::class);
         Gate::policy(StoredFile::class, StoredFilePolicy::class);
         foreach ([Login::class => 'auth.login', Failed::class => 'auth.failed', Logout::class => 'auth.logout'] as $event => $action) {
             Event::listen($event, function ($event) use ($action) {

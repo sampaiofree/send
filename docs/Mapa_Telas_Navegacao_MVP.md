@@ -284,3 +284,7 @@ CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidad
 ## 14. Próxima etapa
 
 Planejamento de desenvolvimento incremental por fatias verticais, com dependências, critérios de aceite e testes vinculados a RF/RN/UX. Priorizar infraestrutura segura e uma jornada completa de certificado publicado (cliente → ativo → OS → execução → certificado → portal/QR), sem construir todos os CRUDs antes de validar a experiência. Manter os documentos anteriores e manter este mapa como referência no `AGENTS.md` da raiz.
+
+### Registro incremental DEV-009 — CLI-01/02/03
+
+Menu Clientes no painel empresarial. CLI-01 ocupa a área de trabalho com tabela, filtros, busca, ordenação e paginação; clique no registro abre o detalhe. CLI-03 usa página dedicada para identificação, endereço principal e adição expansível de contatos/localizações. CLI-02 apresenta dados, situação, endereço principal e abas Contatos e Endereços e instalações, com tabelas e painéis laterais para adição/edição. Ações de ativar/desativar agrupadas em menu contextual com confirmação. Em celular, as descrições de linha mostram e-mail, telefone, tipo e endereço quando as colunas correspondentes estão ocultas. As demais abas previstas no mapa serão disponibilizadas apenas em suas tarefas autorizadas.

@@ -128,7 +128,7 @@ Permissões de conferência, aprovação, publicação e cancelamento são disti
 
 ### 5.1 `customers`
 
-`internal_code! str(80)`, `person_type! str(16)` (`individual`,`company`), `legal_name! str(255)`, `trade_name? str(255)`, `tax_id? str(20)`, `email? str(255)`, `phone? str(40)`, `address? json`, `notes? text`, `active! bool`. `UQ(tenant_id,internal_code)`, `IDX(tenant_id,tax_id)`, `IDX(tenant_id,active,legal_name)`. Não impor unicidade de CNPJ sem validar duplicidades e estrutura de cadastro do cliente.
+`internal_code! str(80)`, `person_type! str(16)` (`individual`,`company`), `legal_name! str(255)`, `trade_name? str(255)`, `tax_id? str(20)`, `email? str(255)`, `phone? str(40)`, `primary_location_id? FK customer_locations` (DEV-009), `notes? text`, `active! bool`. `UQ(tenant_id,internal_code)`, `IDX(tenant_id,tax_id)`, `IDX(tenant_id,active,legal_name)`. Não impor unicidade de CNPJ sem validar duplicidades e estrutura de cadastro do cliente.
 
 ### 5.2 `customer_contacts`
 
@@ -568,3 +568,11 @@ Após aprovação desta modelagem, elaborar a **Arquitetura Laravel**: módulos,
 ### Registro incremental DEV-008
 
 `stored_files` acrescenta a finalidade local `demo_pdf`, os campos opcionais `document_request_id` (UUID de solicitação) e `document_request_hash` (SHA-256 da entrada congelada). UQ(tenant_id,document_request_id), CHECK de finalidade exige ambos os campos e MIME application/pdf para a prova e exige ambos nulos nas finalidades anteriores. O identificador privado de cada arquivo continua independente do ID de solicitação e do token público demonstrativo. FKs compostas e restrição de cliente da DEV-007 preservadas. Não foram criadas entidades de emissão ou revisão documental.
+
+### Registro incremental DEV-009
+
+A seção 5.1 passa a usar `customers.primary_location_id` em substituição ao JSON `customers.address`. O endereço principal possui uma única fonte de verdade em `customer_locations.address` e FK composta `(tenant_id,id,primary_location_id) → customer_locations(tenant_id,customer_id,id)`. O ponteiro é nulo enquanto o endereço principal não for informado. Na primeira gravação, a localização recebe nome, tipo site e código interno opaco gerado pelo servidor. Edições mantêm o mesmo ID; limpar seus campos mantém a referência e torna o JSON nulo. A localização principal é editada pelo cadastro do cliente; o fluxo de endereços adicionais não permite desativá-la. A desativação do cliente preserva o estado próprio dos contatos e localizações. Operações futuras devem considerar a situação conjunta do cliente e de suas unidades.
+
+As tabelas `customers`, `customer_contacts` e `customer_locations` possuem índices e chaves candidatas da modelagem, FKs RESTRICT, CHECKs dos enums e vínculos compostos para filhos. Código interno único por tenant e código de localização único por cliente/tenant. CPF/CNPJ normalizado e validado quando fornecido, com índice não único. E-mail e telefone gerais permanecem no cliente; contatos adicionais têm nome, função, meios de contato, observações e situação. O campo modelado `is_primary` permanece disponível com default falso, sem fluxo de seleção de contato principal nesta fatia.
+
+A constraint temporária `files_customer_deferred_check` foi substituída pela FK `stored_files(tenant_id,customer_id) → customers(tenant_id,id)`. A Policy vigente continua exigindo `customer_id IS NULL` para as finalidades empresariais já implementadas. A DEV-009 introduz o relacionamento de banco; o uso operacional de arquivos de clientes depende de finalidade e autorização específicas das respectivas etapas. A auditoria recebeu `activity_logs.customer_id` com FK composta e CHECK exigindo tenant quando cliente está presente. Eventos de cliente/contato/localização registram os campos alterados e estados relevantes sem copiar CPF, CNPJ, endereços ou observações pessoais para a trilha.

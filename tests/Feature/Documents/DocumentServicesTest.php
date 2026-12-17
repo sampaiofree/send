@@ -140,7 +140,14 @@ class DocumentServicesTest extends TestCase
 
     public function test_invalid_and_oversized_pdf_are_rejected(): void
     {
-        foreach (['not a pdf', "%PDF-1.4\n%%EOF", '%PDF-1.4'.str_repeat('A', 20 * 1024 * 1024).'%%EOF'] as $invalid) {
+        // Build the oversized test input in a single buffer to avoid
+        // exhausting PHP's test-process memory after the customer UI suite.
+        $oversized = str_pad('%PDF-1.4', 20 * 1024 * 1024 + 1, 'A');
+        foreach (str_split('%%EOF') as $index => $character) {
+            $oversized[strlen($oversized) - 5 + $index] = $character;
+        }
+
+        foreach (['not a pdf', "%PDF-1.4\n%%EOF", $oversized] as $invalid) {
             try {
                 app(PdfValidator::class)->inspect($invalid);
                 $this->fail('Invalid PDF accepted');

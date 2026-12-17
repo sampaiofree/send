@@ -107,7 +107,7 @@ class TenantBuilder extends Builder
         return $values;
     }
 
-    private function assertMutableColumns(array $columns): void
+    protected function assertMutableColumns(array $columns): void
     {
         app(TenantContext::class)->tenantId();
 

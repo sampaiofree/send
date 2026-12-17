@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\CustomerPersonType;
+use App\Models\Concerns\PreservesCustomerRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Customer extends Model
+{
+    use PreservesCustomerRecord;
+
+    protected $fillable = ['internal_code', 'person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'notes'];
+
+    protected $attributes = ['active' => true];
+
+    protected function casts(): array
+    {
+        return ['person_type' => CustomerPersonType::class, 'active' => 'boolean'];
+    }
+
+    public function contacts(): HasMany
+    {
+        return $this->hasMany(CustomerContact::class);
+    }
+
+    public function locations(): HasMany
+    {
+        return $this->hasMany(CustomerLocation::class);
+    }
+
+    public function primaryLocation(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocation::class, 'primary_location_id');
+    }
+}

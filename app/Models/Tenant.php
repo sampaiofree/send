@@ -25,6 +25,11 @@ class Tenant extends Model implements HasName
         return ['address' => 'array', 'status' => TenantStatus::class];
     }
 
+    public function customers(): HasMany
+    {
+        return $this->hasMany(Customer::class);
+    }
+
     public function memberships(): HasMany
     {
         return $this->hasMany(TenantMembership::class);

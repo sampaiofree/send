@@ -12,10 +12,10 @@ use Illuminate\Support\Facades\DB;
 
 final class ActivityRecorder
 {
-    public function current(User $actor, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = []): void
+    public function current(User $actor, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = [], ?int $customerId = null): void
     {
         $membership = app(PermissionResolver::class)->activeMembership($actor) ?? throw new AuthorizationException;
-        $this->internal($actor, app(TenantContext::class)->tenant(), $membership, $action, $subject, $subjectId, $before, $after, $context);
+        $this->internal($actor, app(TenantContext::class)->tenant(), $membership, $action, $subject, $subjectId, $before, $after, $context, $customerId);
     }
 
     public function authentication(?User $actor, string $action, string $guard): void
@@ -28,9 +28,9 @@ final class ActivityRecorder
         $this->record($actor, $tenant, null, 'platform', $action, $subject, $subjectId, $before, $after, $context);
     }
 
-    public function internal(User $actor, Tenant $tenant, TenantMembership $membership, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = []): void
+    public function internal(User $actor, Tenant $tenant, TenantMembership $membership, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = [], ?int $customerId = null): void
     {
-        $this->record($actor, $tenant, $membership, 'internal', $action, $subject, $subjectId, $before, $after, $context);
+        $this->record($actor, $tenant, $membership, 'internal', $action, $subject, $subjectId, $before, $after, $context, $customerId);
     }
 
     public function bootstrap(User $actor): void
@@ -38,9 +38,9 @@ final class ActivityRecorder
         $this->record($actor, null, null, 'system', 'platform.admin_bootstrapped', 'user', $actor->id, [], [], []);
     }
 
-    private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context): void
+    private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context, ?int $customerId = null): void
     {
-        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file'], true), \InvalidArgumentException::class);
+        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file', 'customer', 'customer_contact', 'customer_location'], true), \InvalidArgumentException::class);
         if ($membership !== null) {
             throw_unless($tenant?->id === $membership->tenant_id && $actor?->id === $membership->user_id, AuthorizationException::class);
         }
@@ -53,6 +53,7 @@ final class ActivityRecorder
             'action' => $action,
             'subject_type' => $subject,
             'subject_id' => $subjectId,
+            'customer_id' => $customerId,
             'before_data' => $before === [] ? null : json_encode($before, JSON_THROW_ON_ERROR),
             'after_data' => $after === [] ? null : json_encode($after, JSON_THROW_ON_ERROR),
             'context' => $context === [] ? null : json_encode($context, JSON_THROW_ON_ERROR),

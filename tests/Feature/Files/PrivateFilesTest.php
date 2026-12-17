@@ -123,7 +123,7 @@ class PrivateFilesTest extends AuthorizationTestCase
         $this->assertDatabaseCount('tenant_settings', 0);
     }
 
-    public function test_customer_scope_and_cross_tenant_evidence_are_rejected_by_mysql(): void
+    public function test_nonexistent_customer_and_cross_tenant_evidence_are_rejected_by_mysql(): void
     {
         Storage::fake('private');
         $owner = TenantMembership::factory()->create();
@@ -132,7 +132,7 @@ class PrivateFilesTest extends AuthorizationTestCase
         $file = app(PrivateFiles::class)->upload($owner->user, FilePurpose::TechnicalEvidence, UploadedFile::fake()->image('evidence.png'));
         try {
             DB::table('stored_files')->where('id', $file->id)->update(['customer_id' => 100]);
-            $this->fail('Customer scope accepted before customer constraints exist.');
+            $this->fail('Nonexistent customer association accepted.');
         } catch (QueryException) {
             $this->addToAssertionCount(1);
         }
