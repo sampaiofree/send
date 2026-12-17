@@ -25,8 +25,19 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
+      redis:
+        image: redis:7.4
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     env:
       APP_ENV: testing
+      PDF_TEST_REDIS: 'true'
+      PDF_TEST_REDIS_PORT: '6380'
       DB_CONNECTION: mysql
       DB_HOST: 127.0.0.1
       DB_PORT: 3307

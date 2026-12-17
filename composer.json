@@ -10,13 +10,18 @@
     "license": ["proprietary"],
     "require": {
         "php": "~8.5.0",
+        "endroid/qr-code": "^6.4",
         "filament/filament": "^5.0",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
-        "livewire/livewire": "^4.0"
+        "livewire/livewire": "^4.0",
+        "setasign/fpdf": "^1.9",
+        "setasign/fpdi": "^2.6",
+        "spatie/browsershot": "^5.5"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
+        "khanamiryan/qrcode-detector-decoder": "^2.0",
         "laravel/pail": "^1.2.5",
         "laravel/pint": "^1.27",
         "mockery/mockery": "^1.6",

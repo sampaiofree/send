@@ -564,3 +564,7 @@ Após aprovação desta modelagem, elaborar a **Arquitetura Laravel**: módulos,
 ### Registro incremental DEV-007
 
 `stored_files` implementada com `identifier` UUID único para acesso autenticado, `purpose` para distinguir logotipo empresarial e evidência técnica, metadados, índices e FKs compostas. `customer_id` possui CHECK exigindo NULL até a DEV-009, quando deverá ser substituído pela FK composta de cliente e pela autorização de escopo específico. `tenant_settings.logo_file_id` e `technical_authorizations.evidence_file_id` possuem as FKs compostas previstas. Evidência associada no momento da concessão e preservada. A projeção de auditoria continua append-only pela aplicação.
+
+### Registro incremental DEV-008
+
+`stored_files` acrescenta a finalidade local `demo_pdf`, os campos opcionais `document_request_id` (UUID de solicitação) e `document_request_hash` (SHA-256 da entrada congelada). UQ(tenant_id,document_request_id), CHECK de finalidade exige ambos os campos e MIME application/pdf para a prova e exige ambos nulos nas finalidades anteriores. O identificador privado de cada arquivo continua independente do ID de solicitação e do token público demonstrativo. FKs compostas e restrição de cliente da DEV-007 preservadas. Não foram criadas entidades de emissão ou revisão documental.

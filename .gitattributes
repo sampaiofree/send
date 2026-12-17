@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Preserve PDF bytes (including digitally signed test fixtures).
+*.pdf binary

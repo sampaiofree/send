@@ -22,7 +22,11 @@ final class PrivateFileController extends Controller
 
         return response($bytes, 200, [
             'Content-Type' => $file->mime_type,
-            'Content-Disposition' => 'attachment; filename="'.$file->identifier.($file->mime_type === 'image/png' ? '.png' : '.jpg').'"',
+            'Content-Disposition' => 'attachment; filename="'.$file->identifier.match ($file->mime_type) {
+                'image/png' => '.png',
+                'image/jpeg' => '.jpg',
+                'application/pdf' => '.pdf',
+            }.'"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
