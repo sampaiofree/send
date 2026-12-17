@@ -213,3 +213,5 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 **Atualização DEV-008 (17/12/2026):** DEV-007 aprovada tecnicamente. DEV-008 implementada localmente, com prova de renderização Chromium, leitura de QR, armazenamento privado e fila Redis, em avaliação visual e técnica. Evidências e resultados em `docs/evidencias/DEV-008.md` e `output/pdf/`. PV-04/05/06 continuam sujeitos à homologação. DEV-009 depende de autorização específica.
 
 **Atualização DEV-009 (17/12/2026):** DEV-008 aprovada técnica e visualmente. DEV-009 implementada localmente, em revisão técnica e visual. CLI-01–03 entregues com endereço principal de fonte única, cadastro contextual, auditoria e FKs compostas, incluindo a dependência de arquivos da DEV-007. Evidências em `docs/evidencias/DEV-009/`. DEV-010 aguarda autorização específica.
+
+**Atualização DEV-010 (17/12/2026):** DEV-010 autorizada e implementada localmente. CFG-01 disponibiliza configuração de tipos e schemas versionados, prévia, validação centralizada, auditoria e isolamento por tenant. Evidências e validação em `docs/evidencias/DEV-010/`. A DEV-011 aguarda homologação e autorização específica.

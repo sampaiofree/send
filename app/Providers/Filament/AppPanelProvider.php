@@ -7,6 +7,7 @@ use App\Filament\Pages\Overview;
 use App\Filament\Pages\Preview\ComponentList;
 use App\Filament\Pages\Preview\FormExample;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Support\PanelAppearance;
 use App\Http\Middleware\ResolveTenantContext;
@@ -39,9 +40,14 @@ class AppPanelProvider extends PanelProvider
                 if (CustomerResource::canViewAny()) {
                     $builder->items(CustomerResource::getNavigationItems());
                 }
+                $settings = [];
                 if (CompanySettings::canAccess()) {
-                    $builder->group('Configurações', CompanySettings::getNavigationItems());
+                    $settings = CompanySettings::getNavigationItems();
                 }
+                if (AssetTypeResource::canViewAny()) {
+                    $settings = [...$settings, ...AssetTypeResource::getNavigationItems()];
+                }
+                $builder->group('Configurações', $settings);
 
                 $previewItems = [];
                 foreach ($previewPages as $page) {
@@ -52,7 +58,7 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder->group('Homologação visual', $previewItems);
             })
-            ->resources([CustomerResource::class])
+            ->resources([CustomerResource::class, AssetTypeResource::class])
             ->pages([Overview::class, CompanySettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))

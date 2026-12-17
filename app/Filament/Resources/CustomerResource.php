@@ -10,6 +10,7 @@ use App\Filament\Resources\CustomerResource\Pages\ListCustomers;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
 use App\Filament\Resources\CustomerResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationManager;
+use App\Filament\Support\FormErrors;
 use App\Filament\Support\PhoneFields;
 use App\Models\Customer;
 use App\Services\Customers\PhoneNumbers;
@@ -166,20 +167,7 @@ class CustomerResource extends Resource
 
     public static function formErrors(ValidationException $failure, array $state = [], string $path = 'data'): ValidationException
     {
-        $errors = [];
-        foreach ($failure->errors() as $field => $messages) {
-            $parts = explode('.', $field);
-            $current = $state;
-            foreach ($parts as $index => $part) {
-                if (is_array($current) && ctype_digit($part) && ! array_key_exists($part, $current)) {
-                    $parts[$index] = array_keys($current)[(int) $part] ?? $part;
-                }
-                $current = is_array($current) ? ($current[$parts[$index]] ?? null) : null;
-            }
-            $errors[$path.'.'.implode('.', $parts)] = $messages;
-        }
-
-        return ValidationException::withMessages($errors);
+        return FormErrors::map($failure, $state, $path);
     }
 
     public static function getRelations(): array

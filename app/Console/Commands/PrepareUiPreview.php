@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
+use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\Permission;
 use App\Models\Role;
@@ -22,7 +24,7 @@ use Illuminate\Validation\Rules\Password;
 
 class PrepareUiPreview extends Command
 {
-    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente}';
+    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente}';
 
     protected $description = 'Prepare exclusively the local fictitious visual demonstration';
 
@@ -41,8 +43,8 @@ class PrepareUiPreview extends Command
 
         $email = 'ui-preview@send.test';
         $name = 'Marina Costa (Demonstração)';
-        if ($this->option('customers')) {
-            return $this->refreshAtlasCustomers($context, $email, $name);
+        if ($this->option('customers') || $this->option('asset-types')) {
+            return $this->refreshAtlasDemo($context, $email, $name);
         }
 
         $password = $this->secret('Defina uma senha exclusiva para a conta fictícia (mínimo 12 caracteres)');
@@ -71,7 +73,7 @@ class PrepareUiPreview extends Command
             $this->callSilent('db:seed', ['--class' => PermissionSeeder::class, '--force' => true]);
 
             foreach ([
-                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage]],
+                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage]],
                 'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage]],
             ] as $slug => [$tenantName, $permissions]) {
                 $tenant = Tenant::query()->firstOrCreate(['slug' => $slug], [
@@ -107,6 +109,7 @@ class PrepareUiPreview extends Command
                     TenantUserRole::query()->firstOrCreate(['tenant_user_id' => $membership->id, 'role_id' => $role->id]);
                     if ($slug === 'ui-preview-atlas') {
                         $this->seedCustomers($user);
+                        $this->seedAssetTypes($user);
                     }
                 } finally {
                     $context->clear();
@@ -119,7 +122,7 @@ class PrepareUiPreview extends Command
         return self::SUCCESS;
     }
 
-    private function refreshAtlasCustomers(TenantContext $context, string $email, string $name): int
+    private function refreshAtlasDemo(TenantContext $context, string $email, string $name): int
     {
         $user = User::query()->where('email', $email)->firstOrFail();
         $tenant = Tenant::query()->where('slug', 'ui-preview-atlas')->firstOrFail();
@@ -141,18 +144,55 @@ class PrepareUiPreview extends Command
 
                 RolePermission::query()->firstOrCreate([
                     'role_id' => $role->id,
-                    'permission_id' => Permission::query()->where('key', PermissionKey::CustomersManage->value)->firstOrFail()->id,
+                    'permission_id' => Permission::query()->where('key', ($this->option('asset-types') ? PermissionKey::AssetTypesManage : PermissionKey::CustomersManage)->value)->firstOrFail()->id,
                 ]);
 
-                $this->seedCustomers($user);
+                if ($this->option('asset-types')) {
+                    $this->seedAssetTypes($user);
+                } else {
+                    $this->seedCustomers($user);
+                }
             });
         } finally {
             $context->clear();
         }
 
-        $this->info('Clientes disponíveis no Atlas. Acesse /app/ui-preview-atlas/customers.');
+        $this->info($this->option('asset-types') ? 'Tipos disponíveis em /app/ui-preview-atlas/settings/asset-types.' : 'Clientes disponíveis no Atlas. Acesse /app/ui-preview-atlas/customers.');
 
         return self::SUCCESS;
+    }
+
+    private function seedAssetTypes(User $actor): void
+    {
+        $examples = [
+            'Manômetro (Demo)' => [
+                ['label' => 'Faixa inicial', 'type' => 'decimal', 'unit' => 'bar', 'required' => true],
+                ['label' => 'Faixa final', 'type' => 'decimal', 'unit' => 'bar', 'required' => true],
+                ['label' => 'Resolução', 'type' => 'decimal', 'unit' => 'bar', 'required' => false, 'min' => '0'],
+                ['label' => 'Unidade', 'type' => 'select', 'required' => true, 'options' => ['bar', 'psi', 'MPa']],
+            ],
+            'Termômetro (Demo)' => [
+                ['label' => 'Faixa de medição', 'type' => 'string', 'required' => true],
+                ['label' => 'Sensor', 'type' => 'select', 'required' => true, 'options' => ['Termopar', 'RTD']],
+                ['label' => 'Digital', 'type' => 'boolean', 'required' => false],
+                ['label' => 'Data de fabricação', 'type' => 'date', 'required' => false],
+            ],
+            'Balança (Demo)' => [
+                ['label' => 'Capacidade', 'type' => 'decimal', 'required' => true, 'unit' => 'kg', 'min' => '0'],
+                ['label' => 'Número de divisões', 'type' => 'integer', 'required' => false, 'min' => '1'],
+                ['label' => 'Classe', 'type' => 'select', 'required' => false, 'options' => ['I', 'II', 'III', 'IIII']],
+            ],
+        ];
+        foreach ($examples as $name => $fields) {
+            if (! AssetType::query()->where('name', $name)->exists()) {
+                app(SaveAssetType::class)->execute($actor, null, [
+                    'name' => $name,
+                    'description' => 'Configuração fictícia para homologação da DEV-010.',
+                    'active' => true,
+                    'fields' => $fields,
+                ]);
+            }
+        }
     }
 
     private function seedCustomers(User $actor): void

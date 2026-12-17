@@ -158,6 +158,8 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 }
 ```
 
+**Implementação DEV-010.** A ordem dos itens no array `fields` é a ordem de apresentação. O código do tipo e as chaves de novos campos são gerados no servidor com UUID. A edição preserva as chaves presentes na versão vigente e recusa chaves externas ou descontinuadas. Os atributos declarativos suportados são `key`, `label`, `type`, `required`, `unit` (campos numéricos), `min` e `max` (limites numéricos), `max_length` (texto) e `options` (seleção). Limites e valores numéricos são strings de até 65 dígitos inteiros e, nos decimais, até 65 casas; a comparação é exata. O formulário admite até 100 campos e cada seleção até 100 opções. Versão inicial 1, contador derivado da versão vigente sob lock transacional e UQ composta. Alterações de metadados do tipo conservam sua versão se os campos permanecerem idênticos.
+
 ### 5.5 `assets` — Equipamentos e Instrumentos
 
 | Colunas | Tipo / finalidade |

@@ -1,0 +1,135 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Enums\SpecificationType;
+use App\Filament\Resources\AssetTypeResource\Pages\CreateAssetType;
+use App\Filament\Resources\AssetTypeResource\Pages\EditAssetType;
+use App\Filament\Resources\AssetTypeResource\Pages\ListAssetTypes;
+use App\Models\AssetType;
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+
+class AssetTypeResource extends Resource
+{
+    protected static ?string $model = AssetType::class;
+
+    protected static ?string $slug = 'settings/asset-types';
+
+    protected static ?string $modelLabel = 'tipo de equipamento';
+
+    protected static ?string $pluralModelLabel = 'Tipos de Equipamentos e Instrumentos';
+
+    protected static ?string $navigationLabel = 'Tipos de Equipamentos e Instrumentos';
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-adjustments-horizontal';
+
+    protected static ?string $recordTitleAttribute = 'name';
+
+    public static function form(Schema $schema): Schema
+    {
+        $numeric = fn (Get $get) => in_array($get('type'), ['integer', 'decimal'], true);
+
+        return $schema->components([
+            Section::make('Identificação')->schema([
+                TextInput::make('name')->label('Nome')->required()->maxLength(160),
+                Toggle::make('active')->label('Ativo')->default(true),
+                Textarea::make('description')->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Campos técnicos')->schema([
+                Repeater::make('fields')->label('Campos')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar campo')
+                    ->schema([
+                        Hidden::make('key'),
+                        TextInput::make('label')->label('Rótulo')->required()->maxLength(160)->live(onBlur: true),
+                        Select::make('type')->label('Tipo de campo')->options(collect(SpecificationType::cases())->mapWithKeys(fn (SpecificationType $type) => [$type->value => $type->getLabel()])->all())->default('string')->required()->live(),
+                        Toggle::make('required')->label('Obrigatório')->default(false),
+                        TextInput::make('unit')->label('Unidade de medida')->maxLength(80)->visible($numeric),
+                        TextInput::make('min')->label('Valor mínimo')->visible($numeric),
+                        TextInput::make('max')->label('Valor máximo')->visible($numeric),
+                        TextInput::make('max_length')->label('Limite de caracteres')->integer()->minValue(1)->maxValue(10000)->visible(fn (Get $get) => $get('type') === 'string'),
+                        Repeater::make('options')->label('Opções permitidas')->simple(TextInput::make('option')->label('Opção')->required()->maxLength(160))
+                            ->defaultItems(0)->addActionLabel('Adicionar opção')->visible(fn (Get $get) => $get('type') === 'select')->columnSpanFull(),
+                    ])->columns(2)->collapsible()->reorderableWithButtons()->itemLabel(fn (array $state) => $state['label'] ?? 'Novo campo')
+                    ->maxItems(100),
+            ])->columnSpanFull()->headerActions([
+                Action::make('preview')->label('Prévia do formulário')->icon('heroicon-o-eye')
+                    ->modalHeading('Prévia dos campos técnicos')->modalWidth('lg')->modalSubmitAction(false)->modalCancelActionLabel('Fechar')
+                    ->schema(fn (Get $get) => self::previewFields($get('fields') ?? [])),
+            ]),
+            Textarea::make('change_reason')->label('Motivo da alteração')->maxLength(10000)->rows(2)->columnSpanFull(),
+        ]);
+    }
+
+    public static function previewFields(array $fields): array
+    {
+        $components = [];
+        foreach (array_values($fields) as $index => $field) {
+            $name = 'preview_'.$index;
+            $component = match ($field['type'] ?? 'string') {
+                'date' => DatePicker::make($name),
+                'integer' => TextInput::make($name)->inputMode('numeric')->suffix($field['unit'] ?? null),
+                'decimal' => TextInput::make($name)->inputMode('decimal')->suffix($field['unit'] ?? null),
+                'boolean' => Select::make($name)->options(['1' => 'Sim', '0' => 'Não']),
+                'select' => Select::make($name)->options(self::previewOptions($field['options'] ?? [])),
+                default => TextInput::make($name)->maxLength((int) ($field['max_length'] ?? 10000)),
+            };
+            if (in_array($field['type'] ?? null, ['integer', 'decimal'], true)) {
+                $limits = [];
+                if (filled($field['min'] ?? null)) {
+                    $limits[] = 'Mínimo: '.$field['min'];
+                }
+                if (filled($field['max'] ?? null)) {
+                    $limits[] = 'Máximo: '.$field['max'];
+                }
+                $component->helperText(implode(' · ', $limits));
+            }
+            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->required((bool) ($field['required'] ?? false));
+        }
+
+        return $components;
+    }
+
+    private static function previewOptions(array $options): array
+    {
+        // A simple repeater stores nested items before dehydration.
+        $values = collect($options)->map(fn ($item) => is_array($item) ? ($item['option'] ?? null) : $item)
+            ->filter(fn ($value) => is_string($value) && $value !== '');
+
+        return $values->mapWithKeys(fn (string $value) => [$value => $value])->all();
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table->modifyQueryUsing(fn ($query) => $query->with('currentVersion'))
+            ->columns([
+                TextColumn::make('name')->label('Tipo')->searchable()->sortable()->wrap()->description(fn (AssetType $record) => 'Versão '.$record->currentVersion?->version_no.($record->description ? ' · '.$record->description : '')),
+                TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
+            ])->filters([SelectFilter::make('active')->label('Situação')->options(['1' => 'Ativo', '0' => 'Inativo'])])
+            ->recordActions([EditAction::make()->label('Configurar')->iconButton()->tooltip('Configurar')])->defaultSort('name')->loadingSkeleton()
+            ->emptyStateHeading('Nenhum tipo cadastrado');
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => ListAssetTypes::route('/'),
+            'create' => CreateAssetType::route('/create'),
+            'edit' => EditAssetType::route('/{record}/edit'),
+        ];
+    }
+}

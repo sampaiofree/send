@@ -427,3 +427,11 @@ Mapa de telas e navegação, priorizando um fluxo de ponta a ponta: cliente → 
 - `CustomerPolicy` reutiliza customers.manage e vínculo ativo; autorização revalidada em mount/hydrate e em Action. `PreservesCustomerRecord` mantém global scope e bloqueia exclusões e troca de proprietário nas mutações Eloquent usuais. `ManageCustomers` usa AuthorizationTransaction para validação e integridade das relações, endereço principal de fonte única e auditoria atômica. CPF/CNPJ numérico ou CNPJ alfanumérico validado por dígitos verificadores, sem consulta de inscrição na Receita Federal.
 - Chaves compostas de cliente/localização, referências de arquivos e auditoria adicionadas juntas nas migrations. Permissão de acesso a arquivos empresariais continua restrita ao escopo original. Nenhuma entidade ou vínculo de portal foi antecipado.
 - Evidências desktop/mobile reais em `docs/evidencias/DEV-009/`; relatório em `docs/evidencias/DEV-009/README.md`. DEV-008 aprovada técnica e visualmente, DEV-009 em revisão.
+
+### Registro DEV-010 — tipos técnicos versionados
+
+- `AssetTypeResource` em Configurações, com listagem, páginas dedicadas de criação/edição, campos reordenáveis e prévia interativa. Permissão existente `asset_types.manage`, `AssetTypePolicy` e contexto de vínculo ativo.
+- `SaveAssetType` obtém lock do tenant e do tipo, revalida a permissão, compara a versão informada pelo editor com a versão vigente e grava a nova definição, ponteiro e auditoria na mesma transação. A unicidade da versão por tipo é garantida no MySQL; as FKs compostas vinculam tipo, versão e autor ao tenant correto.
+- `SpecificationValidator` centraliza a normalização de schema e a validação das especificações contra a versão explícita. Valores inteiros e decimais são strings, comparados pelo BigDecimal do Brick Math já presente no Laravel. A definição usa somente tipos declarativos e preserva a representação decimal. A futura DEV-011 deverá utilizar a versão associada ao equipamento.
+- Versões imutáveis pelas operações Eloquent de atualização e exclusão. O bloqueio adicional por trigger no MySQL exigiria privilégios indisponíveis no ambiente aprovado. A proteção contra escrita SQL direta fica sujeita à configuração de privilégios do ambiente de implantação.
+- Relatório e capturas desktop/mobile em `docs/evidencias/DEV-010/`. DEV-011 depende de homologação.
