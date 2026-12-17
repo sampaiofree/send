@@ -1,0 +1,262 @@
+# Mapa de telas e navegação — Gestão de Serviços de Inspeção e Certificados
+
+**Versão:** 0.1 | **Data:** 17/12/2026 | **Situação:** proposta para aprovação do desenvolvedor e validação pela SEND.
+
+## 1. Objetivo e referências
+
+Definir a experiência do usuário do MVP antes da implementação das interfaces. Referências locais: `PRD_1.md`, `BRD_2.md`, `Modelagem_Banco_Dados_MVP.md`, `Arquitetura_Laravel_MVP.md`, `AGENTS.md`. Este documento não muda regras de negócio nem cria módulos adicionais. As rotas são contratos conceituais, não rotas já implementadas. IDs de telas são referências para tarefas, testes e revisão de UX.
+
+A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: localizar, elaborar, aprovar, publicar e entregar certificados, mantendo a flexibilidade em campo. Interface em português; código em inglês. Aplicação responsiva, sem offline. Sem módulo de padrões, motor de cálculos, dashboard avançado de vencimentos ou editor de modelos.
+
+## 2. Sistema visual e shell
+
+- Proposta visual: corporativa, discreta, superfícies claras, azul petróleo como primária (`#203B56`), texto `#172B3A`, fundo `#F5F7FA`, bordas `#DDE4EC`; cores semânticas reservadas aos estados. Tokens são propostas, não identidade oficial da SEND. Verificar contraste WCAG AA nos componentes e estados reais, inclusive modo escuro se disponibilizado.
+- Tipografia sans-serif do sistema ou fonte local; corpo 14–16 px, títulos 22–26 px, hierarquia consistente. Espaçamento em múltiplos de 4/8 px. Ícones acompanhados de texto quando a ação não for evidente. Sem gradientes e efeitos gratuitos.
+- Desktop: sidebar recolhível (aprox. 240 px), topo com empresa/contexto ativo e perfil, breadcrumb nas páginas internas, conteúdo fluido. Troca de tenant somente se houver vínculo autorizado. Em celular, menu em drawer, cabeçalho compacto, formulários de coluna única e ações acessíveis.
+- Páginas de lista: título, descrição opcional curta, ação primária no topo, busca, filtros, tabela e paginação. Formulário nunca aberto por padrão ao lado da tabela. Em listagens grandes, detalhes adicionais ficam na página do registro.
+- Formulários curtos: painel lateral ou modal simples (largura de referência 480–640 px no desktop; tela cheia no celular). Formulários extensos, documentos, edição de linhas e fluxos técnicos: página dedicada. Evitar modais encadeados. Fechar formulário retorna à lista com busca/filtros preservados.
+- Campos com rótulos persistentes, indicação de obrigatoriedade, erro junto ao campo e resumo ao enviar quando útil. Marcar alterações não salvas; confirmar saída quando necessário; preservar entradas após erro. Não depender apenas de placeholder. Ordem de tabulação natural, foco visível, fechamento por teclado e devolução de foco ao acionador. Alvos de toque confortáveis (referência 44 px).
+- Status com texto e cor: neutro para rascunho/não definido, azul para em andamento, âmbar para atenção/pendência, verde para aprovado/publicado, vermelho para cancelado/erro/impedimento. A cor não substitui o rótulo. Autenticidade e próxima intervenção são estados diferentes.
+- Desempenho: paginação no servidor (25 linhas como default proposto), busca com debounce, consultas indexadas e eager loading; carregar abas pesadas sob demanda; não consultar contadores não necessários. Medir N+1 e latência. Loading local em filtros, botão em execução, skeleton na primeira carga de tabela e barra de navegação quando pertinente. Para operação longa como PDF/ZIP, exibir estado de preparação, sucesso/falha e possibilidade de tentar novamente; não inventar percentual. Evitar overlay global para cada clique; não usar loader para disfarçar lentidão. Proteger ações contra clique duplicado também no servidor. Meta preliminar a medir em ambiente representativo: feedback imediato e p95 de navegação de listas até 2 s, sem contar rede/geração longa; não é SLA contratado.
+- Estados obrigatórios em cada tela: carregando, vazio inicial, nenhum resultado filtrado, erro recuperável, acesso negado, sucesso e validação de formulário. Vazio inicial orienta próximo passo permitido; nenhum resultado oferece limpar filtros. Erros não revelam IDs privados, SQL ou existência de registros de outro tenant.
+
+## 3. Superfícies e menus
+
+### 3.1 Painel empresarial — `/app/{tenant}`
+
+```text
+Visão geral
+Comercial
+  Clientes
+  Propostas
+Operacional
+  Ordens de serviço
+  Equipamentos e instrumentos
+Documentação
+  Certificados
+Configurações
+  Empresa
+  Tipos de equipamentos
+  Serviços
+  Usuários e permissões
+  Numeração
+  Auditoria
+Minha conta / Sair
+```
+
+Categorias de serviços ficam em Serviços; contatos, unidades e acesso ao portal ficam em Clientes; execuções, recebimento e divergências ficam na OS; registros técnicos, padrões manuais e revisões documentais ficam no editor/detalhe de certificado ou item da execução. Não expor tabela de junção, anexos, sequências internas ou snapshots como cadastros isolados. A ordem dos menus acima é uma proposta; não criar um menu por função do banco. Filtros/atalhos internos podem levar às mesmas telas com contexto selecionado.
+
+### 3.2 Administração SaaS — `/admin`
+
+Empresas e administração da plataforma. Sem acesso operacional indiscriminado, sem assinatura/cobrança/cadastro autônomo no MVP.
+
+### 3.3 Portal — `/portal/{tenant}`
+
+Início | Certificados | Equipamentos e instrumentos | Minha conta | Sair. Uma conta ativa por cliente, sem gestão por unidade. Interface independente da administração, com identidade da empresa. Não expor propostas, OS internas, andamento técnico, anexos internos ou auditoria.
+
+### 3.4 Validação — `/validar/{token}`
+
+Tela pública independente, sem navegação administrativa, sem PDF público, sem pesquisa por número sequencial. Token corresponde à revisão exata.
+
+## 4. Inventário de telas internas
+
+Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conceituais. `:id` não concede autorização. Acesso verificado no servidor em todos os fluxos (RN-TEN, RN-ACL). Ações visíveis dependem de permissão e estado.
+
+| ID | Tela / rota conceitual | Objetivo | Requisito |
+|---|---|---|---|
+| AUT-01 | Login / seleção autorizada de empresa | Autenticar e resolver contexto; recuperar acesso conforme mecanismo de autenticação | RF-01,15 |
+| ADM-01 | `/admin/tenants` | Lista de empresas, criar/ativar/desativar, detalhes básicos | RF-01 |
+| APP-01 | `/` | Visão geral e atalhos conforme função | RF-16 |
+| CLI-01 | `/customers` | Listar clientes, buscar e abrir cadastro | RF-02 |
+| CLI-02 | `/customers/:id` | Dados, contatos, endereços, equipamentos, histórico e acesso ao portal | RF-02,13 |
+| CLI-03 | Cadastro/edição de cliente | Formulário sob demanda; endereços integrados | RF-02 |
+| ATV-01 | `/assets` | Listar equipamentos e consultar prazos por serviço | RF-03,12 |
+| ATV-02 | `/assets/:id` | Dados técnicos, serviços e certificados, histórico | RF-03,12 |
+| ATV-03 | Cadastro/edição de equipamento | Formulário dinâmico conforme tipo, também acessível na execução | RF-03 |
+| CFG-01 | `/settings/asset-types` | Tipos e campos técnicos versionados; prévia do formulário | RF-03 |
+| CFG-02 | `/settings/services` | Serviços, categorias e compatibilidade | RF-04 |
+| PRO-01 | `/proposals` | Buscar, filtrar e acompanhar propostas | RF-05 |
+| PRO-02 | `/proposals/create` e `/proposals/:id/revisions/:rev/edit` | Elaborar proposta e revisão | RF-05 |
+| PRO-03 | `/proposals/:id` | Visualizar, PDF, histórico, aprovação e conversão em OS | RF-05,06 |
+| OS-01 | `/work-orders` | Listar, filtrar, criar OS direta ou originada de proposta | RF-06 |
+| OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
+| OS-03 | `/work-orders/create` e editor de revisão | Editar planejamento em rascunho; liberar quando apto | RF-06,08 |
+| EXE-01 | `/work-orders/:id/executions/:execution` | Registrar visita, itens e fatos de campo/laboratório | RF-07 |
+| EXE-02 | Item de execução (subpágina) | Identificar equipamento, serviço, resultado, registros técnicos, anexos, autorização | RF-07,08,12 |
+| DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
+| CER-01 | `/certificates` | Fila de emissão, conferência, aprovação e publicados | RF-09–12 |
+| CER-02 | `/certificates/:id/revisions/:rev/edit` | Elaborar certificado nativo ou importar PDF | RF-09 |
+| CER-03 | `/certificates/:id` | Revisão, prévia, aprovação, publicação e histórico | RF-10,11 |
+| CFG-03 | `/settings/company` | Identidade, dados da empresa, acreditação e configurações | RF-01 |
+| CFG-04 | `/settings/users` | Funcionários, papéis, permissões e autorizações técnicas | RF-01,15 |
+| CFG-05 | `/settings/numbering` | Séries documentais, prefixo, próximo número e prévia | RF-14 |
+| AUD-01 | `/settings/audit` | Consulta restrita à trilha de eventos | RF-15 |
+| ACC-01 | `/account` | Perfil e alteração de credenciais | RF-15 |
+
+Não é necessário que cada ID corresponda a um Filament Resource: abas, páginas customizadas e ações contextuais são preferíveis quando reduzem navegação. Não duplicar telas para cada papel; usar mesma superfície com consultas e ações autorizadas.
+
+## 5. Visão geral e prioridades por perfil
+
+APP-01: poucos indicadores operacionais acionáveis, calculados somente sobre registros autorizados. Sugestão inicial: OS abertas/em execução, divergências pendentes (se autorizado), certificados a elaborar/conferir/aprovar (conforme permissão) e publicados recentes. Cada número abre a listagem filtrada; sem gráficos avançados ou previsão de receita. Estado vazio orienta a primeira atividade.
+
+| Perfil | Atalho principal | Informação de apoio |
+|---|---|---|
+| Comercial | Nova proposta / clientes | Propostas aguardando retorno e divergências comerciais |
+| Coordenador | Ordens de serviço | Andamento, itens pendentes e documentos |
+| Técnico | Minhas OS | Visitas e itens a registrar; sem valores comerciais não autorizados |
+| Conferente | Certificados para conferir | Pendências, devolvidos e evidências |
+| Signatário | Certificados para aprovar | Conteúdo exato e pendências impeditivas |
+| Administrador | Visão geral | Configurações e pendências de gestão |
+
+Papéis acumuláveis; não presumir autorização técnica pelo nome do perfil. Contadores não podem revelar registros sem permissão. A lista filtrada é a fonte para entender a contagem.
+
+## 6. Clientes e equipamentos
+
+### CLI-01 / CLI-02 / CLI-03
+
+Lista: busca por nome/razão social, documento e contato autorizado; filtros situação, tipo PF/PJ; colunas nome, CPF/CNPJ conforme permissão, contato, cidade, situação; ação “Novo cliente”. Ações de linha: abrir, editar, desativar se permitido. Não apagar históricos.
+
+Cadastro integrado: identificação PF/PJ, documento, contato, endereço principal, observações. Contatos adicionais e outros endereços/unidades/embarcações entram em seções expansíveis acionadas por “Adicionar contato” e “Adicionar endereço ou instalação”. Não obrigar o usuário a sair do formulário para criar unidade. Um endereço principal, quando informado, deve manter vínculo estável com a localização correspondente; validação transacional, sem duplicar endereço entre tabelas indiscriminadamente. A modelagem permanece a mesma, mas a apresentação é unificada. Campos obrigatórios conforme BRD/modelagem, não obrigar TAG/série de ativos no cadastro de cliente.
+
+Detalhe: cabeçalho cliente + status, editar; abas Resumo/Dados, Equipamentos, Propostas e OS, Certificados, Acesso ao portal. Contatos e endereços no resumo/dados, histórico sob demanda. Ações Novo equipamento/Nova proposta levam aos mesmos formulários com cliente preselecionado e validado. Acesso ao portal: criar/ativar/desativar conta única; enviar ou orientar definição segura de senha via mecanismo configurado, nunca exibir senha existente. Não compartilhar credenciais.
+
+### ATV-01 / ATV-02 / ATV-03
+
+Lista: busca TAG, série, identificador interno e nome; filtros cliente, tipo, endereço/instalação, situação e prazo por serviço. Mostrar cliente, identificação, tipo, local, situação. Se filtro por prazo, apresentar serviço e próxima intervenção correspondentes; sem único vencimento genérico quando houver vários. Detalhe: cadastro e especificações, intervenções por serviço, certificados e histórico. Exibir ausência de prazo como “Não definido”.
+
+Formulário: cliente, tipo, identificação interna e dados comuns; campos técnicos tipados do schema vigente, unidade do cliente e observações. Em execução, botão contextual “Cadastrar equipamento encontrado”; fixa o cliente autorizado e retorna ao item com ativo selecionado. Não criar registros duplicados silenciosamente: alertar possíveis coincidências por TAG/série/identificação no cliente, respeitando chaves e casos de identificadores ausentes. Configuração de tipos em CFG-01 não altera registros históricos.
+
+## 7. Propostas e ordens de serviço
+
+### PRO-01 a PRO-03
+
+Lista: número, cliente, data, valor (se autorizado), validade, revisão vigente, status, filtros e ação Nova proposta. Editor de página única com seções: cliente/solicitante/local; modelo simples ou técnico; itens editáveis; escopo e responsabilidades quando aplicáveis; condições comerciais, descontos, prazo, validade e observações; resumo total. Permitir item genérico (serviço + tipo + quantidade) sem cadastrar cada ativo. Validar decimais no servidor; preço sugerido não sobrescreve negociação. Ações salvar rascunho, prévia, gerar PDF, registrar envio/decisão de cliente. Não exigir aprovação pelo portal nem envio automático.
+
+Detalhe: revisão vigente e histórico, PDF oficial, aprovação manual com evidência/autor/data, criar nova revisão, gerar OS quando elegível. Registros de aprovação pertencem à revisão exata; não reusar aprovação para conteúdo alterado. Aprovação tardia e múltiplas OS contra proposta seguem PV-10; não inventar saldo automático complexo.
+
+### OS-01 / OS-03
+
+Lista: número, cliente, local, responsável, previsão, andamento operacional, pendências e certificados publicados/previstos quando houver denominador confiável. Filtros cliente, período, técnico, situação e pendências autorizadas. Técnico pode usar filtro “Minhas OS”. Ação Nova OS com origem proposta aprovada ou criação direta autorizada (justificativa/evidência); não obrigar proposta fictícia. Editor: cliente, contatos/local, modalidade planejada, responsáveis, prazos, itens específicos ou genéricos, autorização. Salvar rascunho e liberar são ações distintas. Revisão exige motivo; rascunho de revisão não substitui a vigente.
+
+### OS-02 — central de trabalho
+
+```text
+Ordens de serviço / OS 14710
+OS 14710 · Revisão vigente 01              [Registrar execução]
+Cliente / responsável / local / previsão
+Operacional: Em execução | Comercial: 1 divergência | Técnica: Parcial
+Previstos 3 | Executados 2 | Documentos publicados 1/2 elegíveis*
+[Resumo] [Planejamento] [Execuções] [Divergências] [Certificados] [Histórico]
+---------------------------------------------------------------
+Conteúdo da aba selecionada (paginação e ações contextuais)
+```
+
+* Exemplo fictício; distinguir denominador planejado, executado, documento exigido e elegível; se indefinido, exibir quantidade sem percentual. Não misturar serviços sem documento com certificados pendentes. Estados dimensionais não substituem status de cada item.
+
+- Resumo: dados principais, próximas ações, contagem e pendências com link para a aba correspondente.
+- Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização; comparar revisões e criar nova quando permitido. Não editar revisão liberada.
+- Execuções: visitas de campo/laboratório com datas reais, técnico, local e status; ação Registrar execução. Itens detalhados na visita; resumo acumulado para facilitar comparação.
+- Divergências: fatos e conciliação (DIV-01). Ações disponíveis sem bloquear registro técnico.
+- Certificados: documentos por ocorrência, status, classificação, aprovação/pendência e publicação individual; atalhos para CER-02/CER-03. Um documento apto não aguarda toda a OS.
+- Histórico: revisões, decisões e eventos pertinentes; dados sensíveis conforme permissão.
+
+Encerrar OS apenas conforme RN-OS-013 e regras aplicáveis; mostrar pendências concretas e distinguir ações que podem ser resolvidas. Cancelamento motivado sem apagar execuções ou invalidar certificados automaticamente. Retomada depende PV-02.
+
+## 8. Execução em campo e conciliação
+
+EXE-01: página otimizada para celular. Cabeçalho OS/cliente, modalidade, local, data real, técnico, referência à revisão liberada. Em campo não mostrar recebimento/devolução obrigatório; laboratório exibe controle físico quando aplicável. Lista de itens planejados e efetivamente registrados, com estado explícito e ação “Registrar item”. Ações: identificar ativo para item genérico, registrar serviço previsto, adicionar item, substituir equipamento, registrar não localizado/não executado. Cada alteração grava origem quando conhecida, motivo e evidências aplicáveis. Identificação de equipamento para previsão genérica não é automaticamente divergência; não classificar saldo parcial como redução definitiva antes do fechamento.
+
+EXE-02: ativo/serviço, datas reais, modalidade, classificação efetiva, status, observações, registros técnicos e anexos (planilha externa/fotos). Se informação obrigatória ainda faltar, salvar rascunho quando permitido e identificar pendências. Registrar autorização com data verdadeira, forma, responsável e alcance. Não bloquear registro de fatos por falta de autorização; execução física permanece sujeita às normas e procedimentos. Interface diferencia “Registro salvo” de “Serviço autorizado”. Ações de refazer/corrigir preservam história. Botão Elaborar certificado somente para item/documento elegível ao rascunho; não exigir OS conciliada para começar. PDF importado segue mesma aprovação.
+
+DIV-01: lista por tipo, itens afetados, impacto comercial/técnico, estado, motivo, responsável. Detalhe apresenta lado a lado planejamento e fato real, evidência e eventos. Decisões permitidas: vincular correspondência, solicitar autorização, resolver com justificativa/evidência, encaminhar revisão de OS, marcar impedimento conforme competência. Não oferecer botão genérico para ignorar pendência. Exibir se bloqueia determinado documento ou toda OS por impacto formal. Reprocessar não cria duplicatas. Validação PV-01 define quais atos exigem prévia autorização e quem pode resolver.
+
+```mermaid
+flowchart TD
+ A[OS liberada] --> B[Registrar visita]
+ B --> C[Registrar item real]
+ C --> D{Há divergência?}
+ D -->|Sim| E[Registrar motivo e evidência]
+ D -->|Não| F[Elaborar certificado]
+ E --> F
+ E --> G[Conciliar e revisar OS se necessário]
+ F --> H[Conferência e aprovação]
+ H --> I{Documento apto?}
+ G --> I
+ I -->|Sim| J[Publicar individualmente]
+ I -->|Não| K[Mostrar pendências aplicáveis]
+ K --> H
+```
+
+O ramo de conciliação só condiciona publicação se aplicável ao documento; a representação não exige concluir todos os ramos da OS para publicar.
+
+## 9. Certificados — principal módulo
+
+CER-01: fila única com filtros/atalhos Rascunhos, Para conferir, Para aprovar, Devolvidos, Aprovados/Preparando publicação (estado de processamento quando aplicável, não novo enum sem decisão), Publicados, Histórico. Busca número, TAG, série, cliente, OS; filtros classificação, modelo, situação, período e próxima intervenção. Colunas número (ou rascunho sem número definitivo), cliente, equipamento, classificação, revisão, situação e data. Filtros e ações de acordo com permissões; não incluir rascunhos no portal. Nova emissão inicia com seleção de item real de execução autorizado, ou parte do próprio item; não criar documento órfão.
+
+CER-02: editor dedicado, dividido em seções acessíveis por navegação interna, sem modais gigantes. Cabeçalho com OS/item, cliente, modelo, revisão e situação; ação Salvar rascunho. Seções:
+1. Identificação: cliente/ativo/OS/datas e classificação efetiva, dados reaproveitados como snapshot do rascunho; alterações controladas, sem atualizar documento publicado.
+2. Procedimento e condições ambientais: campos do modelo aprovado.
+3. Padrões e rastreabilidade: linhas manuais estruturadas, sem cadastro central nem checagem automática de validade.
+4. Resultados: tabela de entradas manuais conforme modelo, teclado acessível, unidades explícitas e formato local; validar formato e obrigatoriedade, não recalcular metrologia. Preservar precisão conforme modelo homologado; não presumir arredondamento.
+5. Observações e próxima intervenção: data opcional, fonte/periodicidade quando aplicáveis, sem sugerir 12 meses por padrão.
+6. Prévia: PDF e lista de pendências, encaminhar para conferência/aprovação.
+
+Modo importação: metadados, classificação, arquivo PDF, estado de assinatura e QR conforme procedimento homologado; mesmos controles de revisão e publicação. PDF externo já assinado não pode ser alterado automaticamente. Quando fluxo não homologado, registrar impedimento explícito; não simular QR válido.
+
+CER-03: visão do certificado/revisão com prévia de PDF, metadados, responsável e pendências. Ações distintas conforme autorização e situação: conferir, devolver com motivo, aprovar conteúdo exato, publicar, criar revisão, cancelar. Se conferência não for separada conforme procedimento, respeitar configuração e autorização; não impor dupla aprovação universal. Emissão/publicação assíncrona: estado visível, atualizar sem refresh total quando viável, mensagem de falha sem marcar como publicado. PDF final e hash preservados; mudança material exige nova aprovação. Publicação de nova revisão substitui anterior apenas após sucesso. Cancelamento não reativa automaticamente versão anterior. Em revisão publicada, botões de edição ausentes; nova revisão abre rascunho distinto. Histórico informa número, revisão, data, situação, justificativa e responsável; acesso restrito conforme policy. Conferir RN-CER/RN-REV/RN-QR.
+
+## 10. Portal e validação pública
+
+| ID | Rota relativa a `/portal/{tenant}` | Tela / função |
+|---|---|---|
+| POR-01 | `/login` | Acesso e recuperação segura |
+| POR-02 | `/` | Certificados recentes e atalhos; sem dashboard avançado |
+| POR-03 | `/certificates` | Busca, filtros, seleção e download individual/ZIP |
+| POR-04 | `/certificates/:id` | Detalhe vigente, situação e histórico autorizado |
+| POR-05 | `/assets` | Equipamentos, filtros e prazos por serviço |
+| POR-06 | `/assets/:id` | Identificação, intervenções e documentos publicados |
+| POR-07 | `/account` | Dados da conta e credenciais |
+| PUB-01 | `/validar/{token}` (rota pública) | Consulta da situação da revisão exata |
+
+POR-03: default publicados vigentes; colunas certificado, equipamento/TAG quando disponível, serviço, data, próxima intervenção e download. Filtros número, TAG, série, unidade/instalação, OS, prazo. Seleção em lote indica quantidade e escopo (página atual por padrão; se selecionar mais, tornar explícito). ZIP em preparação mostra estado e entrega autenticada temporária; autorizar cada arquivo na preparação e entrega; se estado/acesso mudar, não entregar lote inválido, orientar nova seleção. Não incluir históricos no ZIP padrão. No celular, cards ou linhas responsivas com os mesmos dados essenciais e botão de download acessível. Histórico mostra substituído/cancelado com destaque; download de versões antigas depende PV-07 (desabilitado por padrão).
+
+POR-05/06: prazos por equipamento + serviço, com “Vence hoje”, “Vencido”, “A vencer”, “Não definido” ou pendência de confirmação conforme BRD. Não representar prazo vencido como certificado falso. Sem gráficos de vencimentos, lembretes, acompanhamento operacional ou aprovação comercial.
+
+PUB-01: título “Verificação de certificado”, identidade emissora e metadados autorizados, número e revisão quando permitidos, situação (vigente/substituído/cancelado), data de emissão e próxima intervenção apenas se aprovada para divulgação. Token reservado/rascunho ou desconhecido: não confirmar autenticidade nem revelar dados privados. Não exibir resultados técnicos, cliente, TAG ou outros dados sensíveis por padrão (PV-06). Sem link de download; orientar acesso ao portal. A consulta confirma registro da revisão, não integridade de qualquer cópia em papel. QR e hash não equivalem a assinatura digital. URL estável, rate limit, projeção mínima; não indexar dados sensíveis. Tenant desativado segue política a homologar.
+
+## 11. Configurações e administração
+
+CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidade/obrigatório e prévia. Alteração de schema cria versão conforme modelagem, não reinterpreta dados emitidos. CFG-02: categorias de serviços no contexto do catálogo; cadastro nome, código, preço sugerido, compatibilidades, modalidade, exigência de ativo/documento/aprovação, classificação padrão e modelo habilitado; classificação efetiva no item. CFG-03: dados de uma empresa por tenant, logo, endereço, contatos, informações de acreditação e responsáveis conforme escopo. Sem gestão de CNPJ faturador adicional. CFG-04: usuários/papéis/permissões e autorizações técnicas com validade/escopo; não confiar em ocultação de menu. CFG-05: sequências e prévia de formato, confirmar alteração de contador conforme regra, não reutilizar número; não expor reserva como CRUD. AUD-01: filtros por período, ação, usuário e entidade autorizada; detalhe somente leitura, sem dados secretos. ADM-01: administração de tenants, contexto separado, não conceder acesso a dados de clientes por padrão.
+
+## 12. Critérios de aceite de UX e segurança
+
+| ID | Cenário verificável |
+|---|---|
+| UX-01 | Listagem abre sem formulário de cadastro; criar/editar sob demanda preserva filtros ao voltar. |
+| UX-02 | Criar cliente com endereço principal sem acessar cadastro de unidades; adicionar outra instalação no mesmo contexto. |
+| UX-03 | Criar proposta para 20 instrumentos genéricos sem cadastrar 20 ativos. |
+| UX-04 | Criar OS direta apenas com permissão e justificativa/autorização aplicáveis. |
+| UX-05 | Em celular, registrar equipamento adicional e não localizado em campo sem recebimento obrigatório ou nova OS. |
+| UX-06 | Revisão de OS não altera fatos registrados; diferença e motivo permanecem visíveis. |
+| UX-07 | Documento apto pode publicar com outra pendência independente; bloqueio aplicável explica o motivo. |
+| UX-08 | Editor nativo reaproveita dados e permite inserir resultados/padrões manuais; não faz cálculo metrológico. |
+| UX-09 | Importação de PDF assinado não o modifica automaticamente; fluxo pendente não simula publicação. |
+| UX-10 | Revisão publicada abre somente leitura; revisão nova ainda não publicada não muda status vigente anterior. |
+| UX-11 | Falha/latência em PDF ou ZIP mostra feedback, não duplica ação nem informa sucesso falso. |
+| UX-12 | Portal filtra por TAG, série, OS, unidade e prazo; baixa PDFs vigentes autorizados; ZIP não vaza arquivos. |
+| UX-13 | QR de revisão substituída/cancelada informa situação correta; consulta pública não fornece PDF. |
+| UX-14 | Vencimento por serviço não é confundido com autenticidade; data ausente não vira vencida. |
+| UX-15 | Perfis sem permissão não veem ações nem conseguem executá-las via URL/requisição direta, inclusive cruzando tenants/clientes. |
+| UX-16 | Estados de loading, vazio, erro, sucesso, foco/teclado e responsividade verificados em fluxos principais. |
+| UX-17 | Testar listas com volume representativo, medir consultas/latência e remover N+1 antes de mascarar com loader. |
+
+## 13. Decisões propostas e limitações
+
+- Paleta, sidebar, nomes finais de menus, agrupamento de abas, 25 linhas e meta de latência são propostas de UX, não requisitos aprovados anteriormente. Endereços integrados seguem a arquitetura existente; não remover `customer_locations` da modelagem.
+- Não foram criados protótipos gráficos de alta fidelidade, código, rotas ou migrations. Wireframes textuais representam hierarquia, não layout homologado. Validar fluxo com comercial, técnico e signatário em dados fictícios, desktop e celular, antes de replicar padrões em todas as telas.
+- Pendências PV-01 a PV-12 do BRD continuam válidas, principalmente autorização em campo, encerramento de OS, modelos de manômetro, aprovação/assinatura, QR em PDF importado, metadados públicos e download histórico. Laudo multiativo permanece questão de modelagem a validar. Não ampliar escopo para resolver hipótese sem aprovação.
+- A organização visual não assegura performance, acessibilidade ou segurança por si só; testar implementação real. Nenhum repositório foi alterado.
+
+## 14. Próxima etapa
+
+Planejamento de desenvolvimento incremental por fatias verticais, com dependências, critérios de aceite e testes vinculados a RF/RN/UX. Priorizar infraestrutura segura e uma jornada completa de certificado publicado (cliente → ativo → OS → execução → certificado → portal/QR), sem construir todos os CRUDs antes de validar a experiência. Manter os documentos anteriores e manter este mapa como referência no `AGENTS.md` da raiz.

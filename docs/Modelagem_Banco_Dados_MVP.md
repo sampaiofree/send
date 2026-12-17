@@ -1,0 +1,552 @@
+# Modelagem lógica de dados — Gestão de Serviços de Inspeção e Certificados
+
+**Versão:** 0.1 · **Data:** 16/12/2026 · **Situação:** proposta técnica para aprovação
+
+**Cliente piloto:** SEND Metrologia e Engenharia
+
+**Referências:** `PRD_1.md` v0.1 e `BRD_2.md` v0.1.
+
+**Destino:** Laravel / MySQL compartilhado, monólito modular, arquitetura multiempresa.
+
+## 1. Objetivo e limites
+
+Este documento define o modelo lógico que orientará migrations, models, relacionamentos, policies e serviços de domínio. Não é uma migration pronta nem uma especificação normativa do laboratório. O escopo aprovado permanece inalterado: cálculos externos, preenchimento manual dos resultados e dos padrões, dois modelos nativos de manômetro, importação de outros PDFs, execução flexível e portal de certificados. Nenhum módulo fiscal, cobrança SaaS, funcionamento offline, cadastro central de padrões ou editor visual é acrescentado.
+
+Os campos e escolhas de implementação a seguir são propostas técnicas. As decisões pendentes PV-01 a PV-12 do BRD continuam abertas, principalmente homologação dos modelos, assinatura e autorização em campo.
+
+## 2. Convenções de modelagem
+
+- Tabelas e colunas em inglês, `snake_case`; tabelas no plural, exceto pivôs conforme convenção Laravel. Interface em português.
+- Chave primária interna: `BIGINT UNSIGNED` (`id`), autoincremento. IDs internos não são mecanismo de autorização. QR usa token público aleatório independente; não expor sequências internas como prova de autenticidade.
+- MySQL com InnoDB, `utf8mb4`, modo estrito, datas/horas técnicas armazenadas em UTC. Datas civis e metrológicas sem horário: `DATE`. Fuso por tenant, sugerido `America/Sao_Paulo` para a SEND.
+- Valores financeiros `DECIMAL`, nunca `FLOAT`. Quantidades comerciais/planejadas `DECIMAL(12,3)` para admitir diárias/horas; quando representam equipamentos individualizados, exigir inteiro positivo. Resultados metrológicos não são calculados pelo sistema: valores fornecidos podem ser preservados como strings decimais de precisão e unidade explícitas.
+- Estados em `VARCHAR(32)` com enum PHP e restrição `CHECK` quando aplicável; não usar enum nativo MySQL como requisito. Transições são regras de domínio, não mera edição do campo.
+- `JSON` para especificações técnicas tipadas, snapshots e detalhes variáveis; relações, chaves, filtros frequentes e status em colunas relacionais.
+- Exclusão física restrita a cadastros/rascunhos sem referências, quando autorizada. Preferir desativação em cadastros; documentos formalizados, execuções e histórico não são apagáveis pelo fluxo comum. FKs históricas com `RESTRICT`/`NO ACTION`.
+- Todas as tabelas empresariais têm `tenant_id` obrigatório, inclusive filhos e pivôs. As exceções globais serão expressas no dicionário. Em tabelas com cliente, `customer_id` é obrigatório quando a entidade pertence a um único cliente.
+- `created_at`, `updated_at` em tabelas mutáveis; `created_at` em registros append-only. Horário de criação não substitui data real do serviço, aprovação ou autorização.
+
+### 2.1 Legenda do dicionário
+
+`PK` = chave primária; `FK` = chave estrangeira; `UQ` = unicidade; `IDX` = índice. `!` indica obrigatório; `?` indica anulável. Tipos abreviados: `id` = BIGINT UNSIGNED, `str(n)` = VARCHAR(n), `text` = TEXT, `bool` = BOOLEAN, `date` = DATE, `ts` = DATETIME(6), `json` = JSON, `uint` = INT UNSIGNED, `money` = DECIMAL(14,2), `qty` = DECIMAL(12,3), `hash` = CHAR(64) hexadecimal. Salvo indicação, `id! PK`, `tenant_id! FK tenants`, timestamps e índices de contexto são implícitos. O dicionário enumera colunas de negócio; as migrations definirão tamanhos e nomes físicos finais mantendo estas garantias.
+
+## 3. Diagrama lógico
+
+```mermaid
+erDiagram
+    TENANTS ||--o{ TENANT_USER : memberships
+    USERS ||--o{ TENANT_USER : joins
+    TENANTS ||--o{ CUSTOMERS : serves
+    CUSTOMERS ||--o{ CUSTOMER_PORTAL_USERS : accesses
+    USERS ||--o{ CUSTOMER_PORTAL_USERS : authenticates
+    CUSTOMERS ||--o{ CUSTOMER_LOCATIONS : owns
+    CUSTOMERS ||--o{ ASSETS : owns
+    ASSET_TYPES ||--o{ ASSETS : classifies
+    ASSET_TYPES ||--o{ ASSET_TYPE_VERSIONS : defines
+    ASSET_TYPES ||--o{ ASSET_TYPE_SERVICE : supports
+    SERVICES ||--o{ ASSET_TYPE_SERVICE : accepts
+    CUSTOMERS ||--o{ PROPOSALS : receives
+    PROPOSALS ||--o{ PROPOSAL_REVISIONS : versions
+    PROPOSAL_REVISIONS ||--o{ PROPOSAL_ITEMS : contains
+    PROPOSAL_REVISIONS o|--o{ WORK_ORDERS : originates
+    CUSTOMERS ||--o{ WORK_ORDERS : requests
+    WORK_ORDERS ||--o{ WORK_ORDER_REVISIONS : plans
+    WORK_ORDER_REVISIONS ||--o{ WORK_ORDER_REVISION_ITEMS : contains
+    WORK_ORDERS ||--o{ SERVICE_EXECUTIONS : visits
+    SERVICE_EXECUTIONS ||--o{ SERVICE_EXECUTION_ITEMS : records
+    WORK_ORDER_REVISION_ITEMS o|--o{ SERVICE_EXECUTION_ITEMS : planned_origin
+    ASSETS o|--o{ SERVICE_EXECUTION_ITEMS : serviced
+    SERVICES ||--o{ SERVICE_EXECUTION_ITEMS : performed
+    SERVICE_EXECUTION_ITEMS ||--o{ TECHNICAL_RECORDS : versions
+    WORK_ORDERS ||--o{ EXECUTION_DISCREPANCIES : flags
+    EXECUTION_DISCREPANCIES ||--o{ DISCREPANCY_AFFECTED_ITEMS : impacts
+    SERVICE_EXECUTION_ITEMS ||--o{ CERTIFICATES : produces
+    CERTIFICATES ||--o{ CERTIFICATE_REVISIONS : versions
+    CERTIFICATE_TEMPLATE_VERSIONS o|--o{ CERTIFICATE_REVISIONS : renders
+    CERTIFICATE_REVISIONS ||--o{ CERTIFICATE_REVIEW_EVENTS : reviews
+    CERTIFICATE_REVISIONS ||--o{ CERTIFICATE_REVISION_FILES : files
+    STORED_FILES ||--o{ CERTIFICATE_REVISION_FILES : stores
+```
+
+O diagrama mostra as relações principais, sem todos os vínculos auxiliares. Relações opcionais são detalhadas no dicionário. `work_orders` não contém resultados técnicos; `service_execution_items` não é reescrito quando o planejamento muda; `certificates` identifica o documento permanente e `certificate_revisions` contém cada versão.
+
+## 4. Multiempresa, identidade e acesso
+
+### 4.1 `tenants` — empresas prestadoras do SaaS (global)
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `id` | id! PK |
+| `slug` | str(100)! UQ global, identificador de contexto |
+| `legal_name`, `trade_name` | str(255)! / str(255)? |
+| `tax_id` | str(20)? CNPJ normalizado; não é a chave do tenant |
+| `email`, `phone` | str(255)? / str(40)? |
+| `address` | json? endereço estruturado |
+| `timezone` | str(64)! |
+| `status` | str(32)! `active`, `inactive` |
+
+`IDX(status)`. Um único perfil de empresa emissora por tenant. Outros CNPJs de faturamento podem ser descritos em texto comercial; não modelar filiais fiscais agora.
+
+### 4.2 `tenant_settings`
+
+`tenant_id! UQ`; `logo_file_id? FK stored_files`; `accreditation_profile? json` (organismo, identificação do laboratório, referências, textos aprovados; não implica acreditação de todos os serviços); `document_defaults? json` (rodapé, condições e configurações aprovadas). 1:1 com tenant. Dados de identidade usados em documentos devem ser copiados em snapshot. Configurações de acesso público não habilitam download público no MVP.
+
+### 4.3 `users` — identidade global
+
+`name! str(255)`, `email! str(255) UQ` normalizado, `password! str(255)` hash de senha, `email_verified_at? ts`, `is_platform_admin! bool default false`, `disabled_at? ts`, `remember_token? str(100)`. Sem `tenant_id` porque a identidade pode pertencer a mais de uma empresa. A conta global desabilitada bloqueia todos os contextos. Contas de portal não ganham acesso interno por existir em `users`.
+
+### 4.4 `tenant_user` — vínculo de funcionário
+
+`user_id! FK users`, `status! str(32)` (`active`, `inactive`), `joined_at! ts`, `disabled_at? ts`. `UQ(tenant_id,user_id)` e `UQ(tenant_id,id)`. É a identidade operacional do funcionário para autoria e papéis. Não excluir vínculo usado historicamente.
+
+### 4.5 RBAC: `roles`, `permissions`, `role_permission`, `tenant_user_role`
+
+| Tabela | Colunas específicas e restrições |
+|---|---|
+| `roles` | `name! str(120)`, `description? text`, `active! bool`; UQ(tenant_id,name) |
+| `permissions` (global) | `key! str(120) UQ`, `description? text`; catálogo de ações definido pela aplicação |
+| `role_permission` | `role_id! FK roles`, `permission_id! FK permissions`; UQ(tenant_id,role_id,permission_id) |
+| `tenant_user_role` | `tenant_user_id! FK tenant_user`, `role_id! FK roles`; UQ(tenant_id,tenant_user_id,role_id) |
+
+Permissões de conferência, aprovação, publicação e cancelamento são distintas. Papéis iniciais são seeds configuráveis. A estrutura lógica poderá ser mapeada ao esquema de um pacote RBAC com suporte a equipes, se confirmado na arquitetura; não manter dois sistemas de permissão paralelos.
+
+### 4.6 `technical_authorizations` — autorização de signatário
+
+`tenant_user_id! FK tenant_user`, `service_id! FK services`, `classification! str(32)` (`accredited`, `non_accredited`), `valid_from! date`, `valid_until? date`, `revoked_at? ts`, `scope_notes? text`, `granted_by_membership_id! FK tenant_user`, `evidence_file_id? FK stored_files`. `IDX(tenant_id,tenant_user_id,service_id,classification,valid_from)`. Registra autorização técnica independentemente do papel. Validade e limites de escopo são verificados na aprovação; registrar snapshot da autorização aplicada. Granularidade por serviço/classificação é a proposta inicial; confirmar se é necessário restringir por modelo, faixa, grandeza ou procedimento antes de homologar (PV-03). Texto livre sozinho não é uma garantia automática de competência.
+
+### 4.7 `customer_portal_users` — acesso externo
+
+`customer_id! FK customers`, `user_id! FK users`, `status! str(32)`, `activated_at? ts`, `disabled_at? ts`. `UQ(tenant_id,customer_id,user_id)`. Para impor máximo de uma conta ativa no MVP, coluna gerada anulável `active_customer_id = CASE WHEN status='active' THEN customer_id ELSE NULL END`; UQ(tenant_id,active_customer_id). Desabilitar não apaga histórico; reativar sob a mesma restrição. Futuramente remover essa unicidade para múltiplas contas e adicionar acesso por unidade; não criar módulo de permissões de unidades agora. Sessão do portal determina um vínculo exato, nunca apenas e-mail/ID de cliente fornecido pelo navegador.
+
+## 5. Clientes e ativos
+
+### 5.1 `customers`
+
+`internal_code! str(80)`, `person_type! str(16)` (`individual`,`company`), `legal_name! str(255)`, `trade_name? str(255)`, `tax_id? str(20)`, `email? str(255)`, `phone? str(40)`, `address? json`, `notes? text`, `active! bool`. `UQ(tenant_id,internal_code)`, `IDX(tenant_id,tax_id)`, `IDX(tenant_id,active,legal_name)`. Não impor unicidade de CNPJ sem validar duplicidades e estrutura de cadastro do cliente.
+
+### 5.2 `customer_contacts`
+
+`customer_id! FK customers`, `name! str(255)`, `position? str(120)`, `email? str(255)`, `phone? str(40)`, `is_primary! bool`, `active! bool`, `notes? text`. `IDX(tenant_id,customer_id,active)`. Contato não é usuário de portal automaticamente.
+
+### 5.3 `customer_locations`
+
+`customer_id! FK customers`, `code! str(80)`, `name! str(255)`, `type! str(32)` (`site`,`vessel`,`facility`,`other`), `address? json`, `notes? text`, `active! bool`. `UQ(tenant_id,customer_id,code)`, `IDX(tenant_id,customer_id,active)`. Unidade não é tenant nem cliente independente.
+
+### 5.4 `asset_types` e `asset_type_versions`
+
+| Tabela | Colunas |
+|---|---|
+| `asset_types` | `code! str(80)`, `name! str(160)`, `description? text`, `active! bool`, `current_version_id? FK asset_type_versions`; UQ(tenant_id,code) |
+| `asset_type_versions` | `asset_type_id! FK asset_types`, `version_no! uint`, `schema! json`, `created_by_membership_id! FK tenant_user`, `change_reason? text`; UQ(tenant_id,asset_type_id,version_no) |
+
+O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `decimal`, `integer`, `boolean`, `date`, `select`), unidade, obrigatório, opções e limites permitidos. Sem código arbitrário, HTML livre ou fórmulas executáveis. Cada versão é imutável depois de referenciada; alterar rótulo, tipo ou regra cria nova versão. A versão vigente do tipo é referência para novos registros; atualizar ativo existente de versão exige validação e mapeamento explícitos. Campos antigos não são descartados silenciosamente.
+
+```json
+{
+  "fields": [
+    {"key": "range_min", "label": "Faixa inicial", "type": "decimal", "required": false},
+    {"key": "range_max", "label": "Faixa final", "type": "decimal", "required": false},
+    {"key": "unit", "label": "Unidade", "type": "select", "options": ["psi", "bar", "MPa"]},
+    {"key": "resolution", "label": "Resolução", "type": "decimal"}
+  ]
+}
+```
+
+### 5.5 `assets` — Equipamentos e Instrumentos
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `customer_id` | id! FK customers |
+| `customer_location_id` | id? FK customer_locations, mesmo cliente |
+| `asset_type_id`, `asset_type_version_id` | id! / id! FKs, versão pertence ao tipo |
+| `internal_code` | str(80)! UQ por tenant |
+| `name` | str(255)? descrição livre |
+| `tag`, `serial_number` | str(120)? / str(120)? |
+| `manufacturer`, `model` | str(160)? / str(160)? |
+| `location_detail` | str(255)? |
+| `specifications` | json! valores tipados conforme versão do schema |
+| `status` | str(32)! `active`, `inactive`, `out_of_service` |
+| `notes` | text? |
+
+`UQ(tenant_id,internal_code)`. `IDX(tenant_id,customer_id,tag)`, `IDX(tenant_id,customer_id,serial_number)`, `IDX(tenant_id,customer_id,customer_location_id)`, `IDX(tenant_id,asset_type_id,status)`. TAG/série não são únicos; pesquisa de possíveis duplicidades é alerta. Identificador interno gerado mesmo se TAG desconhecida. Não armazenar `expiration_date` genérico. Local e especificações históricos ficam nos snapshots da execução e documento.
+
+## 6. Catálogo de serviços
+
+### 6.1 `service_categories`
+
+`name! str(160)`, `code! str(80)`, `active! bool`, `description? text`; `UQ(tenant_id,code)`.
+
+### 6.2 `services`
+
+`service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money`, `billing_unit! str(32)` (unidade, hora, diária etc.), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
+
+### 6.3 `asset_type_service` e `service_document_defaults`
+
+- `asset_type_service`: `asset_type_id! FK`, `service_id! FK`, UQ(tenant_id,asset_type_id,service_id). Ausência de relação não implica compatibilidade geral de serviço que exige ativo; avaliar explicitamente.
+- `service_document_defaults`: `service_id! FK`, `classification! str(32)`, `template_key? str(100)` (catálogo global de modelos nativos), `document_kind! str(32)` (`certificate`,`report`), `generation_mode! str(16)` (`native`,`imported`); UQ(tenant_id,service_id,classification). Permite modelos diferentes por acreditação. Se nativo, o template deve estar habilitado para o tenant e ser compatível. Importação não requer template Blade.
+
+## 7. Propostas comerciais
+
+### 7.1 `proposals` — identidade comercial
+
+`customer_id! FK customers`, `document_number_id? FK document_numbers`, `current_revision_id? FK proposal_revisions`, `created_by_membership_id! FK tenant_user`, `archived_at? ts`. `UQ(tenant_id,document_number_id)` quando não nulo. Identificação reservada na formalização. O ponteiro indica a revisão comercial corrente utilizável, não necessariamente o último rascunho criado.
+
+### 7.2 `proposal_revisions`
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `proposal_id`, `customer_id` | id! / id! FKs |
+| `revision_no`, `status`, `model_type` | uint!; str(32)!; str(32)! (`commercial`,`technical`) |
+| `customer_contact_id`, `customer_location_id` | id? / id? FKs mesmo cliente |
+| `issue_date`, `valid_until` | date? / date?; exigidas na formalização conforme política |
+| `purchase_order_reference` | str(120)? |
+| `payment_terms`, `delivery_terms`, `freight_terms` | text? cada |
+| `billing_instructions` | text? informações manuais do CNPJ faturador |
+| `technical_scope`, `supplier_responsibilities`, `customer_responsibilities` | text? cada |
+| `commercial_conditions`, `notes` | text? cada |
+| `subtotal`, `discount_total`, `grand_total` | money! cada |
+| `snapshot` | json? obrigatório ao formalizar (emissor, cliente, contato, termos, modelo e itens) |
+| `pdf_file_id` | id? FK stored_files; obrigatório quando formalizada |
+| `created_by_membership_id`, `change_reason`, `formalized_at` | id! FK tenant_user; text?; ts? |
+
+`UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Estados: `draft`, `awaiting_approval`, `approved`, `rejected`, `expired`. Revisão anterior mantém seu aceite; vigência para nova OS depende de ponteiro e política comercial. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
+
+### 7.3 `proposal_items`
+
+`proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
+
+### 7.4 `proposal_decisions` (append-only)
+
+`proposal_revision_id! FK`, `customer_id! FK`, `decision! str(16)` (`approved`,`rejected`), `decided_at! ts` (data real do aceite), `recorded_by_membership_id! FK tenant_user`, `method! str(32)` (e-mail, pedido de compra, telefone, escrito, outro), `authorized_by_name? str(255)`, `reference? str(255)`, `evidence_file_id? FK stored_files`, `notes? text`. `IDX(tenant_id,proposal_revision_id,decided_at)`. Decisão tardia preserva data efetiva e data do registro. Aceite válido e revisão comercial utilizável devem ser validados antes de abrir OS. Alterar aceite requer novo evento autorizado; não editar fato histórico.
+
+## 8. Ordens de serviço — planejamento
+
+### 8.1 `work_orders`
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `customer_id` | id! FK customers |
+| `document_number_id` | id? FK document_numbers, atribuído na liberação |
+| `source_proposal_revision_id` | id? FK proposal_revisions aprovada, mesmo cliente |
+| `origin` | str(16)! `proposal`,`direct` |
+| `direct_reason` | text? exigido quando `direct` |
+| `current_released_revision_id` | id? FK work_order_revisions, da mesma OS |
+| `operational_status` | str(32)! `draft`,`open`,`in_progress`,`completed`,`cancelled` |
+| `coordinator_membership_id`, `created_by_membership_id` | id? / id! FKs tenant_user |
+| `opened_at`, `completed_at`, `cancelled_at` | ts? cada |
+| `closure_reason` | text? para cancelamento e disposições excepcionais |
+
+`UQ(tenant_id,document_number_id)`; `IDX(tenant_id,customer_id,operational_status)`; `IDX(tenant_id,coordinator_membership_id,operational_status)`. ORIGEM `proposal` exige FK; `direct` exige justificativa e evidência/autorização aplicável. Uma proposta pode originar mais de uma OS estruturalmente; política de saldo ainda não homologada (PV-10). Andamentos comercial, técnico e documental derivados, não campos livres editáveis.
+
+### 8.2 `work_order_revisions`
+
+`work_order_id! FK`, `customer_id! FK`, `revision_no! uint`, `status! str(32)` (`draft`,`released`,`superseded`,`abandoned`), `customer_contact_id? FK`, `default_location_id? FK customer_locations`, `scope? text`, `expected_start_date? date`, `expected_delivery_date? date`, `purchase_order_reference? str(120)`, `notes? text`, `snapshot? json`, `pdf_file_id? FK stored_files`, `created_by_membership_id! FK`, `released_by_membership_id? FK`, `released_at? ts`, `change_reason? text`. UQ(tenant_id,work_order_id,revision_no). Snapshot e dados de liberação obrigatórios ao liberar. Nova revisão não toma o lugar da liberada até transação de aprovação. Revisão inicial pode ser 0. Ponteiro da OS referencia a última liberada, mesmo se existir rascunho. Revisão liberada anterior passa a `superseded` sem alterar conteúdo.
+
+### 8.3 `work_order_revision_items`
+
+`work_order_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `lineage_key! CHAR(36)` (UUID estável do item lógico dentro da OS), `source_proposal_item_id? FK`, `previous_item_id? FK work_order_revision_items`, `service_id! FK`, `asset_type_id? FK`, `asset_id? FK`, `customer_location_id? FK`, `quantity! qty`, `classification_hint? str(32)`, `planned_mode? str(16)`, `description! text`, `notes? text`, `planning_snapshot? json`.
+
+`UQ(tenant_id,work_order_revision_id,line_no)`, `UQ(tenant_id,work_order_revision_id,lineage_key)`. `IDX(tenant_id,lineage_key)` para comparar versões. Ativo específico exige quantidade 1. Tipo pode ser genérico; serviço sem ativo admite ambos nulos. `previous_item_id` só pode apontar para item da mesma OS em revisão anterior; linha mantida ou alterada retém `lineage_key`, nova linha recebe chave nova. Remoção de item não exclui linha histórica. Split/merge não é automatizado: criar novas linhas e justificar a correspondência na conciliação. Snapshot do serviço, identificação disponível e local ao liberar.
+
+## 9. Execução real e registros técnicos
+
+### 9.1 `service_executions` — atendimento/visita
+
+`work_order_id! FK`, `customer_id! FK`, `reference_work_order_revision_id! FK` (revisão liberada ou já substituída que serviu de referência), `customer_location_id? FK`, `mode! str(16)` (`field`,`laboratory`), `location_snapshot! json`, `responsible_membership_id! FK tenant_user`, `status! str(32)` (`open`,`in_progress`,`completed`,`cancelled`), `started_at? ts`, `ended_at? ts`, `created_by_membership_id! FK`, `notes? text`. `IDX(tenant_id,work_order_id,status)`, `IDX(tenant_id,responsible_membership_id,status)`. Uma OS admite N visitas, inclusive diferentes locais. A revisão referenciada não pode ser rascunho. Registrar posterior à visita é permitido e auditado. Não inferir que qualquer item já foi autorizado a partir da existência da visita.
+
+### 9.2 `service_execution_items` — unidade real de trabalho
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `service_execution_id`, `work_order_id`, `customer_id` | id! FKs, contexto consistente |
+| `planned_item_id` | id? FK work_order_revision_items; origem histórica, não atualizada quando OS muda |
+| `asset_id` | id? FK assets; obrigatório para serviço realizado que exige ativo |
+| `service_id` | id! FK services; serviço real, mesmo que diferente do previsto |
+| `responsible_membership_id` | id! FK tenant_user |
+| `repeated_from_item_id` | id? FK service_execution_items; nova tentativa, não revisão documental |
+| `quantity` | qty!; 1 para equipamento individual, >0 para serviço mensurável sem ativo |
+| `status` | str(32)! `pending`,`in_progress`,`performed`,`not_performed`,`interrupted` |
+| `classification` | str(32)? classificação efetiva; confirmar antes de aprovação |
+| `requires_document`, `requires_technical_approval` | bool! snapshots das exigências aplicáveis |
+| `performed_on`, `started_at`, `ended_at` | date? / ts? / ts?; data real civil obrigatória quando executado |
+| `asset_snapshot`, `service_snapshot`, `location_snapshot` | json? / json! / json! |
+| `non_execution_reason`, `notes` | text? / text? |
+| `current_technical_record_id` | id? FK technical_records; registro mais recente desta ocorrência |
+| `created_by_membership_id` | id! FK tenant_user |
+
+`IDX(tenant_id,work_order_id,status)`, `IDX(tenant_id,service_execution_id,status)`, `IDX(tenant_id,planned_item_id)`, `IDX(tenant_id,asset_id,service_id,performed_on,id)`. A origem planejada pode ser nula para adicional ou desconhecido, ou apontar a item que descreve outro ativo/serviço quando houver substituição. Nesse caso, não rejeitar o registro por incompatibilidade: abrir divergência. Exigir que a origem pertença à revisão de referência da visita e à mesma OS/cliente. Ativo obrigatório na execução não impede registrar ausência com ativo ainda não identificado; registrar `not_performed` e justificativa. Não usar `quantity` para agrupar resultados metrológicos de ativos diferentes. Quando resultado formalizado precisar correção, preservar versão técnica anterior e avaliar impacto documental.
+
+### 9.3 `asset_custody_events` — recebimento/devolução (condicional)
+
+`execution_item_id! FK`, `customer_id! FK`, `event_type! str(32)` (`received`,`condition_checked`,`released`,`returned`), `occurred_at! ts`, `recorded_by_membership_id! FK`, `external_person_name? str(255)`, `condition_notes? text`, `evidence_file_id? FK stored_files`. Append-only; `IDX(tenant_id,execution_item_id,occurred_at)`. Registro por ativo; recebimento não é pré-requisito de atendimento em campo. Múltiplos ativos recebidos juntos podem compartilhar evidência, mantendo evento por item.
+
+### 9.4 `technical_records` — versões dos dados técnicos
+
+`execution_item_id! FK`, `customer_id! FK`, `version_no! uint`, `schema_key? str(100)`, `schema_version? uint`, `data! json`, `created_by_membership_id! FK`, `change_reason? text`, `content_hash! hash`. UQ(tenant_id,execution_item_id,version_no). Cada salvamento formal de registro técnico é append-only; rascunho de formulário pode ficar na UI até salvar. JSON inclui procedimentos, condições ambientais, resultados manuais e padrões. O item aponta para versão atual; aprovação de certificado referencia versão específica. Dados anteriores não desaparecem ao corrigir. Anexar planilhas e fotos à versão técnica ou execução conforme relação explícita. Nenhum cálculo é realizado no servidor nesta etapa.
+
+### 9.5 `operational_authorizations` — autorizações de escopo
+
+`work_order_id! FK`, `customer_id! FK`, `work_order_revision_id? FK`, `execution_item_id? FK`, `discrepancy_id? FK`, `kind! str(32)` (`direct_order`,`scope_change`,`field_authorization`,`final_disposition`,`reopen`), `decision! str(32)` (`authorized`,`refused`,`acknowledged`), `authorized_by_name! str(255)`, `authorized_by_membership_id? FK`, `occurred_at! ts`, `method! str(32)`, `scope! text`, `reference? str(255)`, `evidence_file_id? FK stored_files`, `recorded_by_membership_id! FK`. Append-only; todos os vínculos específicos devem pertencer à mesma OS. Autorização posterior jamais é tratada como prévia; `occurred_at` e `created_at` separados. A existência de autorização genérica não elimina exigência técnica.
+
+## 10. Divergências e conciliação
+
+### 10.1 `execution_discrepancies`
+
+`work_order_id! FK`, `customer_id! FK`, `reference_revision_id! FK work_order_revisions`, `planned_item_id? FK`, `execution_item_id? FK`, `kind! str(32)` (`additional`,`substitution`,`not_found`,`service_change`,`quantity_change`,`not_performed`,`other`), `impact! str(32)` (`commercial`,`technical`,`both`,`unclassified`), `scope! str(16)` (`items`,`whole_order`), `blocking_status! str(32)` (`unassessed`,`blocking`,`non_blocking`), `status! str(32)` (`pending`,`in_review`,`resolved`), `dedupe_key! hash`, `detected_at! ts`, `detected_by_membership_id? FK`, `description! text`, `expected_quantity? qty`, `actual_quantity? qty`, `current_resolution_id? FK discrepancy_events`. `UQ(tenant_id,work_order_id,dedupe_key)`; `IDX(tenant_id,work_order_id,status,blocking_status)`.
+
+Chave de deduplicação é determinística por fato/origem (por exemplo tipo + revisão de referência + item lógico + ocorrência); quantidades mutáveis ficam fora da chave quando se trata do mesmo alerta acumulado. Uma diferença ainda não avaliada que afete item em publicação é conservadoramente impeditiva até decisão autorizada. A ausência de vínculo de item não significa automaticamente escopo global; em caso de impacto indeterminado, avaliar antes da emissão pertinente.
+
+### 10.2 `discrepancy_affected_items`
+
+`discrepancy_id! FK`, `execution_item_id! FK`, `work_order_id! FK`, `customer_id! FK`. UQ(tenant_id,discrepancy_id,execution_item_id). IDX(tenant_id,execution_item_id). Permite bloquear somente certificados afetados; escopo global é explícito na divergência. Registro de item adicional preserva relação de origem mesmo se planejamento revisado.
+
+### 10.3 `discrepancy_events` (append-only)
+
+`discrepancy_id! FK`, `customer_id! FK`, `event_type! str(32)` (`assessment`,`resolution`,`reopened`), `actor_membership_id! FK`, `impact! str(32)`, `blocking_status! str(32)`, `disposition? str(32)` (`accepted_without_revision`,`revised_order`,`authorized_waiver`,`not_publish`,`other`), `reconciled_revision_id? FK work_order_revisions`, `authorization_id? FK operational_authorizations`, `reason! text`, `evidence_file_id? FK stored_files`, `affected_items_snapshot? json`. IDX(tenant_id,discrepancy_id,id). A projeção atual em `execution_discrepancies` e a lista de itens afetados são alteradas na mesma transação do evento. Reabrir preserva decisão anterior. Resolução com `not_publish` não autoriza publicar: a disposição final impeditiva deve permanecer verificável mesmo com status `resolved`.
+
+### 10.4 `work_order_item_dispositions` (append-only)
+
+`work_order_revision_item_id! FK`, `customer_id! FK`, `quantity! qty`, `disposition! str(32)` (`fulfilled`,`substituted`,`waived`,`not_performed`), `execution_item_id? FK`, `discrepancy_id? FK`, `authorization_id? FK`, `actor_membership_id! FK`, `reason? text`, `reverses_disposition_id? FK self`. `IDX(tenant_id,work_order_revision_item_id,id)`; uma reversão referencia mesma linha e não pode ocorrer duas vezes. Este vínculo registra a destinação do planejamento, inclusive item que nunca foi executado. Execução de item pode originar destinação `fulfilled` automaticamente ou confirmada. Quantidades contabilizadas não podem duplicar a mesma ocorrência; política inicial: uma ocorrência individual cumpre no máximo uma unidade prevista; para serviços fracionáveis, soma de alocações <= quantidade da ocorrência. Ao revisar OS, relacionar itens mantidos por `lineage_key` e considerar destinações anteriores sem contá-las duas vezes. Encerramento valida cobertura de todos os itens da revisão vigente e pendências históricas aplicáveis. Não criar motor complexo de reconciliação comercial.
+
+## 11. Certificados, modelos e publicação
+
+### 11.1 `certificate_template_versions` — catálogo global
+
+`id! PK`, `template_key! str(100)`, `version_no! uint`, `name! str(160)`, `document_kind! str(32)`, `classification! str(32)`, `renderer_key! str(120)` (chave de código Blade conhecida, não caminho fornecido pelo cliente), `field_schema! json`, `renderer_checksum? hash`, `active! bool`, timestamps. UQ(template_key,version_no). Versões iniciais: `pressure_gauge_accredited`, `pressure_gauge_non_accredited`. Versão publicada não é editada; release de código deve preservar definição necessária para rastreabilidade. Campo de template não permite PHP/Blade arbitrário. A exatidão visual e requisitos dos dois modelos precisam de homologação.
+
+`tenant_certificate_templates`: `template_key! str(100)`, `template_version_id! FK certificate_template_versions`, `enabled! bool`; UQ(tenant_id,template_key). A versão habilitada pode mudar para novas emissões sem reescrever as anteriores. Modelos importados dispensam template nativo.
+
+### 11.2 `certificates` — identidade permanente do documento
+
+`customer_id! FK customers`, `execution_item_id! FK service_execution_items`, `document_kind! str(32)` (`certificate`,`report`), `document_number_id? FK document_numbers`, `current_published_revision_id? FK certificate_revisions`, `replaces_certificate_id? FK certificates` (reemissão com outro número, excepcional), `created_by_membership_id! FK`. `UQ(tenant_id,document_number_id)`, `IDX(tenant_id,execution_item_id,document_kind)`, `IDX(tenant_id,customer_id,current_published_revision_id)`. Um item pode originar N documentos por necessidade real; controlar duplicidade da emissão principal na aplicação com trava do item. Não criar um novo documento para mera correção. Um certificado pertence a uma ocorrência individual; se no futuro houver laudos que reúnam diversos ativos/serviços em um só documento, adicionar relacionamento N:N com itens — não presumir suporte multiativo no MVP. Confirmar necessidade de laudos agregados com SEND antes de fechar migrations.
+
+### 11.3 `certificate_revisions` — conteúdo e estado da versão
+
+| Colunas | Tipo / finalidade |
+|---|---|
+| `certificate_id`, `customer_id` | id! / id! FKs |
+| `revision_no` | uint! começa em 0 |
+| `status` | str(32)! `draft`,`awaiting_approval`,`returned`,`approved`,`published`,`superseded`,`cancelled`,`abandoned` |
+| `generation_mode`, `classification` | str(16)! (`native`,`imported`), str(32)! |
+| `template_version_id` | id? FK certificate_template_versions; obrigatório se nativo |
+| `technical_record_id` | id? FK technical_records; pertence à ocorrência do certificado |
+| `public_token` | CHAR(36)? UUID aleatório v4, UQ global; reservado antes de inserir QR |
+| `issuer_snapshot`, `customer_snapshot`, `asset_snapshot`, `service_snapshot` | json? cada; congelados para aprovação |
+| `technical_snapshot` | json? inclui dados técnicos e padrões manuais utilizados |
+| `performed_on`, `issue_date` | date? / date? exigidos na aprovação/publicação conforme modelo |
+| `next_due_date`, `due_date_source` | date? / str(32)? (`customer`,`procedure`,`technical`); não presumir prazo |
+| `recurrence_value`, `recurrence_unit` | uint? / str(16)? (`days`,`months`,`years`) |
+| `due_date_notes` | text? |
+| `content_hash` | hash? digest da representação canônica submetida à aprovação |
+| `final_pdf_file_id`, `pdf_sha256` | id? FK stored_files / hash?; exigidos na publicação |
+| `approved_event_id` | id? FK certificate_review_events; evento válido para conteúdo exato |
+| `published_at`, `superseded_at`, `cancelled_at` | ts? cada |
+| `created_by_membership_id`, `published_by_membership_id` | id! / id? FKs tenant_user |
+| `change_reason` | text? obrigatório para revisão posterior |
+
+UQ(tenant_id,certificate_id,revision_no), UQ(public_token). IDX(tenant_id,customer_id,status,published_at), IDX(tenant_id,customer_id,next_due_date), IDX(tenant_id,certificate_id,status). Criar coluna gerada anulável `published_certificate_id = CASE WHEN status='published' THEN certificate_id ELSE NULL END` com UQ(tenant_id,published_certificate_id) para garantir no máximo uma versão publicada vigente. Índice semelhante ou transação exclusiva por certificado limita uma revisão em elaboração. A revisão vigente só muda quando nova revisão estiver publicada; cancelamento zera ponteiro, não reativa anterior. Imutabilidade de conteúdo de versões publicadas/superseded/cancelled é regra de domínio (e pode receber defesa adicional por trigger/conta de BD quando operacionalmente viável); mudanças de status são eventos auditados.
+
+**Exemplo mínimo de `technical_snapshot` de manômetro** (estrutura ilustrativa, não homologada):
+
+```json
+{
+  "schema": "pressure_gauge_v1",
+  "procedure": {"code": "IT-LAB-016", "description": "Descrição aprovada"},
+  "environment": {"temperature": {"value": "20.8", "unit": "°C"}, "humidity": {"value": "54.5", "unit": "%"}, "test_fluid": "Água"},
+  "standards": [{"identifier": "MNP-019", "serial_number": "011265", "certificate_number": "CAL-268607/26", "laboratory": "ABSI", "due_date": "2027-08-20", "uncertainty": {"value": "0.02", "unit": "%"}, "traceability": "BAL-2116/21"}],
+  "results": {"indicated_unit": "psi", "reference_unit": "psi", "rows": [{"indicated": "3600.00", "cycle_1_up": "3652.82", "cycle_1_down": "3631.06", "cycle_2_up": "3649.92", "cycle_2_down": "3629.61", "expanded_uncertainty": "0.31", "coverage_factor": "2.00", "effective_dof": "620.24"}]},
+  "observations": "Texto aprovado pelo laboratório"
+}
+```
+
+Amostra apenas para demonstrar formato. Unidades, número de casas, campos, terminologia e representação de infinito precisam do schema homologado. Preservar os valores inseridos, não recomputar resultados nem inferir aprovação metrológica. Padrões não têm tabela mestre no MVP.
+
+### 11.4 `certificate_review_events` — conferência, aprovação e eventos documentais
+
+`certificate_revision_id! FK`, `customer_id! FK`, `event_type! str(32)` (`submitted`,`checked`,`returned`,`approved`,`approval_invalidated`,`published`,`superseded`,`cancelled`), `actor_membership_id! FK`, `technical_authorization_id? FK technical_authorizations`, `authorization_snapshot? json`, `content_hash? hash`, `pdf_sha256? hash`, `reason? text`, `evidence_file_id? FK stored_files`, `occurred_at! ts`. Append-only. IDX(tenant_id,certificate_revision_id,occurred_at,id). A aprovação registra hash do pacote de dados exato, versão do modelo, identificação do PDF candidato e evidência de assinatura quando aplicável. Aprovação anterior não vale para conteúdo alterado; inserir evento de invalidação e limpar ponteiro. Conferência é independente do papel de signatário e obrigatória quando o procedimento assim exigir.
+
+### 11.5 `certificate_revision_files`
+
+`certificate_revision_id! FK`, `customer_id! FK`, `stored_file_id! FK`, `purpose! str(32)` (`source_pdf`,`candidate_pdf`,`signature_evidence`,`final_pdf`,`supporting_file`); UQ(tenant_id,certificate_revision_id,stored_file_id,purpose). IDX(tenant_id,certificate_revision_id,purpose). Diferenciar arquivo recebido, candidato à aprovação e arquivo final imutável. `final_pdf_file_id` em revisão identifica inequivocamente o arquivo de download; validar que o arquivo consta como final e pertence à mesma revisão. Arquivos candidatos substituídos permanecem privados conforme política de retenção. PDF importado deve ser conferido com metadados, nunca assumir que é equivalente apenas porque o nome coincide.
+
+### 11.6 `document_dispositions` — exceção de encerramento (append-only)
+
+`execution_item_id! FK`, `customer_id! FK`, `disposition! str(32)` (`waived`,`not_publish`,`invalidated`,`other`), `reason! text`, `actor_membership_id! FK`, `authorization_id? FK operational_authorizations`, `reverses_disposition_id? FK self`. IDX(tenant_id,execution_item_id,id). Permite destinação formal de documento obrigatório quando o procedimento autoriza; não equivale a certificado publicado. Invalidação de ocorrência não apaga resultado. Retificação usa evento reverso autorizado. A regra de negócio determina quais disposições permitem concluir a OS (PV-02).
+
+## 12. Vencimentos — preservar dados agora, indicadores depois
+
+Não criar módulo de notificações nem tabela duplicada com data atualizada manualmente. A data fica em `certificate_revisions` quando documentada e no registro técnico quando não há documento (serviços configurados sem certificado). Para permitir consulta relacional sem extrair JSON, utilizar a seguinte tabela de histórico de definições de prazo, sem agenda ou motor de recorrência.
+
+### 12.1 `service_due_records` (append-only)
+
+`execution_item_id! FK`, `customer_id! FK`, `asset_id! FK`, `service_id! FK`, `certificate_revision_id? FK`, `technical_record_id? FK`, `next_due_date? date`, `source? str(32)`, `recurrence_value? uint`, `recurrence_unit? str(16)`, `notes? text`, `confirmed_by_membership_id! FK`, `confirmed_at! ts`. UQ(tenant_id,certificate_revision_id) para registros documentais; UQ(tenant_id,technical_record_id) para registros sem documento quando aplicável. IDX(tenant_id,asset_id,service_id,execution_item_id), IDX(tenant_id,customer_id,next_due_date). Para certificado, inserir a linha na mesma transação da publicação, copiando os dados da revisão (incluindo data nula). Para serviço sem documento, vincular a versão técnica aprovada. Ambas as origens são mutuamente exclusivas. O prazo de certificado tem como fonte de verdade a revisão; esta tabela é histórico relacional derivado, não cadastro paralelo editável.
+
+### 12.2 Consulta de prazo atual
+
+1. Selecionar ocorrências realmente executadas para `tenant_id + asset_id + service_id`, usando `performed_on` e, quando conhecido, horário real, não `created_at` nem data de publicação.
+2. Identificar a ocorrência concluída mais recente apta conforme procedimento e revisar qualquer ocorrência posterior pendente: não apresentar prazo antigo como confirmação de que a intervenção mais recente foi válida.
+3. Considerar prazo de revisão publicada vigente daquela ocorrência ou de registro técnico apto se não há documento exigido. Cancelamento/invalidação, ausência de prazo, empate sem resolução ou documentos vigentes conflitantes produzem estado sem confirmação, nunca retorno silencioso ao prazo antigo. Uma nova revisão substitui somente a definição do mesmo documento, não cria nova intervenção.
+4. Classificar a data no fuso do tenant: `overdue` (< hoje), `due_today`, `upcoming` (> hoje), `undefined` (sem definição), `unconfirmed` (invalidação/ambiguidade/pendência relevante).
+
+No MVP, realizar consulta/serviço de leitura com índices, sem materialização de dashboard. Futuramente uma projeção `asset_service_due_status` pode acelerar indicadores; manter o histórico como fonte. Não confundir vencimento da próxima intervenção com autenticidade documental.
+
+## 13. Numeração documental
+
+### 13.1 `document_sequences`
+
+`document_type! str(32)` (`proposal`,`work_order`,`certificate`,`report`), `series_key! str(80)` (por exemplo `accredited`), `prefix? str(40)`, `suffix? str(40)`, `year_format! str(16)` (`none`,`yy`,`yyyy`), `reset_annually! bool`, `padding! uint`, `initial_counter! uint`, `active! bool`. UQ(tenant_id,document_type,series_key). Formato construído por código conhecido, sem execução de formato arbitrário. Separadores/prefixos configuráveis. Mudança de regra afeta futuras alocações; preservar o formato efetivamente utilizado em cada número.
+
+### 13.2 `document_sequence_counters`
+
+`sequence_id! FK document_sequences`, `period_key! uint` (ano civil ou 0 para sequência contínua), `last_allocated! id` (BIGINT UNSIGNED numérico), timestamps. UQ(tenant_id,sequence_id,period_key). Bloqueio de linha em transação para incremento; inicializar com `initial_counter - 1` quando contador começa em 1 ou superior. Alterar contador jamais autoriza reutilizar número.
+
+### 13.3 `document_numbers` — registro de reservas
+
+`sequence_id! FK`, `document_type! str(32)`, `period_key! uint`, `counter_value? id` (nulo para legado sem contador reconhecível), `display_number! str(160)`, `normalized_number! str(160)`, `format_snapshot! json`, `source! str(16)` (`generated`,`imported`), `reserved_by_membership_id! FK`, `reserved_at! ts`, `state! str(16)` (`reserved`,`assigned`,`abandoned`). UQ(tenant_id,sequence_id,period_key,counter_value), UQ(tenant_id,document_type,normalized_number). Número canônico deve distinguir séries/anos na apresentação; impedir colisão mesmo se a configuração mudar. Propostas, OS e certificados apontam para a reserva com FK única por tipo. Atribuição deve ser validada contra tipo correto; `certificates` admite `certificate` ou `report` conforme `document_kind`. Reserva abandonada permanece ocupada. Importar número existente sem renumerar exige verificação de duplicidade e compatibilidade com sequência. Se número externo corresponder a contador futuro, ajustar contador sob lock ou impedir colisão com nova reserva. Não prometer sequência sem lacunas.
+
+## 14. Arquivos e auditoria
+
+### 14.1 `stored_files`
+
+`customer_id? FK customers` (nulo apenas para arquivo de escopo empresarial, como logotipo), `disk! str(64)`, `storage_key! str(512)`, `original_name! str(255)`, `mime_type! str(120)`, `size_bytes! id`, `sha256! hash`, `status! str(32)` (`pending_scan`,`ready`,`rejected`,`quarantined`), `uploaded_by_membership_id? FK tenant_user`, `created_at! ts`. UQ(disk,storage_key); IDX(tenant_id,customer_id,status), IDX(tenant_id,sha256). Chaves privadas com prefixo tenant/identificador aleatório; nomes do usuário não viram caminhos. Arquivo `ready` significa persistido e aprovado no tratamento de upload. Bytes de arquivo referenciado por documento publicado não são substituídos. Hash identifica bytes, não assinatura digital. Não fornecer bucket ou URL pública permanente. IDs relacionados devem respeitar cliente e tenant; arquivos empresariais não ficam automaticamente acessíveis ao portal.
+
+### 14.2 `execution_attachments`
+
+`service_execution_id! FK`, `execution_item_id? FK`, `technical_record_id? FK`, `customer_id! FK`, `stored_file_id! FK`, `purpose! str(32)` (`photo`,`worksheet`,`evidence`,`other`), `description? text`, `created_by_membership_id! FK`. IDX(tenant_id,service_execution_id,execution_item_id). Quando houver registro técnico, exigir item correspondente. Planilhas XLSM são arquivos privados; não executar macros. As evidências de aprovação/autorizações possuem FKs diretas próprias. Não usar um anexo polimórfico sem verificação de pertencimento no núcleo do sistema.
+
+### 14.3 `activity_logs` — auditoria append-only
+
+`tenant_id? FK tenants` (somente nulo para evento estritamente global), `actor_user_id? FK users`, `actor_membership_id? FK tenant_user`, `actor_portal_link_id? FK customer_portal_users`, `actor_type! str(32)` (`internal`,`portal`,`platform`,`system`), `action! str(120)`, `subject_type! str(100)` (lista fechada de entidades), `subject_id? id`, `customer_id? FK customers`, `before_data? json`, `after_data? json`, `context? json` (motivo, request/job id), `occurred_at! ts`. IDX(tenant_id,subject_type,subject_id,occurred_at), IDX(tenant_id,actor_user_id,occurred_at), IDX(tenant_id,action,occurred_at). O vínculo genérico é deliberado apenas no log; registros técnicos críticos têm FKs e eventos específicos. Não registrar senhas, tokens privados, URLs temporárias ou dados excessivos. Usuários operacionais não podem alterar logs. Eventos de negócio e trilha de auditoria são complementares, não substitutos. Acesso excepcional do administrador global deve identificar motivo e contexto do tenant.
+
+## 15. Integridade referencial e isolamento multiempresa
+
+A existência de `tenant_id` não é suficiente. Recomenda-se garantir isolamento por três camadas:
+
+**Banco de dados:** toda entidade tenant-scoped declara `UNIQUE(tenant_id,id)` como chave candidata, além de PK(id). Toda FK entre entidades empresariais referencia `(tenant_id,parent_id) → (tenant_id,id)`. Para registros pertencentes a cliente, declarar também `UNIQUE(tenant_id,customer_id,id)` e usar FK com as três colunas quando a referência tiver cliente. FKs opcionais só são dispensadas quando o ID opcional é nulo, mantendo tenant e cliente do filho obrigatórios. `customers` usa sua chave `(tenant_id,id)` para validar `customer_id` do filho. Para `stored_files` com cliente anulável, usar FK de tenant e exigir no domínio que arquivo de cliente tenha cliente exato; arquivo empresarial somente quando finalidade explicitamente permitida. Não depender do comportamento de `NULL` para impor pertencimento.
+
+Para relações que exigem o mesmo pai lógico, adicionar chaves compostas específicas ou validação transacional de domínio, por exemplo:
+
+| Relação | Garantia necessária |
+|---|---|
+| ativo → unidade | mesmo tenant e cliente |
+| ativo → versão de tipo | versão pertence ao tipo escolhido |
+| OS → proposta | mesmo cliente, revisão aprovada utilizável |
+| OS → revisão vigente | revisão pertence à própria OS |
+| visita → revisão de referência | revisão da própria OS, não rascunho |
+| item de execução → item planejado | mesma OS e revisão de referência da visita; não exigir mesmo ativo/serviço |
+| divergência → item afetado | mesma OS e cliente |
+| certificado → ocorrência → revisão técnica | mesma ocorrência e cliente |
+| certificado → revisão publicada | revisão do próprio certificado, estado publicado |
+| revisão → evento de aprovação | evento da própria revisão e hash de conteúdo coincidente |
+| vínculo técnico → usuário/papel | mesmo tenant; usuário global ativo e vínculo autorizado |
+
+Exemplo conceitual: `FOREIGN KEY (tenant_id, customer_id, customer_location_id) REFERENCES customer_locations (tenant_id, customer_id, id)`. E `FOREIGN KEY (tenant_id, id, current_released_revision_id) REFERENCES work_order_revisions (tenant_id, work_order_id, id)` garante ponteiro da OS para a própria revisão. Chaves candidatas equivalentes precisam ser declaradas explicitamente antes das FKs. Relações cíclicas (ponteiros atuais) são adicionadas após criação das tabelas e começam nulas; sem cascata de deleção. Validar constraints compostas e performance nas migrations reais.
+
+**Aplicação Laravel:** contexto do tenant resolvido por sessão + vínculo ativo; scopes obrigatórios nas consultas, Policies e validação de IDs de entrada; Model binding não pode retornar registro de outro tenant. Scopes não substituem autorização e não são suficientes para queries raw, jobs, exportações e rotas públicas. Jobs carregam tenant e ator/escopo, revalidam permissões no momento da execução e limpam contexto ao terminar. Cache e storage usam namespace do tenant. Portal aplica filtro por tenant + cliente, inclusive downloads e ZIP.
+
+**Testes:** tentar inserir relações cruzadas diretamente no BD, acessar IDs por rotas/ações Filament, exportar, usar downloads mistos, acessar job com contexto trocado. Administrador SaaS não recebe acesso implícito aos dados operacionais.
+
+## 16. Transações e concorrência
+
+### 16.1 Liberação/revisão de OS
+
+Lock da OS; validar revisão em rascunho e autorização; reservar número inicial quando necessário (reserva persistida, não reutilizada se emissão abortar); gerar snapshot e persistir PDF quando exigido; confirmar revisão liberada, atualizar ponteiro e situação da anterior, gravar evento/auditoria. Revisão anterior mantém itens. Se PDF necessário falhar, não marcar revisão liberada. Nenhuma linha de execução é atualizada por mudança de planejamento.
+
+### 16.2 Registro e conciliação da execução
+
+Lock da OS para alterações de escopo e concorrência com encerramento/publicação; criar visita/item, snapshot da identificação, registro técnico e divergência deduplicada conforme caso. Não bloquear o registro apenas por diferença de planejamento. Não gerar falta final durante atendimento ainda aberto. Conciliar usando evento, vínculos afetados e revisão liberada quando necessária. Manter lock consistente: OS → itens → certificado → revisão → sequência/counter quando aplicável; evitar operações de rede durante locks longos. A reserva de número pode ocorrer em transação própria antes da operação de emissão, com reconciliação de reserva abandonada.
+
+### 16.3 Emissão e publicação de certificado
+
+1. Reservar número e token; preencher snapshot de emissor, cliente, ativo, serviço, técnico, data e resultados; guardar arquivos externos. O token ainda não representa documento público vigente.
+2. Produzir PDF candidato com QR da revisão antes da assinatura final. Para PDF já assinado não modificar automaticamente; seguir PV-05. Calcular hash canônico do pacote de dados e do candidato; encaminhar à conferência/aprovação.
+3. Registrar aprovação vinculada ao conteúdo e arquivo exatos, autorização técnica e evidência aplicável. Alterações materiais exigem nova aprovação; assinatura final permitida após aprovação somente pelo procedimento homologado, preservando cadeia de correspondência candidato/final, sem alteração de conteúdo técnico.
+4. Persistir arquivo final privado e confirmar hash/estado `ready`. Em transação curta, travar OS, certificado e revisão; revalidar conteúdo, autorização, pendências relevantes e arquivo. Se houver revisão vigente, marcar como substituída antes de publicar a nova dentro da mesma transação. Atualizar ponteiro, evento de publicação, prazo e auditoria. Falha reverte a alteração de vigência.
+5. Jobs e tentativas devem ser idempotentes por revisão/operação. Repetir publicação não cria nova numeração nem novo certificado. Arquivos órfãos de tentativa falha continuam privados e sujeitos à política de retenção; reserva não é reaproveitada.
+
+BD e storage não compartilham a mesma transação: arquivo é persistido antes do commit de publicação. Monitoramento e backup precisam preservar esse vínculo; detectar arquivo ausente/corrompido e tratar como incidente, não regenerar documento publicado de cadastro atual.
+
+### 16.4 Cancelamento e QR
+
+Lock da identidade e revisão; evento de cancelamento com motivo; status cancelado, remover ponteiro se era vigente e preservar arquivo/hash/token. Não restaurar automaticamente revisão substituída. A consulta pública busca apenas o token opaco e estado; campos permitidos por lista explícita, sem PDF, dados técnicos completos, cliente/TAG sensível por padrão. Token reservado/rótulo de rascunho não prova autenticidade. A decisão de continuidade de validação pública com tenant desativado está pendente (PV-06).
+
+### 16.5 Download do portal
+
+Resolver vínculo de portal ativo. Buscar somente revisão vigente `published`, pertencente a cliente/tenant, arquivo final `ready`. Revalidar imediatamente antes de responder. ZIP: validar cada item na preparação e na entrega; se revisão mudou ou acesso foi revogado, descartar lote e exigir nova solicitação, sem entregar versão cancelada como vigente. Usar arquivos ZIP temporários privados, limites de quantidade/tamanho e limpeza. Download público nunca habilitado no MVP. Uma vez que bytes já foram entregues ao destinatário, o sistema não pode revogá-los retroativamente; QR informa situação atual.
+
+## 17. Estados e índices de leitura
+
+| Agregado | Fonte de verdade |
+|---|---|
+| Proposta | revisão corrente + decisão, validade calculada na data pertinente |
+| OS operacional | `work_orders.operational_status` + transições autorizadas |
+| OS comercial | divergências, avaliação e destinações; não um status livre |
+| OS técnico | itens executados, conferências, aprovações válidas e disposições |
+| OS documental | documentos exigidos versus revisões vigentes publicadas ou disposição formal |
+| Certificado | revisão vigente apontada, histórico de estados e eventos |
+| Prazo | ocorrência real + definição confirmada, nunca status fixo no ativo |
+
+Não contar certificados para medir progresso de equipamentos sem distinguir itens repetidos, documentos extras e serviços que não exigem ativo/documento. Para 20 itens genéricos e cinco identificados, o saldo ainda aberto não é divergência final. Filtros e totais devem distinguir quantidade planejada, unidades identificadas, ocorrências realizadas e documentos publicados.
+
+Índices de consulta adicionais a validar com volume real e `EXPLAIN`: `work_orders(tenant_id,operational_status,opened_at)`, `service_execution_items(tenant_id,customer_id,performed_on)`, `certificates(tenant_id,customer_id,execution_item_id)`, `certificate_revisions(tenant_id,customer_id,status,published_at)`. Índices com tenant na esquerda; índice global somente onde apropriado (login, token QR, storage key). Não indexar todos os campos JSON por antecipação. Campos técnicos que futuramente exigirem filtro intensivo podem ganhar coluna gerada/indexada sem abandonar schema versionado.
+
+## 18. Sequência sugerida de criação das migrations (não executar nesta etapa)
+
+| Ordem | Grupo | Dependências |
+|---|---|---|
+| 1 | Tenants, users, memberships, permissões e papéis | base global |
+| 2 | Clientes, contatos, locais, vínculo do portal | tenant e identidade |
+| 3 | Arquivos privados, configurações da empresa | tenant, cliente, membership |
+| 4 | Tipos/versões de ativo, ativos, serviços, categorias, pivôs | clientes e tenant |
+| 5 | Modelos/versionamento de template, defaults de serviço, autorizações técnicas | catálogo e membership |
+| 6 | Sequências, contadores, números | tenant e membership |
+| 7 | Propostas, revisões, itens, decisões | cliente, catálogo, arquivos, número |
+| 8 | OS, revisões e itens planejados | proposta e catálogo |
+| 9 | Visitas, itens reais, registros técnicos, custódia e anexos | OS e ativos |
+| 10 | Divergências, impactos, eventos, autorizações e destinações | execução e planejamento |
+| 11 | Certificados, revisões, eventos, arquivos e disposições documentais | execução e modelos |
+| 12 | Registros de vencimento e auditoria | certificados e execução |
+| 13 | FKs de ponteiros e ciclos, restrições compostas, índices e seeds iniciais | tabelas criadas |
+
+Adicionar chaves candidatas necessárias no momento de criação, mesmo quando FKs cíclicas forem aplicadas posteriormente. Não desabilitar checagem de FK como estratégia permanente.
+
+## 19. Cobertura de requisitos e testes de integridade
+
+| Área / referência BRD | Verificação mínima da modelagem |
+|---|---|
+| RN-TEN, RN-ACL / CT-01,02,12,24 | FK cross-tenant e cross-client rejeitada; papéis isolados; vínculo portal único ativo; signatário sem autorização negado |
+| RN-ATV, RN-SRV / CT-03,06,16 | ativo sem TAG; versão de schema preservada; serviço genérico sem identificação; atualização cadastral não muda snapshot |
+| RN-PRO / CT-03,04,05 | revisão e itens históricos, aceite exato e OS direta autorizada |
+| RN-OS, RN-EXE / CT-07,08,09,10,25 | substituição/adicional registrados; campo sem custódia; várias visitas; data real; revisão não reescreve execução; encerramento coerente |
+| RN-DIV / CT-06,07,10,11 | alerta deduplicado; impacto granular; resolução não apaga fato; decisão não publicar continua impeditiva |
+| RN-CER, RN-REV / CT-11,13,14,15,16,17 | dois modelos nativos e importado; hash de conteúdo e PDF; revisão vigente única; falha de storage sem status publicado |
+| RN-QR, RN-POR / CT-18,19,23 | QR exato da revisão, sem download público; ZIP revalidado; rascunho invisível |
+| RN-VEN / CT-20,21 | prazos por ativo+serviço; revisão e importação antiga não alteram indevidamente prazo; cancelamento sem fallback automático |
+| RN-NUM / CT-22 | transações concorrentes e unicidade mesmo em mudança de série; número abandonado não reutilizado |
+| RN-AUD / CT-01 a CT-25 | auditoria de operações críticas; backup restaurável; histórico íntegro |
+
+Cenário adicional: técnico registra A executado, B não localizado, C substituição de B e D adicional. A e C podem gerar registros técnicos distintos; B possui destinação não realizada; D não precisa de linha de planejamento prévia. Apenas itens afetados por pendência impeditiva têm publicação bloqueada. Revisão 01 da OS concilia planejamento, preservando revisão 00 e as quatro ocorrências/identificações. Certificados publicados de A não são regenerados.
+
+## 20. Decisões técnicas propostas e validações pendentes
+
+| Tema | Proposta / limite |
+|---|---|
+| Identificadores | BIGINT interno e UUID aleatório para QR, em vez de UUID em todas as PKs. |
+| Definição de tipos | Versionar schema JSON em tabela separada; exige implementar validação dinâmica e migração explícita de valores. |
+| Usuários | Identidade global com vínculo interno e vínculo portal separados; um acesso ativo por cliente até fase 2. |
+| Autorização técnica | Cadastro mínimo por serviço/classificação, a refinar com SEND (PV-03). |
+| Documentos multiativos | Modelo inicial 1 ocorrência → N documentos. Laudo agrupado de múltiplas ocorrências não está modelado; confirmar antes de congelar esquema. |
+| Vencimentos | Histórico relacional derivado de revisão/registro técnico e consulta atual por data real; sem dashboard ou notificações. Política de empate e ausência de prazo depende de PV-08. |
+| Numeração | Registro persistente de reservas e contador por período; formatos e sequência inicial ainda não informados (PV-09). |
+| Imutabilidade | Policies + serviços de domínio transacionais + constraints e testes. Controles de banco adicionais serão avaliados; não afirmar que log é inviolável por administrador de infraestrutura. |
+| Assinatura/QR | PDF final aprovado e preservado; workflow de assinatura e documento já assinado depende de PV-04/05. |
+| Portal e validação pública | Sem PDF público; histórico sem download por padrão; confirmar metadados e continuidade após desativação (PV-06/07). |
+| Conciliação | Não automatizar autorização ou saldo comercial complexo; critérios de campo e retomada de OS pendentes (PV-01/02/10). |
+| Migração | Nenhuma importação em massa de cadastros/certificados antigos incluída por presunção; validar formato, retenção e volume (PV-11). |
+| Infraestrutura | MySQL compartilhado; versão, pacote RBAC, estratégia de tenancy, filas, PDF e storage serão definidos na arquitetura. Testar suporte de constraints/colunas geradas na versão efetivamente escolhida. |
+
+**Bloqueios para produção:** homologação dos modelos e procedimentos pelo laboratório, definição de assinatura e QR de importados, validação das permissões técnicas, política de retenção/backup e validação operacional com o cliente. A modelagem é lógica. Na DEV-002 foi validada a conectividade com MySQL 8.4 em bancos vazios; nenhuma migration ou teste das constraints de domínio foi executado. Não implica conformidade normativa já comprovada.
+
+## 21. Próxima etapa
+
+Após aprovação desta modelagem, elaborar a **Arquitetura Laravel**: módulos, namespaces, escolha de pacotes, tenant context, models/Policies, serviços de domínio, actions, jobs, geração e armazenamento de PDF, estratégia de testes e organização do repositório. Só então transformar o dicionário em migrations e implementação incremental.

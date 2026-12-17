@@ -1,0 +1,178 @@
+# PRD — Gestão de Serviços de Inspeção e Certificados
+
+**Versão:** 0.1 | **Data:** 16/12/2026 | **Situação:** escopo acordado com o desenvolvedor; pendente de validação pela SEND e pelo responsável técnico.
+
+**Produto:** aplicação web multiempresa para gestão comercial, execução de serviços de metrologia e inspeção, emissão e disponibilização de certificados.
+
+**Cliente piloto:** SEND Metrologia e Engenharia. **Referência funcional:** Metroex (não se trata de reprodução integral).
+
+## 1. Problema e objetivo
+
+Centralizar o fluxo de clientes, equipamentos, propostas, ordens de serviço, execução e documentação técnica, hoje apoiado em planilhas e arquivos. O sistema deve acomodar a realidade de campo: equipamentos e quantidades podem divergir do planejamento, sem obrigar o técnico a refazer a OS para registrar o ocorrido.
+
+A prioridade do MVP é emitir, aprovar, localizar e disponibilizar certificados com segurança, mantendo cálculos metrológicos nas planilhas externas existentes. O produto deve nascer com isolamento multiempresa para comercialização futura.
+
+**Resultados esperados:** reduzir digitação repetida; preservar rastreabilidade das alterações; permitir entrega parcial de certificados; facilitar acesso dos clientes aos documentos; registrar prazos de próximas intervenções para futuras ações de renovação.
+
+## 2. Princípios e limites
+
+- Planejamento comercial, OS, execução real e documento emitido são registros distintos.
+- O registro da realidade de campo não deve ser bloqueado por divergências de planejamento; registrar não equivale a autorizar a execução de serviço fora do escopo.
+- Aprovações e pendências técnicas aplicáveis devem ser resolvidas antes da publicação do documento afetado, sem bloquear documentos independentes já aptos.
+- Documentos publicados são imutáveis; alterações geram revisões rastreáveis.
+- Isolamento por empresa e cliente desde a primeira versão.
+- O sistema não calcula resultados metrológicos nem certifica automaticamente conformidade normativa no MVP.
+
+## 3. Usuários e acesso
+
+| Perfil inicial | Responsabilidade |
+|---|---|
+| Superadministrador SaaS | Administrar empresas e configurações da plataforma; acesso a dados operacionais apenas quando expressamente autorizado e auditado |
+| Administrador da empresa | Configurações, usuários, permissões e gestão empresarial |
+| Comercial | Clientes, propostas e abertura/conciliação comercial de OS |
+| Coordenador operacional | Planejamento, acompanhamento e distribuição de serviços |
+| Técnico | Registro de execução, equipamentos, anexos e dados técnicos |
+| Conferente | Conferência de registros e resultados |
+| Signatário autorizado | Aprovação técnica e emissão/publicação conforme autorização |
+| Cliente | Consulta e download dos próprios documentos publicados |
+
+RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica do signatário não deve ser presumida apenas pelo nome do papel. No MVP, uma conta de portal por cliente, com acesso a todas as suas unidades; a estrutura deve admitir múltiplas contas futuramente. Sem gestão de acesso por unidade no MVP.
+
+## 4. Requisitos funcionais (MVP)
+
+| ID | Módulo | Requisitos |
+|---|---|---|
+| RF-01 | Multiempresa | Banco compartilhado, isolamento por `tenant_id`, cadastro administrativo de empresas, razão social, CNPJ, endereço, logotipo, contatos, informações de acreditação, responsáveis técnicos, configurações e sequências próprias. Um cadastro de empresa emissora por tenant; outros CNPJs de faturamento tratados manualmente. |
+| RF-02 | Clientes | Cadastro de clientes PF/PJ, contatos, solicitantes, endereços e unidades/instalações (inclusive embarcações). Consulta e histórico. |
+| RF-03 | Equipamentos e instrumentos | Entidade `assets`: cliente, tipo, identificador interno, TAG, série, fabricante, modelo, unidade/local, situação e observações. Tipos configuráveis por tenant, campos técnicos tipados e validados em JSON (`specifications`), mantendo campos comuns relacionais. Cadastro durante o atendimento permitido. |
+| RF-04 | Serviços | Categorias, código, nome, descrição, preço sugerido, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
+| RF-05 | Propostas | Modelos comercial simples e técnico-comercial em PDF, com itens, quantidades, preços negociados, descontos, escopo, responsabilidades quando aplicáveis, prazos, condições, validade e revisão. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Aprovação registrada manualmente com evidências quando aplicáveis. |
+| RF-06 | Ordens de serviço | Criar a partir de proposta aprovada ou diretamente com permissão, justificativa e autorização aplicável. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
+| RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. Atendimento em laboratório ou campo, recebimento/devolução físicos apenas quando aplicáveis. Registrar técnico, datas, ativos identificados, serviços, dados técnicos, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
+| RF-08 | Divergências | Comparar planejado e executado, sinalizar diferenças por item e quantidade, registrar motivo, autorização/evidência, responsável e resolução. Revisar a OS quando necessário, preservando versões anteriores e sem alterar os fatos registrados na execução. |
+| RF-09 | Documentos técnicos | Geração nativa de dois modelos Blade para manômetros: acreditado e não acreditado. Reutilizar dados da empresa, cliente, ativo, OS e execução; preencher manualmente resultados, padrões utilizados, rastreabilidade, procedimento, condições ambientais e observações. Importação de PDF para demais certificados/laudos. Modelos controlados e versionados, sem editor visual. |
+| RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
+| RF-11 | Revisões e autenticidade | Número permanente, revisão independente e identificador público não sequencial por revisão. QR Code, hash SHA-256 do PDF final, status publicado/substituído/cancelado e motivo de revisão ou cancelamento. Página pública sem download de PDF, com somente metadados autorizados, sem expor resultados confidenciais. |
+| RF-12 | Próximas intervenções | Registrar data prevista por ativo + serviço, periodicidade quando definida, origem da data e observações, preservando histórico e permitindo consulta/filtros por prazo. Data opcional quando não definida. Não presumir validade anual universal. |
+| RF-13 | Portal do cliente | Login, lista de certificados publicados, histórico, consulta a equipamentos, filtros por TAG, série, unidade, OS e próxima intervenção; download individual e em lote (ZIP). Página inicial simples com documentos recentes e atalhos. Sem dashboard visual avançado ou notificações. |
+| RF-14 | Numeração | Configurar prefixo, sequência inicial, formatação, ano e reinício anual opcional. Sequências independentes por tenant/tipo/série documental (inclusive acreditado e não acreditado quando configurado). Não reutilizar números cancelados; revisões preservam número original. Emissão concorrente sem duplicidades. |
+| RF-15 | Auditoria | Registrar ações críticas, autoria, data/hora, alterações, aprovações, revisões, cancelamentos e conciliações. Proteger o histórico contra alterações e exclusões indevidas. |
+| RF-16 | Interface | Web responsiva para computador, tablet e celular; sem funcionamento offline. Interface operacional simplificada para técnicos. Painel inicial básico, sem análises avançadas. |
+
+## 5. Fluxos principais
+
+### 5.1 Comercial e operacional
+
+```text
+Cliente → Proposta (opcional) → OS liberada (revisão inicial)
+        → Execução real (uma ou mais visitas)
+        → Registro e conciliação de divergências, quando houver
+        → Conferência / aprovação técnica por documento
+        → Publicação → Portal do cliente
+```
+
+A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
+
+**Cenário de campo:** OS prevê dois manômetros A e B. No local, A é atendido, B não é localizado, C o substitui e D é adicionado. O técnico registra os fatos, justificativas e autorizações aplicáveis. O sistema sinaliza as diferenças. O responsável concilia e revisa a mesma OS, preservando a versão original. A e os demais itens aptos podem ter certificados liberados separadamente.
+
+### 5.2 Certificados
+
+```text
+Dados da execução → Rascunho (nativo ou PDF importado)
+ → Conferência → Aprovação autorizada → Publicação da revisão
+ → Validação pública / download autenticado
+```
+
+Em caso de correção, criar nova revisão; a versão anterior continua acessível ao histórico autorizado, identificada como substituída, após a publicação da nova. Cancelamento deve ser justificado. Não alterar PDFs já assinados. Para arquivos importados, inserir QR Code antes da assinatura final, seguindo o processo aprovado pelo laboratório; a sequência exata de aprovação, assinatura e publicação deve ser validada.
+
+### 5.3 Estados independentes
+
+- Proposta: rascunho, enviada/aguardando aprovação, aprovada, recusada, vencida.
+- OS: acompanhar dimensão operacional, comercial, técnica e documental separadamente; divergência não deve impedir o registro da execução.
+- Item executado: acompanhamento individual (pendente, em execução, executado, não realizado, em conferência, aprovado, conforme o fluxo aplicável).
+- Documento: rascunho, aguardando aprovação, devolvido, publicado, substituído, cancelado.
+
+Os nomes definitivos, transições e critérios de encerramento serão definidos nas regras de negócio; não constituem nesta versão uma máquina de estados final.
+
+## 6. Requisitos técnicos e não funcionais
+
+| Área | Diretriz |
+|---|---|
+| Arquitetura | Monólito modular em PHP/Laravel, MySQL compartilhado, Filament no painel, portal web responsivo. Sem microserviços. |
+| Dados | Entidades operacionais vinculadas ao tenant; chaves, relacionamentos e restrições de unicidade coerentes com o isolamento. Validar pertencimento de IDs relacionados ao mesmo tenant e cliente quando aplicável. |
+| Acesso | Autorização no servidor para consultas, mutações, downloads e ações administrativas. Isolamento também em jobs, cache, storage e exportações. |
+| Arquivos | Armazenamento privado, autorização no download, controle de tipo/tamanho e tratamento seguro de uploads; ZIP somente com arquivos autorizados. |
+| Integridade | Emissão e numeração transacionais; snapshot dos dados e do modelo usado na emissão; PDF final persistido, não regenerado a partir de dados mutáveis. |
+| Validação pública | URL estável com token não sequencial por revisão, limitação de exposição e de abuso; autenticidade documental separada da data de próxima calibração. QR Code e hash não substituem assinatura digital. |
+| Operação | Backups, restauração testada, logs, monitoramento de erros e HTTPS antes da entrada em produção. |
+| Qualidade | Testes automatizados de isolamento multiempresa/cliente, permissões, versionamento, concorrência de numeração, publicação, divergências, downloads e vencimentos. |
+
+Stack complementar sugerida anteriormente: Blade/Livewire, Tailwind, Redis, Spatie Permission/Activitylog, armazenamento S3 compatível e Browsershot. A seleção definitiva de bibliotecas e versões pertence à etapa de arquitetura, não é um compromisso deste PRD.
+
+## 7. Mapa funcional de dados (conceitual)
+
+```text
+Tenant → usuários / permissões / configurações / sequências
+       → clientes → contatos / unidades → ativos → tipo / especificações
+       → catálogo de serviços ↔ tipos de ativos
+       → propostas → revisões / itens
+       → OS → revisões / itens planejados
+            → execuções → itens executados → divergências / registros técnicos
+                         → documentos → revisões / PDFs / aprovações
+                         → próxima intervenção (ativo + serviço)
+       → auditoria
+```
+
+Os registros de padrões usados no certificado serão preenchidos manualmente e preservados de modo estruturado, sem cadastro central de padrões. Vencimentos não pertencem exclusivamente ao ativo: diferentes serviços no mesmo ativo podem possuir datas diferentes. A modelagem relacional definitiva será elaborada após as regras de negócio.
+
+## 8. Critérios de aceite essenciais
+
+| ID | Cenário verificável |
+|---|---|
+| CA-01 | Duas empresas podem ter o mesmo número de OS sem compartilhar dados; usuários de uma não acessam registros, PDFs ou exportações da outra. |
+| CA-02 | Um cliente autenticado não consulta documentos de outro cliente, inclusive tentando acessar IDs ou URLs diretamente. |
+| CA-03 | Comercial gera proposta sem identificar todos os ativos e cria OS a partir da aprovação; usuário autorizado também cria OS direta com justificativa. |
+| CA-04 | Técnico registra equipamento adicional, substituição ou item ausente sem sobrescrever planejamento; divergência e revisão ficam auditáveis. |
+| CA-05 | Atendimento em campo não exige recebimento físico; atendimento em laboratório permite recebimento e devolução. |
+| CA-06 | Um certificado apto é publicado enquanto outros itens da OS permanecem pendentes; documento com pendência impeditiva não é publicado. |
+| CA-07 | Manômetro gera certificado pelos dois modelos nativos com dados técnicos manuais; demais modelos podem ser importados e publicados após aprovação. |
+| CA-08 | QR Code identifica a revisão correta; a página pública informa situação sem permitir download do PDF. Revisões substituídas/canceladas são sinalizadas. |
+| CA-09 | Cliente baixa um PDF ou ZIP com documentos autorizados; rascunhos e anexos técnicos internos não aparecem no portal. |
+| CA-10 | Alterar cadastro do ativo não modifica PDF nem snapshot de certificado publicado; correção documental exige revisão. |
+| CA-11 | Um ativo mantém datas distintas para diferentes serviços, inclusive datas não definidas; autenticidade não muda apenas porque a próxima intervenção passou. |
+| CA-12 | Emissões simultâneas não geram números duplicados na mesma sequência; número cancelado não é reaproveitado. |
+
+## 9. Fora do escopo inicial
+
+Cálculos metrológicos no Laravel; automação de macros/planilhas; cadastro, histórico e controle de padrões de referência; modelos nativos além dos dois manômetros; editor visual de documentos; dashboard avançado de vencimentos; avisos automáticos e propostas de renovação; múltiplos usuários por cliente e permissões por unidade; aprovações de propostas no portal; acompanhamento de execução no portal; WhatsApp automático; offline/PWA com sincronização; aplicativo nativo; faturamento e emissão fiscal; assinaturas SaaS, cobrança, cadastro autônomo de tenants e domínios personalizados. Etiquetas automatizadas não foram priorizadas no escopo final; ficam fora até decisão específica.
+
+## 10. Indicadores de sucesso (sem metas numéricas aprovadas)
+
+- Tempo entre execução e disponibilização de certificado.
+- Proporção de certificados elegíveis publicados e acessíveis no portal.
+- Redução de retrabalho comercial provocado por diferenças de campo.
+- Cobertura de registros de próxima intervenção quando aplicáveis.
+- Incidentes de acesso indevido entre empresas ou clientes (objetivo: zero).
+
+## 11. Riscos, hipóteses e validações pendentes
+
+| Tema | Tratamento |
+|---|---|
+| Escopo grande para MVP | Congelar novas funcionalidades; utilizar PDF importado para ampliar cobertura sem implementar todos os modelos. |
+| Acreditação e integridade técnica | Responsável técnico deve validar modelos, escopo acreditado, procedimentos de autorização, dados obrigatórios, critérios de aprovação/publicação e validação do sistema antes de uso oficial. |
+| PDF e assinatura | Validar o fluxo de QR Code para arquivos importados, em especial documentos já assinados, sem modificar conteúdo assinado. |
+| Dados manuais | Conferência técnica permanece indispensável; não há verificação automática de cálculos ou validade dos padrões no MVP. |
+| Campo sem internet | Técnicos mantêm planilhas externas e registram dados posteriormente. |
+| Portal com uma conta por cliente | Restrição deliberada do MVP; não resolve acesso individual por unidade. Evitar compartilhamento de credenciais entre pessoas; múltiplas contas ficam para fase posterior. |
+| Dados públicos | Validar com a SEND quais metadados podem ser exibidos, especialmente identificação do ativo e informações do cliente. |
+| Numeração e modelos | Confirmar formatos reais, séries, escopo de acreditação e modelo não acreditado com a SEND; apenas um PDF de certificado de manômetro foi analisado como referência principal. |
+| Migração histórica | Estratégia e volume de importação de clientes, ativos e certificados antigos ainda não definidos; não presumir migração em massa como requisito contratado. |
+| Identidade do produto | Nome comercial, domínio, propriedade intelectual, licenciamento e operação SaaS ainda não definidos. |
+
+## 12. Referências internas consultadas
+
+Documentos disponibilizados pela SEND na pasta do Google Drive informada no projeto: `PL-COM-002 Rev04 - Solicitação do Cliente.xlsx`; `FM-COM-003 Rev03 Ordem de Serviço - Esfigmomanômetro.xlsx`; `FM-COM-004 Rev00 Proposta Técnica.docx`; `SME 4890 - 15000 psi - ROV-ESM-MAN-052-21.pdf`; `Apresentação SEND-Portfólio de Serviços 2026.pdf`; `PL-LAB-018_CADASTRO_E_CONTROLE_DE_PADROES (Reparado).xlsx`; `PLANILHA_CALIBRACAO_MANOMETRO_17025.xlsm`; inventário das planilhas e organograma. Esta versão consolida as decisões da conversa; não representa auditoria integral das fórmulas, macros ou procedimentos da empresa.
+
+## 13. Próxima etapa
+
+Após aprovação deste PRD, detalhar as regras de negócio (transições de estados, autorização em campo, conciliação, emissão/revisão e permissões), antes da modelagem do banco de dados e da implementação.

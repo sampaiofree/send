@@ -1,0 +1,361 @@
+# Arquitetura Laravel — Gestão de Serviços de Inspeção e Certificados
+
+**Versão:** 0.3 · **Data:** 17/12/2026 · **Status:** stack aprovada em 17/12/2026; demais decisões conforme ADRs
+
+**Cliente piloto:** SEND Metrologia e Engenharia
+
+**Referências:** PRD v0.1, BRD v0.1 e Modelagem lógica v0.1, nos arquivos originais do projeto.
+
+## 1. Objetivo e limites
+
+Implementar um monólito modular em PHP/Laravel, multiempresa, com foco na emissão e disponibilização segura de certificados. A arquitetura não altera o escopo funcional aprovado. Cálculos metrológicos, gestão de padrões, offline, múltiplas contas por cliente, assinaturas comerciais SaaS e automações de vencimento permanecem fora do MVP. O sistema não substitui a validação técnica do laboratório.
+
+Este documento é uma especificação arquitetural. O estado da instalação está registrado na seção 2.2. Se houver repositório iniciado, conferir `composer.json`, `composer.lock`, migrations, estrutura de frontend e testes antes de instalar pacotes ou mudar a arquitetura. Não substituir a stack já instalada sem decisão explícita. Os nomes de classes são propostas, não classes existentes.
+
+## 2. Decisões de tecnologia
+
+| Componente | Stack aprovada / candidatos | Motivo / limite |
+|---|---|---|
+| PHP | 8.5.x (aprovado) | Mesma série em desenvolvimento, CI, workers e produção; usar patch atualizado e validar a plataforma real |
+| Laravel | 13.x | Versão estável documentada; fixar major e versionar lockfile |
+| Banco | MySQL 8.4 LTS, InnoDB | Banco compartilhado e integridade por chaves compostas; mesma versão nos testes de integração |
+| Painel interno | Filament 5.x | Resources para CRUD e páginas específicas para operações |
+| Frontend | Livewire 4.x, Blade, Alpine e Tailwind CSS 4.x | Não adicionar React/Vue/Inertia em paralelo sem necessidade |
+| Portal | Blade + Livewire, layout próprio | Experiência simples, sem funções administrativas |
+| RBAC | Laravel Gates/Policies + RBAC relacional da modelagem | Uma única fonte de permissões; ver ADR-02 |
+| Filas/cache | Redis; Laravel Queue | PDF/ZIP e tarefas longas; sem fila para CRUD comum |
+| PDF | Spatie Browsershot 5.x + Chromium, atrás de `PdfRenderer` (candidato) | Validar ambiente, fontes, paginação e geração reprodutível antes de consolidar; a série 4.x foi bloqueada por avisos de segurança do Composer |
+| QR | `endroid/qr-code` (candidato) | QR local, sem envio de dados a serviço externo; a seleção da biblioteca de emissão pertence à DEV-008 |
+| PDF importado | `setasign/fpdi` (candidato) | Apenas documentos compatíveis e não assinados; não modificar assinados |
+| Storage | Laravel Filesystem, disco privado local em dev e S3 compatível em produção | Sem acesso público ao bucket |
+| Auditoria | `activity_logs` estruturado + eventos de domínio | Não depender de observer genérico para fatos técnicos |
+| Qualidade | Pest ou PHPUnit (escolher o já instalado), Laravel Pint | Não duplicar frameworks de testes |
+| Dependências frontend | Vite, npm e lockfile | Build estático em produção; dev server apenas em desenvolvimento |
+
+As versões exatas são fixadas nos lockfiles do Composer e npm na DEV-002. Evitar bibliotecas redundantes e plugins de tenancy com modelos de segurança conflitantes.
+
+### 2.1 PHP 8.5 — validação de compatibilidade (17/12/2026)
+
+O PHP 8.5 substitui a referência anterior ao PHP 8.4 por decisão aprovada do desenvolvedor. O mínimo aceito pelo Laravel 13 não define a versão deste projeto. Na DEV-002, alinhar a restrição de PHP do `composer.json` a `~8.5.0` e, se mantida a configuração `config.platform.php`, usar `8.5.0` como versão mínima de resolução. Verificar sempre a versão e as extensões efetivamente disponíveis com `composer check-platform-reqs`. É proibido usar `--ignore-platform-reqs`, `--ignore-platform-req` ou simular extensões ausentes para resolver incompatibilidades. Manter também o bloqueio de dependências com avisos de segurança.
+
+**Registro histórico:** as verificações abaixo foram relatadas em um ambiente anterior. Na DEV-001, o repositório SEND não continha aplicação ou lockfiles. Os resultados históricos não representam a suíte ou a instalação atual.
+
+| Verificação relatada anteriormente | Resultado histórico |
+|---|---|
+| Herd local: PHP CLI e binário PHP-FPM 8.5.1; Composer 2.11.2; Node 22.21.1 | Disponíveis |
+| `composer validate --no-check-publish` e `composer check-platform-reqs --lock`, com e sem `--no-dev` | Relatados como aprovados para o lockfile anterior |
+| `composer prohibits php 8.5.1 --locked` | Nenhum pacote bloqueia a versão 8.5.1 |
+| Extensões no PHP CLI e no binário PHP-FPM do Herd | Extensões de Laravel e de PDF/ZIP, `pdo_mysql`, `pdo_sqlite`, `intl`, `gd`, `redis` presentes; `pcntl` e OPcache disponíveis no CLI |
+| Suíte anterior com PHPUnit 11.5.58 e SQLite em memória | 22 testes, 292 asserções, sem falhas |
+| Simulação do Composer em cópia temporária, com PHP 8.5.0, Laravel 13, Tinker 3, PHPUnit 12 e sem Sail | Resolução bem-sucedida: Laravel 13.48.0, Filament 5.12.6, Livewire 4.4.13, Tinker 3.2.0 e PHPUnit 12.5.50 |
+| Simulação conjunta dos candidatos de PDF e storage com a stack alvo | Browsershot 4.x bloqueado por avisos de segurança; Browsershot 5.5.5, FPDI 2.6.12 e Flysystem AWS S3 3.35.3 resolvidos sem ignorar requisitos ou avisos |
+
+As simulações históricas indicaram viabilidade da resolução. A DEV-002 inicializa o projeto Laravel 13 e substitui a referência ao lockfile anterior de Laravel 12. A prova de renderização real do Browsershot, com Node, Puppeteer, Chromium, fontes e QR, pertence à DEV-008. O ambiente de produção será definido posteriormente, conforme orientação do desenvolvedor; a validação do destino fica para a etapa de implantação.
+
+### 2.2 Baseline DEV-002 (17/12/2026)
+
+Instalação nova sobre o repositório Git existente. PHP Herd 8.5.1 (CLI e FPM), Composer 2.11.2, Laravel 13.48.0, Filament 5.12.6, Livewire 4.4.13, Tailwind CSS 4.3.5, Vite 8.4.4, PHPUnit 12.5.50 e Pint 1.33.0. Node 22.21.1 e npm 10.9.4.
+
+MySQL 8.4.13/InnoDB em Docker, porta local 3307, com bancos e usuários distintos `send_dev` e `send_test`. Redis 8.4.10 dedicado ao SEND na porta local 6380. O MariaDB e o Redis existentes nas portas 3306 e 6379 foram preservados. O servidor web permanece no Herd, em http://send.test. Os lockfiles são a referência das versões efetivamente resolvidas.
+
+A DEV-002 validou o Composer com e sem dependências de desenvolvimento, auditou dependências, executou o build Vite, Pint e três testes (sete asserções), incluindo conexão ao MySQL real. O pipeline CI está configurado e aguarda execução no GitHub. Os bancos estão vazios e não houve execução das migrations. A instalação das dependências Filament/Livewire precede a implementação de painéis e identidade nas tarefas correspondentes. A prova técnica de PDF e QR permanece na DEV-008.
+
+A revisão do patch PHP no Herd deverá respeitar a utilização compartilhada por outros projetos. O servidor de produção continua pendente de validação.
+
+## 3. Topologia
+
+```mermaid
+flowchart TB
+  SaaS[Administração SaaS] --> Laravel
+  Staff[Painel empresarial responsivo] --> Laravel
+  Portal[Portal do cliente] --> Laravel
+  QR[Validação pública por token] --> Laravel
+  subgraph Laravel[Aplicação Laravel única]
+    Auth[Autenticação e contexto]
+    Policies[Policies e RBAC]
+    Actions[Actions e serviços de domínio]
+    Models[Eloquent e consultas]
+    Auth --> Policies --> Actions --> Models
+  end
+  Models --> DB[(MySQL compartilhado)]
+  Actions --> Store[(Storage privado)]
+  Actions --> Queue[Redis / Queue]
+  Queue --> Worker[Worker Laravel: PDF e ZIP]
+  Worker --> DB
+  Worker --> Store
+```
+
+Uma aplicação, um repositório, um deploy web e processos de worker separados. Não introduzir microserviços, API REST genérica, CQRS, event sourcing, Kubernetes ou repositórios que apenas embrulham o Eloquent.
+
+## 4. Organização das pastas
+
+```text
+app/
+  Actions/
+    Customers/
+    Assets/
+    Proposals/
+    WorkOrders/
+    Executions/
+    Discrepancies/
+    Certificates/
+    Portal/
+  Models/
+  Enums/
+  Policies/
+  Services/
+    Tenancy/
+    Authorization/
+    Numbering/
+    Documents/
+    Specifications/
+    DueDates/
+    Audit/
+  Data/                       # DTOs somente quando úteis
+  Events/
+  Listeners/
+  Jobs/
+  Http/
+    Controllers/Portal/
+    Controllers/Public/
+    Middleware/
+    Requests/
+  Filament/
+    Admin/                    # administração global
+    App/                      # gestão da empresa
+  Livewire/Portal/
+  Providers/Filament/
+config/
+  certificates.php
+  filesystems.php
+  queue.php
+  tenancy.php
+resources/
+  views/
+    portal/
+    public/
+    documents/
+      proposals/
+      work-orders/
+      certificates/pressure-gauge/v1/
+  css/
+  js/
+routes/
+  web.php
+  console.php
+  portal.php                  # registrado explicitamente
+  public.php                  # registrado explicitamente
+database/
+  migrations/
+  factories/
+  seeders/
+tests/
+  Unit/
+  Feature/
+    Tenancy/
+    Authorization/
+    Customers/
+    Assets/
+    Proposals/
+    WorkOrders/
+    Executions/
+    Certificates/
+    Portal/
+    Concurrency/
+```
+
+Manter `app/Models`, `app/Policies` e demais convenções do Laravel. Não criar namespaces extras só para aplicar DDD. Um domínio pode ganhar subpastas quando crescer. Resources do Filament utilizam a estrutura que a versão instalada gera.
+
+## 5. Responsabilidades das camadas
+
+| Camada | Responsabilidade | Não deve fazer |
+|---|---|---|
+| Resource/Page/Controller | Interação, autorização inicial, validação de entrada e chamada de Action | Implementar workflow documental ou regras de aprovação |
+| Form Request / schema Filament | Validar formato, campos permitidos e mensagens | Ser a única proteção de domínio |
+| Policy/Gate | Autorizar ator, contexto, registro e operação | Alterar estado |
+| Action | Caso de uso com invariantes, autorização de domínio e transação quando necessária | Renderizar interface ou manter estado de sessão |
+| Model | Relacionamentos, casts, scopes, comportamento local simples | Concentrar fluxos de múltiplos agregados em observers |
+| Service | Capacidade reutilizada: numeração, schema, PDF, hash, storage | Tornar-se classe genérica com dezenas de responsabilidades |
+| Job | Executar trabalho assíncrono idempotente com contexto explícito | Presumir usuário/tenant de sessão |
+| Event | Fato ocorrido após commit para efeitos secundários | Ser única garantia de auditoria ou integridade |
+
+CRUD simples pode usar Resource + Policy + validação e serviço de contexto. Para operações críticas, usar Actions explícitas como `ReleaseWorkOrder`, `RegisterExecutionItem`, `ReconcileDiscrepancy`, `SubmitCertificateRevision`, `ApproveCertificateRevision` e `PublishCertificateRevision`. Não criar Action vazia para cada leitura. Transações pertencem ao caso de uso, não ao componente visual.
+
+## 6. Multiempresa (ADR-01)
+
+- A identidade global (`users`) é separada de `tenant_user` e `customer_portal_users`. O mesmo usuário pode possuir vínculos diferentes, mas a sessão opera em um contexto específico e autorizado.
+- Resolver contexto a partir do tenant na rota/sessão e verificar vínculo ativo a cada requisição, inclusive atualizações Livewire. Painel Filament implementa `canAccessPanel`, listagem de tenants e `canAccessTenant`, conforme versão instalada. A interface do Filament não é a única fronteira de segurança.
+- `TenantContext` guarda tenant e ator/vínculo em serviço de ciclo de vida delimitado (scoped). Não guardar contexto em propriedade estática global. Falhar fechado quando não houver contexto operacional válido.
+- Trait `BelongsToTenant`: escopo de leitura obrigatório e associação do `tenant_id` no servidor em operações ordinárias. Rejeitar alteração/mismatch de tenant; não aceitar esse campo via mass assignment. Exceções globais explícitas (catálogo, identidade, administração SaaS e projeção QR).
+- Relações Eloquent, queries diretas, joins, agregações, imports, search, validação `exists/unique` e route binding precisam ter contexto explícito. Escopo Eloquent não protege automaticamente SQL bruto nem validação de IDs.
+- Preservar FKs compostas `(tenant_id, foreign_id)` e, onde necessário, `(tenant_id, customer_id, foreign_id)` conforme modelagem. Não remover constraints para contornar falhas de seed/teste. O isolamento de dados é defesa em profundidade, não mera convenção.
+- Dados do portal exigem `tenant_id` **e** `customer_id` do vínculo autenticado, além de status permitido. Funcionário e cliente não compartilham autoridade apenas porque têm o mesmo usuário global.
+- Prefixar chaves de cache com tenant e, se aplicável, cliente e ator. Arquivos privados com prefixo do tenant; o prefixo não autoriza download.
+- Jobs carregam IDs de contexto, IDs do recurso e versão esperada, reestabelecem e limpam contexto em `finally`; não serializar modelos com relações sensíveis para confiar em restauração automática. Revalidar as permissões/estado necessários antes de efeitos sensíveis; se acesso for revogado, falhar sem publicar.
+- Comandos administrativos exigem tenant explícito ou iteração controlada por tenant; sem modo global implícito. Exceções de consulta pública usam serviço de projeção próprio, não `withoutGlobalScopes()` disperso.
+
+**Teste obrigatório:** dois tenants com códigos iguais; tentar acesso cruzado em listagem, filtros, select, URL, Livewire, ação, upload/download, exportação, fila, cache e FKs. Testar worker atendendo A e B consecutivamente.
+
+## 7. Autorização (ADR-02)
+
+A modelagem prevê `roles`, `permissions`, `role_permission`, `tenant_user_role`. A decisão aprovada em 17/12/2026 é preservar essas tabelas e aplicar RBAC por meio de um `PermissionResolver` pequeno e Laravel Gates/Policies, em vez de manter essas tabelas e as do Spatie simultaneamente. O Spatie laravel-permission com teams é uma alternativa madura, mas adotá-lo exigiria mapear seu esquema e validar constraints/vínculos do BRD antes das migrations. Se o projeto já o utiliza, avaliar a adaptação antes de trocar. Não criar duas fontes de verdade.
+
+Catálogo de permissões globais estáveis (ex.: `work_orders.release`, `executions.record`, `certificates.approve`, `certificates.publish`, `certificates.cancel`, `customers.manage`). Papéis e atribuições são por tenant e configuráveis. Permissões de plataforma ficam em domínio separado. Proibir escalonamento de privilégios por edição do próprio papel quando não autorizado. Não usar `Gate::before` para transformar um administrador SaaS em signatário de todas as empresas.
+
+Policies verificam vínculo ativo + contexto + permissão + propriedade/estado do recurso. Actions verificam adicionalmente pré-condições do negócio em transação. A aprovação verifica `technical_authorizations` por serviço, classificação, vigência e escopo validado; papel não equivale a competência técnica. Acesso excepcional do administrador SaaS deve ser autorizado, delimitado e auditado; sem impersonação automática no MVP.
+
+## 8. Superfícies e experiência de uso
+
+| Superfície | Rota proposta | Acesso |
+|---|---|---|
+| Administração SaaS | `/admin` | Administradores da plataforma |
+| Gestão empresarial | `/app/{tenant}` | Funcionários com vínculo ativo |
+| Portal | `/portal/{tenant}` | Conta vinculada ao cliente |
+| Validação | `/validar/{token}` | Pública, projeção mínima, rate limit |
+
+Slug de tenant é identificador de navegação, não autorização. Se houver mais de um vínculo de portal para o mesmo usuário no tenant, resolver explicitamente o cliente autorizado; não escolher pelo primeiro registro arbitrariamente. No MVP, apenas uma conta ativa por cliente. Layouts internos em português, nomes de código em inglês.
+
+Usabilidade: listas limpas, filtros de busca, formulários abertos sob demanda (modal/painel lateral para cadastros curtos, página dedicada para documentos e fluxos longos). Endereço principal dentro do cadastro de clientes; permitir adicionar outros endereços/unidades no próprio cadastro, sem obrigar o usuário a operar uma tela de unidades separada. Isso mantém o relacionamento `customer_locations` sem impor complexidade de navegação. Proposta de interface a detalhar no mapa de telas. OS deve mostrar execução real, revisão vigente, divergências e publicação por item. Não esconder tarefas críticas em modais encadeados. Interface do técnico funciona em celular, com feedback de carregamento, mensagens de erro e prevenção de envio duplicado. Não colocar painel complexo de indicadores de vencimentos nesta fase.
+
+## 9. Campos técnicos e templates
+
+- `asset_type_versions` e `certificate_template_versions` preservam schemas com chaves estáveis e tipos permitidos (`text`, decimal, integer, date, enum, boolean, etc.). Especificações e resultados são JSON validados no servidor contra a versão associada.
+- Um `SpecificationValidator` interpreta apenas tipos declarativos conhecidos; sem `eval`, PHP, Blade ou JavaScript informado por empresa. Regras de tamanho, faixa e obrigatoriedade; validação cruzada quando prevista no schema. Não aceitar campos desconhecidos sem política explícita de migração.
+- Resultados metrológicos são dados de entrada (strings decimais com unidade explícita onde necessário). Preservar precisão e representação; não recalcular nem inferir conformidade. Valores comerciais usam decimal/centavos e regra de arredondamento explícita.
+- Templates nativos `pressure_gauge_accredited` e `pressure_gauge_non_accredited` mapeiam para views versionadas e allowlist de renderer. Não montar caminho de view com dados recebidos do usuário.
+- Padrões utilizados são lista estruturada manual em snapshot técnico. Não criar módulo de padrões neste momento.
+- Alteração de schema/template não migra documentos históricos automaticamente. Testes de regressão com fixtures sem dados reais sensíveis. A SEND precisa homologar os dois layouts e campos, inclusive textos e marcas de acreditação (PV-04).
+
+## 10. Propostas, OS e execução (ADR-03)
+
+`CreateProposal` → `IssueProposalRevision` → `RecordProposalDecision` → `CreateWorkOrderFromProposal`; alternativa `CreateDirectWorkOrder` exige autorização e motivo. Revisões e itens planejados não são linhas da execução. Quantidades planejadas podem não identificar individualmente os ativos; registrar ocorrências reais vinculadas quando possível.
+
+`RegisterExecutionItem` permite adicionais, substituições e diferenças de quantidade; sinaliza divergência e registra fato, motivo e evidência aplicável. Não confundir registro com autorização para executar fora de escopo. Recebimento e devolução são condicionais ao atendimento em laboratório, não exigidos em campo. `ReconcileDiscrepancy` registra evento e nova revisão quando necessário, sem apagar ou reescrever execução anterior. Pendências impeditivas são vinculadas aos itens afetados.
+
+Manter status operacionais, comerciais, técnicos e documentais separados conforme modelo. Encerramento deriva dos itens e disposições válidas, não de um botão que altera `status` arbitrariamente. Não implementar motor de regras genérico nem conciliação comercial de saldo antes de PV-01/02/10. Autorizações técnicas e comerciais são distintas.
+
+## 11. Numeração e concorrência (ADR-04)
+
+`DocumentNumberAllocator` reserva número em transação curta com `SELECT ... FOR UPDATE` (`lockForUpdate`) no contador de `document_sequence_counters`. Chave única por tenant/série/período; contador inicial criado com restrição única e estratégia explícita para corrida de inicialização. Persistir reserva em `document_numbers`, número formatado e snapshot da configuração. Restrições únicas são a última defesa contra duplicatas.
+
+Período anual usa fuso do tenant; contínuo usa chave 0. Revisões mantêm número base. Reservas abandonadas e canceladas não são reutilizadas. Idempotência por identidade/solicitação evita nova reserva em reenvio. Não usar `MAX(number)+1`, contagem de registros ou timestamp como sequência.
+
+Locks de domínio em ordem consistente (OS → item → certificado → revisão; reserva de número em transação própria quando necessário). Deadlocks podem ser repetidos de forma limitada apenas em operações idempotentes; evitar rede, Chromium e uploads em transações longas. Testar simultaneidade com conexões/processos distintos no MySQL, não com SQLite em memória.
+
+## 12. Certificados: publicação e revisão (ADR-05)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> awaiting_approval: submeter candidato
+    awaiting_approval --> returned: devolver
+    returned --> draft: corrigir
+    awaiting_approval --> approved: aprovar conteúdo exato
+    approved --> draft: invalidar aprovação por alteração
+    approved --> published: validar e publicar PDF final
+    published --> superseded: publicar nova revisão
+    published --> cancelled: cancelamento autorizado
+    superseded --> cancelled: conforme regra aplicável
+```
+
+O diagrama é resumido; abandono e demais transições seguem BRD e modelagem. `Certificate` é identidade; `CertificateRevision` é versão. A publicação parcial é por documento/ocorrência apta, não por conclusão da OS inteira.
+
+Fluxo técnico:
+
+1. Criar revisão, reservar número/token no momento previsto e congelar snapshots de cliente, ativo, emissor, serviço e resultados. Gerar hash canônico com ordenação explícita de chaves e representação estável de decimais/datas; hash não equivale a assinatura digital.
+2. Preparar PDF candidato nativo ou importado (QR antes da assinatura final). Arquivo privado; registrar SHA-256 dos bytes e relação com revisão. Um job de renderização não altera sozinho estado para `published`.
+3. Submeter para conferência e aprovação. Registrar hash do conteúdo, hash candidato, autorização e evidências. Mudanças materiais invalidam aprovação. Conferência e assinatura conforme procedimento homologado.
+4. Receber ou gerar PDF final permitido pelo fluxo homologado. Verificar que corresponde ao candidato aprovado; assinatura externa exige comprovação da cadeia candidato/final. Não presumir igualdade de hashes após assinatura nem aprovar qualquer PDF enviado posteriormente.
+5. `PublishCertificateRevision` revalida escopo, versão esperada, autorização, pendências relevantes e arquivo privado `ready`. Em transação, marcar anterior como substituída, publicar nova, atualizar ponteiro vigente, gravar eventos, prazo e auditoria. Usar constraint de unicidade de revisão vigente conforme modelagem. Falha mantém versão anterior.
+6. Publicação repetida para mesma revisão não cria número, PDF ou evento adicional indevido. Cancelar não reativa versão anterior. Alteração cadastral nunca modifica documento histórico.
+
+Não implementar bypass de aprovação. PDF gerado/importado não significa documento publicado. Arquivo assinado não é editado para inserir QR; casos já assinados, históricos e exceções dependem de PV-05. Se não houver procedimento aprovado, manter documento em estado não publicável até tratamento autorizado. O QR verifica status no sistema, não prova criptograficamente que toda cópia apresentada coincide com o original.
+
+## 13. PDF, QR e armazenamento (ADR-06)
+
+`PdfRenderer` recebe DTO congelado, versão do template e token. `BrowsershotPdfRenderer` é implementação candidata. Renderização por worker, rede externa desabilitada ou restrita, sem URLs arbitrárias, sem HTML/PHP de tenant, escape Blade e assets locais confiáveis. Executar Chromium com isolamento e usuário não privilegiado; não desabilitar sandbox indiscriminadamente. Homologar A4, tabelas multipágina, fontes, logotipos, caracteres e legibilidade do QR impresso. Para importação, não presumir suporte de FPDI a todos os formatos; rejeitar arquivo criptografado/ilegível ou encaminhar a tratamento manual.
+
+Arquivos: validar tamanho, extensão e MIME por conteúdo, armazenamento em quarentena quando aplicável, verificação antimalware antes de liberar (motor operacional a definir), nomes aleatórios, metadados de `stored_files`, checksum e prefixo `tenants/{tenant}/...`. Nunca aceitar path arbitrário do cliente. Sem `storage:link` para certificados privados. Downloads por controller/policy com revalidação ou URL temporária curta somente se política aceitar a janela de acesso após revogação; streaming autenticado é padrão conservador. Logs não incluem URLs secretas nem conteúdo técnico completo.
+
+Storage e BD não formam uma transação única. Persistir arquivo imutável, verificar existência/hash e estado antes de publicar; reconciliar órfãos privados e falhas; não regenerar PDF publicado a partir de cadastros atuais. Validar backup e restauração conjunta de BD/arquivos.
+
+`PublicCertificateVerification` consulta token UUIDv4 global e retorna projeção allowlist (emissor, número, revisão, datas e status autorizado). Token de rascunho não mostra autenticidade; sem PDF público, cliente/TAG sensível ou resultados técnicos por padrão até PV-06. Aplicar rate limit, `noindex` e `Cache-Control: no-store` para impedir estado público obsoleto; não expor relações Eloquent/JSON completas. Data de próxima intervenção e autenticidade são conceitos independentes.
+
+## 14. Filas, jobs e eventos
+
+| Job proposto | Idempotência / resultado |
+|---|---|
+| `RenderCertificateCandidate` | revisão + hash do conteúdo + template; candidato privado |
+| `RenderCommercialDocument` | revisão + hash; PDF candidato para emissão formal |
+| `BuildCertificateZip` | solicitação + escopo + seleção; ZIP privado de curta retenção |
+| `ReconcileDocumentArtifacts` | identificar arquivos órfãos, jobs abandonados e inconsistências; não apagar sem política |
+
+Jobs só são despachados depois do commit (`after_commit`/`afterCommit`). Usar retries/backoff, timeout inferior ao `retry_after` e chaves idempotentes persistentes; locks de fila/cache são auxiliares, não substitutos de constraints e estado. Registrar `failed_jobs`, contexto técnico não sensível e mecanismos de reprocessamento. Operação assíncrona mostra andamento, erro recuperável e botão de tentar novamente quando autorizado. Não prometer publicação automática por retry sem aprovação vigente.
+
+ZIP: limitar quantidade/tamanho, revalidar acesso na geração e no download, não disponibilizar arquivo com certificado revogado/substituído ou agora proibido conforme PV-07. Expirar e limpar temporários com scheduler auditado. Para lotes pequenos, avaliar geração síncrona com limites; evitar carregar todos os PDFs em RAM.
+
+## 15. Vencimentos
+
+`DueDateRecorder` mantém `service_due_records` append-only associado ao ativo + serviço + ocorrência/revisão. `CurrentDueDateQuery` considera data real da execução e política de revisão/cancelamento; não escolher pelo último upload. Ausência de data é situação explícita. Registros distintos por serviço coexistem no mesmo ativo. Preservar periodicidade, fonte e justificativa. Implementar filtros simples; não construir dashboard avançado, disparos ou previsão de receita nesta entrega. Regras de empate/ausência precisam de PV-08.
+
+## 16. Auditoria e segurança
+
+Registrar no mesmo commit da ação crítica o ator (vínculo), tenant, cliente quando aplicável, entidade, ação, motivo, mudanças relevantes, data e correlation ID. Eventos técnicos e aprovações são históricos próprios append-only. Não registrar senha, token de sessão ou conteúdo integral desnecessário. Não permitir edição/exclusão de logs pela UI; isso não garante inviolabilidade perante administrador de infraestrutura. Acesso excepcional global é registrado.
+
+Autenticação com mecanismos do Laravel, proteção CSRF, cookies secure/HttpOnly, rate limits, recuperação de senha e rotação de sessão. MFA recomendado para administradores e signatários; política final a aprovar. Restringir carregamento de conteúdo externo, mass assignment, HTML não confiável e exports. Proteger dados industriais e pessoais; retenção, exclusão legal, backups e transferência de dados precisam de política da empresa. Não usar dados de clientes reais em seeds ou testes.
+
+## 17. Performance e operação
+
+- Paginação no servidor, eager loading nas listas, selecionar colunas necessárias, índices do modelo para tenant/cliente/status/prazo e evitar `N+1` em colunas Filament. Medir consultas e latência antes de cachear dados sensíveis.
+- Evitar renderização de formulários complexos junto à listagem; carregamento sob demanda. Debounce na busca e feedback visível em ações lentas; loading não corrige consultas lentas.
+- Produção: Nginx + PHP-FPM 8.5.x + MySQL + Redis + workers supervisionados + cron `schedule:run` com PHP 8.5.x; TLS, APP_DEBUG=false, secrets fora do repositório, usuário de banco com menor privilégio. `npm ci && npm run build` durante release; não rodar `npm run dev` em produção.
+- Antes de implantar, confirmar no destino a disponibilidade de PHP 8.5.x atualizado no CLI, FPM e processos de fila, incluindo as extensões reais (`ctype`, `curl`, `dom`, `fileinfo`, `filter`, `hash`, `mbstring`, `openssl`, `pcre`, `PDO`, `session`, `tokenizer`, `xml`, `intl`, `gd`, `pdo_mysql`, `xmlreader`, `xmlwriter`, `zip` e `redis` para o cliente phpredis; `pcntl` para workers e OPcache para FPM). Verificar `php -v`, `php -m`, a configuração efetiva de FPM e workers, `composer install --no-dev` e `composer check-platform-reqs --no-dev`. Validar também o renderizador PDF selecionado, seus binários e extensões adicionais. Registrar resultados antes do release; a hospedagem ainda não foi validada.
+- Pipeline: instalar dependências do lock, lint, testes com MySQL, build, backup pré-migration, migrations revisadas e rollout coordenado; reiniciar workers após deploy. Mudanças destrutivas somente com autorização, backup e plano de restauração. Evitar `migrate:fresh` fora de banco descartável.
+- Logs estruturados, métricas de tempo de resposta/fila, alarmes de jobs falhos, storage indisponível e erros de renderização. Definir SLOs depois de medir carga real. Backup criptografado fora do servidor, política de retenção e teste de restauração em ambiente isolado. RPO/RTO a validar com cliente.
+
+## 18. Estratégia de testes
+
+| Suite | Cenários mínimos | Referência |
+|---|---|---|
+| Tenancy/Authorization | cross-tenant, cross-customer, IDs manipulados, Livewire, jobs e cache, autorização signatário | CA-01/02; RN-TEN/ACL |
+| Commercial | proposta sem ativo individual, aprovação manual, OS direta autorizada | CA-03 |
+| WorkOrders/Executions | adicionais, substituição, ausência, histórico preservado, campo sem recebimento, conciliação por item | CA-04/05 |
+| Certificates | aprovação vinculada a hash, pendência impeditiva, publicação parcial, dois templates, importação, falha de arquivo, revisão imutável | CA-06/07/10 |
+| PublicVerification | token correto, rascunho, substituído, cancelado, sem PDF ou dados privados | CA-08 |
+| Portal | downloads autorizados, ZIP, revogação entre geração/download, uma conta ativa por cliente | CA-02/09 |
+| DueDates | diferentes serviços, ausência de data, importação tardia, cancelamento | CA-11 |
+| Concurrency | números simultâneos, publicação concorrente, retry sem duplicar, restrições relacionais | CA-12 |
+
+Unit tests para schemas, enums, numeração formatada, hash canônico e regras puras. Feature tests com factories e MySQL real para policies, constraints e transações; casos negativos obrigatórios. Mocks/fakes para falhas de storage/renderização e jobs, mais integração real com Chromium e arquivos de teste. Testes de layout e leitura de QR, homologação humana dos modelos e fluxo de assinatura. Não usar dados industriais reais. CI deve falhar se os testes de isolamento ou integridade falharem. Não considerar automação de teste equivalente à validação ISO do laboratório.
+
+## 19. ADRs e decisões pendentes
+
+| ADR | Escolha | Situação |
+|---|---|---|
+| 01 | Monólito modular, contexto tenant + escopos + policies + FKs compostas | Aprovado em 17/12/2026 |
+| 02 | RBAC da modelagem com Gates/Policies; avaliar Spatie somente se necessário ou já instalado | Aprovado em 17/12/2026: RBAC próprio com Gates/Policies |
+| 03 | Actions explícitas, planejamento separado de execução | Alinhado ao BRD |
+| 04 | Numeração transacional e reservas persistidas | Alinhado à modelagem |
+| 05 | Snapshots, aprovação por hash e publicação atômica de revisão | Alinhado à modelagem; assinatura pendente |
+| 06 | Renderizador de PDF substituível e storage privado | Proposta técnica; validar pacotes/infra |
+| 07 | Filament 5/Laravel 13, Livewire 4 e Tailwind 4 | Aprovado em 17/12/2026 |
+| 08 | PHP 8.5.x em desenvolvimento, CI, produção e workers, com validação de plataforma real do Composer | Aprovado em 17/12/2026; ambiente local verificado, destino de produção pendente até a implantação |
+
+PV-01 a PV-12 continuam abertos conforme BRD. Antes das migrations, confirmar se um certificado/laudo pode reunir múltiplos ativos, como já sinalizado na modelagem. Antes de publicação oficial, validar assinatura e QR, conteúdo público, modelos acreditados/não acreditados, escopo do signatário e autorização de campo com SEND. Não presumir que conformidade técnica foi homologada.
+
+## 20. Próxima etapa
+
+Mapa de telas e navegação, priorizando um fluxo de ponta a ponta: cliente → proposta ou OS direta → execução → certificado → portal. Validar a experiência antes de transformar cada tabela em um menu ou Resource. Só depois detalhar backlog, migrations e implementação. A implementação incremental segue o planejamento; esta especificação registra as decisões e a situação documentada.
+
+## Referências técnicas consultadas
+
+- PHP — versões suportadas: https://www.php.net/supported-versions.php
+- Laravel 13 — requisitos de servidor: https://laravel.com/docs/13.x/deployment
+- Laravel 13 — guia de atualização: https://laravel.com/docs/13.x/upgrade
+
+- Laravel 13 — releases: https://laravel.com/docs/13.x/releases
+- Laravel 13 — database: https://laravel.com/docs/13.x/database
+- Laravel 13 — queues: https://laravel.com/docs/13.x/queues
+- Filament 5 — instalação: https://filamentphp.com/docs/5.x/introduction/installation
+- Filament 5 — multitenancy: https://filamentphp.com/docs/5.x/users/tenancy
+- Spatie — teams permissions (alternativa): https://spatie.be/docs/laravel-permission/v8/basic-usage/teams-permissions

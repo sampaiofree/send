@@ -1,0 +1,56 @@
+# AGENTS.md — instruções para desenvolvimento
+
+## Contexto
+
+Sistema Laravel multiempresa para gestão de serviços de inspeção e certificados. Cliente piloto: SEND. Interface em português; código, classes, tabelas e campos em inglês. O objetivo prioritário é emitir e disponibilizar certificados com segurança.
+
+Antes de alterar código, leia os documentos oficiais em `docs/`:
+- `PRD_1.md`
+- `BRD_2.md`
+- `Modelagem_Banco_Dados_MVP.md`
+- `Arquitetura_Laravel_MVP.md`
+- `Mapa_Telas_Navegacao_MVP.md`
+- `Planejamento_Desenvolvimento_MVP.md`
+
+Se houver conflito, identifique a regra RN/PV e peça decisão antes de inventar novo requisito. A stack e os ADRs ratificados em 17/12/2026 constam na arquitetura. As demais decisões aguardam ratificação. Inspecione `composer.json`, `composer.lock`, estrutura e testes antes de alterar stack. Não atualize major sem autorização. Respeite padrões do repositório, salvo conflito explícito de segurança ou regra aprovada.
+
+## Stack aprovada — 17/12/2026
+
+PHP 8.5.x, Laravel 13.x, Filament 5.x, Livewire 4.x, Tailwind CSS 4.x, MySQL 8.4 LTS, Redis, Laravel Herd, monólito modular e RBAC próprio com Gates e Policies. O MySQL local roda em Docker na porta 3307, com bases e usuários separados para desenvolvimento e testes. Redis dedicado ao projeto na porta 6380.
+
+## Plataforma aprovada — PHP 8.5
+
+- Usar PHP 8.5.x em desenvolvimento, CI, servidor web, workers e produção (ADR-08 aprovado em 17/12/2026). Priorizar o ambiente local com Laravel Herd. Usar patch atualizado da série 8.5.
+- Na DEV-002, alinhar o requisito `php` do Composer a `~8.5.0`, revisar a configuração `config.platform.php` e resolver os pacotes com os requisitos de plataforma ativos. Preservar e versionar o lockfile resultante.
+- Antes de implementar, verificar versão real (`php -v`), extensões (`php -m`), `composer validate` e `composer check-platform-reqs --lock`. Repetir a verificação após a instalação das dependências e executar os testes no PHP 8.5. Validar extensões também no PHP-FPM quando aplicável, conforme a arquitetura.
+- Nunca usar `--ignore-platform-reqs`, `--ignore-platform-req`, simular extensões ausentes ou desabilitar o bloqueio de avisos de segurança para contornar incompatibilidades. Resolver a causa, selecionar versão compatível e registrar impedimentos reais.
+- Nesta etapa, foco no desenvolvimento local. Antes do futuro deploy, confirmar a plataforma real do servidor (CLI, FPM, filas, extensões e dependências externas do renderizador PDF), executar `composer check-platform-reqs --no-dev` e registrar o resultado. A validação local ou uma resolução simulada não equivale à validação do ambiente de produção.
+
+## Regras inegociáveis
+
+- Tenant isolado em cada operação; portal exige também cliente autorizado. Nunca confiar em `tenant_id`/`customer_id` do navegador. Scopes, policies, FKs compostas e contexto de fila/cache/arquivo devem preservar isolamento. Não desabilitar global scopes para corrigir bug de acesso.
+- Nunca confundir o serviço planejado com a execução real. Registrar divergências e evidências sem sobrescrever OS original. Registrar serviço adicional não concede autorização para executá-lo.
+- Uma OS pode liberar certificados individualmente; bloquear apenas documentos com pendências impeditivas próprias/aplicáveis.
+- Documento publicado não pode ser editado, apagado ou regenerado a partir de dados atuais. Corrigir por revisão; preservar PDF, hash, snapshots e histórico. Cancelamento não reativa revisão antiga.
+- Aprovação técnica depende de autorização vigente e conteúdo exato, não só do papel. Não publicar rascunho, PDF falho ou documento alterado após aprovação. Não modificar PDF já assinado sem procedimento homologado.
+- QR público usa token opaco por revisão e projeção mínima. Não expor PDF publicamente. Próxima intervenção não equivale à autenticidade do certificado.
+- Sequência por tenant/série/período com transação, lock e constraint; nunca `MAX+1`. Não reaproveitar reservas canceladas.
+- Prazos por equipamento + serviço, com histórico; não impor validade universal. Cálculos metrológicos continuam externos. Padrões manuais no certificado, sem módulo de gestão no MVP.
+
+## Implementação
+
+Usar monólito modular, Eloquent, Policies, Actions para casos de uso críticos, Enums PHP e services apenas para responsabilidades reutilizadas. CRUD simples sem camadas artificiais. Validação de formato na entrada e invariantes nas Actions. Proibir lógica crítica espalhada por callbacks de UI. Uma única fonte RBAC; conferir ADR-02 antes de instalar pacote. Transações curtas; jobs depois do commit, idempotentes, com contexto explícito e limpeza entre execuções. Arquivos privados, sem path fornecido pelo navegador. Usar tipos decimais para valores comerciais; não recalcular metrologia. Templates Blade allowlist, versionados, sem executar código fornecido por tenant.
+
+## Interface
+
+Não transformar toda tabela em item do menu. Listas limpas, formulários abertos sob demanda, endereços/unidades gerenciados dentro do cadastro de cliente. Páginas próprias para propostas, OS, execução e certificados; painel lateral/modal só para cadastros e ações curtas. Telas responsivas, loading visível para operações demoradas, evitar N+1 e ações duplicadas. Não criar dashboard de vencimentos avançado no MVP.
+
+## Testes e entrega
+
+1. Trabalhar em uma tarefa pequena e identificável, referenciar RN/CA aplicáveis.
+2. Antes de implementar, localizar código existente e identificar impacto em migrations, policies e testes.
+3. Escrever testes de sucesso e falha, especialmente acesso cruzado e transições proibidas. Usar MySQL para constraints/concorrência; não confiar só em SQLite.
+4. Executar testes relevantes, Pint e build quando aplicável. Não afirmar que passou algo que não foi executado.
+5. Resumir arquivos modificados, decisões, riscos, validações pendentes e comandos/resultados reais. Não iniciar outra tarefa sem solicitação.
+
+Nunca rodar `migrate:fresh`, `db:wipe`, apagar dados, sobrescrever histórico, mudar infraestrutura ou alterar produção sem autorização explícita. Não adicionar dependências, módulos extras ou segredos desnecessários. Usar fixtures fictícias. Não assumir que os modelos de certificado, assinatura, escopo técnico ou laudos multiativo já foram homologados. Ver PV-01 a PV-12 do BRD.
