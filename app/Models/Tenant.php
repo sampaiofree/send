@@ -18,9 +18,9 @@ class Tenant extends Model implements HasName
         'slug', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'address', 'timezone', 'status',
     ];
 
-    protected $attributes = ['status' => 'active', 'next_customer_number' => 1];
+    protected $attributes = ['status' => 'active', 'next_customer_number' => 1, 'next_asset_number' => 1];
 
-    protected $hidden = ['next_customer_number'];
+    protected $hidden = ['next_customer_number', 'next_asset_number'];
 
     protected function casts(): array
     {

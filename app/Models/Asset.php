@@ -1,0 +1,85 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\AssetStatus;
+use App\Models\Builders\AssetBuilder;
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Asset extends Model
+{
+    use BelongsToTenant {
+        setKeysForSaveQuery as private setTenantKeysForSaveQuery;
+    }
+
+    protected $fillable = [
+        'customer_id', 'customer_location_id', 'asset_type_id', 'asset_type_version_id',
+        'name', 'tag', 'serial_number', 'manufacturer', 'model', 'location_detail',
+        'specifications', 'status', 'notes',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'customer_id' => 'integer', 'customer_location_id' => 'integer',
+            'asset_type_id' => 'integer', 'asset_type_version_id' => 'integer',
+            'specifications' => 'array', 'status' => AssetStatus::class,
+        ];
+    }
+
+    public function newEloquentBuilder($query): AssetBuilder
+    {
+        return new AssetBuilder($query);
+    }
+
+    protected function setKeysForSaveQuery($query)
+    {
+        throw_if($this->isDirty(['id', 'internal_code']), AuthorizationException::class);
+
+        return $this->setTenantKeysForSaveQuery($query);
+    }
+
+    public function delete()
+    {
+        throw new AuthorizationException;
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
+    }
+
+    public function assetType(): BelongsTo
+    {
+        return $this->belongsTo(AssetType::class);
+    }
+
+    public function schemaVersion(): BelongsTo
+    {
+        return $this->belongsTo(AssetTypeVersion::class, 'asset_type_version_id');
+    }
+
+    public function scopePossibleDuplicates(Builder $query, int $customerId, ?string $tag, ?string $serial, ?int $exceptId = null): Builder
+    {
+        return $query->where('customer_id', $customerId)
+            ->when($exceptId, fn (Builder $query) => $query->whereKeyNot($exceptId))
+            ->where(function (Builder $query) use ($tag, $serial) {
+                $query->whereRaw('1 = 0');
+                if (filled($tag)) {
+                    $query->orWhere('tag', trim($tag));
+                }
+                if (filled($serial)) {
+                    $query->orWhere('serial_number', trim($serial));
+                }
+            });
+    }
+}

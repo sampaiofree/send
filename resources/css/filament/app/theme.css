@@ -59,6 +59,11 @@
         @apply rounded-md;
     }
 
+    .fi-sidebar-item-label {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
     .fi-sidebar-item-active > .fi-sidebar-item-btn {
         @apply bg-primary-50;
     }

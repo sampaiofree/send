@@ -23,6 +23,11 @@ class Customer extends Model
         return ['person_type' => CustomerPersonType::class, 'phones' => 'array', 'active' => 'boolean'];
     }
 
+    public function assets(): HasMany
+    {
+        return $this->hasMany(Asset::class);
+    }
+
     public function contacts(): HasMany
     {
         return $this->hasMany(CustomerContact::class);

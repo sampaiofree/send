@@ -40,7 +40,7 @@ final class ActivityRecorder
 
     private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context, ?int $customerId = null): void
     {
-        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file', 'customer', 'customer_contact', 'customer_location', 'asset_type'], true), \InvalidArgumentException::class);
+        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file', 'customer', 'customer_contact', 'customer_location', 'asset_type', 'asset'], true), \InvalidArgumentException::class);
         if ($membership !== null) {
             throw_unless($tenant?->id === $membership->tenant_id && $actor?->id === $membership->user_id, AuthorizationException::class);
         }

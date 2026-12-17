@@ -8,6 +8,7 @@ use App\Filament\Resources\CustomerResource\Pages\CreateCustomer;
 use App\Filament\Resources\CustomerResource\Pages\EditCustomer;
 use App\Filament\Resources\CustomerResource\Pages\ListCustomers;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
+use App\Filament\Resources\CustomerResource\RelationManagers\AssetsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationManager;
 use App\Filament\Support\FormErrors;
@@ -172,7 +173,7 @@ class CustomerResource extends Resource
 
     public static function getRelations(): array
     {
-        return [ContactsRelationManager::class, LocationsRelationManager::class];
+        return [ContactsRelationManager::class, LocationsRelationManager::class, AssetsRelationManager::class];
     }
 
     public static function getPages(): array
