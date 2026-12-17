@@ -38,4 +38,18 @@ npm run build
 
 Os testes usam MySQL 8.4 no banco `send_test`, com cache e sessão em memória e fila síncrona. Antes de qualquer migration ou transação da suíte Feature, o teste base valida a versão do servidor, a base e o usuário efetivos. Ele executa somente migrations pendentes no banco de testes e os testes de dados usam transações revertidas. A CI usa um serviço MySQL isolado e os lockfiles.
 
-A DEV-003 adiciona identidade, empresas e vínculos. A DEV-004 acrescenta o RBAC próprio, as autorizações técnicas e somente a identidade de serviço necessária para a FK. As migrations foram aplicadas no banco de testes. O banco de desenvolvimento permanece vazio. O catálogo de permissões é inicializado com o `PermissionSeeder`; o `TenantRoleSeeder` requer contexto autorizado explícito e não atribui usuários aos papéis. Painéis, auditoria persistente, armazenamento de evidências e catálogo de serviços completo pertencem às próximas tarefas autorizadas.
+A DEV-003 adiciona identidade, empresas e vínculos. A DEV-004 acrescenta o RBAC próprio, as autorizações técnicas e somente a identidade de serviço necessária para a FK. As migrations da fundação foram aplicadas primeiro no banco de testes e depois, na DEV-005, no banco de desenvolvimento para a prévia fictícia. O catálogo de permissões é inicializado com o `PermissionSeeder`; o `TenantRoleSeeder` requer contexto autorizado explícito e não atribui usuários aos papéis. Auditoria persistente, armazenamento de evidências, catálogo de serviços completo e os demais painéis pertencem às próximas tarefas autorizadas.
+
+## Homologação visual local (DEV-005)
+
+O painel empresarial está disponível em `http://send.test/app`. Para reproduzir a demonstração em um ambiente local já preparado, habilite `UI_PREVIEW_ENABLED=true` no arquivo local `.env`, aplique as migrations existentes em `send_dev` e execute:
+
+```bash
+php artisan migrate
+php artisan send:preview
+npm run build
+```
+
+O comando solicita uma senha exclusiva (mínimo 12 caracteres), cria ou atualiza somente a conta fictícia `ui-preview@send.test` e prepara as duas empresas de demonstração. O login é em `http://send.test/app/login`. Nenhuma senha fixa está no repositório. O comando exige ambiente local e base `send_dev` no MySQL da porta 3307. A empresa Atlas demonstra as três páginas; Norte demonstra a restrição de acesso ao formulário. As amostras da listagem e dos formulários são temporárias.
+
+As evidências estão em [docs/evidencias/DEV-005](docs/evidencias/DEV-005/README.md). O mecanismo de provisionamento/recuperação do administrador empresarial real pertence à DEV-006.

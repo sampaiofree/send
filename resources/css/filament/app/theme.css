@@ -1,0 +1,75 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament';
+@source '../../../../resources/views/filament';
+
+@layer base {
+    body.fi-body {
+        background-color: #F5F7FA;
+        color: #172B3A;
+    }
+}
+
+@layer components {
+    .fi-main {
+        @apply px-4 sm:px-6 lg:px-8;
+    }
+
+    .fi-header-heading {
+        @apply text-2xl font-semibold tracking-tight;
+    }
+
+    .fi-header-subheading {
+        @apply text-sm;
+    }
+
+    .fi-page-header-main-ctn {
+        @apply gap-y-5 py-6;
+    }
+
+    .fi-page-content {
+        @apply gap-y-5;
+    }
+
+    .fi-sidebar {
+        @apply bg-white border-e border-gray-200;
+    }
+
+    .fi-sidebar-item-btn {
+        @apply rounded-md;
+    }
+
+    .fi-sidebar-item-active > .fi-sidebar-item-btn {
+        @apply bg-primary-50;
+    }
+
+    .fi-ta-ctn, .fi-section {
+        @apply rounded-lg shadow-none;
+    }
+
+    .fi-topbar {
+        @apply shadow-none;
+    }
+
+    .fi-topbar-end {
+        @apply order-2 lg:order-none;
+    }
+
+    .fi-ta-text:not(.fi-inline) {
+        @apply px-2 sm:px-3 py-2.5;
+    }
+
+    .fi-ta-cell:has(.fi-ta-actions) {
+        @apply py-2;
+    }
+
+    @media (max-width: 767px) {
+        .fi-ta-actions .fi-icon-btn {
+            @apply min-h-11 min-w-11;
+        }
+    }
+
+    .fi-ta-header-cell, .fi-ta-cell {
+        @apply text-sm;
+    }
+}

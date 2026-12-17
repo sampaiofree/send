@@ -36,7 +36,7 @@ Segurança, auditoria, desempenho e testes são transversais. A fase F05 amplia 
 
 ## 4. Backlog executável
 
-Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 aprovada pelo desenvolvedor. DEV-003 aprovada. DEV-004 implementada localmente, em revisão pelo desenvolvedor. As verificações de ambiente e da fundação estão registradas nas seções 2.2, 6.1 e 7.1 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
+Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 aprovada pelo desenvolvedor. DEV-003 aprovada. DEV-004 aprovada. DEV-005 implementada localmente, em homologação visual pelo desenvolvedor. As verificações de ambiente e da fundação estão registradas nas seções 2.2, 6.1 e 7.1 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
 
 ### F01 — Fundação
 
@@ -47,7 +47,7 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 | DEV-003 | Identidade, tenants, membership e contexto | 002, G01 | Contexto deriva do usuário autorizado; tenant desativado e acesso direto cruzado bloqueados; FKs compostas conforme modelagem; RN-TEN, CT-01 |
 | DEV-004 | RBAC e autorizações técnicas iniciais | 003, G01 | Uma fonte de permissões; papéis por tenant acumuláveis; teste de signatário sem autorização; RN-ACL, CT-12/24 |
 | DEV-005 | Shell e componentes visuais | 003/004 | Layout responsivo, menu por perfil, formulários sob demanda, estados loading/vazio/erro; UX-15/16 |
-| DEV-006 | Administração SaaS e configuração da empresa | 004/005 | Criar/ativar/desativar tenant, perfil e identidade; administrador SaaS sem acesso operacional indiscriminado; RF-01 |
+| DEV-006 | Administração SaaS e configuração da empresa | 004/005 | Criar/ativar/desativar tenant, perfil e identidade; mecanismo seguro de provisionamento inicial e recuperação do administrador empresarial, sem credenciais fixas ou escalonamento; administrador SaaS sem acesso operacional indiscriminado; RF-01 |
 | DEV-007 | Auditoria inicial e armazenamento privado | 003/004 | Eventos críticos append-only, anexos validados, arquivos sem URL pública; testes de acesso cruzado; RN-AUD |
 | DEV-008 | Prova técnica de PDF e QR (sem emissão oficial) | 002/007 | Renderizar PDF fictício, validar fontes/paginação/QR e medir tempo; resolver dependências e falhas de storage; ADR-06 |
 

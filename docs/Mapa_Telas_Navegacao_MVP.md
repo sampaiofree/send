@@ -1,17 +1,17 @@
 # Mapa de telas e navegação — Gestão de Serviços de Inspeção e Certificados
 
-**Versão:** 0.1 | **Data:** 17/12/2026 | **Situação:** proposta para aprovação do desenvolvedor e validação pela SEND.
+**Versão:** 0.2 | **Data:** 17/12/2026 | **Situação:** padrão visual inicial implementado na DEV-005, em homologação pelo desenvolvedor e SEND.
 
 ## 1. Objetivo e referências
 
-Definir a experiência do usuário do MVP antes da implementação das interfaces. Referências locais: `PRD_1.md`, `BRD_2.md`, `Modelagem_Banco_Dados_MVP.md`, `Arquitetura_Laravel_MVP.md`, `AGENTS.md`. Este documento não muda regras de negócio nem cria módulos adicionais. As rotas são contratos conceituais, não rotas já implementadas. IDs de telas são referências para tarefas, testes e revisão de UX.
+Definir a experiência do usuário do MVP antes da implementação das interfaces. Referências locais: `PRD_1.md`, `BRD_2.md`, `Modelagem_Banco_Dados_MVP.md`, `Arquitetura_Laravel_MVP.md`, `AGENTS.md`. Este documento não muda regras de negócio nem cria módulos adicionais. As rotas de módulos são contratos conceituais. O shell empresarial e as rotas exclusivas da demonstração foram implementados na DEV-005. IDs de telas são referências para tarefas, testes e revisão de UX.
 
 A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: localizar, elaborar, aprovar, publicar e entregar certificados, mantendo a flexibilidade em campo. Interface em português; código em inglês. Aplicação responsiva, sem offline. Sem módulo de padrões, motor de cálculos, dashboard avançado de vencimentos ou editor de modelos.
 
 ## 2. Sistema visual e shell
 
 - Proposta visual: corporativa, discreta, superfícies claras, azul petróleo como primária (`#203B56`), texto `#172B3A`, fundo `#F5F7FA`, bordas `#DDE4EC`; cores semânticas reservadas aos estados. Tokens são propostas, não identidade oficial da SEND. Verificar contraste WCAG AA nos componentes e estados reais, inclusive modo escuro se disponibilizado.
-- Tipografia sans-serif do sistema ou fonte local; corpo 14–16 px, títulos 22–26 px, hierarquia consistente. Espaçamento em múltiplos de 4/8 px. Ícones acompanhados de texto quando a ação não for evidente. Sem gradientes e efeitos gratuitos.
+- Tipografia Inter Variable local, distribuída pelo próprio Filament 5; corpo 14–16 px, títulos 22–26 px, hierarquia consistente. Espaçamento em múltiplos de 4/8 px. Ícones acompanhados de texto quando a ação não for evidente. Sem gradientes e efeitos gratuitos.
 - Desktop: sidebar recolhível (aprox. 240 px), topo com empresa/contexto ativo e perfil, breadcrumb nas páginas internas, conteúdo fluido. Troca de tenant somente se houver vínculo autorizado. Em celular, menu em drawer, cabeçalho compacto, formulários de coluna única e ações acessíveis.
 - Páginas de lista: título, descrição opcional curta, ação primária no topo, busca, filtros, tabela e paginação. Formulário nunca aberto por padrão ao lado da tabela. Em listagens grandes, detalhes adicionais ficam na página do registro.
 - Formulários curtos: painel lateral ou modal simples (largura de referência 480–640 px no desktop; tela cheia no celular). Formulários extensos, documentos, edição de linhas e fluxos técnicos: página dedicada. Evitar modais encadeados. Fechar formulário retorna à lista com busca/filtros preservados.
@@ -19,6 +19,17 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 - Status com texto e cor: neutro para rascunho/não definido, azul para em andamento, âmbar para atenção/pendência, verde para aprovado/publicado, vermelho para cancelado/erro/impedimento. A cor não substitui o rótulo. Autenticidade e próxima intervenção são estados diferentes.
 - Desempenho: paginação no servidor (25 linhas como default proposto), busca com debounce, consultas indexadas e eager loading; carregar abas pesadas sob demanda; não consultar contadores não necessários. Medir N+1 e latência. Loading local em filtros, botão em execução, skeleton na primeira carga de tabela e barra de navegação quando pertinente. Para operação longa como PDF/ZIP, exibir estado de preparação, sucesso/falha e possibilidade de tentar novamente; não inventar percentual. Evitar overlay global para cada clique; não usar loader para disfarçar lentidão. Proteger ações contra clique duplicado também no servidor. Meta preliminar a medir em ambiente representativo: feedback imediato e p95 de navegação de listas até 2 s, sem contar rede/geração longa; não é SLA contratado.
 - Estados obrigatórios em cada tela: carregando, vazio inicial, nenhum resultado filtrado, erro recuperável, acesso negado, sucesso e validação de formulário. Vazio inicial orienta próximo passo permitido; nenhum resultado oferece limpar filtros. Erros não revelam IDs privados, SQL ou existência de registros de outro tenant.
+
+### 2.1 Padrão implementado na DEV-005
+
+- Painel Filament empresarial `app`, servido em `/app/{tenant:slug}`. A entrada do sistema encaminha ao painel, com login nativo, seletor de empresas exclusivamente autorizadas e menu de usuário. O painel administrativo global e o portal aguardam suas próprias tarefas.
+- A cor primária provisória é `#203B56` (azul escuro), com escala 50–950 registrada no provider oficial do painel, cinzas Slate, superfícies `#F5F7FA` e brancas, e Inter Variable local. O tema Vite utiliza a folha oficial do Filament, com ajustes localizados de densidade e espaçamento. O modo claro é o padrão em homologação; o escuro está desabilitado nesta tarefa. Avatares de iniciais são gerados localmente, sem serviço externo.
+- Sidebar de 240 px, recolhível no desktop e drawer em celular. Cabeçalho informa a empresa ativa, avatar/nome e conta; o seletor nativo troca apenas empresas autorizadas. Em telas menores, a identificação do usuário fica no menu de conta. Breadcrumbs nativos em páginas internas no desktop, título e navegação compacta no celular. O menu é reconstruído por contexto, com acesso ao backend protegido pelo middleware persistente do Livewire e Gates.
+- Páginas usam título de aproximadamente 24 px, subtítulo de 14 px, ação primária à direita no desktop e abaixo do título no celular; tabelas nativas usam busca com debounce de 400 ms, filtros, paginação limitada a 10/25/50 e colunas responsivas. A amostra usa 10 linhas para homologação visual; 25 por página continua como referência para listas de negócio. O formulário curto abre lateralmente com largura de aproximadamente 576 px e ocupa a tela em celular. Formulários complexos usam página dedicada, seções, colunas responsivas e aviso nativo de mudanças não salvas. Modais de remoção exigem confirmação.
+- Status sempre exibem rótulo e badge de cor. A demonstração inclui carregamento inicial, skeleton nativo durante busca, ausência de dados/resultados, erro, nova tentativa, sucesso e validação. Os componentes nativos mantêm rótulos, foco visível, diálogo/modal e navegação por teclado. Os pontos de toque das ações de linha em celular têm alvo de 44 px. A validação visual foi realizada em viewport desktop e celular emulado, sem overflow horizontal no celular; uma auditoria de acessibilidade completa fica para os fluxos reais.
+- As páginas de homologação existem apenas se o ambiente for local ou de testes, a configuração `UI_PREVIEW_ENABLED` estiver habilitada, o tenant tiver prefixo reservado `ui-preview-` e o usuário tiver permissão correspondente. A listagem e os estados exigem `company.manage`, o formulário dedicado exige `users.manage`. As amostras são fictícias e ficam somente na instância Livewire, sem tabelas de demonstração nem gravação de registros operacionais. No menu real são registrados apenas destinos efetivamente implementados.
+
+As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DEV-005/README.md). A dimensão e o layout propostos permanecem sujeitos à aprovação antes de serem replicados nos módulos.
 
 ## 3. Superfícies e menus
 
@@ -253,9 +264,9 @@ CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidad
 ## 13. Decisões propostas e limitações
 
 - Paleta, sidebar, nomes finais de menus, agrupamento de abas, 25 linhas e meta de latência são propostas de UX, não requisitos aprovados anteriormente. Endereços integrados seguem a arquitetura existente; não remover `customer_locations` da modelagem.
-- Não foram criados protótipos gráficos de alta fidelidade, código, rotas ou migrations. Wireframes textuais representam hierarquia, não layout homologado. Validar fluxo com comercial, técnico e signatário em dados fictícios, desktop e celular, antes de replicar padrões em todas as telas.
+- Os wireframes de módulos continuam sendo propostas conceituais. A DEV-005 entregou o shell e uma demonstração visual isolada. Validar fluxos de negócio com comercial, técnico e signatário nas etapas respectivas e homologar o padrão com base nas capturas antes de replicá-lo.
 - Pendências PV-01 a PV-12 do BRD continuam válidas, principalmente autorização em campo, encerramento de OS, modelos de manômetro, aprovação/assinatura, QR em PDF importado, metadados públicos e download histórico. Laudo multiativo permanece questão de modelagem a validar. Não ampliar escopo para resolver hipótese sem aprovação.
-- A organização visual não assegura performance, acessibilidade ou segurança por si só; testar implementação real. Nenhum repositório foi alterado.
+- A organização visual exige testes de performance, acessibilidade e segurança nos fluxos reais. A demonstração não homologa módulos de negócio.
 
 ## 14. Próxima etapa
 
