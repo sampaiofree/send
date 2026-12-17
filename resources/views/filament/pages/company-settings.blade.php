@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    <form wire:submit="save" class="space-y-5">
+    <form novalidate wire:submit="save" class="space-y-5">
         {{ $this->form }}
         <div class="flex flex-wrap items-center gap-3">
             <x-filament::button type="submit" wire:target="save">Salvar configurações</x-filament::button>

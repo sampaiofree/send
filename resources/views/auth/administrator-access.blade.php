@@ -22,12 +22,36 @@
                 @if ($error)
                     <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{{ $error }}</p>
                 @endif
-                <form action="{{ route('administrator-access.claim') }}" method="post" class="mt-6 space-y-5" id="administrator-claim">
+                <form novalidate action="{{ route('administrator-access.claim') }}" method="post" class="mt-6 space-y-5" id="administrator-claim">
                     @csrf
                     <input type="hidden" name="token" id="invite-token">
-                    <div><label class="block text-sm font-medium mb-2" for="email">E-mail</label><input required type="email" id="email" name="email" autocomplete="email" class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56]"></div>
-                    <div><label class="block text-sm font-medium mb-2" for="password">Senha</label><input required type="password" id="password" name="password" autocomplete="current-password" class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56]"></div>
-                    <div><label class="block text-sm font-medium mb-2" for="password_confirmation">Confirmar senha</label><input required type="password" id="password_confirmation" name="password_confirmation" autocomplete="new-password" class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56]"></div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2" for="email">E-mail</label>
+                        <input required type="email" id="email" name="email" autocomplete="email" value="{{ $email }}"
+                            @if (isset($fieldErrors['email'])) aria-invalid="true" aria-describedby="email-error" @endif
+                            class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56] aria-[invalid=true]:border-red-600">
+                        @if (isset($fieldErrors['email']))
+                            <p id="email-error" class="mt-1 text-sm text-red-800">{{ $fieldErrors['email'][0] }}</p>
+                        @endif
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2" for="password">Senha</label>
+                        <input required type="password" id="password" name="password" autocomplete="current-password"
+                            @if (isset($fieldErrors['password'])) aria-invalid="true" aria-describedby="password-error" @endif
+                            class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56] aria-[invalid=true]:border-red-600">
+                        @if (isset($fieldErrors['password']))
+                            <p id="password-error" class="mt-1 text-sm text-red-800">{{ $fieldErrors['password'][0] }}</p>
+                        @endif
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2" for="password_confirmation">Confirmar senha</label>
+                        <input required type="password" id="password_confirmation" name="password_confirmation" autocomplete="new-password"
+                            @if (isset($fieldErrors['password_confirmation'])) aria-invalid="true" aria-describedby="password_confirmation-error" @endif
+                            class="w-full rounded-lg border border-slate-300 px-3 py-3 focus:outline-2 focus:outline-[#203B56] aria-[invalid=true]:border-red-600">
+                        @if (isset($fieldErrors['password_confirmation']))
+                            <p id="password_confirmation-error" class="mt-1 text-sm text-red-800">{{ $fieldErrors['password_confirmation'][0] }}</p>
+                        @endif
+                    </div>
                     <p id="missing-token" class="text-sm text-slate-600" role="status" hidden>Abra o link completo recebido por e-mail para aceitar o convite.</p>
                     <button disabled id="claim-submit" type="submit" class="w-full rounded-lg bg-[#203B56] px-4 py-3 font-medium text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56]">Aceitar convite</button>
                     <noscript><p>Ative JavaScript para ler o convite individual.</p></noscript>

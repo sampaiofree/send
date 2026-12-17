@@ -21,6 +21,12 @@ use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Authorization\TechnicalAuthorizationResolver;
 use App\Services\Tenancy\TenantContext;
+use Filament\Actions\Action;
+use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Form;
+use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\VerticalAlignment;
 use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -41,6 +47,25 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Notification::configureUsing(function (Notification $notification): void {
+            $notification
+                ->info()
+                ->duration(fn () => in_array($notification->getStatus(), ['danger', 'warning'], true) ? 'persistent' : 4000)
+                ->color(fn () => $notification->getStatus() ?? 'info');
+        });
+        Notifications::alignment(Alignment::Right);
+        Notifications::verticalAlignment(VerticalAlignment::Start);
+
+        Form::configureUsing(fn (Form $form) => $form->extraAttributes(['novalidate' => true], merge: true));
+
+        Action::configureUsing(function (Action $parent): void {
+            $parent->extraModalWindowAttributes(fn () => $parent->hasFormWrapper() ? ['novalidate' => true] : [], merge: true);
+            $parent->modalSubmitAction(fn (Action $action) => $parent->isConfirmationRequired()
+                ? $action->color($parent->getColor() === 'danger' ? 'danger' : 'primary')
+                    ->extraAttributes(['wire:loading.attr' => 'disabled'], merge: true)
+                : $action);
+        });
+
         Auth::provider('active-eloquent', function ($app, array $config) {
             return (new EloquentUserProvider($app['hash'], $config['model']))
                 ->withQuery(fn (Builder $query) => $query->whereNull('disabled_at'));

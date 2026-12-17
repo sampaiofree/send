@@ -84,9 +84,10 @@ class ListCustomers extends ListRecords
                         ->authorize(fn (Customer $record) => Gate::allows('update', $record))
                         ->label(fn (Customer $record) => $record->active ? 'Desativar' : 'Ativar')
                         ->icon(fn (Customer $record) => $record->active ? 'heroicon-o-no-symbol' : 'heroicon-o-check-circle')
-                        ->color(fn (Customer $record) => $record->active ? 'danger' : 'success')
+                        ->color(fn (Customer $record) => $record->active ? 'danger' : 'primary')
                         ->requiresConfirmation()
-                        ->modalDescription(fn (Customer $record) => $record->active ? 'O cliente permanecerá disponível para consulta e histórico.' : 'O cliente voltará a estar ativo.')
+                        ->modalDescription(fn (Customer $record) => $record->active ? 'O cliente ficará inativo e continuará disponível para consulta e histórico.' : 'O cliente voltará a ficar ativo no cadastro.')
+                        ->modalSubmitActionLabel(fn (Customer $record) => $record->active ? 'Desativar cliente' : 'Ativar cliente')
                         ->action(function (Customer $record, ManageCustomers $manage): void {
                             $manage->changeStatus(Filament::auth()->user(), $record, ! $record->active);
                             Notification::make()->success()->title('Situação atualizada')->send();

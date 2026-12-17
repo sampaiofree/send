@@ -72,3 +72,13 @@ Nunca rodar `migrate:fresh`, `db:wipe`, apagar dados, sobrescrever histórico, m
 - Não transformar cada tabela do banco de dados em uma tela ou item de menu independente.
 - Priorizar a experiência do usuário, a consistência visual e a redução da carga cognitiva.
 - Utilizar preferencialmente os componentes nativos do Filament.
+
+## Padrões obrigatórios de alertas e feedback visual
+
+- Usar componentes nativos do Filament e Livewire, com a paleta da SEND. Não adicionar SweetAlert2 ou outras bibliotecas de alerta.
+- Notificações de sucesso (verde) e informação (azul) duram 4 segundos. Erros (vermelho) permanecem até dispensar. Avisos (amarelo/âmbar) permanecem quando exigem atenção. Usar ícone semântico, título breve, mensagem objetiva e botão de fechar; no desktop, posicionar no canto superior direito, adaptando à largura do celular.
+- Confirmações em modal central, com título e consequências específicos, Cancelar neutro, ação destrutiva ou revogação em vermelho e demais ações na cor primária. Usar processamento nativo e bloquear acionamentos duplicados enquanto a solicitação estiver em curso.
+- Exibir erros de validação junto ao campo correspondente, inclusive em repetidores e formulários de ações. Preservar dados preenchidos em falhas recuperáveis; credenciais e tokens de autenticação mantêm as regras de não retenção.
+- Falhas de operação ou transporte devem ter feedback persistente, com orientação de recuperação e registro técnico no servidor. Não exibir SQL, stack traces ou mensagens de exceção ao usuário. Não emitir notificações duplicadas nem anunciar sucesso antes de concluir a operação.
+- Não usar alert(), confirm() ou prompt() nativos em fluxos operacionais. Manter somente avisos de saída com alterações não salvas que dependam do comportamento obrigatório do navegador.
+- Centralizar defaults e reaproveitar componentes nativos, mantendo a página Homologação visual → Estados da interface com exemplos de notificações, confirmações, validação e falhas. Verificar desktop, mobile e navegação por teclado.

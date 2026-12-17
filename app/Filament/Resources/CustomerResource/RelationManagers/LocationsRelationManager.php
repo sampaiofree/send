@@ -62,8 +62,10 @@ class LocationsRelationManager extends RelationManager
                         ->action(fn (CustomerLocation $record, array $data, ManageCustomers $manage) => $this->saveLocation($manage, $record, $data)),
                     Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
                         ->label(fn (CustomerLocation $record) => $record->active ? 'Desativar' : 'Ativar')
-                        ->color(fn (CustomerLocation $record) => $record->active ? 'danger' : 'success')->requiresConfirmation()
-                        ->modalDescription('A localização permanecerá no histórico do cliente.')
+                        ->color(fn (CustomerLocation $record) => $record->active ? 'danger' : 'primary')->requiresConfirmation()
+                        ->modalHeading(fn (CustomerLocation $record) => $record->active ? 'Desativar localização' : 'Ativar localização')
+                        ->modalDescription(fn (CustomerLocation $record) => $record->active ? 'A localização ficará inativa. Seus dados permanecerão no histórico do cliente.' : 'A localização voltará a ficar ativa no cadastro do cliente.')
+                        ->modalSubmitActionLabel(fn (CustomerLocation $record) => $record->active ? 'Desativar' : 'Ativar')
                         ->action(function (CustomerLocation $record, ManageCustomers $manage): void {
                             $manage->changeStatus(Filament::auth()->user(), $this->getOwnerRecord(), ! $record->active, $record);
                             Notification::make()->success()->title('Situação atualizada')->send();

@@ -29,9 +29,10 @@ class ViewCustomer extends ViewRecord
                 Action::make('changeStatus')
                     ->authorize(fn () => Gate::allows('update', $this->record))
                     ->label(fn () => $this->record->active ? 'Desativar cliente' : 'Ativar cliente')
-                    ->color(fn () => $this->record->active ? 'danger' : 'success')
+                    ->color(fn () => $this->record->active ? 'danger' : 'primary')
                     ->requiresConfirmation()
-                    ->modalDescription('A situação cadastral será alterada, preservando os vínculos e dados históricos.')
+                    ->modalDescription(fn () => $this->record->active ? 'O cliente ficará inativo. Seus vínculos e dados históricos serão preservados.' : 'O cliente voltará a ficar ativo no cadastro.')
+                    ->modalSubmitActionLabel(fn () => $this->record->active ? 'Desativar cliente' : 'Ativar cliente')
                     ->action(function (ManageCustomers $manage): void {
                         $manage->changeStatus(Filament::auth()->user(), $this->record, ! $this->record->active);
                         $this->record->refresh();

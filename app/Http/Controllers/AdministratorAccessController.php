@@ -19,28 +19,43 @@ class AdministratorAccessController
         $validator = Validator::make($request->only(['token', 'email', 'password', 'password_confirmation']), [
             'token' => ['required', 'string', 'size:64', 'regex:/^[a-f0-9]+$/'],
             'email' => ['required', 'email', 'max:255'],
-            'password' => ['required', 'string', 'max:72', 'confirmed'],
+            'password' => ['required', 'string', 'max:72'],
+            'password_confirmation' => ['required', 'string', 'same:password'],
         ]);
 
         if ($validator->fails()) {
-            return $this->page('Preencha os dados corretamente e confirme a senha. Abra o link do convite novamente.', false, 422);
+            return $this->page(
+                'Confira os campos e reabra o link do convite para tentar novamente.',
+                status: 422,
+                fieldErrors: $validator->errors()->toArray(),
+                email: $request->input('email'),
+            );
         }
 
         try {
             $data = $validator->validated();
             $claim->execute($data['token'], $data['email'], $data['password']);
         } catch (ValidationException $exception) {
-            return $this->page($exception->validator->errors()->first(), false, 422);
+            $errors = $exception->errors();
+
+            return $this->page(
+                $errors['invite'][0] ?? 'Confira os campos e reabra o link do convite para tentar novamente.',
+                status: 422,
+                fieldErrors: $errors,
+                email: $request->input('email'),
+            );
         }
 
         return $this->page(success: true);
     }
 
-    private function page(?string $error = null, bool $success = false, int $status = 200)
+    private function page(?string $error = null, bool $success = false, int $status = 200, array $fieldErrors = [], mixed $email = null)
     {
         // No redirect/old-input flash on errors: neither bearer credentials
         // nor passwords go into the session. The user can reopen the link.
-        return response()->view('auth.administrator-access', compact('error', 'success'), $status)
+        $email = is_string($email) ? mb_substr($email, 0, 255) : '';
+
+        return response()->view('auth.administrator-access', compact('error', 'success', 'fieldErrors', 'email'), $status)
             ->header('Cache-Control', 'no-store')
             ->header('Referrer-Policy', 'no-referrer');
     }

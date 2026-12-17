@@ -9,6 +9,7 @@ use App\Actions\Platform\SaveTenant;
 use App\Enums\AdministratorInvitePurpose;
 use App\Enums\TenantStatus;
 use App\Filament\Admin\Resources\TenantResource;
+use App\Filament\Support\FormErrors;
 use App\Models\Tenant;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -21,6 +22,7 @@ use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Validation\ValidationException;
 
 class ListTenants extends ListRecords
 {
@@ -44,7 +46,11 @@ class ListTenants extends ListRecords
                 ->modalSubmitActionLabel('Cadastrar empresa')
                 ->schema(TenantResource::profileFields(true))
                 ->action(function (array $data, SaveTenant $save): void {
-                    $save->execute(Filament::auth()->user(), null, $data);
+                    try {
+                        $save->execute(Filament::auth()->user(), null, $data);
+                    } catch (ValidationException $failure) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                    }
                     Notification::make()->success()->title('Empresa cadastrada')->send();
                 }),
         ];
@@ -78,7 +84,11 @@ class ListTenants extends ListRecords
                         ->schema(TenantResource::profileFields(false))
                         ->fillForm(fn (Tenant $record) => $record->only(['legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'timezone']))
                         ->action(function (Tenant $record, array $data, SaveTenant $save): void {
-                            $save->execute(Filament::auth()->user(), $record, $data);
+                            try {
+                                $save->execute(Filament::auth()->user(), $record, $data);
+                            } catch (ValidationException $failure) {
+                                throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                            }
                             Notification::make()->success()->title('Empresa atualizada')->send();
                         }),
                     $this->inviteAction(AdministratorInvitePurpose::Provision),
@@ -86,9 +96,14 @@ class ListTenants extends ListRecords
                     Action::make('revokeInvites')->label('Cancelar convite pendente')->icon('heroicon-o-x-circle')->color('danger')
                         ->authorize('inviteAdministrator')->visible(fn (Tenant $record) => $record->has_pending_invite)
                         ->requiresConfirmation()->modalDescription('O convite deixará de permitir acesso à empresa.')
+                        ->modalSubmitActionLabel('Cancelar convite')
                         ->schema([Textarea::make('reason')->label('Motivo')->required()->maxLength(500)->rows(2)])
                         ->action(function (Tenant $record, array $data, RevokeAdministratorInvites $revoke): void {
-                            $revoke->execute(Filament::auth()->user(), $record, $data['reason']);
+                            try {
+                                $revoke->execute(Filament::auth()->user(), $record, $data['reason']);
+                            } catch (ValidationException $failure) {
+                                throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                            }
                             Notification::make()->success()->title('Convite cancelado')->send();
                         }),
                     Action::make('history')->label('Histórico administrativo')->icon('heroicon-o-clock')->authorize('view')
@@ -106,7 +121,7 @@ class ListTenants extends ListRecords
         return Action::make($activate ? 'activate' : 'deactivate')
             ->label($activate ? 'Ativar empresa' : 'Desativar empresa')
             ->icon($activate ? 'heroicon-o-check-circle' : 'heroicon-o-no-symbol')
-            ->color($activate ? 'success' : 'danger')
+            ->color($activate ? 'primary' : 'danger')
             ->authorize('changeStatus')
             ->visible(fn (Tenant $record) => $record->status !== $status)
             ->requiresConfirmation()
@@ -114,7 +129,11 @@ class ListTenants extends ListRecords
             ->modalSubmitActionLabel($activate ? 'Ativar empresa' : 'Desativar empresa')
             ->schema([Textarea::make('reason')->label('Motivo')->required()->maxLength(500)->rows(2)])
             ->action(function (Tenant $record, array $data, ChangeTenantStatus $change) use ($status): void {
-                $change->execute(Filament::auth()->user(), $record, $status, $data['reason']);
+                try {
+                    $change->execute(Filament::auth()->user(), $record, $status, $data['reason']);
+                } catch (ValidationException $failure) {
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
                 Notification::make()->success()->title('Situação atualizada')->send();
             });
     }
@@ -138,7 +157,11 @@ class ListTenants extends ListRecords
                 TextInput::make('current_password')->label('Confirme sua senha administrativa')->password()->required()->maxLength(72)->autocomplete('current-password'),
             ])
             ->action(function (Tenant $record, array $data, IssueAdministratorInvite $issue) use ($purpose): void {
-                $issue->execute(Filament::auth()->user(), $record, $purpose, $data['recipient_name'], $data['recipient_email'], $data['reason'], $data['current_password']);
+                try {
+                    $issue->execute(Filament::auth()->user(), $record, $purpose, $data['recipient_name'], $data['recipient_email'], $data['reason'], $data['current_password']);
+                } catch (ValidationException $failure) {
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
                 Notification::make()->success()->title('Convite enviado')->body('O destinatário deve aceitar o convite para receber acesso.')->send();
             });
     }

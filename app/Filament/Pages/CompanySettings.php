@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Actions\Company\UpdateCompanySettings;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
+use App\Filament\Support\FormErrors;
 use App\Models\TenantSetting;
 use App\Services\Files\PrivateFiles;
 use App\Services\Tenancy\TenantContext;
@@ -66,10 +67,14 @@ class CompanySettings extends Page
                         ->disk('private')->visibility('private')->preventFilePathTampering()->storeFiles(false),
                 ])
                 ->action(function (array $data, PrivateFiles $files): void {
-                    if (! $data['file'] instanceof UploadedFile) {
-                        throw ValidationException::withMessages(['file' => 'Selecione uma nova imagem.']);
+                    try {
+                        if (! $data['file'] instanceof UploadedFile) {
+                            throw ValidationException::withMessages(['file' => 'Selecione uma nova imagem.']);
+                        }
+                        $files->upload(Filament::auth()->user(), FilePurpose::CompanyLogo, $data['file']);
+                    } catch (ValidationException $failure) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                     }
-                    $files->upload(Filament::auth()->user(), FilePurpose::CompanyLogo, $data['file']);
                     Notification::make()->success()->title('Logotipo salvo')->send();
                 }),
             Action::make('downloadLogo')->label('Baixar logotipo')->color('gray')
@@ -130,7 +135,12 @@ class CompanySettings extends Page
     public function save(UpdateCompanySettings $update): void
     {
         abort_unless(static::canAccess(), 403);
-        $update->execute(Filament::auth()->user(), $this->form->getState());
+        $data = $this->form->getState();
+        try {
+            $update->execute(Filament::auth()->user(), $data);
+        } catch (ValidationException $failure) {
+            throw FormErrors::forSchema($failure, $this->form);
+        }
         $this->rememberData();
         Notification::make()->success()->title('Configurações salvas')->send();
     }

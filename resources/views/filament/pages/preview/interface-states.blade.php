@@ -1,5 +1,28 @@
 <x-filament-panels::page>
     <x-filament::section>
+        <x-slot name="heading">Notificações</x-slot>
+        <div class="flex flex-wrap gap-3">
+            <x-filament::button color="success" icon="heroicon-o-check-circle" wire:click="notification('success')">Sucesso</x-filament::button>
+            <x-filament::button color="danger" icon="heroicon-o-x-circle" wire:click="notification('danger')">Erro</x-filament::button>
+            <x-filament::button color="warning" icon="heroicon-o-exclamation-circle" wire:click="notification('warning')">Aviso</x-filament::button>
+            <x-filament::button color="info" icon="heroicon-o-information-circle" wire:click="notification('info')">Informação</x-filament::button>
+        </div>
+    </x-filament::section>
+    <x-filament::section>
+        <x-slot name="heading">Confirmações</x-slot>
+        <div class="flex flex-wrap gap-3">
+            {{ $this->activateSampleAction }}
+            {{ $this->removeSampleAction }}
+        </div>
+    </x-filament::section>
+    <x-filament::section>
+        <x-slot name="heading">Validação de campos</x-slot>
+        <form novalidate wire:submit="validateSample" class="space-y-4">
+            {{ $this->form }}
+            <x-filament::button type="submit" wire:target="validateSample">Validar dados</x-filament::button>
+        </form>
+    </x-filament::section>
+    <x-filament::section>
         <x-slot name="heading">Situações</x-slot>
         <div class="flex flex-wrap items-center gap-3">
             @foreach (\App\Filament\Pages\Preview\PreviewStatus::cases() as $status)

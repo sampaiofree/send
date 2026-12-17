@@ -288,3 +288,22 @@ Planejamento de desenvolvimento incremental por fatias verticais, com dependênc
 ### Registro incremental DEV-009 — CLI-01/02/03
 
 Menu Clientes no painel empresarial. CLI-01 ocupa a área de trabalho com tabela, filtros, busca, ordenação e paginação; clique no registro abre o detalhe. CLI-03 usa página dedicada para identificação, endereço principal e adição expansível de contatos/localizações. CLI-02 apresenta dados, situação, endereço principal e abas Contatos e Endereços e instalações, com tabelas e painéis laterais para adição/edição. Ações de ativar/desativar agrupadas em menu contextual com confirmação. Em celular, as descrições de linha mostram e-mail, telefone, tipo e endereço quando as colunas correspondentes estão ocultas. As demais abas previstas no mapa serão disponibilizadas apenas em suas tarefas autorizadas.
+
+### Padronização global de alertas e feedback visual
+
+Aplicável aos painéis SaaS e empresarial, incluindo CFG-01 e os módulos operacionais subsequentes (UX-11, UX-15 e UX-16). A identidade visual da SEND permanece na paleta nativa do Filament.
+
+| Estado | Cor | Duração |
+|---|---|---|
+| Sucesso | Verde | 4 segundos |
+| Erro | Vermelho | Persistente até fechar |
+| Aviso | Amarelo/âmbar | Persistente quando exigir atenção |
+| Informação | Azul | 4 segundos |
+
+As notificações usam ícones semânticos, títulos objetivos, mensagens curtas e botão de fechar acessível por teclado. Alinhamento superior direito no desktop, largura disponível no celular. Pausa nativa de duração durante foco ou interação.
+
+Confirmações usam modais centrais, título específico e consequências explícitas, com Cancelar neutro e confirmação na cor primária para ações não destrutivas ou vermelho para ações destrutivas/revogação. O processamento nativo impede acionamento repetido enquanto a solicitação estiver em curso. Erros de validação aparecem junto aos campos e preservam a edição; erros recuperáveis mantêm o formulário aberto. Credenciais e tokens preservam as regras de segurança de autenticação.
+
+Erros de transporte e respostas inesperadas recebem feedback persistente no próprio painel, inclusive quando a conexão impede outra solicitação. Detalhes técnicos permanecem no servidor. Cada operação emite somente o feedback correspondente. Usar componentes Filament/Livewire, sem alertas JavaScript nativos em fluxos de trabalho; aviso de saída do navegador por alterações não salvas permanece disponível.
+
+A página **Homologação visual → Estados da interface** (`/app/{tenant}/preview/estados`) apresenta os quatro estados de notificação, confirmações normal e destrutiva, validação de campos, recuperação e estados vazios. Verificar responsividade, foco, Tab, Enter, Escape e confirmação sem duplicação.

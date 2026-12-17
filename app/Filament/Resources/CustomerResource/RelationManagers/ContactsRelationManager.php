@@ -62,8 +62,10 @@ class ContactsRelationManager extends RelationManager
                         ->action(fn (CustomerContact $record, array $data, ManageCustomers $manage) => $this->saveContact($manage, $record, $data)),
                     Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
                         ->label(fn (CustomerContact $record) => $record->active ? 'Desativar' : 'Ativar')
-                        ->color(fn (CustomerContact $record) => $record->active ? 'danger' : 'success')->requiresConfirmation()
-                        ->modalDescription('O contato permanecerá no histórico do cliente.')
+                        ->color(fn (CustomerContact $record) => $record->active ? 'danger' : 'primary')->requiresConfirmation()
+                        ->modalHeading(fn (CustomerContact $record) => $record->active ? 'Desativar contato' : 'Ativar contato')
+                        ->modalDescription(fn (CustomerContact $record) => $record->active ? 'O contato ficará inativo. Seus dados permanecerão no histórico do cliente.' : 'O contato voltará a ficar ativo no cadastro do cliente.')
+                        ->modalSubmitActionLabel(fn (CustomerContact $record) => $record->active ? 'Desativar' : 'Ativar')
                         ->action(function (CustomerContact $record, ManageCustomers $manage): void {
                             $manage->changeStatus(Filament::auth()->user(), $this->getOwnerRecord(), ! $record->active, $record);
                             Notification::make()->success()->title('Situação atualizada')->send();

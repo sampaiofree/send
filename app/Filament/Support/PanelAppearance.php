@@ -25,6 +25,7 @@ final class PanelAppearance
             ->brandName('SEND')
             ->defaultAvatarProvider(LocalInitialsAvatar::class)
             ->unsavedChangesAlerts()
+            ->errorNotifications(false)
             ->colors([
                 'primary' => [
                     50 => '#F0F4F8',
@@ -52,6 +53,7 @@ final class PanelAppearance
             ->sidebarCollapsibleOnDesktop()
             ->breadcrumbs()
             ->globalSearch(false)
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.components.request-feedback'))
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn () => view('filament.components.active-user'))
             ->middleware([
                 DisableBladeIconComponents::class,

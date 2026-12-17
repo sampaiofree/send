@@ -11,6 +11,26 @@
 }
 
 @layer components {
+    .fi-no {
+        max-block-size: calc(100dvh - 2rem);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    @media (max-width: 767px) {
+        .fi-no .fi-no-notification:not(.fi-inline) {
+            max-width: 100%;
+        }
+    }
+
+    .fi-no-notification .fi-no-notification-close-btn {
+        @apply min-h-8 min-w-8 focus-visible:ring-2 focus-visible:ring-primary-600;
+    }
+
+    .fi-modal[role="alertdialog"]:not(.fi-modal-slide-over) > .fi-modal-window-ctn {
+        grid-template-rows: 1fr auto 1fr;
+    }
+
     .fi-main {
         @apply px-4 sm:px-6 lg:px-8;
     }

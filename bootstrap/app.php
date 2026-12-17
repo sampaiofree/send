@@ -7,6 +7,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -23,4 +24,25 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+            $status = $response->getStatusCode();
+
+            if ($request->hasHeader('X-Livewire') && $status >= 400) {
+                $response->setContent(json_encode(['message' => 'Não foi possível concluir a operação.'], JSON_THROW_ON_ERROR));
+                $response->headers->set('Content-Type', 'application/json');
+                $response->headers->remove('Content-Length');
+
+                return $response;
+            }
+
+            if ($status >= 500 && $request->is('app', 'app/*', 'admin', 'admin/*', 'administrator-access*')) {
+                $response->setContent(view('errors.operation')->render());
+                $response->headers->set('Content-Type', 'text/html; charset=UTF-8');
+                $response->headers->remove('Content-Length');
+
+                return $response;
+            }
+
+            return $response;
+        });
     })->create();

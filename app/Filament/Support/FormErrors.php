@@ -2,10 +2,16 @@
 
 namespace App\Filament\Support;
 
+use Filament\Schemas\Schema;
 use Illuminate\Validation\ValidationException;
 
 final class FormErrors
 {
+    public static function forSchema(ValidationException $failure, Schema $schema): ValidationException
+    {
+        return self::map($failure, (array) $schema->getRawState(), $schema->getStatePath());
+    }
+
     public static function map(ValidationException $failure, array $state = [], string $path = 'data'): ValidationException
     {
         $errors = [];
