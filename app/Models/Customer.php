@@ -12,7 +12,7 @@ class Customer extends Model
 {
     use PreservesCustomerRecord;
 
-    protected $fillable = ['person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'notes'];
+    protected $fillable = ['person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'phones', 'notes'];
 
     protected $attributes = ['active' => true, 'next_location_number' => 1];
 
@@ -20,7 +20,7 @@ class Customer extends Model
 
     protected function casts(): array
     {
-        return ['person_type' => CustomerPersonType::class, 'active' => 'boolean'];
+        return ['person_type' => CustomerPersonType::class, 'phones' => 'array', 'active' => 'boolean'];
     }
 
     public function contacts(): HasMany

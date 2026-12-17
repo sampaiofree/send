@@ -10,7 +10,9 @@ use App\Filament\Resources\CustomerResource\Pages\ListCustomers;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
 use App\Filament\Resources\CustomerResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationManager;
+use App\Filament\Support\PhoneFields;
 use App\Models\Customer;
+use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
 use BackedEnum;
 use Filament\Forms\Components\Repeater;
@@ -49,7 +51,7 @@ class CustomerResource extends Resource
                 TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
                 TextInput::make('tax_id')->label('CPF / CNPJ')->maxLength(20)->helperText('Opcional. Informe o documento correspondente ao tipo de pessoa.'),
                 TextInput::make('email')->label('E-mail')->email()->maxLength(255),
-                TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
+                PhoneFields::make(),
                 Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
             Section::make('Endereço principal')->schema([
@@ -74,7 +76,7 @@ class CustomerResource extends Resource
             TextInput::make('name')->label('Nome')->required()->maxLength(255),
             TextInput::make('position')->label('Cargo / função')->maxLength(120),
             TextInput::make('email')->label('E-mail')->email()->maxLength(255),
-            TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
+            PhoneFields::make(),
             Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
         ];
     }
@@ -113,7 +115,7 @@ class CustomerResource extends Resource
                 TextEntry::make('trade_name')->label('Nome fantasia')->placeholder('—'),
                 TextEntry::make('tax_id')->label('CPF / CNPJ')->formatStateUsing(fn ($state) => TaxIdentifier::format($state))->placeholder('—'),
                 TextEntry::make('email')->label('E-mail')->placeholder('—'),
-                TextEntry::make('phone')->label('Telefone')->placeholder('—'),
+                TextEntry::make('phones')->label('Telefones')->state(fn (Customer $record) => PhoneNumbers::display($record->phones, $record->phone))->listWithLineBreaks()->placeholder('—'),
                 TextEntry::make('notes')->label('Observações')->placeholder('—')->columnSpanFull(),
             ])->columns(3)->columnSpanFull(),
             Section::make('Endereço principal')->schema([
@@ -138,8 +140,12 @@ class CustomerResource extends Resource
         $errors = [];
         foreach ($failure->errors() as $field => $messages) {
             $parts = explode('.', $field);
-            if (in_array($parts[0], ['new_contacts', 'new_locations'], true) && isset($parts[1]) && ctype_digit($parts[1])) {
-                $parts[1] = array_keys($state[$parts[0]] ?? [])[(int) $parts[1]] ?? $parts[1];
+            $current = $state;
+            foreach ($parts as $index => $part) {
+                if (is_array($current) && ctype_digit($part) && ! array_key_exists($part, $current)) {
+                    $parts[$index] = array_keys($current)[(int) $part] ?? $part;
+                }
+                $current = is_array($current) ? ($current[$parts[$index]] ?? null) : null;
             }
             $errors[$path.'.'.implode('.', $parts)] = $messages;
         }

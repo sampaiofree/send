@@ -10,13 +10,13 @@ class CustomerContact extends Model
 {
     use PreservesCustomerRecord;
 
-    protected $fillable = ['name', 'position', 'email', 'phone', 'notes'];
+    protected $fillable = ['name', 'position', 'email', 'phones', 'notes'];
 
     protected $attributes = ['active' => true, 'is_primary' => false];
 
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'is_primary' => 'boolean'];
+        return ['phones' => 'array', 'active' => 'boolean', 'is_primary' => 'boolean'];
     }
 
     public function customer(): BelongsTo

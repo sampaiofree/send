@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CustomerResource\RelationManagers;
 use App\Actions\Customers\ManageCustomers;
 use App\Filament\Resources\CustomerResource;
 use App\Models\CustomerContact;
+use App\Services\Customers\PhoneNumbers;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
@@ -46,7 +47,7 @@ class ContactsRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('name')->label('Nome')->description(fn (CustomerContact $record) => view('filament.customers.contact-description', ['record' => $record]))->searchable()->wrap()->sortable(),
                 TextColumn::make('email')->label('E-mail')->placeholder('—')->visibleFrom('md')->searchable(),
-                TextColumn::make('phone')->label('Telefone')->placeholder('—')->searchable()->visibleFrom('lg'),
+                TextColumn::make('phones')->label('Telefones')->state(fn (CustomerContact $record) => PhoneNumbers::display($record->phones, $record->phone))->listWithLineBreaks()->placeholder('—')->searchable(query: fn (Builder $query, string $search) => PhoneNumbers::search($query, $search))->visibleFrom('lg'),
                 TextColumn::make('active')->badge()->label('Situação')->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->defaultSort('name')->paginated([10, 25, 50])->defaultPaginationPageOption(10)->loadingSkeleton()
             ->emptyStateHeading('Nenhum contato adicional')
@@ -57,7 +58,7 @@ class ContactsRelationManager extends RelationManager
             ->recordActions([
                 ActionGroup::make([
                     $this->formAction('editContact')->label('Editar')->icon('heroicon-o-pencil-square')
-                        ->fillForm(fn (CustomerContact $record) => $record->only(['name', 'position', 'email', 'phone', 'notes']))
+                        ->fillForm(fn (CustomerContact $record) => $record->only(['name', 'position', 'email', 'notes']) + ['phones' => PhoneNumbers::formValues($record->phones, $record->phone)])
                         ->action(fn (CustomerContact $record, array $data, ManageCustomers $manage) => $this->saveContact($manage, $record, $data)),
                     Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
                         ->label(fn (CustomerContact $record) => $record->active ? 'Desativar' : 'Ativar')
@@ -83,7 +84,7 @@ class ContactsRelationManager extends RelationManager
         try {
             $manage->saveContact(Filament::auth()->user(), $this->getOwnerRecord(), $contact, $data);
         } catch (ValidationException $failure) {
-            throw CustomerResource::formErrors($failure, path: $this->getMountedActionSchema()->getStatePath());
+            throw CustomerResource::formErrors($failure, (array) $this->getMountedActionSchema()->getRawState(), $this->getMountedActionSchema()->getStatePath());
         }
         Notification::make()->success()->title('Contato salvo')->send();
     }

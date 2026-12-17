@@ -4,6 +4,6 @@
 @if (filled($record->email))
     <span class="block break-all md:hidden">{{ $record->email }}</span>
 @endif
-@if (filled($record->phone))
-    <span class="block lg:hidden">{{ $record->phone }}</span>
-@endif
+@foreach (\App\Services\Customers\PhoneNumbers::display($record->phones, $record->phone) as $phone)
+    <span class="block lg:hidden">{{ $phone }}</span>
+@endforeach

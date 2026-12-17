@@ -26,14 +26,15 @@ final class CustomerData
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tax_id' => ['nullable', 'string', 'max:20'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:40'],
+            ...PhoneNumbers::rules(),
             'notes' => ['nullable', 'string', 'max:10000'],
             ...self::addressRules('primary_address'),
             'new_contacts' => ['nullable', 'array', 'max:50'],
-            'new_contacts.*' => ['required', 'array:name,position,email,phone,notes'],
+            'new_contacts.*' => ['required', 'array:name,position,email,phones,notes'],
             'new_locations' => ['nullable', 'array', 'max:50'],
             'new_locations.*' => ['required', 'array:name,type,address,notes'],
         ], [
+            ...PhoneNumbers::messages(),
             'person_type.enum' => 'Selecione um tipo de pessoa válido.',
             'primary_address.array' => 'Informe o endereço principal nos campos do cadastro.',
             'new_contacts.*.array' => 'Informe o contato nos campos do cadastro.',
@@ -45,18 +46,27 @@ final class CustomerData
             throw ValidationException::withMessages(['tax_id' => $type === CustomerPersonType::Individual ? 'CPF inválido.' : 'CNPJ inválido.']);
         }
 
+        if (array_key_exists('phones', $validated)) {
+            $validated['phones'] = PhoneNumbers::normalize($validated['phones'] ?? []);
+        }
+
         return $validated;
     }
 
     public static function contact(array $data): array
     {
-        return Validator::make($data, [
+        $validated = Validator::make($data, [
             'name' => ['required', 'string', 'max:255'],
             'position' => ['nullable', 'string', 'max:120'],
             'email' => ['nullable', 'email', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:40'],
+            ...PhoneNumbers::rules(),
             'notes' => ['nullable', 'string', 'max:10000'],
-        ])->validate();
+        ], PhoneNumbers::messages())->validate();
+        if (array_key_exists('phones', $validated)) {
+            $validated['phones'] = PhoneNumbers::normalize($validated['phones'] ?? []);
+        }
+
+        return $validated;
     }
 
     public static function location(array $data): array

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomerResource\Pages;
 
 use App\Actions\Customers\ManageCustomers;
 use App\Filament\Resources\CustomerResource;
+use App\Services\Customers\PhoneNumbers;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -15,6 +16,7 @@ class EditCustomer extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
+        $data['phones'] = PhoneNumbers::formValues($this->record->phones, $this->record->phone);
         $data['primary_address'] = $this->record->primaryLocation?->address ?? [];
         $data['new_contacts'] = [];
         $data['new_locations'] = [];

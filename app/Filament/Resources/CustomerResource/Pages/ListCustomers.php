@@ -6,6 +6,7 @@ use App\Actions\Customers\ManageCustomers;
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource;
 use App\Models\Customer;
+use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -49,9 +50,9 @@ class ListCustomers extends ListRecords
                             $query->where('legal_name', 'like', '%'.$search.'%')
                                 ->orWhere('trade_name', 'like', '%'.$search.'%')
                                 ->orWhere('email', 'like', '%'.$search.'%')
-                                ->orWhere('phone', 'like', '%'.$search.'%')
+                                ->orWhere(fn (Builder $phones) => PhoneNumbers::search($phones, $search))
                                 ->orWhereHas('contacts', fn (Builder $contact) => $contact->where(function (Builder $contact) use ($search) {
-                                    $contact->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere('phone', 'like', '%'.$search.'%');
+                                    $contact->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere(fn (Builder $phones) => PhoneNumbers::search($phones, $search));
                                 }));
                             if ($normalized !== '') {
                                 $query->orWhere('tax_id', 'like', '%'.$normalized.'%');
@@ -59,7 +60,7 @@ class ListCustomers extends ListRecords
                         });
                     })->sortable(),
                 TextColumn::make('tax_id')->label('CPF / CNPJ')->formatStateUsing(fn ($state) => TaxIdentifier::format($state))->placeholder('—')->visibleFrom('md')->sortable(),
-                TextColumn::make('email')->label('Contato')->placeholder('—')->description(fn (Customer $record) => $record->phone)->visibleFrom('lg')->sortable(),
+                TextColumn::make('email')->label('Contato')->placeholder('—')->description(fn (Customer $record) => implode(' · ', PhoneNumbers::display($record->phones, $record->phone)))->visibleFrom('lg')->sortable(),
                 TextColumn::make('city')->label('Cidade')->state(fn (Customer $record) => $record->primaryLocation?->address['city'] ?? null)->placeholder('—')->visibleFrom('lg'),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray')->sortable(),
             ])

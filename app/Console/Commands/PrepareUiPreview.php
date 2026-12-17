@@ -167,7 +167,18 @@ class PrepareUiPreview extends Command
             ['Flora Serviços (Demo)', 'company', null, 'Vitória', 'ES'],
         ] as $index => [$name, $type, $taxId, $city, $state]) {
             $code = sprintf('DEMO-009-%02d', $index + 1);
-            if (Customer::query()->where(fn ($query) => $query->where('internal_code', $code)->orWhere('legal_name', $name))->exists()) {
+            $phones = [['country' => 'BR', 'number' => '11912345678']];
+            if ($index === 0) {
+                $phones[] = ['country' => 'BR', 'number' => '2133334444'];
+            }
+            $existing = Customer::query()->where(fn ($query) => $query->where('internal_code', $code)->orWhere('legal_name', $name))->first();
+            if ($existing) {
+                // Replace only the original fictitious placeholder, preserving the legacy text.
+                if ($existing->internal_code === $code && $existing->phone === '(00) 0000-0000'
+                    && $existing->phones === null && $existing->notes === 'Dados fictícios para a homologação da DEV-009.') {
+                    $manage->save($actor, $existing, $existing->only(['person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'notes']) + ['phones' => $phones]);
+                }
+
                 continue;
             }
 
@@ -176,7 +187,7 @@ class PrepareUiPreview extends Command
                 'legal_name' => $name,
                 'tax_id' => $taxId,
                 'email' => 'contato'.($index + 1).'@example.test',
-                'phone' => '(00) 0000-0000',
+                'phones' => $phones,
                 'notes' => 'Dados fictícios para a homologação da DEV-009.',
                 'primary_address' => ['street' => 'Rua da Demonstração', 'number' => (string) (100 + $index), 'city' => $city, 'state' => $state, 'country' => 'Brasil'],
             ];
@@ -184,7 +195,7 @@ class PrepareUiPreview extends Command
             if ($index === 0) {
                 $data['trade_name'] = 'Atlas Equipamentos';
                 $data['new_contacts'] = [
-                    ['name' => 'Marina Exemplo', 'position' => 'Responsável comercial', 'email' => 'marina@example.test'],
+                    ['name' => 'Marina Exemplo', 'position' => 'Responsável comercial', 'email' => 'marina@example.test', 'phones' => $phones],
                     ['name' => 'Rafael Exemplo', 'position' => 'Solicitante técnico', 'email' => 'rafael@example.test'],
                 ];
                 $data['new_locations'] = [

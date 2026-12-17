@@ -10,6 +10,8 @@ use App\Services\Documents\QrCode;
 use FPDF;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Tests\TestCase;
 use Zxing\QrReader;
@@ -138,6 +140,8 @@ class DocumentServicesTest extends TestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_invalid_and_oversized_pdf_are_rejected(): void
     {
         // Build the oversized test input in a single buffer to avoid

@@ -31,7 +31,7 @@ final readonly class ManageCustomers
                 $customer = $this->authorizedCustomer($actor, $customer);
             }
 
-            $validated = CustomerData::profile($data);
+            $validated = $this->preserveUncorrectedPhone($customer, CustomerData::profile($data));
             $customer->fill(Arr::except($validated, ['primary_address', 'new_contacts', 'new_locations']));
             if ($creating) {
                 $customer->internal_code = $this->allocateCustomerCode();
@@ -131,7 +131,7 @@ final readonly class ManageCustomers
     {
         $contact = $contact ? $customer->contacts()->findOrFail($contact->id) : $customer->contacts()->make();
         $creating = ! $contact->exists;
-        $contact->fill(CustomerData::contact($data));
+        $contact->fill($this->preserveUncorrectedPhone($contact, CustomerData::contact($data)));
         $fields = array_keys($contact->getDirty());
         $contact->save();
         $this->auditChange($actor, $customer, $contact, $creating, $fields);
@@ -155,6 +155,17 @@ final readonly class ManageCustomers
         $this->auditChange($actor, $customer, $location, $creating, $fields);
 
         return $location;
+    }
+
+    private function preserveUncorrectedPhone(Customer|CustomerContact $record, array $data): array
+    {
+        if ($record->exists && $record->phones === null && filled($record->phone) && ($data['phones'] ?? null) === []) {
+            // A blank new list must not silently hide an unresolved legacy number
+            // when the user is editing unrelated registration fields.
+            unset($data['phones']);
+        }
+
+        return $data;
     }
 
     private function allocateCustomerCode(): string
