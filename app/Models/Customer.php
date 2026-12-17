@@ -12,7 +12,7 @@ class Customer extends Model
 {
     use PreservesCustomerRecord;
 
-    protected $fillable = ['internal_code', 'person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'notes'];
+    protected $fillable = ['person_type', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'notes'];
 
     protected $attributes = ['active' => true, 'next_location_number' => 1];
 

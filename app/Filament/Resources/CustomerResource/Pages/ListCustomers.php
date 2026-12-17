@@ -41,14 +41,13 @@ class ListCustomers extends ListRecords
             ->modifyQueryUsing(fn (Builder $query) => $query->with('primaryLocation'))
             ->columns([
                 TextColumn::make('legal_name')->label('Cliente')->weight('medium')->wrap()
-                    ->description(fn (Customer $record): string => implode(' · ', array_filter([$record->internal_code, $record->trade_name])))
+                    ->description(fn (Customer $record): ?string => $record->trade_name)
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         $normalized = TaxIdentifier::normalize($search);
 
                         return $query->where(function (Builder $query) use ($search, $normalized) {
                             $query->where('legal_name', 'like', '%'.$search.'%')
                                 ->orWhere('trade_name', 'like', '%'.$search.'%')
-                                ->orWhere('internal_code', 'like', '%'.$search.'%')
                                 ->orWhere('email', 'like', '%'.$search.'%')
                                 ->orWhere('phone', 'like', '%'.$search.'%')
                                 ->orWhereHas('contacts', fn (Builder $contact) => $contact->where(function (Builder $contact) use ($search) {

@@ -6,10 +6,12 @@ use App\Enums\CustomerLocationType;
 use App\Models\Customer;
 use App\Models\CustomerContact;
 use App\Models\CustomerLocation;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Customers\CustomerData;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -29,8 +31,11 @@ final readonly class ManageCustomers
                 $customer = $this->authorizedCustomer($actor, $customer);
             }
 
-            $validated = CustomerData::profile($data, $creating ? null : $customer);
+            $validated = CustomerData::profile($data);
             $customer->fill(Arr::except($validated, ['primary_address', 'new_contacts', 'new_locations']));
+            if ($creating) {
+                $customer->internal_code = $this->allocateCustomerCode();
+            }
             $fields = array_keys($customer->getDirty());
             $customer->save();
 
@@ -150,6 +155,20 @@ final readonly class ManageCustomers
         $this->auditChange($actor, $customer, $location, $creating, $fields);
 
         return $location;
+    }
+
+    private function allocateCustomerCode(): string
+    {
+        // AuthorizationTransaction already holds this tenant's row lock.
+        $tenant = Tenant::query()->findOrFail(app(TenantContext::class)->tenantId());
+        do {
+            $code = sprintf('CLI-%03d', $tenant->next_customer_number);
+            $tenant->next_customer_number++;
+        } while (Customer::query()->where('internal_code', $code)->exists());
+
+        $tenant->save();
+
+        return $code;
     }
 
     private function allocateLocationCode(Customer $customer): string

@@ -44,7 +44,6 @@ class CustomerResource extends Resource
     {
         return $schema->components([
             Section::make('Identificação')->schema([
-                TextInput::make('internal_code')->label('Código interno')->required()->maxLength(80),
                 Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
                 TextInput::make('legal_name')->label('Nome / razão social')->required()->maxLength(255),
                 TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
@@ -108,7 +107,6 @@ class CustomerResource extends Resource
     {
         return $schema->components([
             Section::make('Dados cadastrais')->schema([
-                TextEntry::make('internal_code')->label('Código'),
                 TextEntry::make('person_type')->label('Tipo de pessoa'),
                 TextEntry::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
                 TextEntry::make('legal_name')->label('Nome / razão social'),

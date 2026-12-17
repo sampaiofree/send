@@ -165,6 +165,27 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $this->assertDatabaseMissing('activity_logs', ['subject_type' => 'customer_contact']);
     }
 
+    public function test_customer_codes_are_automatic_and_skip_existing_codes(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        $customer = $manage->save($member->user, null, $this->data('FORGED'));
+        $this->assertSame('CLI-001', $customer->internal_code);
+
+        DB::table('customers')->insert([
+            'tenant_id' => $customer->tenant_id, 'internal_code' => 'CLI-002',
+            'legal_name' => 'Cliente legado', 'person_type' => 'company', 'active' => false,
+        ]);
+        $next = $manage->save($member->user, null, $this->data('OTHER'));
+        $this->assertSame('CLI-003', $next->internal_code);
+        $edit = $this->data('FORGED-CODE');
+        unset($edit['new_contacts'], $edit['new_locations']);
+        $updated = $manage->save($member->user, $customer, $edit);
+        $this->assertSame('CLI-001', $updated->internal_code);
+        $other = $this->member();
+        $this->assertSame('CLI-001', $manage->save($other->user, null, $this->data())->internal_code);
+    }
+
     public function test_location_codes_are_automatic_and_skip_legacy_codes(): void
     {
         $member = $this->member();

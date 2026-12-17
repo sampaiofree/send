@@ -35,7 +35,6 @@ class CustomerInterfaceTest extends AuthorizationTestCase
 
         Livewire::test(CreateCustomer::class)
             ->fillForm([
-                'internal_code' => 'UX-001',
                 'person_type' => 'company',
                 'legal_name' => 'Cliente Demo UX',
                 'tax_id' => '12.345.678/0001-95',
@@ -46,6 +45,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
 
         $customer = Customer::query()->sole();
         $this->assertSame('Niterói', $customer->primaryLocation->address['city']);
+        $this->assertSame('CLI-001', $customer->internal_code);
         $this->assertDatabaseHas('customer_contacts', ['customer_id' => $customer->id, 'name' => 'Contato integrado']);
         $this->assertDatabaseHas('customer_locations', ['customer_id' => $customer->id, 'code' => 'LOC-002']);
 
@@ -85,11 +85,11 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->signIn($member);
         $this->roleFor($member, PermissionKey::CustomersManage);
         Livewire::test(CreateCustomer::class)->fillForm([
-            'internal_code' => 'BAD', 'legal_name' => 'Teste', 'person_type' => 'individual', 'tax_id' => '123',
+            'legal_name' => 'Teste', 'person_type' => 'individual', 'tax_id' => '123',
         ])->call('create')->assertHasFormErrors(['tax_id']);
 
         $page = Livewire::test(CreateCustomer::class)->fillForm([
-            'internal_code' => 'BAD', 'legal_name' => 'Teste', 'person_type' => 'company',
+            'legal_name' => 'Teste', 'person_type' => 'company',
             'new_locations' => [
                 ['name' => 'Unidade 1', 'type' => 'site'],
                 ['name' => '', 'type' => 'site'],
@@ -106,7 +106,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->signIn($member);
         $role = $this->roleFor($member, PermissionKey::CustomersManage);
         app(ManageCustomers::class)->save($member->user, null, [
-            'internal_code' => 'A', 'person_type' => 'individual', 'legal_name' => 'Cliente protegido',
+            'person_type' => 'individual', 'legal_name' => 'Cliente protegido',
         ]);
         $page = Livewire::test(ListCustomers::class);
         $role->active = false;
@@ -120,7 +120,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->signIn($first);
         $this->roleFor($first, PermissionKey::CustomersManage);
         $customer = app(ManageCustomers::class)->save($first->user, null, [
-            'internal_code' => 'A', 'person_type' => 'individual', 'legal_name' => 'Cliente isolado',
+            'person_type' => 'individual', 'legal_name' => 'Cliente isolado',
         ]);
         $second = TenantMembership::factory()->create();
         $this->signIn($second);

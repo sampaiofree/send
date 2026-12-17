@@ -167,12 +167,11 @@ class PrepareUiPreview extends Command
             ['Flora Serviços (Demo)', 'company', null, 'Vitória', 'ES'],
         ] as $index => [$name, $type, $taxId, $city, $state]) {
             $code = sprintf('DEMO-009-%02d', $index + 1);
-            if (Customer::query()->where('internal_code', $code)->exists()) {
+            if (Customer::query()->where(fn ($query) => $query->where('internal_code', $code)->orWhere('legal_name', $name))->exists()) {
                 continue;
             }
 
             $data = [
-                'internal_code' => $code,
                 'person_type' => $type,
                 'legal_name' => $name,
                 'tax_id' => $taxId,

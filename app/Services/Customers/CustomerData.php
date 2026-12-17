@@ -4,17 +4,14 @@ namespace App\Services\Customers;
 
 use App\Enums\CustomerLocationType;
 use App\Enums\CustomerPersonType;
-use App\Models\Customer;
-use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 final class CustomerData
 {
-    public static function profile(array $data, ?Customer $customer): array
+    public static function profile(array $data): array
     {
-        $tenantId = app(TenantContext::class)->tenantId();
         if (is_string($data['tax_id'] ?? null)) {
             $original = trim($data['tax_id']);
             $normalized = TaxIdentifier::normalize($original);
@@ -23,17 +20,7 @@ final class CustomerData
             }
             $data['tax_id'] = $normalized === '' ? null : $normalized;
         }
-        if (is_string($data['internal_code'] ?? null)) {
-            $data['internal_code'] = trim($data['internal_code']);
-        }
-
-        $unique = Rule::unique('customers', 'internal_code')->where('tenant_id', $tenantId);
-        if ($customer) {
-            $unique->ignore($customer->id);
-        }
-
         $validated = Validator::make($data, [
-            'internal_code' => ['required', 'string', 'max:80', $unique],
             'person_type' => ['required', Rule::enum(CustomerPersonType::class)],
             'legal_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
@@ -47,7 +34,6 @@ final class CustomerData
             'new_locations' => ['nullable', 'array', 'max:50'],
             'new_locations.*' => ['required', 'array:name,type,address,notes'],
         ], [
-            'internal_code.unique' => 'Já existe um cliente com este código interno.',
             'person_type.enum' => 'Selecione um tipo de pessoa válido.',
             'primary_address.array' => 'Informe o endereço principal nos campos do cadastro.',
             'new_contacts.*.array' => 'Informe o contato nos campos do cadastro.',

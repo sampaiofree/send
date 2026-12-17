@@ -72,3 +72,9 @@ Acesso: http://send.test/app/ui-preview-atlas/customers
 Conforme revisão do desenvolvedor, o código é automático por cliente e oculto nos formulários e na listagem de localizações. A localização é identificada pelo nome na interface. A migration 000013 adiciona um contador persistente, com reserva sob lock e unicidade composta, preservando os códigos antigos e saltando os já ocupados. O endereço principal novo também recebe LOC-NNN. O formulário de edição e as ações ignoram códigos enviados fora da interface. Os testes verificam a criação consecutiva, clientes independentes, preservação de códigos e colisão com localização inativa legada. As capturas acima registram a interface anterior à revisão; a interface atual está disponível no Atlas.
 
 Validação desta revisão: migration aplicada em send_dev e send_test, 101 testes e 647 asserções aprovadas na suíte integral com Chromium/Redis, Laravel Pint e build frontend aprovados.
+
+### Ajuste de homologação — código interno do cliente
+
+O código do cliente segue o mesmo padrão: CLI-NNN, gerado pelo servidor por tenant, com contador persistente (migration 000014), lock transacional e UQ existente. Códigos antigos permanecem preservados. Nenhum campo de código interno na criação, edição, listagem ou detalhe; entradas de código adulteradas não são utilizadas pela Action. A migração foi aplicada no Atlas local, e a preparação das amostras preservou os registros anteriores. As capturas acima representam o estado antes desses dois ajustes de homologação.
+
+Validação: 102 testes aprovados, 652 asserções, com Chromium e Redis reais; Laravel Pint e build frontend aprovados. Migration aplicada em send_test e send_dev.
