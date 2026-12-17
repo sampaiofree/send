@@ -37,7 +37,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
             ->fillForm([
                 'person_type' => 'company',
                 'legal_name' => 'Cliente Demo UX',
-                'tax_id' => '12.345.678/0001-95',
+                'tax_id' => '12345678000195',
                 'primary_address' => ['city' => 'Niterói', 'state' => 'RJ'],
                 'new_contacts' => [['name' => 'Contato integrado']],
                 'new_locations' => [['name' => 'Local integrado', 'type' => 'vessel']],
@@ -98,6 +98,40 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $key = array_keys($page->get('data.new_locations'))[1];
         $page->call('create')->assertHasErrors(['data.new_locations.'.$key.'.name']);
         $this->assertDatabaseCount('customers', 0);
+    }
+
+    public function test_document_input_requires_digits_and_correct_length_by_person_type(): void
+    {
+        $member = TenantMembership::factory()->create();
+        $this->signIn($member);
+        $this->roleFor($member, PermissionKey::CustomersManage);
+
+        foreach ([
+            ['individual', '5299822472'],
+            ['individual', '529982247250'],
+            ['individual', '52998224724'],
+            ['individual', '5299822472A'],
+            ['company', '1234567800019'],
+            ['company', '123456780001950'],
+            ['company', '12345678000199'],
+            ['company', '12ABC34501DE35'],
+        ] as [$type, $document]) {
+            Livewire::test(CreateCustomer::class)->fillForm([
+                'legal_name' => 'Cliente teste', 'person_type' => $type, 'tax_id' => $document,
+            ])->call('create')->assertHasFormErrors(['tax_id']);
+        }
+
+        Livewire::test(CreateCustomer::class)->fillForm([
+            'legal_name' => 'Cliente PF', 'person_type' => 'individual', 'tax_id' => '52998224725',
+        ])->call('create')->assertHasNoFormErrors();
+        $this->assertDatabaseHas('customers', ['tax_id' => '52998224725']);
+
+        $legacy = app(ManageCustomers::class)->save($member->user, null, [
+            'legal_name' => 'Cliente legado', 'person_type' => 'company', 'tax_id' => '12ABC34501DE35',
+        ]);
+        Livewire::test(EditCustomer::class, ['record' => $legacy->id])
+            ->fillForm(['legal_name' => 'Cliente legado atualizado'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame('12ABC34501DE35', $legacy->fresh()->tax_id);
     }
 
     public function test_mounted_list_rechecks_revoked_permission(): void

@@ -23,6 +23,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Validation\ValidationException;
 
@@ -49,7 +50,7 @@ class CustomerResource extends Resource
                 Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
                 TextInput::make('legal_name')->label('Nome / razão social')->required()->maxLength(255),
                 TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
-                TextInput::make('tax_id')->label('CPF / CNPJ')->maxLength(20)->helperText('Opcional. Informe o documento correspondente ao tipo de pessoa.'),
+                self::taxIdentifierField(),
                 TextInput::make('email')->label('E-mail')->email()->maxLength(255),
                 PhoneFields::make(),
                 Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
@@ -68,6 +69,33 @@ class CustomerResource extends Resource
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
         ]);
+    }
+
+    private static function taxIdentifierField(): TextInput
+    {
+        $isIndividual = fn (Get $get): bool => in_array($get('person_type'), [CustomerPersonType::Individual, CustomerPersonType::Individual->value], true);
+        $legacyCompanyDocument = fn (?Customer $record): ?string => preg_match('/[A-Z]/', $record?->tax_id ?? '') ? $record->tax_id : null;
+
+        return TextInput::make('tax_id')
+            ->label(fn (Get $get) => $isIndividual($get) ? 'CPF' : 'CNPJ')
+            ->inputMode('numeric')
+            ->mask(fn (Get $get, ?Customer $record) => ! $isIndividual($get) && $legacyCompanyDocument($record) !== null
+                ? null : str_repeat('9', $isIndividual($get) ? 11 : 14))
+            ->length(fn (Get $get) => $isIndividual($get) ? 11 : 14)
+            ->regex(function (Get $get, ?Customer $record) use ($isIndividual, $legacyCompanyDocument): string {
+                $legacy = $legacyCompanyDocument($record);
+                if (! $isIndividual($get) && $legacy !== null) {
+                    return '/^(?:[0-9]+|'.preg_quote($legacy, '/').')$/D';
+                }
+
+                return '/^[0-9]+$/D';
+            })
+            ->validationMessages([
+                'regex' => 'Informe somente números.',
+                'size' => 'Informe exatamente :size dígitos.',
+            ])
+            ->helperText(fn (Get $get) => $isIndividual($get)
+                ? 'Opcional. Informe os 11 dígitos do CPF.' : 'Opcional. Informe os 14 dígitos do CNPJ.');
     }
 
     public static function contactFields(): array
