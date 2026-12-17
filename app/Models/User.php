@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\PermissionKey;
+use App\Services\Authorization\PermissionResolver;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasTenants;
@@ -44,6 +46,11 @@ class User extends Authenticatable implements FilamentUser, HasTenants
     public function memberships(): HasMany
     {
         return $this->hasMany(TenantMembership::class);
+    }
+
+    public function hasPermission(PermissionKey $permission): bool
+    {
+        return app(PermissionResolver::class)->allows($this, $permission);
     }
 
     public function canAccessPanel(Panel $panel): bool

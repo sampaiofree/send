@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Identity boundary: membership lookup is explicitly filtered before a tenant context exists. */
 class TenantMembership extends Model
@@ -49,6 +50,16 @@ class TenantMembership extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function roleAssignments(): HasMany
+    {
+        return $this->hasMany(TenantUserRole::class, 'tenant_user_id');
+    }
+
+    public function technicalAuthorizations(): HasMany
+    {
+        return $this->hasMany(TechnicalAuthorization::class, 'tenant_user_id');
     }
 
     public function scopeAuthorizedFor(Builder $query, User $user): Builder

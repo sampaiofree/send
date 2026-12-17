@@ -36,7 +36,7 @@ Segurança, auditoria, desempenho e testes são transversais. A fase F05 amplia 
 
 ## 4. Backlog executável
 
-Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 aprovada pelo desenvolvedor. DEV-003 autorizada e implementada, em revisão. As verificações de ambiente e da fundação estão registradas nas seções 2.2 e 6.1 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
+Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 aprovada pelo desenvolvedor. DEV-003 aprovada. DEV-004 implementada localmente, em revisão pelo desenvolvedor. As verificações de ambiente e da fundação estão registradas nas seções 2.2, 6.1 e 7.1 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
 
 ### F01 — Fundação
 
@@ -206,4 +206,4 @@ Decisões propostas neste planejamento: ordem das fases, granularidade dos ticke
 
 ### Registro de dependências identificado na DEV-001
 
-Antes das migrations das respectivas fatias, considerar a ordem de criação das FKs: autorizações técnicas (DEV-004) dependem do catálogo (DEV-012); configurações da empresa (DEV-006) podem referenciar arquivos (DEV-007); arquivos (DEV-007) podem referenciar clientes (DEV-009); registros de prazo (DEV-018) podem referenciar revisões documentais (DEV-019). A geração do PDF candidato aprovado deve anteceder a aprovação (DEV-020), conforme ADR-05. Esses pontos serão decididos nas tarefas correspondentes, sem antecipar migrations ou modificar regras de negócio.
+A dependência de autorizações técnicas (DEV-004) foi resolvida com a identidade de serviço e FK composta; a DEV-012 completará o catálogo. A DEV-007 acrescentará o campo opcional de evidência e a FK correspondente juntos, além da auditoria das Actions. Antes das migrations das demais fatias, considerar a ordem de criação das FKs: configurações da empresa (DEV-006) podem referenciar arquivos (DEV-007); arquivos (DEV-007) podem referenciar clientes (DEV-009); registros de prazo (DEV-018) podem referenciar revisões documentais (DEV-019). A geração do PDF candidato aprovado deve anteceder a aprovação (DEV-020), conforme ADR-05. Esses pontos serão decididos nas tarefas correspondentes, sem antecipar migrations ou modificar regras de negócio.

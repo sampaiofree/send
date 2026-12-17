@@ -108,11 +108,13 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 | `role_permission` | `role_id! FK roles`, `permission_id! FK permissions`; UQ(tenant_id,role_id,permission_id) |
 | `tenant_user_role` | `tenant_user_id! FK tenant_user`, `role_id! FK roles`; UQ(tenant_id,tenant_user_id,role_id) |
 
-Permissões de conferência, aprovação, publicação e cancelamento são distintas. Papéis iniciais são seeds configuráveis. A estrutura lógica poderá ser mapeada ao esquema de um pacote RBAC com suporte a equipes, se confirmado na arquitetura; não manter dois sistemas de permissão paralelos.
+Permissões de conferência, aprovação, publicação e cancelamento são distintas. Papéis iniciais são seeds configuráveis. A estrutura lógica foi ratificada para RBAC próprio no ADR-02; as tabelas permanecem a única fonte de permissões.
 
 ### 4.6 `technical_authorizations` — autorização de signatário
 
 `tenant_user_id! FK tenant_user`, `service_id! FK services`, `classification! str(32)` (`accredited`, `non_accredited`), `valid_from! date`, `valid_until? date`, `revoked_at? ts`, `scope_notes? text`, `granted_by_membership_id! FK tenant_user`, `evidence_file_id? FK stored_files`. `IDX(tenant_id,tenant_user_id,service_id,classification,valid_from)`. Registra autorização técnica independentemente do papel. Validade e limites de escopo são verificados na aprovação; registrar snapshot da autorização aplicada. Granularidade por serviço/classificação é a proposta inicial; confirmar se é necessário restringir por modelo, faixa, grandeza ou procedimento antes de homologar (PV-03). Texto livre sozinho não é uma garantia automática de competência.
+
+**Implementação incremental DEV-004.** A tabela `technical_authorizations` já possui FKs compostas para os dois vínculos e para `services`. O campo opcional `evidence_file_id` e sua FK de mesmo tenant serão criados juntos na DEV-007 (armazenamento privado). Até lá, nenhuma evidência de arquivo pode ser associada. A revogação preserva o conteúdo original; a vigência usa a data civil da empresa. A política adicional de competência permanece pendente (PV-03).
 
 ### 4.7 `customer_portal_users` — acesso externo
 
@@ -179,6 +181,8 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 ### 6.2 `services`
 
 `service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money`, `billing_unit! str(32)` (unidade, hora, diária etc.), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
+
+**Implementação incremental DEV-004.** Para preservar a FK técnica, apenas a identidade de `services` já foi criada com ID, tenant, código, nome, timestamps e chaves candidatas únicas. A DEV-012 completará os demais campos e índices desta seção, incluindo a FK composta para categoria. Nenhum catálogo ou serviço real é disponibilizado nesta etapa; manter IDs existentes caso seja necessário completar dados na migração posterior.
 
 ### 6.3 `asset_type_service` e `service_document_defaults`
 

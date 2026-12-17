@@ -14,6 +14,6 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Identity fixtures are created explicitly in the test environment.
+        $this->call(PermissionSeeder::class);
     }
 }
