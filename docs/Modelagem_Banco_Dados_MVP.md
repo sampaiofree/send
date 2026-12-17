@@ -91,6 +91,8 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 
 `tenant_id! UQ`; `logo_file_id? FK stored_files`; `accreditation_profile? json` (organismo, identificação do laboratório, referências, textos aprovados; não implica acreditação de todos os serviços); `document_defaults? json` (rodapé, condições e configurações aprovadas). 1:1 com tenant. Dados de identidade usados em documentos devem ser copiados em snapshot. Configurações de acesso público não habilitam download público no MVP.
 
+**DEV-006:** identidade e configurações textuais implementadas com UQ(tenant_id), UQ(tenant_id,id) e FK restritiva para tenants. `logo_file_id` e FK composta `(tenant_id,logo_file_id)` serão introduzidos juntos após a criação de `stored_files` na DEV-007.
+
 ### 4.3 `users` — identidade global
 
 `name! str(255)`, `email! str(255) UQ` normalizado, `password! str(255)` hash de senha, `email_verified_at? ts`, `is_platform_admin! bool default false`, `disabled_at? ts`, `remember_token? str(100)`. Sem `tenant_id` porque a identidade pode pertencer a mais de uma empresa. A conta global desabilitada bloqueia todos os contextos. Contas de portal não ganham acesso interno por existir em `users`.
@@ -98,6 +100,8 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 ### 4.4 `tenant_user` — vínculo de funcionário
 
 `user_id! FK users`, `status! str(32)` (`active`, `inactive`), `joined_at! ts`, `disabled_at? ts`. `UQ(tenant_id,user_id)` e `UQ(tenant_id,id)`. É a identidade operacional do funcionário para autoria e papéis. Não excluir vínculo usado historicamente.
+
+**Convites administrativos (DEV-006)** — `administrator_invites`: tenant obrigatório, UQ(tenant_id,id), emissor global, destinatário por e-mail normalizado e identidade global opcional vinculada, propósito provision/recovery, motivo, hash único, expiração, aceite e revogação. FK composta para vínculo que aceitou o convite. Convites pendentes são serializados por lock no tenant; aceites exigem identidade ativa e vinculam somente a empresa indicada.
 
 ### 4.5 RBAC: `roles`, `permissions`, `role_permission`, `tenant_user_role`
 
@@ -421,6 +425,8 @@ No MVP, realizar consulta/serviço de leitura com índices, sem materialização
 ### 14.3 `activity_logs` — auditoria append-only
 
 `tenant_id? FK tenants` (somente nulo para evento estritamente global), `actor_user_id? FK users`, `actor_membership_id? FK tenant_user`, `actor_portal_link_id? FK customer_portal_users`, `actor_type! str(32)` (`internal`,`portal`,`platform`,`system`), `action! str(120)`, `subject_type! str(100)` (lista fechada de entidades), `subject_id? id`, `customer_id? FK customers`, `before_data? json`, `after_data? json`, `context? json` (motivo, request/job id), `occurred_at! ts`. IDX(tenant_id,subject_type,subject_id,occurred_at), IDX(tenant_id,actor_user_id,occurred_at), IDX(tenant_id,action,occurred_at). O vínculo genérico é deliberado apenas no log; registros técnicos críticos têm FKs e eventos específicos. Não registrar senhas, tokens privados, URLs temporárias ou dados excessivos. Usuários operacionais não podem alterar logs. Eventos de negócio e trilha de auditoria são complementares, não substitutos. Acesso excepcional do administrador global deve identificar motivo e contexto do tenant.
+
+**DEV-006:** base de `activity_logs` implementada para administração e configurações. Campos e FKs de cliente/portal ficam para quando suas tabelas existirem. Projeção de leitura com escrita explícita append-only na aplicação. O MySQL local rejeitou triggers sem privilégio SUPER (erro 1419); proteção adicional contra SQL privilegiado permanece pendente na DEV-007.
 
 ## 15. Integridade referencial e isolamento multiempresa
 

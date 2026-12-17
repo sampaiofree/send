@@ -30,6 +30,11 @@ class Tenant extends Model implements HasName
         return $this->hasMany(TenantMembership::class);
     }
 
+    public function administratorInvites(): HasMany
+    {
+        return $this->hasMany(AdministratorInvite::class);
+    }
+
     public function getRouteKeyName(): string
     {
         return 'slug';

@@ -52,4 +52,19 @@ npm run build
 
 O comando solicita uma senha exclusiva (mínimo 12 caracteres), cria ou atualiza somente a conta fictícia `ui-preview@send.test` e prepara as duas empresas de demonstração. O login é em `http://send.test/app/login`. Nenhuma senha fixa está no repositório. O comando exige ambiente local e base `send_dev` no MySQL da porta 3307. A empresa Atlas demonstra as três páginas; Norte demonstra a restrição de acesso ao formulário. As amostras da listagem e dos formulários são temporárias.
 
-As evidências estão em [docs/evidencias/DEV-005](docs/evidencias/DEV-005/README.md). O mecanismo de provisionamento/recuperação do administrador empresarial real pertence à DEV-006.
+As evidências estão em [docs/evidencias/DEV-005](docs/evidencias/DEV-005/README.md). A DEV-006 implementa o provisionamento e a recuperação de administração empresarial.
+
+## Administração SaaS (DEV-006)
+
+Aplique as migrations pendentes no banco local e inicialize a primeira identidade global pelo console confiável:
+
+```bash
+php artisan migrate
+php artisan send:bootstrap-platform-admin
+```
+
+Acesse `http://send.test/admin/login`. A conta SaaS usa autenticação separada e não recebe vínculos operacionais. A listagem permite cadastrar empresas, editar o cadastro, ativar/desativar, convidar o primeiro administrador, recuperar administração e consultar o histórico. Convites exigem justificativa e a senha atual do operador.
+
+Configure o transporte real de e-mail e a origem confiável `APP_URL` antes de emitir convites (HTTPS obrigatório fora do ambiente local). Transportes log/array são recusados para impedir exposição ou perda dos tokens. O link é único, expira em 30 minutos e pode ser cancelado. Contas existentes confirmam sua senha; administradores substitutos podem criar identidade própria ao aceitar o convite. A recuperação administrativa não redefine senhas globais.
+
+O administrador empresarial acessa `/app/{tenant}/settings/company` com a permissão `company.manage`. Cadastro, contatos e dados documentais textuais estão disponíveis. Logo e evidências de arquivo receberão campo e FK composta quando o armazenamento privado for implementado na DEV-007. As capturas estão em [docs/evidencias/DEV-006](docs/evidencias/DEV-006/README.md).

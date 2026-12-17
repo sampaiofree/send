@@ -54,3 +54,21 @@ Não transformar toda tabela em item do menu. Listas limpas, formulários aberto
 5. Resumir arquivos modificados, decisões, riscos, validações pendentes e comandos/resultados reais. Não iniciar outra tarefa sem solicitação.
 
 Nunca rodar `migrate:fresh`, `db:wipe`, apagar dados, sobrescrever histórico, mudar infraestrutura ou alterar produção sem autorização explícita. Não adicionar dependências, módulos extras ou segredos desnecessários. Usar fixtures fictícias. Não assumir que os modelos de certificado, assinatura, escopo técnico ou laudos multiativo já foram homologados. Ver PV-01 a PV-12 do BRD.
+
+
+## Padrões obrigatórios de UX — Formulários e listagens
+
+- Nunca apresentar formulários de cadastro ou edição permanentemente abertos junto às listagens.
+- A listagem deve ser o estado padrão das telas de gerenciamento.
+- Formulários simples devem ser apresentados em painéis laterais (slide-over/drawer), acionados explicitamente pelo usuário.
+- Formulários complexos devem utilizar páginas dedicadas.
+- Modais centrais devem ser reservados para confirmações e interações breves.
+- Após salvar um formulário lateral, fechar o painel e atualizar a listagem, preservando os filtros e a pesquisa.
+- Alertar sobre alterações não salvas antes de fechar formulários.
+- Concentrar ações secundárias e destrutivas em menus de contexto.
+- Manter endereços, unidades e instalações dentro do contexto do cadastro do cliente.
+- Garantir feedback visual perceptível durante carregamentos e operações.
+- Evitar modais sobrepostos e formulários aninhados desnecessariamente.
+- Não transformar cada tabela do banco de dados em uma tela ou item de menu independente.
+- Priorizar a experiência do usuário, a consistência visual e a redução da carga cognitiva.
+- Utilizar preferencialmente os componentes nativos do Filament.

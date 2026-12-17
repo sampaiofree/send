@@ -8,9 +8,11 @@ use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Role;
 use App\Models\Service;
 use App\Models\TechnicalAuthorization;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Policies\RolePolicy;
 use App\Policies\TechnicalAuthorizationPolicy;
+use App\Policies\TenantPolicy;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Authorization\TechnicalAuthorizationResolver;
 use App\Services\Tenancy\TenantContext;
@@ -35,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
                 ->withQuery(fn (Builder $query) => $query->whereNull('disabled_at'));
         });
 
+        Gate::policy(Tenant::class, TenantPolicy::class);
         Gate::policy(Role::class, RolePolicy::class);
         Gate::policy(TechnicalAuthorization::class, TechnicalAuthorizationPolicy::class);
 

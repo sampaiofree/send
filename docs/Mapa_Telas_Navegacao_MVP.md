@@ -1,6 +1,6 @@
 # Mapa de telas e navegação — Gestão de Serviços de Inspeção e Certificados
 
-**Versão:** 0.2 | **Data:** 17/12/2026 | **Situação:** padrão visual inicial implementado na DEV-005, em homologação pelo desenvolvedor e SEND.
+**Versão:** 0.3 | **Data:** 17/12/2026 | **Situação:** padrão visual da DEV-005 homologado pelo desenvolvedor para o MVP em 17/12/2026.
 
 ## 1. Objetivo e referências
 
@@ -14,7 +14,7 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 - Tipografia Inter Variable local, distribuída pelo próprio Filament 5; corpo 14–16 px, títulos 22–26 px, hierarquia consistente. Espaçamento em múltiplos de 4/8 px. Ícones acompanhados de texto quando a ação não for evidente. Sem gradientes e efeitos gratuitos.
 - Desktop: sidebar recolhível (aprox. 240 px), topo com empresa/contexto ativo e perfil, breadcrumb nas páginas internas, conteúdo fluido. Troca de tenant somente se houver vínculo autorizado. Em celular, menu em drawer, cabeçalho compacto, formulários de coluna única e ações acessíveis.
 - Páginas de lista: título, descrição opcional curta, ação primária no topo, busca, filtros, tabela e paginação. Formulário nunca aberto por padrão ao lado da tabela. Em listagens grandes, detalhes adicionais ficam na página do registro.
-- Formulários curtos: painel lateral ou modal simples (largura de referência 480–640 px no desktop; tela cheia no celular). Formulários extensos, documentos, edição de linhas e fluxos técnicos: página dedicada. Evitar modais encadeados. Fechar formulário retorna à lista com busca/filtros preservados.
+- Formulários curtos: painel lateral (largura de referência 480–640 px no desktop; tela cheia no celular). Formulários extensos, documentos, edição de linhas e fluxos técnicos: página dedicada. Evitar modais encadeados. Fechar ou salvar formulário retorna à lista com busca/filtros preservados.
 - Campos com rótulos persistentes, indicação de obrigatoriedade, erro junto ao campo e resumo ao enviar quando útil. Marcar alterações não salvas; confirmar saída quando necessário; preservar entradas após erro. Não depender apenas de placeholder. Ordem de tabulação natural, foco visível, fechamento por teclado e devolução de foco ao acionador. Alvos de toque confortáveis (referência 44 px).
 - Status com texto e cor: neutro para rascunho/não definido, azul para em andamento, âmbar para atenção/pendência, verde para aprovado/publicado, vermelho para cancelado/erro/impedimento. A cor não substitui o rótulo. Autenticidade e próxima intervenção são estados diferentes.
 - Desempenho: paginação no servidor (25 linhas como default proposto), busca com debounce, consultas indexadas e eager loading; carregar abas pesadas sob demanda; não consultar contadores não necessários. Medir N+1 e latência. Loading local em filtros, botão em execução, skeleton na primeira carga de tabela e barra de navegação quando pertinente. Para operação longa como PDF/ZIP, exibir estado de preparação, sucesso/falha e possibilidade de tentar novamente; não inventar percentual. Evitar overlay global para cada clique; não usar loader para disfarçar lentidão. Proteger ações contra clique duplicado também no servidor. Meta preliminar a medir em ambiente representativo: feedback imediato e p95 de navegação de listas até 2 s, sem contar rede/geração longa; não é SLA contratado.
@@ -29,7 +29,20 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 - Status sempre exibem rótulo e badge de cor. A demonstração inclui carregamento inicial, skeleton nativo durante busca, ausência de dados/resultados, erro, nova tentativa, sucesso e validação. Os componentes nativos mantêm rótulos, foco visível, diálogo/modal e navegação por teclado. Os pontos de toque das ações de linha em celular têm alvo de 44 px. A validação visual foi realizada em viewport desktop e celular emulado, sem overflow horizontal no celular; uma auditoria de acessibilidade completa fica para os fluxos reais.
 - As páginas de homologação existem apenas se o ambiente for local ou de testes, a configuração `UI_PREVIEW_ENABLED` estiver habilitada, o tenant tiver prefixo reservado `ui-preview-` e o usuário tiver permissão correspondente. A listagem e os estados exigem `company.manage`, o formulário dedicado exige `users.manage`. As amostras são fictícias e ficam somente na instância Livewire, sem tabelas de demonstração nem gravação de registros operacionais. No menu real são registrados apenas destinos efetivamente implementados.
 
-As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DEV-005/README.md). A dimensão e o layout propostos permanecem sujeitos à aprovação antes de serem replicados nos módulos.
+As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DEV-005/README.md). O padrão visual foi homologado para o MVP em 17/12/2026.
+
+### 2.2 Padrões obrigatórios de UX aprovados para todos os módulos
+
+- A listagem é o estado padrão das telas de gerenciamento. Nunca manter formulários de cadastro ou edição permanentemente abertos junto à listagem.
+- Cadastros e edições simples são apresentados em painéis laterais, acionados explicitamente.
+- Formulários complexos utilizam páginas dedicadas.
+- Modais centrais são reservados para confirmações e interações breves.
+- Salvar um registro deve preservar os filtros e pesquisas da listagem. Fechar o painel lateral após a conclusão bem-sucedida.
+- Alertar sobre alterações não salvas.
+- Concentrar ações secundárias e destrutivas em menus de contexto, com confirmação de ações destrutivas.
+- Não transformar cada tabela em item de navegação.
+- Endereços, unidades e instalações permanecem no contexto do cadastro do cliente.
+- Garantir feedback visual perceptível durante carregamentos e operações.
 
 ## 3. Superfícies e menus
 
@@ -59,7 +72,7 @@ Categorias de serviços ficam em Serviços; contatos, unidades e acesso ao porta
 
 ### 3.2 Administração SaaS — `/admin`
 
-Empresas e administração da plataforma. Sem acesso operacional indiscriminado, sem assinatura/cobrança/cadastro autônomo no MVP.
+Painel separado implementado na DEV-006, com login próprio em `/admin/login` e listagem em `/admin/empresas`. Cadastro e edição em painéis laterais; menu de contexto para convites, recuperação, histórico e alterações de situação. Confirmações de ativação, desativação e cancelamento de convite em modal central. A administração empresarial usa `/app/{tenant}/settings/company`, página dedicada com permissão `company.manage`. Sem assinatura, cobrança ou cadastro autônomo no MVP. Ver [capturas DEV-006](evidencias/DEV-006/README.md).
 
 ### 3.3 Portal — `/portal/{tenant}`
 
@@ -264,7 +277,7 @@ CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidad
 ## 13. Decisões propostas e limitações
 
 - Paleta, sidebar, nomes finais de menus, agrupamento de abas, 25 linhas e meta de latência são propostas de UX, não requisitos aprovados anteriormente. Endereços integrados seguem a arquitetura existente; não remover `customer_locations` da modelagem.
-- Os wireframes de módulos continuam sendo propostas conceituais. A DEV-005 entregou o shell e uma demonstração visual isolada. Validar fluxos de negócio com comercial, técnico e signatário nas etapas respectivas e homologar o padrão com base nas capturas antes de replicá-lo.
+- Os wireframes de módulos continuam sendo propostas conceituais. A DEV-005 entregou o shell e uma demonstração visual isolada. Validar fluxos de negócio com comercial, técnico e signatário nas etapas respectivas e preservar o padrão visual homologado.
 - Pendências PV-01 a PV-12 do BRD continuam válidas, principalmente autorização em campo, encerramento de OS, modelos de manômetro, aprovação/assinatura, QR em PDF importado, metadados públicos e download histórico. Laudo multiativo permanece questão de modelagem a validar. Não ampliar escopo para resolver hipótese sem aprovação.
 - A organização visual exige testes de performance, acessibilidade e segurança nos fluxos reais. A demonstração não homologa módulos de negócio.
 
