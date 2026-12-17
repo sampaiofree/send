@@ -36,7 +36,7 @@ Segurança, auditoria, desempenho e testes são transversais. A fase F05 amplia 
 
 ## 4. Backlog executável
 
-Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 executada localmente em 17/12/2026, em revisão pelo desenvolvedor. As verificações estão registradas na seção 2.2 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
+Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17/12/2026. DEV-002 aprovada pelo desenvolvedor. DEV-003 autorizada e implementada, em revisão. As verificações de ambiente e da fundação estão registradas nas seções 2.2 e 6.1 da arquitetura; a primeira execução da CI está pendente. A inspeção do repositório pode demonstrar trabalho existente; nesse caso testar/reaproveitar, não recriar. IDs estáveis; dependências incluem os gates da seção 6. Critérios abaixo complementam o BRD, sem substituí-lo.
 
 ### F01 — Fundação
 
@@ -144,7 +144,7 @@ Um ticket só pode ser marcado concluído quando:
 
 | Gate | Momento | Resolver / referência |
 |---|---|---|
-| G01 | Antes de alterações estruturais | Inventário; ADR-02 (RBAC próprio ratificado em 17/12/2026), compatibilidade da stack e extensões no ambiente de desenvolvimento PHP 8.5.x (ADR-08), sem ignorar requisitos de plataforma; cardinalidade de laudo multiativo antes das migrations documentais (não presumir alteração de escopo). |
+| G01 | Antes de alterações estruturais | Inventário; ADR-02 (RBAC próprio ratificado em 17/12/2026), compatibilidade da stack e extensões no ambiente de desenvolvimento PHP 8.5.x (ADR-08), sem ignorar requisitos de plataforma; ADR-01 ratificado para a fundação; cardinalidade de laudo multiativo permanece pendente até a etapa documental, antes das respectivas migrations (não presumir alteração de escopo). |
 | G02 | Antes de usar numeração real | PV-09: prefixos, reinício, contadores, reserva e reclassificação; números fictícios separados. |
 | G03 | Antes de fluxo técnico definitivo/publicação | PV-01/02/03: autorização de campo, pendências impeditivas, encerramento, competência e aprovação. Em dev usar regras conservadoras e fixtures, sem habilitar uso real. |
 | G04 | Antes de publicação oficial/importação assinada | PV-04/05: ambos os layouts, unidades, marcas, QR, assinatura, PDFs externos. Se PDF já assinado não admite QR sem invalidar assinatura, manter intacto e encaminhar para tratamento homologado; não prometer QR embutido sem solução. |

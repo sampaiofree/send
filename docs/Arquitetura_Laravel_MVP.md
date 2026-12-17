@@ -196,6 +196,20 @@ CRUD simples pode usar Resource + Policy + validação e serviço de contexto. P
 
 **Teste obrigatório:** dois tenants com códigos iguais; tentar acesso cruzado em listagem, filtros, select, URL, Livewire, ação, upload/download, exportação, fila, cache e FKs. Testar worker atendendo A e B consecutivamente.
 
+### 6.1 Fundação implementada na DEV-003
+
+O contexto interno é resolvido por `ResolveTenantContext` a partir do slug de tenant na rota e do usuário autenticado, consultando em MySQL um vínculo ativo, com usuário e empresa ativos. A rota é uma seleção de contexto; o `tenant_id` da entrada não define sua autoridade. A resolução ocorre antes do model binding. A ausência de um contexto válido nega acesso. O provider de autenticação exclui identidades desativadas, inclusive na recuperação de sessões e tokens remember-me.
+
+- `TenantContext` é registrado como serviço scoped. `ResetTenantContext` limpa antes e após cada requisição, inclusive em falhas. O contexto não admite alternar para outro vínculo durante a mesma requisição. `ResolveTenantContext` é middleware persistente do Livewire e revalida a autorização da página original na atualização.
+- `TenantMembership` mapeia `tenant_user`. Identidades e vínculos são a exceção explícita para resolver o contexto antes de existir um tenant ativo. Consultas de autorização usam o escopo `authorizedFor`; as colunas de identidade do vínculo são protegidas na atribuição em massa. A administração de vínculos permanece em tarefa posterior.
+- `BelongsToTenant` aplica escopo Eloquent obrigatório, associa o tenant no servidor e protege gravações, refresh e restauração de instâncias. `TenantBuilder` protege operações ordinárias em lote; operações como upsert e truncate são recusadas. Código que acesse SQL bruto, joins ou o query builder diretamente deve validar explicitamente o pertencimento e as FKs, conforme ADR-01. Jobs futuros recebem IDs e restabelecem o contexto em vez de serializar models.
+- Os contratos Filament `FilamentUser`, `HasTenants` e `HasName` estão preparados. O painel empresarial usará ID `app`, `tenant(Tenant::class, slugAttribute: 'slug')` e `tenantMiddleware([ResolveTenantContext::class], isPersistent: true)`. O painel global usará ID `admin`. As permissões operacionais detalhadas serão implementadas na DEV-004 e os painéis nas suas tarefas próprias. A flag `is_platform_admin` concede acesso ao painel global quando a conta está ativa; o contexto empresarial requer vínculo ativo como qualquer funcionário.
+- A chave candidata única `tenant_user(tenant_id,id)` e a unicidade `tenant_user(tenant_id,user_id)` foram verificadas no MySQL 8.4 real. As FKs de relações futuras deverão referenciar a chave composta aplicável. Não há migrations documentais nesta etapa.
+
+Validação local da DEV-003: MySQL 8.4.13, seis migrations aplicadas exclusivamente no banco de testes (incluindo as três do scaffold), suíte completa com 24 testes e 112 asserções aprovados, Pint e build Vite aprovados. A prova de FK composta utilizou uma tabela descartável de teste criada e removida no banco dedicado. Nenhuma tabela foi criada no banco de desenvolvimento.
+
+G01 ratificado para a fundação: monólito modular, isolamento pelo ADR-01, RBAC próprio pelo ADR-02 e stack conforme ADR-07/08. A questão dos laudos multiativos permanece pendente até a etapa documental, antes das respectivas migrations.
+
 ## 7. Autorização (ADR-02)
 
 A modelagem prevê `roles`, `permissions`, `role_permission`, `tenant_user_role`. A decisão aprovada em 17/12/2026 é preservar essas tabelas e aplicar RBAC por meio de um `PermissionResolver` pequeno e Laravel Gates/Policies, em vez de manter essas tabelas e as do Spatie simultaneamente. O Spatie laravel-permission com teams é uma alternativa madura, mas adotá-lo exigiria mapear seu esquema e validar constraints/vínculos do BRD antes das migrations. Se o projeto já o utiliza, avaliar a adaptação antes de trocar. Não criar duas fontes de verdade.

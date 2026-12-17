@@ -36,6 +36,6 @@ npm ci
 npm run build
 ```
 
-Os testes usam MySQL 8.4 no banco `send_test`, com cache e sessão em memória e fila síncrona. O teste de ambiente verifica a versão do servidor, o banco e a engine InnoDB. A CI usa um serviço MySQL isolado e os lockfiles.
+Os testes usam MySQL 8.4 no banco `send_test`, com cache e sessão em memória e fila síncrona. Antes de qualquer migration ou transação da suíte Feature, o teste base valida a versão do servidor, a base e o usuário efetivos. Ele executa somente migrations pendentes no banco de testes e os testes de dados usam transações revertidas. A CI usa um serviço MySQL isolado e os lockfiles.
 
-A DEV-002 instala as dependências e valida o ambiente. Os painéis, identidade, regras de autorização e migrations de negócio pertencem às próximas tarefas autorizadas. As migrations padrão do Laravel estão disponíveis no scaffold, ainda sem execução.
+A DEV-003 adiciona a identidade, empresas e vínculos. As migrations padrão e de identidade foram aplicadas no banco de testes. O banco de desenvolvimento permanece vazio. Painéis, RBAC e módulos de negócio pertencem às próximas tarefas autorizadas.

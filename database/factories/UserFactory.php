@@ -42,4 +42,14 @@ class UserFactory extends Factory
             'email_verified_at' => null,
         ]);
     }
+
+    public function disabled(): static
+    {
+        return $this->state(['disabled_at' => now()]);
+    }
+
+    public function platformAdmin(): static
+    {
+        return $this->state(['is_platform_admin' => true]);
+    }
 }
