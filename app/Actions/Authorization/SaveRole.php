@@ -7,6 +7,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\User;
+use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Authorization\PermissionResolver;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -18,6 +19,7 @@ final class SaveRole
     public function __construct(
         private AuthorizationTransaction $transaction,
         private PermissionResolver $permissions,
+        private ActivityRecorder $audit,
     ) {}
 
     /** @param list<PermissionKey> $permissionKeys */
@@ -50,6 +52,7 @@ final class SaveRole
                 'description' => ['nullable', 'string', 'max:10000'],
             ])->validate();
 
+            $before = $role->exists ? ['active' => $role->active, 'permission_ids' => $role->permissionAssignments()->pluck('permission_id')->all()] : [];
             $role->fill($data + ['active' => $active])->save();
 
             RolePermission::query()->where('role_id', $role->id)->whereNotIn('permission_id', $ids)->delete();
@@ -57,6 +60,9 @@ final class SaveRole
             foreach ($ids as $id) {
                 RolePermission::query()->firstOrCreate(['role_id' => $role->id, 'permission_id' => $id]);
             }
+
+            $this->audit->current($actor, $role->wasRecentlyCreated ? 'role.created' : 'role.updated', 'role', $role->id, $before,
+                ['active' => $role->active, 'permission_ids' => $ids], ['changed_fields' => array_keys($role->getChanges())]);
 
             return $role;
         });

@@ -3,11 +3,15 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Company\UpdateCompanySettings;
+use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
 use App\Models\TenantSetting;
+use App\Services\Files\PrivateFiles;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -16,7 +20,9 @@ use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class CompanySettings extends Page
 {
@@ -48,6 +54,29 @@ class CompanySettings extends Page
             'document_defaults' => $settings?->document_defaults ?? [],
         ]);
         $this->rememberData();
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('logo')->label('Alterar logotipo')->slideOver()
+                ->schema([
+                    FileUpload::make('file')->label('Logotipo (PNG ou JPEG)')->required()
+                        ->acceptedFileTypes(['image/png', 'image/jpeg'])->maxSize(2048)
+                        ->disk('private')->visibility('private')->preventFilePathTampering()->storeFiles(false),
+                ])
+                ->action(function (array $data, PrivateFiles $files): void {
+                    if (! $data['file'] instanceof UploadedFile) {
+                        throw ValidationException::withMessages(['file' => 'Selecione uma nova imagem.']);
+                    }
+                    $files->upload(Filament::auth()->user(), FilePurpose::CompanyLogo, $data['file']);
+                    Notification::make()->success()->title('Logotipo salvo')->send();
+                }),
+            Action::make('downloadLogo')->label('Baixar logotipo')->color('gray')
+                ->visible(fn () => TenantSetting::query()->first()?->logo !== null)
+                ->url(fn () => ($logo = TenantSetting::query()->first()?->logo)
+                    ? route('private-files.download', ['tenant' => Filament::getTenant()->slug, 'identifier' => $logo->identifier]) : null),
+        ];
     }
 
     public function getBreadcrumbs(): array

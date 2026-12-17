@@ -4,12 +4,18 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TenantSetting extends Model
 {
     use BelongsToTenant;
 
     protected $fillable = ['accreditation_profile', 'document_defaults'];
+
+    public function logo(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'logo_file_id');
+    }
 
     protected function casts(): array
     {

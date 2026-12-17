@@ -15,6 +15,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'private_disk' => env('PRIVATE_FILESYSTEM_DISK', 'private'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -29,6 +31,13 @@ return [
     */
 
     'disks' => [
+
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/managed-private'),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
 
         'local' => [
             'driver' => 'local',

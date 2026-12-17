@@ -5,10 +5,24 @@ namespace App\Services\Audit;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Services\Authorization\PermissionResolver;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 
 final class ActivityRecorder
 {
+    public function current(User $actor, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = []): void
+    {
+        $membership = app(PermissionResolver::class)->activeMembership($actor) ?? throw new AuthorizationException;
+        $this->internal($actor, app(TenantContext::class)->tenant(), $membership, $action, $subject, $subjectId, $before, $after, $context);
+    }
+
+    public function authentication(?User $actor, string $action, string $guard): void
+    {
+        $this->record($actor, null, null, 'system', $action, 'user', $actor?->id, [], [], ['guard' => $guard]);
+    }
+
     public function platform(User $actor, Tenant $tenant, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = []): void
     {
         $this->record($actor, $tenant, null, 'platform', $action, $subject, $subjectId, $before, $after, $context);
@@ -24,11 +38,16 @@ final class ActivityRecorder
         $this->record($actor, null, null, 'system', 'platform.admin_bootstrapped', 'user', $actor->id, [], [], []);
     }
 
-    private function record(User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, int $subjectId, array $before, array $after, array $context): void
+    private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context): void
     {
+        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file'], true), \InvalidArgumentException::class);
+        if ($membership !== null) {
+            throw_unless($tenant?->id === $membership->tenant_id && $actor?->id === $membership->user_id, AuthorizationException::class);
+        }
+
         DB::table('activity_logs')->insert([
             'tenant_id' => $tenant?->id,
-            'actor_user_id' => $actor->id,
+            'actor_user_id' => $actor?->id,
             'actor_membership_id' => $membership?->id,
             'actor_type' => $actorType,
             'action' => $action,

@@ -560,3 +560,7 @@ Cenário adicional: técnico registra A executado, B não localizado, C substitu
 ## 21. Próxima etapa
 
 Após aprovação desta modelagem, elaborar a **Arquitetura Laravel**: módulos, namespaces, escolha de pacotes, tenant context, models/Policies, serviços de domínio, actions, jobs, geração e armazenamento de PDF, estratégia de testes e organização do repositório. Só então transformar o dicionário em migrations e implementação incremental.
+
+### Registro incremental DEV-007
+
+`stored_files` implementada com `identifier` UUID único para acesso autenticado, `purpose` para distinguir logotipo empresarial e evidência técnica, metadados, índices e FKs compostas. `customer_id` possui CHECK exigindo NULL até a DEV-009, quando deverá ser substituído pela FK composta de cliente e pela autorização de escopo específico. `tenant_settings.logo_file_id` e `technical_authorizations.evidence_file_id` possuem as FKs compostas previstas. Evidência associada no momento da concessão e preservada. A projeção de auditoria continua append-only pela aplicação.

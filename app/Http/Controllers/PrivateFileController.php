@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\FilePurpose;
+use App\Services\Files\PrivateFiles;
+use Illuminate\Http\Request;
+
+final class PrivateFileController extends Controller
+{
+    public function upload(Request $request, string $tenant, FilePurpose $purpose, PrivateFiles $files)
+    {
+        $request->validate(['file' => ['required', 'file', 'max:10240']]);
+        $file = $files->upload($request->user(), $purpose, $request->file('file'));
+
+        return response()->json(['identifier' => $file->identifier], 201);
+    }
+
+    public function download(Request $request, string $tenant, string $identifier, PrivateFiles $files)
+    {
+        [$file, $bytes] = $files->read($request->user(), $identifier);
+
+        return response($bytes, 200, [
+            'Content-Type' => $file->mime_type,
+            'Content-Disposition' => 'attachment; filename="'.$file->identifier.($file->mime_type === 'image/png' ? '.png' : '.jpg').'"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+}

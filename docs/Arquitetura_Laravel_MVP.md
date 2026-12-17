@@ -402,3 +402,11 @@ Mapa de telas e navegação, priorizando um fluxo de ponta a ponta: cliente → 
 - Filament 5 — instalação: https://filamentphp.com/docs/5.x/introduction/installation
 - Filament 5 — multitenancy: https://filamentphp.com/docs/5.x/users/tenancy
 - Spatie — teams permissions (alternativa): https://spatie.be/docs/laravel-permission/v8/basic-usage/teams-permissions
+
+### Registro DEV-007 — armazenamento privado e auditoria
+
+- Disco dedicado `private`, fora da raiz de arquivos servíveis do disco local, com abstração Storage e configuração `PRIVATE_FILESYSTEM_DISK`. S3 requer instalação e configuração futura do adaptador, bucket privado e validação operacional.
+- Upload/download autenticados por finalidade e vínculo ativo, UUID de acesso, chave construída no servidor, hash conferido na gravação e na leitura, resposta privada. PNG/JPEG decodificáveis, máximo de 2 MiB para logo e 10 MiB para evidência, limite de 16 milhões de pixels. Tipos adicionais e motor antimalware aguardam definição operacional.
+- Logo atualizado junto à metadata e à auditoria, preservando arquivos anteriores. Compensação de falha na escrita e no commit. Falha de limpeza ou interrupção abrupta pode deixar objeto órfão privado. Conciliação operacional futura sem exclusão automática.
+- Auditoria de papéis, atribuições, autorizações técnicas, autenticação e arquivos, preservando eventos anteriores. Contexto de jobs por IDs explícitos, revalidação de vínculo e limpeza em finally. A fila Redis já usa after_commit.
+- RN-TEN-003/006, RN-AUD-001/002/004/008, RF-01/15, CA-01. Proteção MySQL adicional e homologação de interfaces reais sujeitas às validações registradas no relatório DEV-007.

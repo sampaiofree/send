@@ -41,7 +41,7 @@ class TechnicalAuthorization extends Model
 
     protected function setKeysForSaveQuery($query)
     {
-        if ($this->isDirty(['tenant_user_id', 'service_id', 'classification', 'valid_from', 'valid_until', 'scope_notes', 'granted_by_membership_id'])
+        if ($this->isDirty(['tenant_user_id', 'service_id', 'classification', 'valid_from', 'valid_until', 'scope_notes', 'granted_by_membership_id', 'evidence_file_id'])
             || ($this->isDirty('revoked_at') && ($this->getRawOriginal('revoked_at') !== null || $this->revoked_at === null))) {
             throw new AuthorizationException;
         }
@@ -62,6 +62,11 @@ class TechnicalAuthorization extends Model
     public function service(): BelongsTo
     {
         return $this->belongsTo(Service::class);
+    }
+
+    public function evidence(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'evidence_file_id');
     }
 
     public function grantedBy(): BelongsTo
