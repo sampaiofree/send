@@ -83,7 +83,6 @@ class CustomerResource extends Resource
     public static function locationFields(): array
     {
         return [
-            TextInput::make('code')->label('Código da localização')->required()->maxLength(80),
             Select::make('type')->label('Tipo')->options(CustomerLocationType::class)->required()->default(CustomerLocationType::Site->value),
             TextInput::make('name')->label('Nome')->required()->maxLength(255)->columnSpanFull(),
             Group::make(self::addressFields())->statePath('address')->columns(2)->columnSpanFull(),

@@ -41,13 +41,13 @@ class CustomerInterfaceTest extends AuthorizationTestCase
                 'tax_id' => '12.345.678/0001-95',
                 'primary_address' => ['city' => 'Niterói', 'state' => 'RJ'],
                 'new_contacts' => [['name' => 'Contato integrado']],
-                'new_locations' => [['code' => 'INT-1', 'name' => 'Local integrado', 'type' => 'vessel']],
+                'new_locations' => [['name' => 'Local integrado', 'type' => 'vessel']],
             ])->call('create')->assertHasNoFormErrors();
 
         $customer = Customer::query()->sole();
         $this->assertSame('Niterói', $customer->primaryLocation->address['city']);
         $this->assertDatabaseHas('customer_contacts', ['customer_id' => $customer->id, 'name' => 'Contato integrado']);
-        $this->assertDatabaseHas('customer_locations', ['customer_id' => $customer->id, 'code' => 'INT-1']);
+        $this->assertDatabaseHas('customer_locations', ['customer_id' => $customer->id, 'code' => 'LOC-002']);
 
         Livewire::test(EditCustomer::class, ['record' => $customer->id])
             ->fillForm(['legal_name' => 'Cliente UX atualizado', 'primary_address' => ['city' => 'São Paulo']])
@@ -58,12 +58,13 @@ class CustomerInterfaceTest extends AuthorizationTestCase
             ->callAction(TestAction::make('addContact')->table(), data: ['name' => 'Contato de teste', 'email' => 'demo@example.test'])
             ->assertHasNoActionErrors();
         Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
-            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Unidade de teste', 'code' => 'UN-1', 'type' => 'site'])
+            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Unidade de teste', 'type' => 'site'])
             ->assertHasNoActionErrors();
 
         Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
-            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Duplicada', 'code' => 'UN-1', 'type' => 'site'])
-            ->assertHasActionErrors(['code']);
+            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Duplicada', 'type' => 'site'])
+            ->assertHasNoActionErrors();
+        $this->assertDatabaseHas('customer_locations', ['customer_id' => $customer->id, 'code' => 'LOC-004']);
 
         Livewire::test(ListCustomers::class)
             ->searchTable('Contato de teste')->assertCanSeeTableRecords([$customer])
@@ -78,7 +79,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->get('/app/'.$member->tenant->slug.'/customers/'.$customer->id)->assertOk()->assertSee('Dados cadastrais');
     }
 
-    public function test_form_displays_invalid_document_and_duplicated_location_errors(): void
+    public function test_form_displays_invalid_document_and_location_errors(): void
     {
         $member = TenantMembership::factory()->create();
         $this->signIn($member);
@@ -90,12 +91,12 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $page = Livewire::test(CreateCustomer::class)->fillForm([
             'internal_code' => 'BAD', 'legal_name' => 'Teste', 'person_type' => 'company',
             'new_locations' => [
-                ['code' => 'DUP', 'name' => 'Unidade 1', 'type' => 'site'],
-                ['code' => 'DUP', 'name' => 'Unidade 2', 'type' => 'site'],
+                ['name' => 'Unidade 1', 'type' => 'site'],
+                ['name' => '', 'type' => 'site'],
             ],
         ]);
         $key = array_keys($page->get('data.new_locations'))[1];
-        $page->call('create')->assertHasErrors(['data.new_locations.'.$key.'.code']);
+        $page->call('create')->assertHasErrors(['data.new_locations.'.$key.'.name']);
         $this->assertDatabaseCount('customers', 0);
     }
 

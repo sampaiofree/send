@@ -11,7 +11,7 @@ class CustomerLocation extends Model
 {
     use PreservesCustomerRecord;
 
-    protected $fillable = ['code', 'name', 'type', 'address', 'notes'];
+    protected $fillable = ['name', 'type', 'address', 'notes'];
 
     protected $attributes = ['active' => true];
 

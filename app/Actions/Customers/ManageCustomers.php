@@ -12,7 +12,6 @@ use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Customers\CustomerData;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final readonly class ManageCustomers
@@ -41,10 +40,10 @@ final readonly class ManageCustomers
                 if ($location || $address !== null) {
                     if (! $location) {
                         $location = $customer->locations()->make([
-                            'code' => 'MAIN-'.Str::uuid(),
                             'name' => 'Endereço principal',
                             'type' => CustomerLocationType::Site,
                         ]);
+                        $location->code = $this->allocateLocationCode($customer);
                     }
                     $location->address = $address;
                     $locationFields = array_keys($location->getDirty());
@@ -142,12 +141,29 @@ final readonly class ManageCustomers
             throw ValidationException::withMessages(['address' => 'Edite o endereço principal no cadastro do cliente.']);
         }
         $creating = ! $location->exists;
-        $location->fill(CustomerData::location($customer, $data, $creating ? null : $location));
+        $location->fill(CustomerData::location($data));
+        if ($creating) {
+            $location->code = $this->allocateLocationCode($customer);
+        }
         $fields = array_keys($location->getDirty());
         $location->save();
         $this->auditChange($actor, $customer, $location, $creating, $fields);
 
         return $location;
+    }
+
+    private function allocateLocationCode(Customer $customer): string
+    {
+        // Called within AuthorizationTransaction, which serializes writes for the tenant.
+        // Skip existing legacy codes, including inactive locations.
+        do {
+            $code = sprintf('LOC-%03d', $customer->next_location_number);
+            $customer->next_location_number++;
+        } while ($customer->locations()->where('code', $code)->exists());
+
+        $customer->save();
+
+        return $code;
     }
 
     private function auditChange(User $actor, Customer $customer, Customer|CustomerContact|CustomerLocation $record, bool $creating, array $fields): void

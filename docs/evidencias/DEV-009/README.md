@@ -66,3 +66,9 @@ Homologação visual e funcional da DEV-009 pelo desenvolvedor/SEND. A proteçã
 O tenant fictício habitual `ui-preview-atlas` também foi habilitado para a avaliação interativa. A conta de homologação existente recebeu `customers.manage` exclusivamente nesse vínculo e seis clientes fictícios foram acrescentados, incluindo contatos, endereço principal, instalação e embarcação. A senha existente foi preservada. O comando local `php artisan send:preview --customers` atualiza somente a demonstração Atlas; executado duas vezes, preservou os seis clientes sem duplicação. A permissão efetiva e os relacionamentos foram conferidos no MySQL local.
 
 Acesso: http://send.test/app/ui-preview-atlas/customers
+
+### Ajuste de homologação — código de localização
+
+Conforme revisão do desenvolvedor, o código é automático por cliente e oculto nos formulários e na listagem de localizações. A localização é identificada pelo nome na interface. A migration 000013 adiciona um contador persistente, com reserva sob lock e unicidade composta, preservando os códigos antigos e saltando os já ocupados. O endereço principal novo também recebe LOC-NNN. O formulário de edição e as ações ignoram códigos enviados fora da interface. Os testes verificam a criação consecutiva, clientes independentes, preservação de códigos e colisão com localização inativa legada. As capturas acima registram a interface anterior à revisão; a interface atual está disponível no Atlas.
+
+Validação desta revisão: migration aplicada em send_dev e send_test, 101 testes e 647 asserções aprovadas na suíte integral com Chromium/Redis, Laravel Pint e build frontend aprovados.

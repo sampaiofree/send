@@ -45,7 +45,7 @@ class LocationsRelationManager extends RelationManager
                 return $primaryId ? $query->whereKeyNot($primaryId) : $query;
             })
             ->columns([
-                TextColumn::make('name')->label('Localização')->description(fn (CustomerLocation $record) => view('filament.customers.location-description', ['record' => $record]))->searchable(['name', 'code'])->wrap()->sortable(),
+                TextColumn::make('name')->label('Localização')->description(fn (CustomerLocation $record) => view('filament.customers.location-description', ['record' => $record]))->searchable()->wrap()->sortable(),
                 TextColumn::make('type')->label('Tipo')->badge()->visibleFrom('md')->sortable(),
                 TextColumn::make('address_summary')->label('Endereço')->state(fn (CustomerLocation $record) => CustomerResource::addressSummary($record->address))->placeholder('—')->wrap()->visibleFrom('lg'),
                 TextColumn::make('active')->badge()->label('Situação')->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
@@ -58,7 +58,7 @@ class LocationsRelationManager extends RelationManager
             ->recordActions([
                 ActionGroup::make([
                     $this->formAction('editLocation')->label('Editar')->icon('heroicon-o-pencil-square')
-                        ->fillForm(fn (CustomerLocation $record) => $record->only(['code', 'name', 'type', 'address', 'notes']))
+                        ->fillForm(fn (CustomerLocation $record) => $record->only(['name', 'type', 'address', 'notes']))
                         ->action(fn (CustomerLocation $record, array $data, ManageCustomers $manage) => $this->saveLocation($manage, $record, $data)),
                     Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
                         ->label(fn (CustomerLocation $record) => $record->active ? 'Desativar' : 'Ativar')

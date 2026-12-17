@@ -5,7 +5,6 @@ namespace App\Services\Customers;
 use App\Enums\CustomerLocationType;
 use App\Enums\CustomerPersonType;
 use App\Models\Customer;
-use App\Models\CustomerLocation;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -46,7 +45,7 @@ final class CustomerData
             'new_contacts' => ['nullable', 'array', 'max:50'],
             'new_contacts.*' => ['required', 'array:name,position,email,phone,notes'],
             'new_locations' => ['nullable', 'array', 'max:50'],
-            'new_locations.*' => ['required', 'array:code,name,type,address,notes'],
+            'new_locations.*' => ['required', 'array:name,type,address,notes'],
         ], [
             'internal_code.unique' => 'Já existe um cliente com este código interno.',
             'person_type.enum' => 'Selecione um tipo de pessoa válido.',
@@ -74,24 +73,14 @@ final class CustomerData
         ])->validate();
     }
 
-    public static function location(Customer $customer, array $data, ?CustomerLocation $location): array
+    public static function location(array $data): array
     {
-        if (is_string($data['code'] ?? null)) {
-            $data['code'] = trim($data['code']);
-        }
-        $unique = Rule::unique('customer_locations', 'code')->where('tenant_id', $customer->tenant_id)->where('customer_id', $customer->id);
-        if ($location) {
-            $unique->ignore($location->id);
-        }
-
         $validated = Validator::make($data, [
-            'code' => ['required', 'string', 'max:80', $unique],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', Rule::enum(CustomerLocationType::class)],
             ...self::addressRules('address'),
             'notes' => ['nullable', 'string', 'max:10000'],
         ], [
-            'code.unique' => 'Já existe uma localização com este código neste cliente.',
             'type.enum' => 'Selecione um tipo de localização válido.',
             'address.array' => 'Informe o endereço nos campos do cadastro.',
         ])->validate();

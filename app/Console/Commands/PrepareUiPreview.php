@@ -189,9 +189,9 @@ class PrepareUiPreview extends Command
                     ['name' => 'Rafael Exemplo', 'position' => 'Solicitante técnico', 'email' => 'rafael@example.test'],
                 ];
                 $data['new_locations'] = [
-                    ['code' => 'UND-01', 'name' => 'Unidade Operacional Norte', 'type' => 'site', 'address' => ['city' => 'Niterói', 'state' => 'RJ']],
-                    ['code' => 'EMB-01', 'name' => 'Embarcação Horizonte', 'type' => 'vessel'],
-                    ['code' => 'INS-01', 'name' => 'Instalação de inspeção', 'type' => 'facility', 'address' => ['city' => 'Macaé', 'state' => 'RJ']],
+                    ['name' => 'Unidade Operacional Norte', 'type' => 'site', 'address' => ['city' => 'Niterói', 'state' => 'RJ']],
+                    ['name' => 'Embarcação Horizonte', 'type' => 'vessel'],
+                    ['name' => 'Instalação de inspeção', 'type' => 'facility', 'address' => ['city' => 'Macaé', 'state' => 'RJ']],
                 ];
             }
 

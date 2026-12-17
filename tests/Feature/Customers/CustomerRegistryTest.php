@@ -40,7 +40,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
             'email' => 'contato@example.test',
             'primary_address' => ['street' => 'Rua Fictícia', 'city' => 'Rio de Janeiro', 'state' => 'RJ'],
             'new_contacts' => [['name' => 'Contato Demo', 'email' => 'pessoa@example.test']],
-            'new_locations' => [['code' => 'EMB-01', 'name' => 'Embarcação Demo', 'type' => 'vessel']],
+            'new_locations' => [['name' => 'Embarcação Demo', 'type' => 'vessel']],
         ];
     }
 
@@ -64,7 +64,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $data['primary_address'] = ['city' => 'Niterói'];
         $data['legal_name'] = 'Empresa Atualizada';
         $data['tenant_id'] = 999;
-        $data['primary_location_id'] = $customer->locations()->where('code', 'EMB-01')->sole()->id;
+        $data['primary_location_id'] = $customer->locations()->where('code', 'LOC-002')->sole()->id;
         $data['active'] = false;
         $customer = $manage->save($member->user, $customer, $data)->fresh();
         $this->assertSame($primaryId, $customer->primary_location_id);
@@ -116,11 +116,12 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $manage = app(ManageCustomers::class);
         $customer = $manage->save($member->user, null, $this->data());
         $contact = $customer->contacts()->sole();
-        $location = $customer->locations()->where('code', 'EMB-01')->sole();
+        $location = $customer->locations()->where('code', 'LOC-002')->sole();
         $contact = $manage->saveContact($member->user, $customer, $contact, ['name' => 'Contato atualizado']);
-        $location = $manage->saveLocation($member->user, $customer, $location, ['code' => 'EMB-01', 'name' => 'Instalação atualizada', 'type' => 'facility']);
+        $location = $manage->saveLocation($member->user, $customer, $location, ['code' => 'INDEVIDO', 'name' => 'Instalação atualizada', 'type' => 'facility']);
         $this->assertSame('Contato atualizado', $contact->name);
         $this->assertSame('Instalação atualizada', $location->name);
+        $this->assertSame('LOC-002', $location->code);
         $manage->changeStatus($member->user, $customer, false, $contact);
         $manage->changeStatus($member->user, $customer, false, $location);
         $manage->changeStatus($member->user, $customer, false);
@@ -151,17 +152,35 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $member = $this->member();
         $manage = app(ManageCustomers::class);
         $data = $this->data();
-        $data['new_locations'][] = $data['new_locations'][0];
+        $data['new_locations'][] = ['name' => 'Inválida', 'type' => 'invalid'];
         try {
             $manage->save($member->user, null, $data);
-            $this->fail('Duplicate location code accepted.');
+            $this->fail('Invalid location accepted.');
         } catch (ValidationException $failure) {
-            $this->assertArrayHasKey('new_locations.1.code', $failure->errors());
+            $this->assertArrayHasKey('new_locations.1.type', $failure->errors());
         }
         $this->assertDatabaseCount('customers', 0);
         $this->assertDatabaseCount('customer_contacts', 0);
         $this->assertDatabaseCount('customer_locations', 0);
         $this->assertDatabaseMissing('activity_logs', ['subject_type' => 'customer_contact']);
+    }
+
+    public function test_location_codes_are_automatic_and_skip_legacy_codes(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        $customer = $manage->save($member->user, null, $this->data());
+        $this->assertSame('LOC-001', $customer->primaryLocation->code);
+        DB::table('customer_locations')->insert([
+            'tenant_id' => $customer->tenant_id, 'customer_id' => $customer->id,
+            'code' => 'LOC-003', 'name' => 'Local legado', 'type' => 'site', 'active' => false,
+        ]);
+        $location = $manage->saveLocation($member->user, $customer, null, ['name' => 'Novo local', 'type' => 'site', 'code' => 'INDEVIDO']);
+        $this->assertSame('LOC-004', $location->code);
+        $next = $manage->saveLocation($member->user, $customer, null, ['name' => 'Outro local', 'type' => 'site']);
+        $this->assertSame('LOC-005', $next->code);
+        $other = $manage->save($member->user, null, $this->data('DEMO-02'));
+        $this->assertSame('LOC-001', $other->primaryLocation->code);
     }
 
     public function test_permission_and_cross_customer_or_tenant_relationships_are_denied(): void
@@ -171,7 +190,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $customer = $manage->save($first->user, null, $this->data());
         $otherCustomer = $manage->save($first->user, null, $this->data('DEMO-02'));
         $contact = $customer->contacts()->sole();
-        $location = $customer->locations()->where('code', 'EMB-01')->sole();
+        $location = $customer->locations()->where('code', 'LOC-002')->sole();
         $this->assertDenied(fn () => $manage->saveContact($first->user, $otherCustomer, $contact, ['name' => 'Indevido']));
         $this->assertDenied(fn () => $manage->changeStatus($first->user, $otherCustomer, false, $location));
         $this->assertDenied(fn () => CustomerContact::query()->whereKey($contact->id)->update(['customer_id' => $otherCustomer->id]));
