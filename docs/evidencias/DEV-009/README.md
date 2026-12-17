@@ -60,3 +60,9 @@ A conta fictícia usada nas capturas foi desativada ao final, a credencial tempo
 ## Pendências
 
 Homologação visual e funcional da DEV-009 pelo desenvolvedor/SEND. A proteção adicional da auditoria contra SQL privilegiado, o motor antimalware e as regras de acesso operacional a arquivos de clientes continuam nas validações apropriadas, conforme documentação anterior. A DEV-010 aguarda autorização específica. Equipamentos, propostas, ordens de serviço e contas de portal pertencem a tarefas futuras.
+
+### Ambiente de homologação Atlas
+
+O tenant fictício habitual `ui-preview-atlas` também foi habilitado para a avaliação interativa. A conta de homologação existente recebeu `customers.manage` exclusivamente nesse vínculo e seis clientes fictícios foram acrescentados, incluindo contatos, endereço principal, instalação e embarcação. A senha existente foi preservada. O comando local `php artisan send:preview --customers` atualiza somente a demonstração Atlas; executado duas vezes, preservou os seis clientes sem duplicação. A permissão efetiva e os relacionamentos foram conferidos no MySQL local.
+
+Acesso: http://send.test/app/ui-preview-atlas/customers
