@@ -3,7 +3,6 @@
 namespace App\Actions\WorkOrders;
 
 use App\Enums\AssetStatus;
-use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Models\Asset;
 use App\Models\AssetType;
@@ -78,7 +77,7 @@ final readonly class ResolvePlanning
             $type = $types->get($typeId);
             $target = $asset ? 'asset_id' : 'asset_type_id';
             if ((! $type && ($service->requires_asset || $typeId)) || ($asset && $line['asset_type_id'] && (int) $line['asset_type_id'] !== $typeId)
-                || ($type && $service->compatibility_mode === ServiceCompatibility::Specific && ! $service->assetTypeLinks->contains('asset_type_id', $typeId))) {
+                || ($type && ! $service->acceptsAssetType($typeId))) {
                 $this->invalid("items.$i.$target", 'Selecione um equipamento ou tipo ativo compatível com o serviço.');
             }
             if (($type && ! preg_match('/^\d+(\.0+)?$/D', (string) $line['quantity'])) || ($asset && (int) $line['quantity'] !== 1)) {

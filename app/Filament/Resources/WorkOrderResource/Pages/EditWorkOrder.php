@@ -2,11 +2,10 @@
 
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Resources\WorkOrderResource\DraftForm;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +37,8 @@ class EditWorkOrder extends EditRecord
         $data = $this->record->planningData();
         foreach ($data['items'] as &$item) {
             $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
+            $item['asset_ids'] = $item['asset_id'] ? [$item['asset_id']] : [];
+            unset($item['asset_id']);
             $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
         }
 
@@ -47,7 +48,7 @@ class EditWorkOrder extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            return app(SaveDirectWorkOrder::class)->execute(Filament::auth()->user(), $data, $record, $this->fingerprint);
+            return DraftForm::save($data, $record, $this->fingerprint);
         } catch (ValidationException $failure) {
             if (isset($failure->errors()['revision'])) {
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->getMessage())->send();

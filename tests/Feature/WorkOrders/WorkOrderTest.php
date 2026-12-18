@@ -6,15 +6,18 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
+use App\Actions\WorkOrders\RegisterWorkOrderAsset;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\DocumentType;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
+use App\Filament\Resources\WorkOrderResource\DraftForm;
 use App\Filament\Resources\WorkOrderResource\Pages\CreateWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Models\Asset;
 use App\Models\Customer;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
@@ -25,11 +28,14 @@ use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
 use App\Services\Numbering\DocumentNumberAllocator;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class WorkOrderTest extends AuthorizationTestCase
@@ -167,6 +173,9 @@ class WorkOrderTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $this->release->execute($external->user, $order, $order->fingerprint(), $this->approval));
     }
 
+    // Isolate Livewire forms with nested repeaters to keep the whole suite within the CLI memory limit.
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_customer_selection_defaults_to_first_available_options_and_keeps_manual_edits(): void
     {
         $member = $this->member;
@@ -201,6 +210,8 @@ class WorkOrderTest extends AuthorizationTestCase
             ->assertSet('data.default_location_id', $this->plan['default_location_id']);
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_customer_change_clears_unavailable_options_and_respects_assignment_permission(): void
     {
         $member = $this->member;
@@ -229,6 +240,98 @@ class WorkOrderTest extends AuthorizationTestCase
             ->assertSet('data.coordinator_membership_id', null);
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_inline_registration_and_multi_selection_preserve_the_draft_and_individual_equipment(): void
+    {
+        $member = $this->member;
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $asset = Asset::sole();
+        $asset->update(['tag' => 'MP-001']);
+        $page = Livewire::test(CreateWorkOrder::class)
+            ->set('data.customer_id', $this->plan['customer_id'])
+            ->set('data.direct_reason', 'Contrato de demonstração')
+            ->set('data.scope', 'Escopo preservado')
+            ->set('data.items.0.service_id', $this->service->id)
+            ->assertSet('data.items.0.kind', 'type')
+            ->assertSet('data.items.0.asset_type_id', $asset->asset_type_id)
+            ->set('data.items.0.kind', 'asset')
+            ->set('data.items.0.asset_ids', [$asset->id]);
+        $action = TestAction::make('registerAsset')->schemaComponent('items.0.asset_ids');
+        $page->mountAction($action)->assertActionMounted($action)
+            ->assertSchemaStateSet(['customer_id' => $asset->customer_id, 'asset_type_id' => $asset->asset_type_id])
+            ->fillForm(['tag' => 'MP-001'])->callMountedAction()->assertHasActionErrors(['confirm_duplicates']);
+        $this->assertSame(1, Asset::count());
+        $page->fillForm(['tag' => 'MP-002'])->callMountedAction()->assertHasNoActionErrors()
+            ->assertSet('data.scope', 'Escopo preservado');
+        $new = Asset::where('tag', 'MP-002')->sole();
+        $this->assertSame($asset->customer_id, $new->customer_id);
+        $this->assertSame([], $new->specifications);
+        $this->assertSame(0, WorkOrder::count());
+        $page->assertSet('data.items.0.asset_ids', [$asset->id, $new->id])
+            ->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $order = WorkOrder::sole();
+        $items = $order->initialRevision->items;
+        $this->assertSame([$asset->id, $new->id], $items->pluck('asset_id')->all());
+        $this->assertSame(['1.000', '1.000'], $items->pluck('quantity')->all());
+        $this->assertNotSame($items[0]->lineage_key, $items[1]->lineage_key);
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id])->call('save')->assertHasNoFormErrors();
+        $this->assertSame($items->pluck('lineage_key')->all(), $order->fresh()->initialRevision->items->pluck('lineage_key')->all());
+    }
+
+    public function test_multi_selection_maps_validation_errors_to_original_rows_without_partial_writes(): void
+    {
+        $this->actingAs($this->member->user);
+        $first = Asset::sole();
+        $second = app(RegisterWorkOrderAsset::class)->execute($this->member->user, null, $first->customer_id, $this->service->id, [
+            'asset_type_id' => $first->asset_type_id, 'customer_id' => 0, 'status' => 'inactive',
+        ]);
+        $this->assertSame($first->customer_id, $second->customer_id);
+        $this->assertSame('active', $second->status->value);
+        $data = $this->plan;
+        $data['items'] = [
+            ['kind' => 'asset', 'service_id' => $this->service->id, 'asset_ids' => [$first->id, $second->id]],
+            ['kind' => 'type', 'quantity' => '1.25'] + $this->plan['items'][0],
+        ];
+        $this->invalid(fn () => DraftForm::save($data), 'items.1.quantity');
+        $data['items'][0]['asset_ids'] = [$first->id, $first->id];
+        $this->invalid(fn () => DraftForm::save($data), 'items.0.asset_ids');
+        $this->assertSame(0, WorkOrder::count());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_contextual_registration_checks_permissions_customer_and_compatibility(): void
+    {
+        $member = $this->member;
+        $order = $this->save->execute($member->user, $this->plan);
+        $register = app(RegisterWorkOrderAsset::class);
+        $data = ['asset_type_id' => $this->plan['items'][0]['asset_type_id']];
+        $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Tipo não atendido', 'active' => true, 'fields' => []]);
+        $this->invalid(fn () => $register->execute($member->user, $order, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');
+        $this->invalid(fn () => $register->execute($member->user, $order, $order->customer_id + 1, $this->service->id, $data), 'customer_id');
+        $other = TenantMembership::factory()->for($member->tenant)->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::WorkOrdersManage);
+        $this->assertDenied(fn () => $register->execute($other->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->actingAs($other->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($other->tenant);
+        Livewire::test(CreateWorkOrder::class)
+            ->set('data.customer_id', $order->customer_id)
+            ->set('data.items.0.service_id', $this->service->id)
+            ->set('data.items.0.kind', 'asset')
+            ->assertSee('Equipamentos do cliente')->assertDontSee('Cadastrar novo equipamento');
+        $this->activate($member);
+        $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
+        $this->assertDenied(fn () => $register->execute($member->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->assertSame(1, Asset::count());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_pages_search_edit_and_confirm_only_saved_planning(): void
     {
         $m = $this->member;
@@ -239,7 +342,7 @@ class WorkOrderTest extends AuthorizationTestCase
         $plan = $this->plan;
         $plan['items'][0] += ['kind' => 'type', 'planned_mode' => 'field'];
         $plan['items'][1] += ['kind' => 'asset', 'planned_mode' => 'field'];
-        Livewire::test(CreateWorkOrder::class)->fillForm($plan)->set('data.items.0.asset_type_id', $plan['items'][0]['asset_type_id'])->set('data.items.1.kind', 'asset')->set('data.items.1.asset_id', $plan['items'][1]['asset_id'])->call('create')->assertHasNoFormErrors()->assertRedirect();
+        Livewire::test(CreateWorkOrder::class)->fillForm($plan)->set('data.items.0.asset_type_id', $plan['items'][0]['asset_type_id'])->set('data.items.1.kind', 'asset')->set('data.items.1.asset_ids', [$plan['items'][1]['asset_id']])->call('create')->assertHasNoFormErrors()->assertRedirect();
         $order = WorkOrder::sole();
         $this->assertCount(2, $order->initialRevision->items);
         Livewire::test(EditWorkOrder::class, ['record' => $order->id])->fillForm(['purchase_order_reference' => 'PED-FICTICIO'])->call('save')->assertHasNoFormErrors()->assertRedirect();

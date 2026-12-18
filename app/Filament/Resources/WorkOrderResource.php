@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources;
 
+use App\Actions\WorkOrders\RegisterWorkOrderAsset;
 use App\Enums\AssetStatus;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
+use App\Filament\Support\FormErrors;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
@@ -17,26 +19,32 @@ use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 class WorkOrderResource extends Resource
 {
@@ -81,7 +89,7 @@ class WorkOrderResource extends Resource
 
                         foreach (array_keys($get('items') ?? []) as $key) {
                             $set("items.$key.customer_location_id", null);
-                            $set("items.$key.asset_id", null);
+                            $set("items.$key.asset_ids", []);
                         }
                     }),
                 Select::make('coordinator_membership_id')->label('Responsável')->searchable()
@@ -119,16 +127,17 @@ class WorkOrderResource extends Resource
         $assets = [];
         $places = [];
 
-        return Section::make('Itens e serviços')->description('Planeje por tipo ou escolha um equipamento do cliente. Defina a modalidade em cada item.')
+        return Section::make('Itens e serviços')->description('Escolha o serviço e informe quais equipamentos serão atendidos.')
             ->schema([Repeater::make('items')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar item')->reorderable(false)
                 ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null)?->name ?? 'Novo item')
                 ->schema([
                     Hidden::make('id'),
                     Select::make('service_id')->label('Serviço')->options($services->pluck('name', 'id'))->searchable()->required()->live()
-                        ->afterStateUpdated(function (Set $set, $state) use ($services) {
+                        ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services, $compatible) {
                             $service = $services->get($state);
-                            $set('asset_id', null);
-                            $set('asset_type_id', null);
+                            $set('asset_ids', []);
+                            $types = $compatible($get);
+                            $set('asset_type_id', $types->count() === 1 ? $types->keys()->first() : null);
                             $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
                             $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
                         }),
@@ -137,23 +146,56 @@ class WorkOrderResource extends Resource
 
                         return ! $mode || $mode === ServiceExecutionMode::Both ? ['field' => 'Campo', 'laboratory' => 'Laboratório'] : [$mode->value => $mode->getLabel()];
                     }),
-                    Select::make('kind')->label('Planejar por')->default('type')->required()->live()->dehydrated(false)->selectablePlaceholder(false)
-                        ->options(fn (Get $get) => ['type' => 'Quantidade por tipo', 'asset' => 'Equipamento existente'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
+                    ToggleButtons::make('kind')->label('Como deseja adicionar os equipamentos?')->default('type')->required()->live()->inline()->columnSpanFull()
+                        ->visible(fn (Get $get) => filled($get('service_id')))
+                        ->options(fn (Get $get) => ['type' => 'Por quantidade', 'asset' => 'Selecionar equipamentos'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
+                        ->helperText(fn (Get $get) => match ($get('kind')) {
+                            'type' => 'Informe o tipo e a quantidade, sem identificar cada equipamento.',
+                            'asset' => $get('../../customer_id') ? 'Selecione um ou mais equipamentos. Cada um terá seu próprio item na OS.' : 'Escolha o cliente da OS para consultar os equipamentos.',
+                            default => null,
+                        })
+                        ->icons(['type' => 'heroicon-o-queue-list', 'asset' => 'heroicon-o-magnifying-glass', 'none' => 'heroicon-o-minus-circle'])
                         ->afterStateUpdated(function (Set $set) {
-                            $set('asset_id', null);
-                            $set('asset_type_id', null);
+                            $set('asset_ids', []);
                             $set('quantity', 1);
                         }),
-                    Select::make('asset_type_id')->label('Tipo de equipamento')->searchable()->options($compatible)->visible(fn (Get $get) => $get('kind') === 'type')->required(),
-                    Select::make('asset_id')->label('Equipamento do cliente')->searchable()->visible(fn (Get $get) => $get('kind') === 'asset')->required()
+                    Select::make('asset_type_id')->label('Tipo de equipamento')->searchable()->options($compatible)
+                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'type')->required(),
+                    TextInput::make('quantity')->label('Quantidade')->default(1)->inputMode('decimal')->required()
+                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') !== 'asset')
+                        ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+                    Select::make('asset_ids')->label('Equipamentos do cliente')->multiple()->searchable()->columnSpanFull()
+                        ->placeholder('Pesquise por nome, código, TAG ou série')
+                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'asset')->required()
                         ->options(function (Get $get) use (&$assets, $compatible) {
                             $customer = $get('../../customer_id');
                             $assets[$customer] ??= Asset::query()->where('customer_id', $customer)->where('status', AssetStatus::Active)->orderBy('internal_code')->get(['id', 'asset_type_id', 'internal_code', 'tag', 'name', 'serial_number']);
 
                             return $assets[$customer]->whereIn('asset_type_id', $compatible($get)->keys())->mapWithKeys(fn ($asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number')))]);
-                        }),
-                    TextInput::make('quantity')->label('Quantidade')->default(1)->inputMode('decimal')->required()->readOnly(fn (Get $get) => $get('kind') === 'asset')
-                        ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+                        })
+                        ->belowContent(Action::make('registerAsset')->label('Cadastrar novo equipamento')->link()->icon('heroicon-m-plus')
+                            ->visible(fn (Get $get) => $get('../../customer_id') && $get('kind') === 'asset' && $get('service_id'))
+                            ->authorize(fn () => Gate::allows('create', Asset::class))
+                            ->slideOver()->modalWidth(Width::ThreeExtraLarge)->modalHeading('Cadastrar equipamento')
+                            ->modalDescription('Ao salvar, o equipamento ficará no cadastro do cliente, mesmo que você descarte o rascunho da OS.')
+                            ->modalSubmitActionLabel('Salvar e selecionar')->closeModalByClickingAway(false)->unsavedChangesAlert()
+                            ->schema(fn (Schema $schema, Get $get) => AssetResource::basicForm(
+                                $schema->model(Asset::class),
+                                (int) $get('../../customer_id'),
+                                $compatible($get)->all(),
+                                $get('asset_type_id'),
+                            ))
+                            ->action(function (Get $get, Set $set, Schema $schema, array $data, $livewire) use (&$assets) {
+                                $customer = (int) $get('../../customer_id');
+                                try {
+                                    $asset = app(RegisterWorkOrderAsset::class)->execute(Filament::auth()->user(), $livewire->getRecord(), $customer, (int) $get('service_id'), $data);
+                                } catch (ValidationException $failure) {
+                                    throw FormErrors::forSchema($failure, $schema);
+                                }
+                                unset($assets[$customer]);
+                                $set('asset_ids', [...($get('asset_ids') ?? []), $asset->id]);
+                                Notification::make()->success()->title('Equipamento cadastrado e selecionado')->send();
+                            })),
                     Select::make('customer_location_id')->label('Local do item')->placeholder('Usar local da OS')->searchable()->options(function (Get $get) use (&$places, $locations) {
                         $customer = $get('../../customer_id');
 

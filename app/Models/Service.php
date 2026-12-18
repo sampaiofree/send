@@ -43,6 +43,12 @@ class Service extends Model
         return $this->belongsTo(ServiceCategory::class, 'service_category_id');
     }
 
+    public function acceptsAssetType(int $typeId): bool
+    {
+        return $this->compatibility_mode === ServiceCompatibility::All
+            || $this->assetTypeLinks->contains('asset_type_id', $typeId);
+    }
+
     public function assetTypeLinks(): HasMany
     {
         return $this->hasMany(AssetTypeService::class);

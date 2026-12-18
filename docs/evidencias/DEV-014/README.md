@@ -11,13 +11,21 @@ Capturas reais do Chrome local com dados fictícios e conta temporária desativa
 | Ordens de serviço | [Lista](desktop-lista.png) | [Lista](mobile-lista.png) |
 | Seleção do cliente | [Preenchimento automático](desktop-preenchimento.png) | [Preenchimento automático](mobile-preenchimento.png) |
 | Dados do rascunho | [Formulário](desktop-formulario.png) | [Formulário](mobile-formulario.png) |
-| Planejamento | [Dois itens](desktop-itens.png) | [Quantidade por tipo](mobile-itens.png) |
+| Planejamento por tipo | [Por quantidade](desktop-quantidade.png) | [Por quantidade](mobile-quantidade.png) |
+| Equipamentos do cliente | [Seleção múltipla](desktop-selecao.png) | [Seleção múltipla](mobile-selecao.png) |
+| Cadastro na OS | [Painel lateral](desktop-novo-equipamento.png) | [Painel lateral](mobile-novo-equipamento.png) |
 | Conferência | [Rascunho](desktop-rascunho.png) | [Rascunho](mobile-rascunho.png) |
 | Horário futuro recusado | [Erro no campo](desktop-validacao.png) | [Erro no campo](mobile-validacao.png) |
 | Confirmação | [Autorização](desktop-liberacao.png) | [Autorização](mobile-liberacao.png) |
 | Consulta da revisão 00 | [OS liberada](desktop-revisao.png) | [Dados](mobile-revisao.png) e [itens e autorização](mobile-autorizacao.png) |
 
 O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha 20 manômetros planejados para laboratório e um instrumento identificado para inspeção em campo. O segundo exemplo PED-DEMO-143 ilustra o modal preenchido antes da confirmação.
+
+### Ajuste de homologação — equipamentos na OS
+
+A nova interface substitui o seletor anterior de planejamento, registrado nas [capturas iniciais de desktop](desktop-itens.png) e [celular](mobile-itens.png). No Chrome, foram mantidos 20 manômetros por quantidade e o MP-101 já selecionado. Foi cadastrado outro equipamento pelo painel e verificada sua inclusão na seleção. A busca por TAG, a gravação de três linhas independentes e a reabertura do rascunho também foram verificadas.
+
+RN-OS-003/004 e RN-ATV-001–003. O cadastro requer acesso ao rascunho e permissão `assets.manage`. O cliente vem da OS, o serviço restringe os tipos e o fluxo reaproveita a verificação de coincidências e a auditoria de `SaveAsset`. O equipamento permanece no cadastro do cliente se o usuário abandonar a OS. O cadastro não registra recebimento ou liberação.
 
 ## Roteiro para homologação
 
@@ -37,7 +45,8 @@ O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha
 | Concorrência real | Quatro processos, quatro conexões, três OS distintas. Duas tentativas sobre a mesma OS retornaram o mesmo número. Três autorizações, três números atribuídos e três revisões liberadas |
 | Falha após atribuição | A transação reverteu autorização, sequência, número, mudanças nos itens e auditoria. A OS continuou em rascunho |
 | Segurança e integridade | Permissões independentes, URLs entre empresas, FK de cliente, incompatibilidade, responsável externo, data inválida, linha de outra OS, edição concorrente, chave abandonada e proteção do histórico |
-| Suíte final | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 168 testes e 1.653 asserções |
+| Suíte após o ajuste de equipamentos | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 173 testes e 1.775 asserções no ambiente local compartilhado |
+| Testes de interface da OS | Cinco testes Livewire executados em processos separados para respeitar o limite de 128 MB do PHP |
 | Estilo e frontend | `vendor/bin/pint --test` e `npm run build` aprovados |
 
 O teste concorrente mantém os registros fictícios em um tenant desativado no banco isolado. Quatro asserções de clientes foram ajustadas para contar os registros da própria empresa, permitindo repetir a suíte com esses dados preservados.

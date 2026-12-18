@@ -332,4 +332,8 @@ O grupo Operacional aparece antes de Cadastros para o usuário autorizado. As ro
 | OS-03 · `/work-orders/{record}/edit` | Editar rascunho, adicionar e remover itens. O cliente fica fixo após a criação. Serviços filtram tipos e equipamentos compatíveis. Cada item admite seu próprio local e modalidade. |
 | Conferência · `/work-orders/{record}` | Revisar dados salvos e pendências. Liberar OS abre confirmação com nome do autorizador, meio, data e hora locais e referência fictícia. Após a confirmação, a página mostra a revisão 00 em consulta. |
 
+Após escolher o serviço, a seção Itens e serviços apresenta **Por quantidade** como opção inicial para serviços que exigem equipamento. O usuário informa tipo e quantidade sem precisar identificar cada unidade. Em **Selecionar equipamentos**, a busca aceita código, nome, TAG ou série. A lista inclui apenas ativos compatíveis do cliente da OS. A seleção múltipla gera um item por equipamento ao salvar. Serviços que dispensam equipamentos preservam a opção **Sem equipamento**.
+
+Em **Selecionar equipamentos**, quem pode cadastrar ativos encontra **Cadastrar novo equipamento**. O painel lateral reaproveita o cadastro básico, fixa o cliente da OS e sugere o tipo já indicado ou o único compatível. **Salvar e selecionar** grava o equipamento no cadastro permanente e o adiciona à seleção atual. O vínculo com a OS só é gravado ao salvar o rascunho. O recebimento físico continua independente.
+
 A gravação do rascunho mantém a OS sem número e sem autorização de execução. A consulta da revisão 00 limita-se ao planejamento e à autorização registrada. A central operacional OS-02 permanece fora da DEV-014. Ver [evidências](evidencias/DEV-014/README.md).

@@ -59,18 +59,24 @@ class AssetResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        return self::basicForm($schema);
+    }
+
+    public static function basicForm(Schema $schema, ?int $customerId = null, ?array $compatibleTypes = null, ?int $preferredType = null): Schema
+    {
         return $schema->components([
             Section::make('Identificação')->schema([
-                TextEntry::make('internal_code')->label('Identificação interna')->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerada ao salvar'),
-                Select::make('status')->label('Situação')->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
-                Select::make('customer_id')->label('Cliente')->required()->searchable()->live()
-                    ->options(fn (?Asset $record) => Customer::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
+                TextEntry::make('internal_code')->label('Identificação interna')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerada ao salvar'),
+                Select::make('status')->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
+                Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled($customerId !== null)
+                    ->options(fn (?Asset $record) => Customer::query()->when($customerId, fn (Builder $query) => $query->whereKey($customerId))->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->afterStateUpdated(function (Set $set): void {
                         $set('customer_location_id', null);
                         $set('confirm_duplicates', false);
                     }),
                 Select::make('asset_type_id')->label('Tipo de equipamento')->required()->searchable()->live()
-                    ->options(fn (?Asset $record) => AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
+                    ->default(isset($compatibleTypes[$preferredType]) ? $preferredType : (count($compatibleTypes ?? []) === 1 ? array_key_first($compatibleTypes) : null))
+                    ->options(fn (?Asset $record) => $compatibleTypes ?? AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
                     ->helperText(fn (?Asset $record) => $record ? 'A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.' : null)
                     ->afterStateUpdated(fn (Set $set) => $set('confirm_type_change', false)),
                 Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
