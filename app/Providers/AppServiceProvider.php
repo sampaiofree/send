@@ -61,6 +61,10 @@ class AppServiceProvider extends ServiceProvider
         Form::configureUsing(fn (Form $form) => $form->extraAttributes(['novalidate' => true], merge: true));
 
         Action::configureUsing(function (Action $parent): void {
+            if ($parent->getName() === 'cancel') {
+                $parent->extraAttributes(fn () => $parent->shouldClose() ? [] : ['data-cancel-form' => true], merge: true);
+            }
+
             $parent->extraModalWindowAttributes(fn () => $parent->hasFormWrapper() ? ['novalidate' => true] : [], merge: true);
             $parent->modalSubmitAction(fn (Action $action) => $parent->isConfirmationRequired()
                 ? $action->color($parent->getColor() === 'danger' ? 'danger' : 'primary')

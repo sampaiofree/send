@@ -16,7 +16,9 @@ use Filament\Notifications\Notification;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\VerticalAlignment;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Vite;
 use Livewire\Livewire;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class FeedbackTest extends AuthorizationTestCase
@@ -53,6 +55,49 @@ class FeedbackTest extends AuthorizationTestCase
             $this->assertSame('gray', $action->getModalCancelAction()->getColor());
             $this->assertSame(Alignment::Center, $action->getModalAlignment());
         }
+    }
+
+    public function test_only_pages_with_unsaved_data_protection_offer_the_discard_dialog(): void
+    {
+        $member = $this->previewMember();
+        $this->roleFor($member, PermissionKey::CustomersManage);
+        $base = '/app/'.$member->tenant->slug;
+
+        $this->get($base.'/customers/create')->assertOk()
+            ->assertSee('data-cancel-form', false)
+            ->assertSee('id="discard-changes"', false)
+            ->assertSeeInOrder(['Descartar alterações?', 'Continuar editando', 'Descartar e sair']);
+
+        $this->get($base.'/settings/company')->assertOk()
+            ->assertSee('id="discard-changes"', false);
+        $this->get($base.'/customers')->assertOk()
+            ->assertDontSee('id="discard-changes"', false);
+
+        $cancel = Action::make('sample')->requiresConfirmation()->getModalCancelAction();
+        $this->assertArrayNotHasKey('data-cancel-form', $cancel->getExtraAttributes());
+    }
+
+    public function test_discard_confirmation_remains_valid_during_slow_browser_navigation(): void
+    {
+        $member = $this->previewMember();
+        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage);
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+
+        $base = '/app/'.$member->tenant->slug;
+        $fixtures = ['preview' => $this->get($base.'/preview/formulario')->assertOk()->getContent()];
+        Livewire::flushState();
+        $fixtures['customer'] = $this->get($base.'/customers/create')->assertOk()->getContent();
+
+        $process = new Process(
+            ['node', base_path('tests/Browser/discard-changes.cjs')],
+            base_path(),
+            config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null,
+            json_encode($fixtures, JSON_THROW_ON_ERROR),
+            60,
+        );
+        $process->run();
+
+        $this->assertTrue($process->isSuccessful(), $process->getOutput().$process->getErrorOutput());
     }
 
     public function test_preview_notifications_and_field_errors_preserve_values(): void

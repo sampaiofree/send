@@ -156,6 +156,12 @@ class WorkOrderResource extends Resource
                 ])->columns(2)])->columnSpanFull();
     }
 
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->when(! Gate::allows('canViewDrafts', WorkOrder::class),
+            fn (Builder $query) => $query->whereIn('operational_status', ['open', 'in_progress']));
+    }
+
     public static function table(Table $table): Table
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->with(['customer', 'coordinator.user', 'initialRevision.location', 'number']))
@@ -172,17 +178,19 @@ class WorkOrderResource extends Resource
                 SelectFilter::make('operational_status')->label('Situação')->options(WorkOrderStatus::class),
                 SelectFilter::make('customer_id')->label('Cliente')->searchable()->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id')),
                 SelectFilter::make('coordinator_membership_id')->label('Responsável')->searchable()->options(fn () => self::coordinators()),
-                Filter::make('mine')->label('Minhas OS')->query(fn (Builder $query) => $query->where('coordinator_membership_id', app(TenantContext::class)->membership()->id)),
+                Filter::make('mine')->label('Minhas OS')->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q
+                    ->where('coordinator_membership_id', app(TenantContext::class)->membership()->id)
+                    ->orWhereHas('executions', fn (Builder $visits) => $visits->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
                 Filter::make('delivery')->schema([DatePicker::make('from')->label('Entrega a partir de'), DatePicker::make('until')->label('Entrega até')])
                     ->query(fn (Builder $query, array $data) => $query->whereHas('initialRevision', fn ($q) => $q->when($data['from'], fn ($q, $date) => $q->where('expected_delivery_date', '>=', $date))->when($data['until'], fn ($q, $date) => $q->where('expected_delivery_date', '<=', $date)))),
             ])->searchPlaceholder('Número, cliente ou pedido')->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()
             ->recordUrl(fn (WorkOrder $record) => self::getUrl('view', ['record' => $record]))
-            ->recordActions([ActionGroup::make([ViewAction::make()->label('Conferir'), EditAction::make()->label('Editar rascunho')])])
+            ->recordActions([ActionGroup::make([ViewAction::make()->label('Abrir OS'), EditAction::make()->label('Editar rascunho')])])
             ->emptyStateHeading('Nenhuma ordem de serviço encontrada')->emptyStateDescription('Crie uma OS direta ou ajuste os filtros.');
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit')];
+        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution' => Pages\ServiceExecutionPage::route('/{record}/execucoes/{visit?}')];
     }
 }

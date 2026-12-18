@@ -21,12 +21,25 @@ class WorkOrderPolicy
 
     public function viewAny(User $actor): bool
     {
-        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value]) !== [];
+        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value, PermissionKey::ExecutionsRecord->value]) !== [];
     }
 
     public function view(User $actor, WorkOrder $order): bool
     {
-        return $this->viewAny($actor) && $order->tenant_id === $this->context->tenantId();
+        return $this->viewAny($actor) && $order->tenant_id === $this->context->tenantId()
+            && ($order->operational_status !== WorkOrderStatus::Draft || $this->canViewDrafts($actor));
+    }
+
+    public function canViewDrafts(User $actor): bool
+    {
+        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value]) !== [];
+    }
+
+    public function recordExecution(User $actor, WorkOrder $order): bool
+    {
+        return $this->view($actor, $order)
+            && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
+            && $this->permissions->allows($actor, PermissionKey::ExecutionsRecord);
     }
 
     public function create(User $actor): bool

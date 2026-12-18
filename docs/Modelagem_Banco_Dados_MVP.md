@@ -277,6 +277,8 @@ A autorização operacional é de inclusão única no fluxo de liberação, com 
 
 `work_order_id! FK`, `customer_id! FK`, `reference_work_order_revision_id! FK` (revisão liberada ou já substituída que serviu de referência), `customer_location_id? FK`, `mode! str(16)` (`field`,`laboratory`), `location_snapshot! json`, `responsible_membership_id! FK tenant_user`, `status! str(32)` (`open`,`in_progress`,`completed`,`cancelled`), `started_at? ts`, `ended_at? ts`, `created_by_membership_id! FK`, `notes? text`. `IDX(tenant_id,work_order_id,status)`, `IDX(tenant_id,responsible_membership_id,status)`. Uma OS admite N visitas, inclusive diferentes locais. A revisão referenciada não pode ser rascunho. Registrar posterior à visita é permitido e auditado. Não inferir que qualquer item já foi autorizado a partir da existência da visita.
 
+**Implementação DEV-015.** A migration 000024 cria `service_executions` com FKs compostas para OS, revisão da mesma OS, instalação do mesmo cliente e vínculos empresariais. Os eventos reais são `DATETIME(6)` UTC. A chave técnica `registration_key` é única por tenant e evita duplicidade de submissão. Os estados habilitados são `open`, `in_progress` e `completed`, com constraint de coerência entre estado, início e término. O estado `cancelled` permanece previsto para uma etapa posterior. A constraint `wo_direct` admite `in_progress` após a liberação, preservando número, revisão e autorização. A revisão de referência é verificada na Action e o histórico da visita é protegido pelo fluxo Eloquent.
+
 ### 9.2 `service_execution_items` — unidade real de trabalho
 
 | Colunas | Tipo / finalidade |

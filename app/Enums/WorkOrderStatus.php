@@ -9,14 +9,23 @@ enum WorkOrderStatus: string implements HasColor, HasLabel
 {
     case Draft = 'draft';
     case Open = 'open';
+    case InProgress = 'in_progress';
 
     public function getLabel(): string
     {
-        return $this === self::Draft ? 'Rascunho' : 'Liberada';
+        return match ($this) {
+            self::Draft => 'Rascunho',
+            self::Open => 'Liberada',
+            self::InProgress => 'Em execução',
+        };
     }
 
     public function getColor(): string
     {
-        return $this === self::Draft ? 'warning' : 'success';
+        return match ($this) {
+            self::Draft => 'warning',
+            self::Open => 'success',
+            self::InProgress => 'info',
+        };
     }
 }

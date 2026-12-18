@@ -27,7 +27,7 @@ final readonly class ReleaseWorkOrder
         return $this->transaction->run(function () use ($actor, $record, $fingerprint, $authorization) {
             $order = WorkOrder::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('release', $order);
-            if ($order->operational_status === WorkOrderStatus::Open) {
+            if (in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)) {
                 return $order;
             }
             $revision = $order->lockPlanning($fingerprint);

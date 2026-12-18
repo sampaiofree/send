@@ -135,7 +135,7 @@ Um ticket só pode ser marcado concluído quando:
 1. Critério de aceite verificável atendido e regra de negócio referenciada.
 2. Migrations revisadas, restrições e índices coerentes; sem apagar dados ou reescrever históricos.
 3. Policies e isolamento tenant/cliente implementados no servidor; testes positivos e negativos relevantes, inclusive manipulação de IDs. Jobs e downloads usam contexto explícito.
-4. UI segue mapa de telas: listas limpas, formulários sob demanda, endereços dentro de cliente, ações contextualizadas, feedback real e responsividade. Não esconder lentidão com loader; medir e corrigir causa.
+4. UI segue mapa de telas: listas limpas, formulários sob demanda, endereços dentro de cliente, ações contextualizadas, feedback real e responsividade. Não esconder lentidão com loader; medir e corrigir causa. Verificar [saída de formulários e diálogos do navegador](Mapa_Telas_Navegacao_MVP.md#padronização-global-de-alertas-e-feedback-visual) em cada tela nova ou alterada, inclusive Cancelar com e sem alterações e descarte sem aviso duplicado.
 5. Testes relevantes executados, Pint/lint e build quando aplicável. Registrar comandos, resultado e limitações; MySQL para FKs/concorrência, não só SQLite.
 6. Auditoria quando aplicável, documentação atualizada e alterações revisadas. Sem dependência adicional não justificada ou segredo no Git.
 7. Pendências de homologação explicitadas; não marcar uma funcionalidade técnica como validada pela SEND apenas porque passou testes.
@@ -228,4 +228,7 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 
 **Ajuste da DEV-013.** CFG-05 apresenta três tipos de documento com formatos prontos, editáveis e com chaves automáticas. A criação livre de sequências foi removida. O ajuste de contador fica no menu do documento. Certificados permitem numeração única ou separada por classificação confirmada. A seleção automática foi validada no núcleo de reservas, inclusive no primeiro uso concorrente. A emissão efetiva e a homologação da numeração real permanecem pendentes. Ver [evidências do ajuste](evidencias/DEV-013/README.md#sequências-prontas-para-uso).
 
-**DEV-014 — implementação local em homologação.** RF-06, OS-01 e OS-03 cobrem a OS direta, revisão 00, itens genéricos e equipamentos existentes, autorização e liberação transacional com numeração da DEV-013. Os testes incluem CT-04, concorrência real, isolamento e falha após atribuição do número. [Relatório e evidências](evidencias/DEV-014/README.md). G02 e G03 continuam pendentes. A DEV-015 aguarda homologação e autorização.
+**DEV-014 — aprovada pelo desenvolvedor.** RF-06, OS-01 e OS-03 cobrem a OS direta, revisão 00, itens genéricos e equipamentos existentes, autorização e liberação transacional com numeração da DEV-013. Os testes incluem CT-04, concorrência real, isolamento e falha após atribuição do número. [Relatório e evidências](evidencias/DEV-014/README.md). G02 e G03 continuam pendentes. A implementação da DEV-015 foi autorizada.
+
+
+**DEV-015 — implementação local em revisão técnica e visual.** OS-02 e EXE-01 disponibilizam a central da OS liberada e múltiplas visitas de campo e laboratório. O técnico pode consultar OS liberadas do tenant e registrar seus atendimentos. O término real da visita é independente do encerramento da OS. RF-07, RN-OS-007/009/011/012, RN-EXE-001/005/007, CA-05 e a parte de campo de CT-08. G02 e G03 continuam pendentes. Ver [relatório e evidências da DEV-015](evidencias/DEV-015/README.md). A DEV-016 aguarda homologação e autorização específica.

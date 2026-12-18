@@ -6,6 +6,7 @@ use App\Enums\WorkOrderStatus;
 use App\Models\Concerns\BelongsToWorkOrderPlan;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Validation\ValidationException;
 
@@ -38,6 +39,16 @@ class WorkOrder extends Model
     public function initialRevision(): HasOne
     {
         return $this->hasOne(WorkOrderRevision::class)->where('revision_no', 0);
+    }
+
+    public function releasedRevision(): BelongsTo
+    {
+        return $this->belongsTo(WorkOrderRevision::class, 'current_released_revision_id');
+    }
+
+    public function executions(): HasMany
+    {
+        return $this->hasMany(ServiceExecution::class);
     }
 
     public function planningData(): array

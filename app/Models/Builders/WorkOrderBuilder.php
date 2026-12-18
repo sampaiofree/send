@@ -25,6 +25,15 @@ final class WorkOrderBuilder extends TenantBuilder
         });
     }
 
+    public function markInProgress(): int
+    {
+        throw_unless($this->model instanceof WorkOrder, AuthorizationException::class);
+
+        return $this->where('operational_status', 'open')
+            ->whereHas('executions', fn ($query) => $query->whereNotNull('started_at'))
+            ->toBase()->update(['operational_status' => 'in_progress', 'updated_at' => now('UTC')]);
+    }
+
     public function delete()
     {
         throw_unless($this->model instanceof WorkOrderRevisionItem, AuthorizationException::class);

@@ -53,6 +53,8 @@ final class PanelAppearance
             ->sidebarCollapsibleOnDesktop()
             ->breadcrumbs()
             ->globalSearch(false)
+            ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn () => view('filament.components.unsaved-changes-setup'))
+            ->renderHook(PanelsRenderHook::PAGE_END, fn () => view('filament.components.discard-changes'))
             ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.components.request-feedback'))
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn () => view('filament.components.active-user'))
             ->middleware([

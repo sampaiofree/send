@@ -3,9 +3,11 @@
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
 use App\Actions\WorkOrders\ReleaseWorkOrder;
+use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
+use App\Models\ActivityLog;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\CustomerContact;
@@ -21,11 +23,19 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
+use Livewire\WithPagination;
 
 class ViewWorkOrder extends ViewRecord
 {
+    use WithPagination;
+
+    #[Url]
+    public string $tab = 'summary';
+
     protected static string $resource = WorkOrderResource::class;
 
     protected string $view = 'filament.work-orders.view';
@@ -42,15 +52,28 @@ class ViewWorkOrder extends ViewRecord
 
     public function getTitle(): string
     {
-        return $this->record->initialRevision->snapshot['number'] ?? 'Conferir rascunho';
+        return $this->record->releasedRevision?->snapshot['number'] ?? 'Conferir rascunho';
     }
 
     protected function getViewData(): array
     {
         $order = $this->record;
-        $revision = $order->initialRevision;
+        $revision = $order->releasedRevision ?? $order->initialRevision;
         if ($revision->snapshot) {
-            return ['plan' => $revision->snapshot, 'draft' => false];
+            $canAudit = Gate::allows(PermissionKey::AuditView->value);
+            $tab = in_array($this->tab, ['summary', 'planning', 'executions', ...($canAudit ? ['history'] : [])], true) ? $this->tab : 'summary';
+            $counts = $order->executions()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+            $history = $tab === 'history' ? ActivityLog::query()->select('activity_logs.*', 'users.name as actor_name')->leftJoin('users', 'users.id', '=', 'activity_logs.actor_user_id')->where('activity_logs.tenant_id', $order->tenant_id)->where('activity_logs.customer_id', $order->customer_id)
+                ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', 'work_order')->where('subject_id', $order->id))
+                    ->orWhere(fn ($q) => $q->where('subject_type', 'work_order_revision')->whereIn('subject_id', $order->releasedRevision()->select('id')))
+                    ->orWhere(fn ($q) => $q->where('subject_type', 'service_execution')->whereIn('subject_id', $order->executions()->select('id'))))
+                ->latest('activity_logs.id')->paginate(10, pageName: 'historyPage') : null;
+            $planned = collect($revision->snapshot['items'])->groupBy(fn ($line) => $line['service']['id'].'|'.($line['type']['name'] ?? $line['service']['billing_unit']))
+                ->map(fn ($lines) => ['service' => $lines->first()['service']['name'], 'unit' => $lines->first()['type']['name'] ?? $lines->first()['service']['billing_unit'],
+                    'quantity' => $lines->reduce(fn ($total, $line) => bcadd($total, $line['quantity'], 3), '0')]);
+
+            return ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'counts' => $counts, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
+                'visits' => $tab === 'executions' ? $order->executions()->with(['responsible.user', 'revision'])->latest('id')->paginate(10, pageName: 'visitsPage') : null, 'history' => $history];
         }
         $plan = $order->planningData();
         $items = collect($plan['items']);
@@ -74,6 +97,9 @@ class ViewWorkOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('registerExecution')->label('Registrar execução')->icon('heroicon-m-plus')
+                ->visible(fn () => Gate::allows('recordExecution', $this->record))
+                ->url(fn () => WorkOrderResource::getUrl('execution', ['record' => $this->record])),
             EditAction::make()->label('Editar rascunho')->color('gray'),
             Action::make('release')->label('Liberar OS')->icon('heroicon-m-check-circle')
                 ->visible(fn () => $this->record->operational_status === WorkOrderStatus::Draft)

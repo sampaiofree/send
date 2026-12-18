@@ -3,8 +3,79 @@
         $date = fn ($value) => $value ? \Carbon\CarbonImmutable::parse($value)->format('d/m/Y') : null;
         $pending = array_keys(array_filter(['responsável' => !$plan['coordinator'], 'escopo' => blank($plan['scope']), 'itens' => !$plan['items']]));
     @endphp
+    @unless($draft)
+        <div class="flex flex-wrap items-center gap-3">
+            <x-filament::badge :color="$this->record->operational_status->getColor()">{{ $this->record->operational_status->getLabel() }}</x-filament::badge>
+            <span class="text-sm text-gray-500">{{ $plan['customer']['legal_name'] }} · Revisão {{ str_pad((string) $plan['revision_no'], 2, '0', STR_PAD_LEFT) }}</span>
+        </div>
+        <x-filament::tabs label="Central da OS">
+            @foreach (['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções'] + ($canAudit ? ['history' => 'Histórico'] : []) as $key => $label)
+                <x-filament::tabs.item :active="$tab === $key" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</x-filament::tabs.item>
+            @endforeach
+        </x-filament::tabs>
+        <div wire:loading.delay wire:target="tab" class="text-sm text-gray-500">Carregando...</div>
+        @if($tab === 'summary')
+            <x-filament::section heading="Atendimentos">
+                <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
+                    @foreach (['Execuções registradas' => $counts->sum(), 'Abertas' => $counts->get('open', 0), 'Em andamento' => $counts->get('in_progress', 0), 'Concluídas' => $counts->get('completed', 0)] as $label => $count)
+                        <div><div class="text-sm text-gray-500">{{ $label }}</div><div class="text-2xl font-semibold">{{ $count }}</div></div>
+                    @endforeach
+                </div>
+                <x-filament::button color="gray" size="sm" class="mt-4" wire:click="$set('tab', 'executions')">Consultar execuções</x-filament::button>
+            </x-filament::section>
+            <x-filament::section heading="Quantidades planejadas">
+                <div class="divide-y divide-gray-200">
+                    @foreach($planned as $line)
+                        <div class="py-2 flex flex-wrap justify-between gap-2 text-sm"><span>{{ $line['service'] }} · {{ $line['unit'] }}</span><strong>{{ str_replace('.', ',', rtrim(rtrim($line['quantity'], '0'), '.')) }}</strong></div>
+                    @endforeach
+                </div>
+            </x-filament::section>
+        @endif
+        @if($tab === 'executions')
+            <x-filament::section heading="Execuções registradas">
+                <div class="divide-y divide-gray-200">
+                    @forelse ($visits as $visit)
+                        <div class="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-4 first:pt-0">
+                            <div><a wire:navigate class="font-semibold text-primary-600 hover:underline" href="{{ \App\Filament\Resources\WorkOrderResource::getUrl('execution', ['record' => $this->record, 'visit' => $visit->id]) }}">{{ $visit->mode->getLabel() }} · {{ $visit->location_snapshot['name'] }}</a><p class="text-sm text-gray-500">{{ $visit->responsible->user->name }}</p></div>
+                            <div class="text-sm"><span class="text-gray-500">Início real</span><p>{{ $visit->started_at?->setTimezone($timezone)->format('d/m/Y H:i') ?? '—' }}</p></div>
+                            <div class="text-sm"><span class="text-gray-500">Término real</span><p>{{ $visit->ended_at?->setTimezone($timezone)->format('d/m/Y H:i') ?? '—' }}</p></div>
+                            <div><x-filament::badge :color="$visit->status->getColor()">{{ $visit->status->getLabel() }}</x-filament::badge></div>
+                        </div>
+                    @empty
+                        <p class="text-sm text-gray-500">Nenhuma execução registrada.</p>
+                    @endforelse
+                </div>
+                {{ $visits->links() }}
+            </x-filament::section>
+        @endif
+        @if($tab === 'history')
+            <x-filament::section heading="Histórico operacional">
+                <div class="divide-y divide-gray-200">
+                    @forelse($history as $event)
+                        <div class="py-3 text-sm">
+                            <p class="font-medium">{{ match($event->action) {
+                                'work_order.opened' => 'OS liberada',
+                                'work_order_revision.released' => 'Revisão liberada',
+                                'service_execution.recorded' => 'Execução registrada',
+                                'service_execution.status_changed' => 'Execução atualizada',
+                                'work_order.execution_started' => 'Execução da OS iniciada',
+                                'work_order.draft_created' => 'Rascunho criado',
+                                'work_order.draft_updated' => 'Rascunho atualizado',
+                                default => 'Registro operacional',
+                            } }}</p>
+                            <p class="text-gray-500">{{ $event->occurred_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ $event->actor_name ?? 'Sistema' }}</p>
+                        </div>
+                    @empty
+                        <p class="text-sm text-gray-500">Nenhum evento registrado.</p>
+                    @endforelse
+                </div>
+                {{ $history->links() }}
+            </x-filament::section>
+        @endif
+    @endunless
+    @if($draft || in_array($tab, ['summary', 'planning'], true))
     <x-filament::section>
-        <x-slot name="heading">Ordem de serviço direta · Revisão 00</x-slot>
+        <x-slot name="heading">Ordem de serviço direta · Revisão {{ str_pad((string) ($plan['revision_no'] ?? 0), 2, '0', STR_PAD_LEFT) }}</x-slot>
         <x-slot name="afterHeader">
             <x-filament::badge :color="$draft ? 'warning' : 'success'">{{ $draft ? 'Rascunho' : 'Liberada' }}</x-filament::badge>
         </x-slot>
@@ -22,6 +93,8 @@
             @endforeach
         </dl>
     </x-filament::section>
+    @endif
+    @if($draft || $tab === 'planning')
     <x-filament::section heading="Itens e serviços">
         <div class="divide-y divide-gray-200 text-sm">
             @forelse($plan['items'] as $item)
@@ -46,4 +119,5 @@
             <p class="mt-1 text-sm text-gray-500">Autorização em {{ \Carbon\CarbonImmutable::parse($approval['occurred_at'])->setTimezone($plan['tenant']['timezone'])->format('d/m/Y H:i') }} para o escopo desta revisão.</p>
         </x-filament::section>
     @endunless
+    @endif
 </x-filament-panels::page>

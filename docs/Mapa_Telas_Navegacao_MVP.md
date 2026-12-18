@@ -25,7 +25,7 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 - Painel Filament empresarial `app`, servido em `/app/{tenant:slug}`. A entrada do sistema encaminha ao painel, com login nativo, seletor de empresas exclusivamente autorizadas e menu de usuário. O painel administrativo global e o portal aguardam suas próprias tarefas.
 - A cor primária provisória é `#203B56` (azul escuro), com escala 50–950 registrada no provider oficial do painel, cinzas Slate, superfícies `#F5F7FA` e brancas, e Inter Variable local. O tema Vite utiliza a folha oficial do Filament, com ajustes localizados de densidade e espaçamento. O modo claro é o padrão em homologação; o escuro está desabilitado nesta tarefa. Avatares de iniciais são gerados localmente, sem serviço externo.
 - Sidebar de 240 px, recolhível no desktop e drawer em celular. Cabeçalho informa a empresa ativa, avatar/nome e conta; o seletor nativo troca apenas empresas autorizadas. Em telas menores, a identificação do usuário fica no menu de conta. Breadcrumbs nativos em páginas internas no desktop, título e navegação compacta no celular. O menu é reconstruído por contexto, com acesso ao backend protegido pelo middleware persistente do Livewire e Gates.
-- Páginas usam título de aproximadamente 24 px, subtítulo de 14 px, ação primária à direita no desktop e abaixo do título no celular; tabelas nativas usam busca com debounce de 400 ms, filtros, paginação limitada a 10/25/50 e colunas responsivas. A amostra usa 10 linhas para homologação visual; 25 por página continua como referência para listas de negócio. O formulário curto abre lateralmente com largura de aproximadamente 576 px e ocupa a tela em celular. Formulários complexos usam página dedicada, seções, colunas responsivas e aviso nativo de mudanças não salvas. Modais de remoção exigem confirmação.
+- Páginas usam título de aproximadamente 24 px, subtítulo de 14 px, ação primária à direita no desktop e abaixo do título no celular; tabelas nativas usam busca com debounce de 400 ms, filtros, paginação limitada a 10/25/50 e colunas responsivas. A amostra usa 10 linhas para homologação visual; 25 por página continua como referência para listas de negócio. O formulário curto abre lateralmente com largura de aproximadamente 576 px e ocupa a tela em celular. Formulários complexos usam página dedicada, seções, colunas responsivas e confirmação de descarte em modal do Filament. Modais de remoção exigem confirmação.
 - Status sempre exibem rótulo e badge de cor. A demonstração inclui carregamento inicial, skeleton nativo durante busca, ausência de dados/resultados, erro, nova tentativa, sucesso e validação. Os componentes nativos mantêm rótulos, foco visível, diálogo/modal e navegação por teclado. Os pontos de toque das ações de linha em celular têm alvo de 44 px. A validação visual foi realizada em viewport desktop e celular emulado, sem overflow horizontal no celular; uma auditoria de acessibilidade completa fica para os fluxos reais.
 - As páginas de homologação existem apenas se o ambiente for local ou de testes, a configuração `UI_PREVIEW_ENABLED` estiver habilitada, o tenant tiver prefixo reservado `ui-preview-` e o usuário tiver permissão correspondente. A listagem e os estados exigem `company.manage`, o formulário dedicado exige `users.manage`. As amostras são fictícias e ficam somente na instância Livewire, sem tabelas de demonstração nem gravação de registros operacionais. No menu real são registrados apenas destinos efetivamente implementados.
 
@@ -38,7 +38,7 @@ As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DE
 - Formulários complexos utilizam páginas dedicadas.
 - Modais centrais são reservados para confirmações e interações breves.
 - Salvar um registro deve preservar os filtros e pesquisas da listagem. Fechar o painel lateral após a conclusão bem-sucedida.
-- Alertar sobre alterações não salvas.
+- Confirmar o descarte de alterações não salvas dentro da interface, conforme [o padrão de feedback](#padronização-global-de-alertas-e-feedback-visual).
 - Concentrar ações secundárias e destrutivas em menus de contexto, com confirmação de ações destrutivas.
 - Não transformar cada tabela em item de navegação.
 - Endereços, unidades e instalações permanecem no contexto do cadastro do cliente.
@@ -107,7 +107,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
 | OS-03 | `/work-orders/create` e editor de revisão | Editar planejamento em rascunho; liberar quando apto | RF-06,08 |
 | REC-01 | Recebimento de equipamentos (futuro) | Registrar custódia com OS existente ou em rascunho; cadastrar/selecionar ativos diretamente | RF-06,07 |
-| EXE-01 | `/work-orders/:id/executions/:execution` | Registrar visita, itens e fatos de campo/laboratório | RF-07 |
+| EXE-01 | `/work-orders/:id/executions/:execution` | Registrar execução, itens e fatos de campo/laboratório | RF-07 |
 | EXE-02 | Item de execução (subpágina) | Identificar equipamento, serviço, resultado, registros técnicos, anexos, autorização | RF-07,08,12 |
 | DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
 | CER-01 | `/certificates` | Fila de emissão, conferência, aprovação e publicados | RF-09–12 |
@@ -201,7 +201,7 @@ DIV-01: lista por tipo, itens afetados, impacto comercial/técnico, estado, moti
 
 ```mermaid
 flowchart TD
- A[OS liberada] --> B[Registrar visita]
+ A[OS liberada] --> B[Registrar execução]
  B --> C[Registrar item real]
  C --> D{Há divergência?}
  D -->|Sim| E[Registrar motivo e evidência]
@@ -309,7 +309,25 @@ As notificações usam ícones semânticos, títulos objetivos, mensagens curtas
 
 Confirmações usam modais centrais, título específico e consequências explícitas, com Cancelar neutro e confirmação na cor primária para ações não destrutivas ou vermelho para ações destrutivas/revogação. O processamento nativo impede acionamento repetido enquanto a solicitação estiver em curso. Erros de validação aparecem junto aos campos e preservam a edição; erros recuperáveis mantêm o formulário aberto. Credenciais e tokens preservam as regras de segurança de autenticação.
 
-Erros de transporte e respostas inesperadas recebem feedback persistente no próprio painel, inclusive quando a conexão impede outra solicitação. Detalhes técnicos permanecem no servidor. Cada operação emite somente o feedback correspondente. Usar componentes Filament/Livewire, sem alertas JavaScript nativos em fluxos de trabalho; aviso de saída do navegador por alterações não salvas permanece disponível.
+Erros de transporte e respostas inesperadas recebem feedback persistente no próprio painel, inclusive quando a conexão impede outra solicitação. Detalhes técnicos permanecem no servidor. Cada operação emite somente o feedback correspondente. Em caso de sessão expirada, manter o aviso no painel e orientar a recuperação.
+
+#### Saída de formulários e diálogos do navegador (RF-16, RN-AUD-007, UX-16)
+
+Em todos os módulos, inclusive os futuros, são proibidos `alert()`, `confirm()`, `prompt()` e `wire:confirm`, inclusive quando gerados por bibliotecas. Para confirmar uma ação, usar `requiresConfirmation()` ou modal do Filament. Se a ação exigir dados, usar campos validados no próprio formulário.
+
+| Ação | Comportamento esperado |
+|---|---|
+| Cancelar ou navegar sem alterações, inclusive após salvar | Seguir diretamente para o destino. |
+| Cancelar, usar o menu, seguir um link na mesma aba, trocar de empresa ou sair da conta com alterações pendentes | Abrir uma única confirmação **Descartar alterações?** no sistema. |
+| **Continuar editando** ou Escape | Manter a página, os valores e os erros. Devolver o foco ao acionador. |
+| **Descartar e sair** | Retomar a ação original uma vez, sem salvar e sem exibir outro aviso. |
+| Abrir outra aba ou baixar um arquivo sem sair da página | Manter a edição sem pedir descarte. |
+
+A única exceção é o aviso de `beforeunload` controlado pelo navegador quando o usuário fecha ou recarrega a aba ou usa os controles de navegação do próprio navegador com alterações pendentes. O botão **Cancelar** do sistema não se enquadra nessa exceção, mesmo quando usa o histórico para voltar.
+
+Nas páginas dedicadas, o componente `filament.components.discard-changes` usa o estado salvo pelo Filament. Páginas personalizadas com `HasUnsavedDataChangesAlert` devem chamar `rememberData()` após preencher o formulário e após gravar com sucesso. Uma falha de validação mantém a proteção ativa. Testar o fluxo em **Homologação visual → Formulário completo** e em uma página de cadastro real com dados fictícios, no desktop e no celular. Verificar Tab, Enter, Escape e ausência de diálogos do navegador em toda ação interna.
+
+O hook compartilhado `filament.components.unsaved-changes-setup` evita duplicar a proteção de saída do Filament nas páginas que possuem o modal de descarte. A confirmação permanece válida durante a navegação, inclusive se a saída demorar. Se o usuário voltar a interagir com a página ou restaurá-la pelo histórico, a proteção volta a funcionar. O teste de navegador deve incluir uma saída deliberadamente atrasada após a confirmação.
 
 A página **Homologação visual → Estados da interface** (`/app/{tenant}/preview/estados`) apresenta os quatro estados de notificação, confirmações normal e destrutiva, validação de campos, recuperação e estados vazios. Verificar responsividade, foco, Tab, Enter, Escape e confirmação sem duplicação.
 
@@ -341,3 +359,12 @@ Após escolher o serviço, a seção Itens e serviços apresenta **Por quantidad
 Em **Selecionar equipamentos**, quem pode cadastrar ativos encontra **Cadastrar novo equipamento**. O painel lateral reaproveita o cadastro básico, fixa o cliente da OS e sugere o tipo já indicado ou o único compatível. **Salvar e selecionar** grava o equipamento no cadastro permanente e o adiciona à seleção atual. O vínculo com a OS só é gravado ao salvar o rascunho. O recebimento físico continua independente.
 
 A gravação do rascunho mantém a OS sem número e sem autorização de execução. A consulta da revisão 00 limita-se ao planejamento e à autorização registrada. A central operacional OS-02 permanece fora da DEV-014. Ver [evidências](evidencias/DEV-014/README.md).
+
+
+### DEV-015 — Central da OS e visitas técnicas
+
+Após a liberação, a consulta apresenta Resumo, Planejamento e Execuções. Histórico aparece para quem possui `audit.view`. O resumo mostra o andamento operacional, os totais de execuções por situação e as quantidades planejadas por serviço e unidade. O planejamento utiliza o snapshot liberado. A lista de execuções mostra modalidade, local, técnico, início, término e situação, com paginação e acesso ao atendimento correspondente.
+
+A nomenclatura **Registrar execução** foi aprovada para ambos os atendimentos, em campo e em laboratório. Registrar execução abre EXE-01 em página dedicada, com cliente e revisão de referência, modalidade, responsável, instalação do cliente ou local efetivo informado, horários reais opcionais e observações. Um atendimento iniciado ou concluído coloca a OS em execução. Execuções abertas admitem início e execuções em andamento admitem conclusão, por ações com confirmação e validação de horário. O usuário pode lançar atendimentos passados, preservando o horário e autor do registro. O filtro Minhas OS considera a responsabilidade pela OS ou por uma das execuções.
+
+A permissão `executions.record` permite consultar OS liberadas da empresa ativa e registrar execuções próprias. Atribuir outro responsável exige também `work_orders.assign`. O fluxo fica disponível nas demonstrações autorizadas. A tela aplica a confirmação compartilhada de descarte de alterações. Os itens reais e registros técnicos serão disponibilizados na DEV-016 e a custódia na DEV-017. Ver [evidências](evidencias/DEV-015/README.md).

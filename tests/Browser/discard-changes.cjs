@@ -1,0 +1,135 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const puppeteer = require('puppeteer');
+
+// Rendered by the authenticated Laravel test. Serve only the fixture and
+// installed frontend assets to Chromium, without a development server.
+const origin = 'http://localhost';
+const fixtureUrl = origin + '/form';
+const modal = '#discard-changes.fi-modal-open';
+const contentTypes = {
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.woff2': 'font/woff2',
+};
+
+async function testViewport(browser, width, form, html) {
+    const input = form === 'visit' ? 'textarea' : (form === 'preview' ? 'input[id="form.title"]' : 'input[id="form.legal_name"]');
+    const cancelButton = form === 'visit' || form === 'preview' ? 'form a.fi-btn' : '[data-cancel-form]';
+    const page = await browser.newPage();
+    const dialogs = [];
+    const errors = [];
+    try {
+        await page.setViewport({ width, height: 844 });
+        page.setDefaultTimeout(6000);
+        page.on('dialog', async dialog => {
+            dialogs.push(dialog.type());
+            await dialog.dismiss();
+        });
+        page.on('pageerror', error => errors.push(error.message));
+
+        await page.setRequestInterception(true);
+        page.on('request', request => {
+            const url = new URL(request.url());
+            if (url.protocol === 'data:') return request.continue();
+            if (url.origin !== origin) return request.abort();
+            if (request.isNavigationRequest()) {
+                return request.respond({
+                    contentType: 'text/html',
+                    body: url.href === fixtureUrl ? html : 'Página de destino',
+                });
+            }
+
+            const asset = /\/livewire\.min\.js$/.test(url.pathname)
+                ? 'vendor/livewire/livewire/dist/livewire.min.js'
+                : path.join('public', url.pathname);
+            const type = contentTypes[path.extname(asset)];
+            if (!type || !fs.existsSync(asset)) return request.abort();
+
+            return request.respond({ contentType: type, body: fs.readFileSync(asset) });
+        });
+
+        await page.goto(origin + '/previous');
+        await Promise.all([
+            page.waitForNavigation(),
+            page.evaluate(url => location.href = url, fixtureUrl),
+        ]);
+        await page.waitForSelector(input, { visible: true });
+        await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
+        await page.type(input, ' alterado');
+        const editedValue = await page.$eval(input, field => field.value);
+        await page.waitForFunction(selector => {
+            const button = document.querySelector(selector);
+            return button && !button.classList.contains('fi-disabled') && !button.hasAttribute('aria-disabled');
+        }, {}, cancelButton);
+
+        await page.click(cancelButton);
+        await page.waitForSelector(modal + ' .fi-modal-window', { visible: true });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#discard-changes .fi-modal-window', { hidden: true });
+        assert.equal(await page.$eval(input, field => field.value), editedValue);
+        assert.deepEqual(dialogs, []);
+
+        // Real tab reload still needs the browser's protection after Escape.
+        const browserWarning = new Promise(resolve => page.once('dialog', dialog => resolve(dialog.type())));
+        await page.evaluate(() => location.reload());
+        assert.equal(await browserWarning, 'beforeunload');
+        await page.waitForFunction(() => document.visibilityState === 'visible');
+        dialogs.length = 0;
+
+        await page.click(cancelButton);
+        await page.waitForSelector(modal + ' .fi-modal-window', { visible: true });
+
+        // Simulate navigation taking longer than the previous 1000 ms reset.
+        // This test used to fail by showing a second, native confirmation.
+        if (form === 'preview' || form === 'visit') {
+            await page.$eval(cancelButton, link => {
+                link.addEventListener('click', event => {
+                    event.preventDefault();
+                    setTimeout(() => location.assign(link.href), 1600);
+                }, { once: true });
+            });
+        } else {
+            await page.evaluate(() => {
+                const back = history.back.bind(history);
+                history.back = () => setTimeout(back, 1600);
+            });
+        }
+
+        await Promise.all([
+            page.waitForNavigation(),
+            page.click(modal + ' .fi-color-danger.fi-btn'),
+        ]);
+        assert.notEqual(page.url(), fixtureUrl);
+        assert.deepEqual(dialogs, []);
+        assert.deepEqual(errors, []);
+        if (form === 'customer') assert.equal(page.url(), origin + '/previous');
+        console.log(`Descarte sem aviso duplicado em ${form}, ${width}px.`);
+    } catch (error) {
+        console.error({ form, width, url: page.url(), dialogs, errors });
+        throw error;
+    } finally {
+        await page.close();
+    }
+}
+
+(async () => {
+    let html = '';
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) html += chunk;
+
+    const browser = await puppeteer.launch({ headless: true });
+    try {
+        for (const [form, fixture] of Object.entries(JSON.parse(html))) {
+            for (const width of [1440, 390]) {
+                await testViewport(browser, width, form, fixture);
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+})().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
