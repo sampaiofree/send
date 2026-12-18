@@ -6,7 +6,7 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
-use App\Actions\WorkOrders\RegisterWorkOrderAsset;
+use App\Actions\WorkOrders\RegisterWorkOrderOption;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\DocumentType;
@@ -285,7 +285,7 @@ class WorkOrderTest extends AuthorizationTestCase
     {
         $this->actingAs($this->member->user);
         $first = Asset::sole();
-        $second = app(RegisterWorkOrderAsset::class)->execute($this->member->user, null, $first->customer_id, $this->service->id, [
+        $second = app(RegisterWorkOrderOption::class)->asset($this->member->user, null, $first->customer_id, $this->service->id, [
             'asset_type_id' => $first->asset_type_id, 'customer_id' => 0, 'status' => 'inactive',
         ]);
         $this->assertSame($first->customer_id, $second->customer_id);
@@ -303,19 +303,141 @@ class WorkOrderTest extends AuthorizationTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function test_inline_customer_contact_and_locations_are_permanent_and_selected_in_the_right_fields(): void
+    {
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $customer = TestAction::make('registerCustomer')->schemaComponent('customer_id');
+        $contact = TestAction::make('registerContact')->schemaComponent('customer_contact_id');
+        $location = TestAction::make('registerLocation')->schemaComponent('default_location_id');
+        $itemLocation = TestAction::make('registerLocation')->schemaComponent('items.0.customer_location_id');
+
+        $page = Livewire::test(CreateWorkOrder::class)->assertDontSee('Cadastrar novo contato')->assertDontSee('Cadastrar novo endereço')
+            ->set('data.customer_id', $this->plan['customer_id'])
+            ->set('data.direct_reason', 'Contrato fictício')
+            ->set('data.items.0.service_id', $this->service->id)
+            ->set('data.items.0.quantity', 8)
+            ->set('data.items.0.customer_location_id', $this->plan['default_location_id'])
+            ->mountAction($customer)->fillForm(['legal_name' => 'Descartar demo'])
+            ->mountAction('discardRegistration')->callMountedAction()->assertActionNotMounted()
+            ->assertSet('data.customer_id', $this->plan['customer_id'])
+            ->mountAction($customer)->fillForm(['legal_name' => 'Cliente novo demo', 'tax_id' => '11111111111111'])
+            ->callMountedAction()->assertHasActionErrors(['tax_id'])->assertSet('data.customer_id', $this->plan['customer_id'])
+            ->fillForm(['tax_id' => null])->callMountedAction()->assertHasNoActionErrors();
+        $new = Customer::where('legal_name', 'Cliente novo demo')->sole();
+        $this->assertFalse(Customer::where('legal_name', 'Descartar demo')->exists());
+        $page->assertSet('data.customer_id', $new->id)->assertSet('data.coordinator_membership_id', $this->member->id)
+            ->assertSet('data.customer_contact_id', null)->assertSet('data.default_location_id', null)
+            ->assertSet('data.items.0.customer_location_id', null)
+            ->callAction($contact, ['name' => 'Ana Fictícia', 'position' => 'Gerente', 'email' => 'ana@example.test'])
+            ->assertHasNoActionErrors()->assertSet('data.customer_contact_id', $new->contacts()->sole()->id)
+            ->callAction($location, ['name' => 'Sede demo', 'address' => ['city' => 'Santos']])->assertHasNoActionErrors();
+        $site = $new->locations()->sole();
+        $this->assertSame('Santos', $site->address['city']);
+        $page->callAction($itemLocation, ['type' => 'vessel', 'name' => 'Barco demo'])->assertHasNoActionErrors();
+        $boat = $new->locations()->where('name', 'Barco demo')->sole();
+        $this->assertSame(0, WorkOrder::count());
+        $this->assertSame(4, DB::table('activity_logs')->where('tenant_id', $new->tenant_id)->where('customer_id', $new->id)
+            ->whereIn('action', ['customer.created', 'customer_contact.created', 'customer_location.created'])->count());
+        $page->assertSet('data.items.0.customer_location_id', $boat->id)->assertSet('data.default_location_id', $site->id)
+            ->assertSet('data.items.0.quantity', 8)->assertSet('data.direct_reason', 'Contrato fictício')
+            ->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $revision = WorkOrder::sole()->initialRevision;
+        $this->assertSame($new->id, $revision->customer_id);
+        $this->assertSame($new->contacts()->sole()->id, $revision->customer_contact_id);
+        $this->assertSame($site->id, $revision->default_location_id);
+        $this->assertSame($boat->id, $revision->items->sole()->customer_location_id);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_inline_service_updates_only_its_row_and_reuses_catalog_validation_and_defaults(): void
+    {
+        $member = $this->member;
+        $this->roleFor($member, PermissionKey::ServicesManage);
+        $order = $this->save->execute($member->user, $this->plan);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $page = Livewire::test(EditWorkOrder::class, ['record' => $order->id])->assertDontSee('Cadastrar novo cliente')
+            ->assertSee('Cadastrar novo contato')->assertSee('Cadastrar novo endereço')->assertSee('Cadastrar novo serviço');
+        [$first, $second] = array_keys($page->get('data.items'));
+        $action = TestAction::make('registerService')->schemaComponent("items.$first.service_id");
+        $typeId = $this->plan['items'][0]['asset_type_id'];
+        $page->mountAction($action)->assertActionMounted($action)
+            ->fillForm(['name' => 'Ensaio demo', 'service_category_id' => $this->service->service_category_id,
+                'suggested_price' => '10,239', 'execution_modes' => 'laboratory', 'compatibility_mode' => 'specific',
+                'asset_type_ids' => [$typeId]])
+            ->callMountedAction()->assertHasActionErrors(['suggested_price'])
+            ->assertSet("data.items.$first.service_id", $this->service->id)
+            ->fillForm(['suggested_price' => '10,23'])->callMountedAction()->assertHasNoActionErrors();
+        $new = Service::where('name', 'Ensaio demo')->sole();
+        $this->assertTrue($new->active);
+        $this->assertSame('10.23', $new->suggested_price);
+        $this->assertSame(['certificate', 'certificate', 'certificate'], $new->documentDefaults->pluck('document_kind')->all());
+        $this->assertSame([$typeId], $new->assetTypeLinks->pluck('asset_type_id')->all());
+        $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $member->tenant_id)->where('action', 'service.created')->count());
+        $this->assertSame($this->service->id, $order->fresh()->initialRevision->items->first()->service_id);
+        $page->assertSet("data.items.$first.service_id", $new->id)->assertSet("data.items.$first.planned_mode", 'laboratory')
+            ->assertSet("data.items.$first.asset_type_id", $typeId)->assertSet("data.items.$first.quantity", '20')
+            ->assertSet("data.items.$second.service_id", $this->service->id)
+            ->assertSet("data.items.$second.asset_ids", [$this->plan['items'][1]['asset_id']])
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame($new->id, $order->fresh()->initialRevision->items->first()->service_id);
+    }
+
+    public function test_inline_options_recheck_tenant_draft_customer_and_individual_permissions(): void
+    {
+        $member = $this->member;
+        $order = $this->save->execute($member->user, $this->plan);
+        $register = app(RegisterWorkOrderOption::class);
+        $contact = ['name' => 'Contato fictício'];
+        $address = ['name' => 'Local fictício', 'type' => 'site'];
+        $other = TenantMembership::factory()->for($member->tenant)->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::WorkOrdersManage);
+        $this->assertDenied(fn () => $register->customer($other->user, null, []));
+        $this->assertDenied(fn () => $register->location($other->user, $order, $order->customer_id, $address));
+        $this->assertDenied(fn () => $register->contact($other->user, null, $order->customer_id, $contact));
+        $this->assertDenied(fn () => $register->service($other->user, $order, []));
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::CustomersManage);
+        $this->assertDenied(fn () => $register->customer($foreign->user, null, []));
+        $this->roleFor($foreign, PermissionKey::WorkOrdersManage);
+        $this->invalid(fn () => $register->contact($foreign->user, null, $order->customer_id, $contact), 'customer_id');
+        $this->assertDenied(fn () => $register->location($foreign->user, $order, $order->customer_id, $address));
+        $this->activate($member);
+        $extra = $register->customer($member->user, null, ['legal_name' => 'Outro demo', 'person_type' => 'individual']);
+        $this->invalid(fn () => $register->customer($member->user, $order, []), 'customer_id');
+        $this->invalid(fn () => $register->location($member->user, $order, $extra->id, $address), 'customer_id');
+        app(ManageCustomers::class)->changeStatus($member->user, $extra, false);
+        $this->invalid(fn () => $register->contact($member->user, null, $extra->id, $contact), 'customer_id');
+        $this->roleFor($member, PermissionKey::ServicesManage);
+        $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
+        $this->assertDenied(fn () => $register->contact($member->user, $order, $order->customer_id, $contact));
+        $this->assertDenied(fn () => $register->location($member->user, $order, $order->customer_id, $address));
+        $this->assertDenied(fn () => $register->service($member->user, $order, []));
+        $this->assertSame(1, $order->customer->contacts()->count());
+        $this->assertSame(1, $order->customer->locations()->count());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_contextual_registration_checks_permissions_customer_and_compatibility(): void
     {
         $member = $this->member;
         $order = $this->save->execute($member->user, $this->plan);
-        $register = app(RegisterWorkOrderAsset::class);
+        $register = app(RegisterWorkOrderOption::class);
         $data = ['asset_type_id' => $this->plan['items'][0]['asset_type_id']];
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Tipo não atendido', 'active' => true, 'fields' => []]);
-        $this->invalid(fn () => $register->execute($member->user, $order, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');
-        $this->invalid(fn () => $register->execute($member->user, $order, $order->customer_id + 1, $this->service->id, $data), 'customer_id');
+        $this->invalid(fn () => $register->asset($member->user, $order, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');
+        $this->invalid(fn () => $register->asset($member->user, $order, $order->customer_id + 1, $this->service->id, $data), 'customer_id');
         $other = TenantMembership::factory()->for($member->tenant)->create();
         $this->activate($other);
         $this->roleFor($other, PermissionKey::WorkOrdersManage);
-        $this->assertDenied(fn () => $register->execute($other->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->assertDenied(fn () => $register->asset($other->user, $order, $order->customer_id, $this->service->id, $data));
         $this->actingAs($other->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($other->tenant);
@@ -323,10 +445,12 @@ class WorkOrderTest extends AuthorizationTestCase
             ->set('data.customer_id', $order->customer_id)
             ->set('data.items.0.service_id', $this->service->id)
             ->set('data.items.0.kind', 'asset')
-            ->assertSee('Equipamentos do cliente')->assertDontSee('Cadastrar novo equipamento');
+            ->assertSee('Equipamentos do cliente')->assertDontSee('Cadastrar novo equipamento')
+            ->assertDontSee('Cadastrar novo cliente')->assertDontSee('Cadastrar novo contato')
+            ->assertDontSee('Cadastrar novo endereço')->assertDontSee('Cadastrar novo serviço');
         $this->activate($member);
         $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
-        $this->assertDenied(fn () => $register->execute($member->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->assertDenied(fn () => $register->asset($member->user, $order, $order->customer_id, $this->service->id, $data));
         $this->assertSame(1, Asset::count());
     }
 

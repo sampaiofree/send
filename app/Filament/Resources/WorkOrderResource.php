@@ -2,28 +2,24 @@
 
 namespace App\Filament\Resources;
 
-use App\Actions\WorkOrders\RegisterWorkOrderAsset;
 use App\Enums\AssetStatus;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
-use App\Filament\Support\FormErrors;
+use App\Filament\Resources\WorkOrderResource\RegistrationActions;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerContact;
-use App\Models\CustomerLocation;
 use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
-use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -31,20 +27,17 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
-use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 
 class WorkOrderResource extends Resource
 {
@@ -72,14 +65,13 @@ class WorkOrderResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        $locations = function ($customerId) {
-            return CustomerLocation::query()->where('active', true)->where('customer_id', $customerId)->orderBy('name')->orderBy('id')->pluck('name', 'id');
-        };
+        $registrations = new RegistrationActions;
 
         return $schema->components([
             Section::make('OS direta')->description('Homologação com dados fictícios. Salvar o rascunho não autoriza a execução.')->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => Customer::query()->where('active', true)->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->searchable()->required()->live()->disabledOn('edit')->dehydrated()
+                    ->belowContent($registrations->customer())
                     ->afterStateUpdated(function (Select $component, Set $set, Get $get, $state) {
                         // Use the displayed options so customer, tenant and assignment rules stay in sync.
                         foreach (['coordinator_membership_id', 'customer_contact_id', 'default_location_id'] as $field) {
@@ -95,9 +87,11 @@ class WorkOrderResource extends Resource
                 Select::make('coordinator_membership_id')->label('Responsável')->searchable()
                     ->options(fn (?WorkOrder $record) => self::coordinators(! Gate::allows('assign', WorkOrder::class), $record?->coordinator_membership_id)),
                 Select::make('customer_contact_id')->label('Contato solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+                    ->belowContent($registrations->contact())
                     ->options(fn (Get $get) => CustomerContact::query()->where('customer_id', $get('customer_id'))->where('active', true)->orderBy('name')->orderBy('id')->pluck('name', 'id')),
                 Select::make('default_location_id')->label('Endereço ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->options(fn (Get $get) => $locations($get('customer_id'))),
+                    ->belowContent($registrations->location())
+                    ->options(fn (Get $get) => $registrations->locations($get('customer_id'))),
                 Textarea::make('direct_reason')->label('Justificativa da OS direta')->required()->maxLength(10000)->rows(2)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
             Section::make('Planejamento')->schema([
@@ -107,11 +101,11 @@ class WorkOrderResource extends Resource
                 Textarea::make('scope')->label('Escopo do serviço')->rows(2)->maxLength(10000)->columnSpanFull(),
                 Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000)->columnSpanFull(),
             ])->columns(3)->columnSpanFull(),
-            self::items($locations),
+            self::items($registrations),
         ]);
     }
 
-    private static function items(\Closure $locations): Section
+    private static function items(RegistrationActions $registrations): Section
     {
         // Share catalog lookups across all repeater rows in this schema only.
         $services = Service::query()->where('active', true)->with('assetTypeLinks')->orderBy('name')->get()->keyBy('id');
@@ -125,14 +119,14 @@ class WorkOrderResource extends Resource
             return $service->compatibility_mode === ServiceCompatibility::All ? $types : $types->only($service->assetTypeLinks->pluck('asset_type_id')->all());
         };
         $assets = [];
-        $places = [];
 
         return Section::make('Itens e serviços')->description('Escolha o serviço e informe quais equipamentos serão atendidos.')
             ->schema([Repeater::make('items')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar item')->reorderable(false)
                 ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null)?->name ?? 'Novo item')
                 ->schema([
                     Hidden::make('id'),
-                    Select::make('service_id')->label('Serviço')->options($services->pluck('name', 'id'))->searchable()->required()->live()
+                    Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->searchable()->required()->live()
+                        ->belowContent($registrations->service($services))
                         ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services, $compatible) {
                             $service = $services->get($state);
                             $set('asset_ids', []);
@@ -173,34 +167,10 @@ class WorkOrderResource extends Resource
 
                             return $assets[$customer]->whereIn('asset_type_id', $compatible($get)->keys())->mapWithKeys(fn ($asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number')))]);
                         })
-                        ->belowContent(Action::make('registerAsset')->label('Cadastrar novo equipamento')->link()->icon('heroicon-m-plus')
-                            ->visible(fn (Get $get) => $get('../../customer_id') && $get('kind') === 'asset' && $get('service_id'))
-                            ->authorize(fn () => Gate::allows('create', Asset::class))
-                            ->slideOver()->modalWidth(Width::ThreeExtraLarge)->modalHeading('Cadastrar equipamento')
-                            ->modalDescription('Ao salvar, o equipamento ficará no cadastro do cliente, mesmo que você descarte o rascunho da OS.')
-                            ->modalSubmitActionLabel('Salvar e selecionar')->closeModalByClickingAway(false)->unsavedChangesAlert()
-                            ->schema(fn (Schema $schema, Get $get) => AssetResource::basicForm(
-                                $schema->model(Asset::class),
-                                (int) $get('../../customer_id'),
-                                $compatible($get)->all(),
-                                $get('asset_type_id'),
-                            ))
-                            ->action(function (Get $get, Set $set, Schema $schema, array $data, $livewire) use (&$assets) {
-                                $customer = (int) $get('../../customer_id');
-                                try {
-                                    $asset = app(RegisterWorkOrderAsset::class)->execute(Filament::auth()->user(), $livewire->getRecord(), $customer, (int) $get('service_id'), $data);
-                                } catch (ValidationException $failure) {
-                                    throw FormErrors::forSchema($failure, $schema);
-                                }
-                                unset($assets[$customer]);
-                                $set('asset_ids', [...($get('asset_ids') ?? []), $asset->id]);
-                                Notification::make()->success()->title('Equipamento cadastrado e selecionado')->send();
-                            })),
-                    Select::make('customer_location_id')->label('Local do item')->placeholder('Usar local da OS')->searchable()->options(function (Get $get) use (&$places, $locations) {
-                        $customer = $get('../../customer_id');
-
-                        return $places[$customer] ??= $locations($customer);
-                    }),
+                        ->belowContent($registrations->asset($compatible, $assets)),
+                    Select::make('customer_location_id')->label('Local do item')->placeholder('Usar local da OS')->searchable()
+                        ->belowContent($registrations->location(item: true))
+                        ->options(fn (Get $get) => $registrations->locations($get('../../customer_id'))),
                     TextInput::make('description')->label('Descrição')->placeholder('Usar nome do serviço')->maxLength(10000),
                     Textarea::make('notes')->label('Observações do item')->maxLength(10000)->rows(1),
                 ])->columns(2)])->columnSpanFull();

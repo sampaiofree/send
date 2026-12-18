@@ -10,6 +10,13 @@ Capturas reais do Chrome local com dados fictícios e conta temporária desativa
 |---|---|---|
 | Ordens de serviço | [Lista](desktop-lista.png) | [Lista](mobile-lista.png) |
 | Seleção do cliente | [Preenchimento automático](desktop-preenchimento.png) | [Preenchimento automático](mobile-preenchimento.png) |
+| Cadastros na OS | [Atalhos](desktop-atalhos.png) | [Atalhos](mobile-atalhos.png) |
+| Cliente básico | [Novo cliente](desktop-novo-cliente.png) | [Novo cliente](mobile-novo-cliente.png) |
+| Solicitante | [Novo contato](desktop-novo-contato.png) | [Novo contato](mobile-novo-contato.png) |
+| Endereço ou instalação | [Novo endereço](desktop-novo-endereco.png) | [Novo endereço](mobile-novo-endereco.png) |
+| Catálogo | [Novo serviço](desktop-novo-servico.png) | [Novo serviço](mobile-novo-servico.png) |
+| Serviço e local do item | [Seleção](desktop-atalhos-item.png) | [Seleção](mobile-atalhos-item.png) |
+| Descarte do cadastro | [Confirmação](desktop-descartar-cadastro.png) | [Confirmação](mobile-descartar-cadastro.png) |
 | Dados do rascunho | [Formulário](desktop-formulario.png) | [Formulário](mobile-formulario.png) |
 | Planejamento por tipo | [Por quantidade](desktop-quantidade.png) | [Por quantidade](mobile-quantidade.png) |
 | Equipamentos do cliente | [Seleção múltipla](desktop-selecao.png) | [Seleção múltipla](mobile-selecao.png) |
@@ -26,6 +33,12 @@ O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha
 A nova interface substitui o seletor anterior de planejamento, registrado nas [capturas iniciais de desktop](desktop-itens.png) e [celular](mobile-itens.png). No Chrome, foram mantidos 20 manômetros por quantidade e o MP-101 já selecionado. Foi cadastrado outro equipamento pelo painel e verificada sua inclusão na seleção. A busca por TAG, a gravação de três linhas independentes e a reabertura do rascunho também foram verificadas.
 
 RN-OS-003/004 e RN-ATV-001–003. O cadastro requer acesso ao rascunho e permissão `assets.manage`. O cliente vem da OS, o serviço restringe os tipos e o fluxo reaproveita a verificação de coincidências e a auditoria de `SaveAsset`. O equipamento permanece no cadastro do cliente se o usuário abandonar a OS. O cadastro não registra recebimento ou liberação.
+
+### Ajuste de homologação — cadastros na OS
+
+RF-02, RF-04, RF-06, RN-CLI-001–004, RN-SRV-001–006 e RN-OS-003/004. Os atalhos reutilizam as ações de origem com suas permissões, validações e auditoria. A identificação básica do cliente, o contato e a instalação exigem `customers.manage`. O cadastro do serviço exige `services.manage`. O sistema revalida a permissão de criar ou editar a OS e a situação do rascunho antes de gravar. A nova instalação não substitui o endereço principal do cliente.
+
+No Chrome local, o cadastro do Estaleiro Horizonte (Demo), do contato e da Unidade Santos preservou a justificativa já preenchida. A criação do serviço com um único tipo compatível preencheu Laboratório e Manômetro. A reabertura da OS confirmou Unidade Santos como local geral e Galpão de testes como local do item. O fechamento sem alterações foi direto. Com alterações, Cancelar, Escape e o botão de fechar solicitaram confirmação. Continuar editando preservou o conteúdo. Descartar o cadastro manteve o rascunho e o contato anterior.
 
 ## Roteiro para homologação
 
@@ -45,8 +58,8 @@ RN-OS-003/004 e RN-ATV-001–003. O cadastro requer acesso ao rascunho e permiss
 | Concorrência real | Quatro processos, quatro conexões, três OS distintas. Duas tentativas sobre a mesma OS retornaram o mesmo número. Três autorizações, três números atribuídos e três revisões liberadas |
 | Falha após atribuição | A transação reverteu autorização, sequência, número, mudanças nos itens e auditoria. A OS continuou em rascunho |
 | Segurança e integridade | Permissões independentes, URLs entre empresas, FK de cliente, incompatibilidade, responsável externo, data inválida, linha de outra OS, edição concorrente, chave abandonada e proteção do histórico |
-| Suíte após o ajuste de equipamentos | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 173 testes e 1.775 asserções no ambiente local compartilhado |
-| Testes de interface da OS | Cinco testes Livewire executados em processos separados para respeitar o limite de 128 MB do PHP |
+| Suíte após os cadastros na OS | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 177 testes e 1.881 asserções no ambiente local compartilhado |
+| Testes de interface da OS | Sete testes Livewire executados em processos separados para respeitar o limite de 128 MB do PHP |
 | Estilo e frontend | `vendor/bin/pint --test` e `npm run build` aprovados |
 
 O teste concorrente mantém os registros fictícios em um tenant desativado no banco isolado. Quatro asserções de clientes foram ajustadas para contar os registros da própria empresa, permitindo repetir a suíte com esses dados preservados.

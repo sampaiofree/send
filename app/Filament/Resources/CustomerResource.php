@@ -49,15 +49,7 @@ class CustomerResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Identificação')->schema([
-                Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
-                TextInput::make('legal_name')->label('Nome / razão social')->required()->maxLength(255),
-                TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
-                self::taxIdentifierField(),
-                TextInput::make('email')->label('E-mail')->email()->maxLength(255),
-                PhoneFields::make(),
-                Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
-            ])->columns(2)->columnSpanFull(),
+            Section::make('Identificação')->schema(self::identificationFields())->columns(2)->columnSpanFull(),
             Section::make('Endereço principal')->schema([
                 Group::make(self::addressFields())->statePath('primary_address')->columns(2),
             ])->columnSpanFull(),
@@ -72,6 +64,19 @@ class CustomerResource extends Resource
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
         ]);
+    }
+
+    public static function identificationFields(): array
+    {
+        return [
+            Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
+            TextInput::make('legal_name')->label('Nome / razão social')->required()->maxLength(255),
+            TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
+            self::taxIdentifierField(),
+            TextInput::make('email')->label('E-mail')->email()->maxLength(255),
+            PhoneFields::make(),
+            Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
+        ];
     }
 
     private static function taxIdentifierField(): TextInput
