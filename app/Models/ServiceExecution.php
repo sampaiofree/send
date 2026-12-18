@@ -8,6 +8,7 @@ use App\Models\Builders\ServiceExecutionBuilder;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ServiceExecution extends Model
 {
@@ -40,6 +41,11 @@ class ServiceExecution extends Model
     public function revision(): BelongsTo
     {
         return $this->belongsTo(WorkOrderRevision::class, 'reference_work_order_revision_id');
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(ServiceExecutionItem::class);
     }
 
     public function responsible(): BelongsTo

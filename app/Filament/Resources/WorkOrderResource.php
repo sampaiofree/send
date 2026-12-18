@@ -191,6 +191,6 @@ class WorkOrderResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution' => Pages\ServiceExecutionPage::route('/{record}/execucoes/{visit?}')];
+        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution' => Pages\ServiceExecutionPage::route('/{record}/execucoes/{visit?}'), 'execution-item' => Pages\ServiceExecutionItemPage::route('/{record}/itens-execucao/{item?}')];
     }
 }

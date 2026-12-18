@@ -12,7 +12,7 @@ class StoredFile extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['identifier', 'purpose', 'disk', 'storage_key', 'original_name', 'mime_type', 'size_bytes', 'sha256', 'status', 'uploaded_by_membership_id', 'document_request_id', 'document_request_hash'];
+    protected $fillable = ['customer_id', 'identifier', 'purpose', 'disk', 'storage_key', 'original_name', 'mime_type', 'size_bytes', 'sha256', 'status', 'uploaded_by_membership_id', 'document_request_id', 'document_request_hash'];
 
     protected $hidden = ['disk', 'storage_key', 'document_request_id', 'document_request_hash'];
 

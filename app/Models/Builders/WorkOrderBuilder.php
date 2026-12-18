@@ -30,7 +30,8 @@ final class WorkOrderBuilder extends TenantBuilder
         throw_unless($this->model instanceof WorkOrder, AuthorizationException::class);
 
         return $this->where('operational_status', 'open')
-            ->whereHas('executions', fn ($query) => $query->whereNotNull('started_at'))
+            ->where(fn ($query) => $query->whereHas('executions', fn ($q) => $q->whereNotNull('started_at'))
+                ->orWhereHas('executionItems', fn ($q) => $q->whereIn('status', ['in_progress', 'performed', 'not_performed', 'interrupted'])))
             ->toBase()->update(['operational_status' => 'in_progress', 'updated_at' => now('UTC')]);
     }
 

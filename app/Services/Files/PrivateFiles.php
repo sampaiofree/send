@@ -3,6 +3,7 @@
 namespace App\Services\Files;
 
 use App\Enums\FilePurpose;
+use App\Models\ServiceExecutionItem;
 use App\Models\StoredFile;
 use App\Models\TenantSetting;
 use App\Models\User;
@@ -51,6 +52,51 @@ final class PrivateFiles
         return $this->persist($actor, $purpose, $name, $mime, $bytes);
     }
 
+    public function uploadExecution(User $actor, ServiceExecutionItem $item, UploadedFile $upload, ?string $description = null): StoredFile
+    {
+        Gate::forUser($actor)->authorize('record', $item);
+        if (! $upload->isValid() || $upload->getSize() === 0 || $upload->getSize() > 10 * 1024 * 1024) {
+            throw ValidationException::withMessages(['file' => 'Envie um arquivo válido de até 10 MB.']);
+        }
+        $extension = strtolower($upload->getClientOriginalExtension());
+        $mime = $upload->getMimeType();
+        $bytes = $upload->get();
+        $purpose = 'evidence';
+        if (in_array($extension, ['png', 'jpg', 'jpeg'], true)) {
+            $expected = $extension === 'png' ? 'image/png' : 'image/jpeg';
+            $dimensions = @getimagesizefromstring($bytes);
+            if ($mime !== $expected || ! $dimensions || $dimensions['mime'] !== $expected || $dimensions[0] * $dimensions[1] > 16000000 || ! @imagecreatefromstring($bytes)) {
+                throw ValidationException::withMessages(['file' => 'Imagem inválida ou dimensões excessivas.']);
+            }
+            $purpose = 'photo';
+        } elseif (in_array($extension, ['xlsx', 'xlsm'], true)) {
+            $zip = new \ZipArchive;
+            if ($zip->open($upload->getRealPath(), \ZipArchive::RDONLY) !== true) {
+                throw ValidationException::withMessages(['file' => 'Planilha inválida.']);
+            }
+            try {
+                $types = $zip->statName('[Content_Types].xml');
+                $workbook = $zip->statName('xl/workbook.xml');
+                $content = $types && $types['size'] < 1000000 ? $zip->getFromName('[Content_Types].xml') : false;
+                $expected = $extension === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.main+xml' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+                if (! $workbook || ! is_string($content) || ! str_contains($content, $expected)) {
+                    throw ValidationException::withMessages(['file' => 'O conteúdo da planilha não corresponde ao formato informado.']);
+                }
+            } finally {
+                $zip->close();
+            }
+            $mime = $extension === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+            $purpose = 'worksheet';
+        } elseif ($extension !== 'pdf' || $mime !== 'application/pdf' || ! str_starts_with($bytes, '%PDF-')) {
+            throw ValidationException::withMessages(['file' => 'Envie uma foto PNG/JPEG, planilha XLSX/XLSM ou PDF.']);
+        }
+        if ($description !== null && mb_strlen($description) > 10000) {
+            throw ValidationException::withMessages(['description' => 'Descrição muito extensa.']);
+        }
+
+        return $this->persist($actor, FilePurpose::ExecutionAttachment, Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes, item: $item, attachmentPurpose: $purpose, description: $description);
+    }
+
     public function findDemoPdf(User $actor, string $requestId, string $requestHash): ?StoredFile
     {
         $file = $this->lookupDemoPdf($actor, $requestId, $requestHash);
@@ -74,7 +120,7 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::DemoPdf, 'demonstracao.pdf', 'application/pdf', $bytes, $requestId, $requestHash);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null): StoredFile
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
@@ -89,16 +135,24 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description) {
                 if ($purpose === FilePurpose::DemoPdf) {
                     if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
                         return $existing;
+                    }
+                } elseif ($item) {
+                    $item = ServiceExecutionItem::query()->lockForUpdate()->findOrFail($item->id);
+                    Gate::forUser($actor)->authorize('record', $item);
+                    $existing = $item->attachments()->where('description', $description)->whereHas('file', fn ($q) => $q->where('sha256', $hash)->where('original_name', $name))->with('file')->first();
+                    if ($existing) {
+                        return $existing->file;
                     }
                 } else {
                     Gate::forUser($actor)->authorize('upload', [StoredFile::class, $purpose]);
                 }
 
                 $file = StoredFile::query()->create([
+                    'customer_id' => $item?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,
@@ -113,6 +167,15 @@ final class PrivateFiles
                     'document_request_hash' => $requestHash,
                 ]);
                 $this->audit->current($actor, $purpose === FilePurpose::DemoPdf ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
+                if ($item) {
+                    $attachment = $item->attachments()->create([
+                        'customer_id' => $item->customer_id, 'service_execution_id' => $item->service_execution_id,
+                        'stored_file_id' => $file->id, 'purpose' => $attachmentPurpose, 'description' => $description,
+                        'created_by_membership_id' => $this->context->membership()->id,
+                    ]);
+                    $this->audit->current($actor, 'execution_attachment.recorded', 'execution_attachment', $attachment->id,
+                        after: ['execution_item_id' => $item->id, 'stored_file_id' => $file->id], customerId: $item->customer_id);
+                }
                 if ($purpose === FilePurpose::CompanyLogo) {
                     $settings = TenantSetting::query()->firstOrNew([]);
                     $previous = $settings->logo_file_id;

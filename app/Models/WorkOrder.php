@@ -51,6 +51,11 @@ class WorkOrder extends Model
         return $this->hasMany(ServiceExecution::class);
     }
 
+    public function executionItems(): HasMany
+    {
+        return $this->hasMany(ServiceExecutionItem::class);
+    }
+
     public function planningData(): array
     {
         $revision = $this->initialRevision;

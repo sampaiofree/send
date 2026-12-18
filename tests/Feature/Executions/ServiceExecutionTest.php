@@ -154,13 +154,13 @@ class ServiceExecutionTest extends AuthorizationTestCase
         Livewire::test(ServiceExecutionPage::class, ['record' => $this->order->id])->fillForm($this->input + ['started_at' => '2025-01-03 09:00:00'])
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
         $visit = $this->order->executions()->sole();
-        Livewire::test(ServiceExecutionPage::class, ['record' => $this->order->id, 'visit' => $visit->id])->assertSee('Detalhes da execução')
+        Livewire::test(ServiceExecutionPage::class, ['record' => $this->order->id, 'visit' => $visit->id])->assertSee('Detalhes do atendimento')
             ->callAction('completed', ['ended_at' => '2025-01-03 11:00:00'])->assertHasNoActionErrors();
         $this->assertSame(ServiceExecutionStatus::Completed, $visit->refresh()->status);
         Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'executions')->assertSee('Unidade demo')->assertSee('Concluída');
         Livewire::test(ListWorkOrders::class)->filterTable('mine')->assertCanSeeTableRecords([$this->order]);
         $this->roleFor($this->technician, PermissionKey::AuditView);
-        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'history')->assertSee('Execução registrada')->assertSee('Execução atualizada');
+        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'history')->assertSee('Atendimento registrado')->assertSee('Atendimento atualizado');
     }
 
     public function test_visit_form_discard_in_browser(): void

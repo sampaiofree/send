@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\ExecutionItemStatus;
+use App\Models\Builders\ExecutionRecordBuilder;
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class ServiceExecutionItem extends Model
+{
+    use BelongsToTenant;
+
+    protected $fillable = ['customer_id', 'work_order_id', 'service_execution_id', 'reference_work_order_revision_id', 'planned_item_id', 'asset_id', 'service_id', 'responsible_membership_id', 'repeated_from_item_id', 'quantity', 'status', 'classification', 'requires_document', 'requires_technical_approval', 'performed_on', 'started_at', 'ended_at', 'asset_snapshot', 'service_snapshot', 'location_snapshot', 'non_execution_reason', 'notes', 'current_technical_record_id', 'created_by_membership_id', 'registration_key'];
+
+    protected function casts(): array
+    {
+        return ['status' => ExecutionItemStatus::class, 'quantity' => 'decimal:3', 'requires_document' => 'boolean', 'requires_technical_approval' => 'boolean', 'performed_on' => 'immutable_date', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime', 'asset_snapshot' => 'array', 'service_snapshot' => 'array', 'location_snapshot' => 'array'];
+    }
+
+    public function getDateFormat(): string
+    {
+        return 'Y-m-d H:i:s.u';
+    }
+
+    public function newEloquentBuilder($query): ExecutionRecordBuilder
+    {
+        return new ExecutionRecordBuilder($query);
+    }
+
+    public function execution(): BelongsTo
+    {
+        return $this->belongsTo(ServiceExecution::class, 'service_execution_id');
+    }
+
+    public function responsible(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'responsible_membership_id');
+    }
+
+    public function registeredBy(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'created_by_membership_id');
+    }
+
+    public function asset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class);
+    }
+
+    public function currentTechnicalRecord(): BelongsTo
+    {
+        return $this->belongsTo(TechnicalRecord::class, 'current_technical_record_id');
+    }
+
+    public function technicalRecords(): HasMany
+    {
+        return $this->hasMany(TechnicalRecord::class, 'execution_item_id');
+    }
+
+    public function discrepancies(): HasMany
+    {
+        return $this->hasMany(ExecutionDiscrepancy::class, 'execution_item_id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(ExecutionAttachment::class, 'execution_item_id');
+    }
+}

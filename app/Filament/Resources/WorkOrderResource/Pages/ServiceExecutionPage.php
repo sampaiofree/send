@@ -88,7 +88,7 @@ class ServiceExecutionPage extends Page
 
     public function getTitle(): string
     {
-        return $this->visitId === null ? 'Registrar execução' : 'Detalhes da execução';
+        return $this->visitId === null ? 'Registrar atendimento' : 'Detalhes do atendimento';
     }
 
     public function getSubheading(): string
@@ -114,7 +114,7 @@ class ServiceExecutionPage extends Page
                     ->required(fn (Get $get) => $get('mode') === 'field' && ! $get('customer_location_id'))
                     ->placeholder(fn (Get $get) => $get('mode') === 'laboratory' ? app(TenantContext::class)->tenant()->getFilamentName() : 'Descreva o local do atendimento'),
             ]),
-            Section::make('Datas reais')->description('Informe os horários já ocorridos. Deixe em branco para registrar uma execução aberta.')->columns(2)->schema([
+            Section::make('Datas reais')->description('Informe os horários já ocorridos. Deixe em branco para registrar um atendimento aberto.')->columns(2)->schema([
                 $this->dateField('started_at', 'Início real'),
                 $this->dateField('ended_at', 'Término real'),
                 Textarea::make('notes')->label('Observações')->maxLength(10000)->rows(3)->columnSpanFull(),
@@ -137,7 +137,7 @@ class ServiceExecutionPage extends Page
             throw FormErrors::forSchema($failure, $this->form);
         }
         $this->rememberData();
-        Notification::make()->success()->title('Execução registrada')->send();
+        Notification::make()->success()->title('Atendimento registrado')->send();
         $this->redirect(WorkOrderResource::getUrl('execution', ['record' => $this->record, 'visit' => $execution->id]));
     }
 
@@ -149,8 +149,8 @@ class ServiceExecutionPage extends Page
     protected function getHeaderActions(): array
     {
         return [
-            $this->transitionAction(ServiceExecutionStatus::InProgress, 'Iniciar execução', 'started_at', 'Início real', ServiceExecutionStatus::Open),
-            $this->transitionAction(ServiceExecutionStatus::Completed, 'Concluir execução', 'ended_at', 'Término real', ServiceExecutionStatus::InProgress),
+            $this->transitionAction(ServiceExecutionStatus::InProgress, 'Iniciar atendimento', 'started_at', 'Início real', ServiceExecutionStatus::Open),
+            $this->transitionAction(ServiceExecutionStatus::Completed, 'Concluir atendimento', 'ended_at', 'Término real', ServiceExecutionStatus::InProgress),
         ];
     }
 
@@ -170,7 +170,7 @@ class ServiceExecutionPage extends Page
                 } catch (ValidationException $failure) {
                     throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                 }
-                Notification::make()->success()->title('Execução atualizada')->send();
+                Notification::make()->success()->title('Atendimento atualizado')->send();
             });
     }
 }

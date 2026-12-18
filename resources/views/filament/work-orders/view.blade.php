@@ -15,9 +15,9 @@
         </x-filament::tabs>
         <div wire:loading.delay wire:target="tab" class="text-sm text-gray-500">Carregando...</div>
         @if($tab === 'summary')
-            <x-filament::section heading="Atendimentos">
+            <x-filament::section heading="Execuções por equipamento e serviço">
                 <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
-                    @foreach (['Execuções registradas' => $counts->sum(), 'Abertas' => $counts->get('open', 0), 'Em andamento' => $counts->get('in_progress', 0), 'Concluídas' => $counts->get('completed', 0)] as $label => $count)
+                    @foreach (['Execuções registradas' => $itemCounts->sum(), 'Pendentes' => $itemCounts->get('pending', 0), 'Em execução' => $itemCounts->get('in_progress', 0), 'Executados' => $itemCounts->get('performed', 0)] as $label => $count)
                         <div><div class="text-sm text-gray-500">{{ $label }}</div><div class="text-2xl font-semibold">{{ $count }}</div></div>
                     @endforeach
                 </div>
@@ -32,7 +32,50 @@
             </x-filament::section>
         @endif
         @if($tab === 'executions')
+            <x-filament::section heading="Itens planejados">
+                <div class="divide-y divide-gray-200">
+                    @foreach($plannedLines as $line)
+                        <div class="py-3 flex flex-wrap justify-between gap-3 text-sm">
+                            <div><strong>{{ $line->planning_snapshot['service']['name'] }}</strong><p class="text-gray-500">{{ implode(' · ', array_filter([$line->planning_snapshot['asset']['internal_code'] ?? $line->planning_snapshot['type']['name'] ?? 'Sem equipamento', $line->planning_snapshot['asset']['tag'] ?? null, $line->planning_snapshot['asset']['name'] ?? null])) }} · Previsto {{ str_replace('.', ',', rtrim(rtrim($line->quantity, '0'), '.')) }}</p></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if($line->asset_id && $line->latestExecutionItem)
+                                    <x-filament::badge :color="$line->latestExecutionItem->status->getColor()">{{ $line->latestExecutionItem->status->getLabel() }}</x-filament::badge>
+                                    <x-filament::button tag="a" size="sm" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'item' => $line->latestExecutionItem->id])">Abrir execução</x-filament::button>
+                                @else
+                                    @if($line->execution_items_count)
+                                        <span class="text-gray-500">{{ $line->execution_items_count }} ocorrência(s)</span>
+                                    @else
+                                        <x-filament::badge color="gray">Pendente</x-filament::badge>
+                                    @endif
+                                    @can('recordExecution', $this->record)
+                                        <x-filament::button tag="a" size="sm" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'planned' => $line->id])">Registrar execução</x-filament::button>
+                                    @endcan
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+                {{ $plannedLines->links() }}
+            </x-filament::section>
             <x-filament::section heading="Execuções registradas">
+                @can('recordExecution', $this->record)
+                    <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-m-plus" :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record])">Adicionar equipamento ou serviço</x-filament::button>
+                @endcan
+                <div class="divide-y divide-gray-200">
+                    @forelse($executionItems as $item)
+                        <div class="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <div><a class="font-semibold text-primary-600 hover:underline" href="{{ \App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'item' => $item->id]) }}">{{ $item->service_snapshot['name'] }}</a><p class="text-sm text-gray-500">{{ $item->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($item->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</p></div>
+                            <div class="text-sm">{{ $item->responsible->user->name }}<p class="text-gray-500">{{ $item->execution->mode->getLabel() }} · {{ $item->location_snapshot['name'] }}</p></div>
+                            <div class="text-sm"><span class="text-gray-500">Data real</span><p>{{ $item->performed_on?->format('d/m/Y') ?? '—' }}</p></div>
+                            <div class="flex flex-wrap items-start content-start gap-2"><x-filament::badge :color="$item->status->getColor()">{{ $item->status->getLabel() }}</x-filament::badge>@if(!$item->planned_item_id)<x-filament::badge color="warning">Adicional</x-filament::badge>@endif @if($item->discrepancies_count)<x-filament::badge color="warning">Diferença pendente</x-filament::badge>@endif</div>
+                        </div>
+                    @empty
+                        <p class="text-sm text-gray-500">Nenhum serviço individual registrado.</p>
+                    @endforelse
+                </div>
+                {{ $executionItems->links() }}
+            </x-filament::section>
+            <x-filament::section heading="Atendimentos" collapsible collapsed>
                 <div class="divide-y divide-gray-200">
                     @forelse ($visits as $visit)
                         <div class="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-4 first:pt-0">
@@ -42,7 +85,7 @@
                             <div><x-filament::badge :color="$visit->status->getColor()">{{ $visit->status->getLabel() }}</x-filament::badge></div>
                         </div>
                     @empty
-                        <p class="text-sm text-gray-500">Nenhuma execução registrada.</p>
+                        <p class="text-sm text-gray-500">Nenhum atendimento registrado.</p>
                     @endforelse
                 </div>
                 {{ $visits->links() }}
@@ -56,8 +99,10 @@
                             <p class="font-medium">{{ match($event->action) {
                                 'work_order.opened' => 'OS liberada',
                                 'work_order_revision.released' => 'Revisão liberada',
-                                'service_execution.recorded' => 'Execução registrada',
-                                'service_execution.status_changed' => 'Execução atualizada',
+                                'service_execution.recorded' => 'Atendimento registrado',
+                                'service_execution.status_changed' => 'Atendimento atualizado',
+                                'service_execution_item.recorded' => 'Execução de serviço registrada',
+                                'service_execution_item.updated' => 'Execução de serviço atualizada',
                                 'work_order.execution_started' => 'Execução da OS iniciada',
                                 'work_order.draft_created' => 'Rascunho criado',
                                 'work_order.draft_updated' => 'Rascunho atualizado',
