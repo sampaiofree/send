@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Numbering\SaveDocumentSequence;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
 use App\Enums\PermissionKey;
@@ -12,6 +13,7 @@ use App\Enums\TenantStatus;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
+use App\Models\DocumentSequence;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\RolePermission;
@@ -32,7 +34,7 @@ use Illuminate\Validation\ValidationException;
 
 class PrepareUiPreview extends Command
 {
-    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente}';
+    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente} {--numbering : Preparar séries documentais fictícias no Atlas existente}';
 
     protected $description = 'Prepare exclusively the local fictitious visual demonstration';
 
@@ -51,7 +53,7 @@ class PrepareUiPreview extends Command
 
         $email = 'ui-preview@send.test';
         $name = 'Marina Costa (Demonstração)';
-        if ($this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services')) {
+        if ($this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services') || $this->option('numbering')) {
             return $this->refreshAtlasDemo($context, $email, $name);
         }
 
@@ -81,7 +83,7 @@ class PrepareUiPreview extends Command
             $this->callSilent('db:seed', ['--class' => PermissionSeeder::class, '--force' => true]);
 
             foreach ([
-                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage]],
+                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage, PermissionKey::NumberingManage]],
                 'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage]],
             ] as $slug => [$tenantName, $permissions]) {
                 $tenant = Tenant::query()->firstOrCreate(['slug' => $slug], [
@@ -120,6 +122,7 @@ class PrepareUiPreview extends Command
                         $this->seedAssetTypes($user);
                         $this->seedAssets($user);
                         $this->seedServices($user);
+                        $this->seedNumbering($user);
                     }
                 } finally {
                     $context->clear();
@@ -155,6 +158,7 @@ class PrepareUiPreview extends Command
                 RolePermission::query()->firstOrCreate([
                     'role_id' => $role->id,
                     'permission_id' => Permission::query()->where('key', (match (true) {
+                        $this->option('numbering') => PermissionKey::NumberingManage,
                         $this->option('services') => PermissionKey::ServicesManage,
                         $this->option('assets') => PermissionKey::AssetsManage,
                         $this->option('asset-types') => PermissionKey::AssetTypesManage,
@@ -162,7 +166,9 @@ class PrepareUiPreview extends Command
                     })->value)->firstOrFail()->id,
                 ]);
 
-                if ($this->option('services')) {
+                if ($this->option('numbering')) {
+                    $this->seedNumbering($user);
+                } elseif ($this->option('services')) {
                     $this->seedServices($user);
                 } elseif ($this->option('assets')) {
                     $this->seedAssets($user);
@@ -177,6 +183,7 @@ class PrepareUiPreview extends Command
         }
 
         $this->info(match (true) {
+            $this->option('numbering') => 'Séries fictícias disponíveis em /app/ui-preview-atlas/settings/numbering.',
             $this->option('services') => 'Serviços disponíveis em /app/ui-preview-atlas/settings/services.',
             $this->option('assets') => 'Equipamentos disponíveis em /app/ui-preview-atlas/assets.',
             $this->option('asset-types') => 'Tipos disponíveis em /app/ui-preview-atlas/settings/asset-types.',
@@ -300,6 +307,34 @@ class PrepareUiPreview extends Command
                 'requires_asset' => $requiresAsset, 'requires_document' => $requiresAsset,
                 'requires_technical_approval' => $requiresAsset, 'active' => $active,
                 'document_kinds' => $requiresAsset ? array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'certificate') : [],
+            ]);
+        }
+    }
+
+    private function seedNumbering(User $actor): void
+    {
+        $examples = [
+            ['certificate', 'demo-acreditado', 'DEMO-CA-', '', 'yyyy', true, 5, 120, true],
+            ['certificate', 'demo-nao-acreditado', 'DEMO-CN-', '', 'yyyy', true, 5, 45, true],
+            ['proposal', 'demo-proposta', 'DEMO-P-', '', 'yy', true, 4, 10, true],
+            ['work_order', 'demo-os', 'DEMO-OS-', '', 'none', false, 5, 300, true],
+            ['report', 'demo-laudo', 'DEMO-L-', '-TESTE', 'yyyy', true, 4, 1, false],
+        ];
+
+        foreach ($examples as [$type, $key, $prefix, $suffix, $year, $reset, $padding, $initial, $active]) {
+            if (DocumentSequence::query()->where('document_type', $type)->where('series_key', $key)->exists()) {
+                continue;
+            }
+            app(SaveDocumentSequence::class)->execute($actor, null, [
+                'document_type' => $type,
+                'series_key' => $key,
+                'prefix' => $prefix,
+                'suffix' => $suffix,
+                'year_format' => $year,
+                'reset_annually' => $reset,
+                'padding' => $padding,
+                'initial_counter' => $initial,
+                'active' => $active,
             ]);
         }
     }

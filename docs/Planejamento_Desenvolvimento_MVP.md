@@ -222,3 +222,6 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 
 
 **Atualização DEV-012 (17/12/2026):** DEV-012 autorizada e implementada localmente, em revisão técnica e visual. CFG-02, RF-04 e RN-SRV-001–006 entregues com catálogo multiempresa, categorias contextuais, código automático, preço decimal sugestivo, compatibilidade explícita e configuração documental por classificação. Identidades e autorizações técnicas anteriores preservadas. Evidências e validação em [DEV-012](evidencias/DEV-012/README.md). DEV-013 aguarda homologação e autorização específica.
+
+
+**Atualização DEV-013 (17/12/2026):** DEV-013 autorizada e implementada localmente, em revisão técnica e visual. CFG-05, RF-14, ADR-04, RN-NUM-001–008 e CT-22 cobertos pelo núcleo de reserva, configuração de séries, idempotência persistente, controle de colisões, reinício civil e verificação concorrente em MySQL. A integração das identidades documentais e a definição da numeração real da SEND permanecem nas etapas correspondentes e em PV-09/G02. Evidências e validação em [DEV-013](evidencias/DEV-013/README.md). DEV-014 aguarda autorização específica.

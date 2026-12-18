@@ -31,7 +31,8 @@ abstract class TestCase extends BaseTestCase
         }
 
         if (! self::$migratedTestDatabase) {
-            // Apply pending migrations only. Test data is rolled back per test.
+            // Apply pending migrations only. Ordinary fixture transactions are rolled back;
+            // cross-process concurrency tests own their committed fictitious tenant.
             if (Artisan::call('migrate', ['--force' => true]) !== 0) {
                 throw new RuntimeException('Test migrations failed: '.Artisan::output());
             }
