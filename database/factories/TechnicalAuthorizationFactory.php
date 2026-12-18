@@ -18,15 +18,18 @@ class TechnicalAuthorizationFactory extends Factory
             'tenant_user_id' => fn () => app(TenantContext::class)->membership()->id,
             'service_id' => Service::factory(),
             'classification' => TechnicalClassification::NonAccredited,
-            'valid_from' => now()->subDay()->toDateString(),
-            'valid_until' => now()->addDay()->toDateString(),
+            'valid_from' => fn () => now(app(TenantContext::class)->tenant()->timezone)->subDay()->toDateString(),
+            'valid_until' => fn () => now(app(TenantContext::class)->tenant()->timezone)->addDay()->toDateString(),
             'granted_by_membership_id' => fn () => TenantMembership::factory()->for(app(TenantContext::class)->tenant())->create()->id,
         ];
     }
 
     public function expired(): static
     {
-        return $this->state(['valid_from' => now()->subYear()->toDateString(), 'valid_until' => now()->subDay()->toDateString()]);
+        return $this->state([
+            'valid_from' => fn () => now(app(TenantContext::class)->tenant()->timezone)->subYear()->toDateString(),
+            'valid_until' => fn () => now(app(TenantContext::class)->tenant()->timezone)->subDay()->toDateString(),
+        ]);
     }
 
     public function revoked(): static

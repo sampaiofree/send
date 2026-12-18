@@ -23,6 +23,11 @@ class AssetType extends Model
         return $this->belongsTo(AssetTypeVersion::class, 'current_version_id');
     }
 
+    public function serviceLinks(): HasMany
+    {
+        return $this->hasMany(AssetTypeService::class);
+    }
+
     public function versions(): HasMany
     {
         return $this->hasMany(AssetTypeVersion::class);

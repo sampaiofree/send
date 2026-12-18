@@ -5,6 +5,8 @@ namespace App\Console\Commands;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Services\SaveService;
+use App\Actions\Services\SaveServiceCategory;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Models\Asset;
@@ -13,6 +15,8 @@ use App\Models\Customer;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\RolePermission;
+use App\Models\Service;
+use App\Models\ServiceCategory;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\TenantUserRole;
@@ -28,7 +32,7 @@ use Illuminate\Validation\ValidationException;
 
 class PrepareUiPreview extends Command
 {
-    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente}';
+    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente}';
 
     protected $description = 'Prepare exclusively the local fictitious visual demonstration';
 
@@ -47,7 +51,7 @@ class PrepareUiPreview extends Command
 
         $email = 'ui-preview@send.test';
         $name = 'Marina Costa (Demonstração)';
-        if ($this->option('customers') || $this->option('asset-types') || $this->option('assets')) {
+        if ($this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services')) {
             return $this->refreshAtlasDemo($context, $email, $name);
         }
 
@@ -77,7 +81,7 @@ class PrepareUiPreview extends Command
             $this->callSilent('db:seed', ['--class' => PermissionSeeder::class, '--force' => true]);
 
             foreach ([
-                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage]],
+                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage]],
                 'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage]],
             ] as $slug => [$tenantName, $permissions]) {
                 $tenant = Tenant::query()->firstOrCreate(['slug' => $slug], [
@@ -115,6 +119,7 @@ class PrepareUiPreview extends Command
                         $this->seedCustomers($user);
                         $this->seedAssetTypes($user);
                         $this->seedAssets($user);
+                        $this->seedServices($user);
                     }
                 } finally {
                     $context->clear();
@@ -150,13 +155,16 @@ class PrepareUiPreview extends Command
                 RolePermission::query()->firstOrCreate([
                     'role_id' => $role->id,
                     'permission_id' => Permission::query()->where('key', (match (true) {
+                        $this->option('services') => PermissionKey::ServicesManage,
                         $this->option('assets') => PermissionKey::AssetsManage,
                         $this->option('asset-types') => PermissionKey::AssetTypesManage,
                         default => PermissionKey::CustomersManage,
                     })->value)->firstOrFail()->id,
                 ]);
 
-                if ($this->option('assets')) {
+                if ($this->option('services')) {
+                    $this->seedServices($user);
+                } elseif ($this->option('assets')) {
                     $this->seedAssets($user);
                 } elseif ($this->option('asset-types')) {
                     $this->seedAssetTypes($user);
@@ -169,6 +177,7 @@ class PrepareUiPreview extends Command
         }
 
         $this->info(match (true) {
+            $this->option('services') => 'Serviços disponíveis em /app/ui-preview-atlas/settings/services.',
             $this->option('assets') => 'Equipamentos disponíveis em /app/ui-preview-atlas/assets.',
             $this->option('asset-types') => 'Tipos disponíveis em /app/ui-preview-atlas/settings/asset-types.',
             default => 'Clientes disponíveis no Atlas. Acesse /app/ui-preview-atlas/customers.',
@@ -256,6 +265,41 @@ class PrepareUiPreview extends Command
                 'status' => $status,
                 'notes' => 'Dados fictícios para homologação da DEV-011.',
                 'confirm_duplicates' => true,
+            ]);
+        }
+    }
+
+    private function seedServices(User $actor): void
+    {
+        $categories = [];
+        foreach (['Calibração (Demo)', 'Inspeção (Demo)', 'Consultoria (Demo)'] as $name) {
+            $categories[$name] = ServiceCategory::query()->where('name', $name)->first()
+                ?? app(SaveServiceCategory::class)->execute($actor, null, ['name' => $name, 'active' => true]);
+        }
+
+        $samples = [
+            ['Calibração de pressão (Demo)', 'Calibração (Demo)', ['Manômetro (Demo)'], 'laboratory', '180.00', 'accredited', true, true],
+            ['Calibração de temperatura (Demo)', 'Calibração (Demo)', ['Termômetro (Demo)'], 'both', '220.50', 'non_accredited', true, true],
+            ['Inspeção de instrumentos (Demo)', 'Inspeção (Demo)', ['Manômetro (Demo)', 'Termômetro (Demo)', 'Balança (Demo)'], 'field', '150.00', null, true, true],
+            ['Avaliação técnica (Demo)', 'Inspeção (Demo)', [], 'both', null, null, true, false],
+            ['Consultoria técnica (Demo)', 'Consultoria (Demo)', [], 'field', '350.00', 'not_applicable', false, true],
+        ];
+
+        foreach ($samples as [$name, $categoryName, $typeNames, $mode, $price, $classification, $requiresAsset, $active]) {
+            $category = $categories[$categoryName];
+            $ids = AssetType::query()->whereIn('name', $typeNames)->where('active', true)->pluck('id')->all();
+            if (! $category->active || count($ids) !== count($typeNames) || Service::query()->where('name', $name)->exists()) {
+                continue;
+            }
+            app(SaveService::class)->execute($actor, null, [
+                'name' => $name, 'service_category_id' => $category->id,
+                'commercial_description' => 'Dados fictícios para homologação da DEV-012.',
+                'suggested_price' => $price, 'billing_unit' => $requiresAsset ? 'unidade' : 'hora',
+                'execution_modes' => $mode, 'compatibility_mode' => $ids === [] ? 'all' : 'specific',
+                'asset_type_ids' => $ids, 'default_classification' => $classification,
+                'requires_asset' => $requiresAsset, 'requires_document' => $requiresAsset,
+                'requires_technical_approval' => $requiresAsset, 'active' => $active,
+                'document_kinds' => $requiresAsset ? array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'certificate') : [],
             ]);
         }
     }

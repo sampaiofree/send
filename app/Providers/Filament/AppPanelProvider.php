@@ -10,6 +10,8 @@ use App\Filament\Pages\Preview\InterfaceStates;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CustomerResource;
+use App\Filament\Resources\ServiceCategoryResource;
+use App\Filament\Resources\ServiceResource;
 use App\Filament\Support\PanelAppearance;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Tenant;
@@ -56,6 +58,9 @@ class AppPanelProvider extends PanelProvider
                 if (AssetTypeResource::canViewAny()) {
                     $settings = [...$settings, ...AssetTypeResource::getNavigationItems()];
                 }
+                if (ServiceResource::canViewAny()) {
+                    $settings = [...$settings, ...ServiceResource::getNavigationItems()];
+                }
                 if ($settings !== []) {
                     $builder->group('Configurações', $settings);
                 }
@@ -69,7 +74,7 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder->group('Homologação visual', $previewItems);
             })
-            ->resources([CustomerResource::class, AssetTypeResource::class, AssetResource::class])
+            ->resources([CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
             ->pages([Overview::class, CompanySettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))

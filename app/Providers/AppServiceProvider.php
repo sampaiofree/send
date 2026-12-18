@@ -8,12 +8,14 @@ use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Customer;
 use App\Models\Role;
 use App\Models\Service;
+use App\Models\ServiceCategory;
 use App\Models\StoredFile;
 use App\Models\TechnicalAuthorization;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Policies\CustomerPolicy;
 use App\Policies\RolePolicy;
+use App\Policies\ServicePolicy;
 use App\Policies\StoredFilePolicy;
 use App\Policies\TechnicalAuthorizationPolicy;
 use App\Policies\TenantPolicy;
@@ -72,6 +74,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::policy(Customer::class, CustomerPolicy::class);
+        Gate::policy(Service::class, ServicePolicy::class);
+        Gate::policy(ServiceCategory::class, ServicePolicy::class);
         Gate::policy(StoredFile::class, StoredFilePolicy::class);
         foreach ([Login::class => 'auth.login', Failed::class => 'auth.failed', Logout::class => 'auth.logout'] as $event => $action) {
             Event::listen($event, function ($event) use ($action) {

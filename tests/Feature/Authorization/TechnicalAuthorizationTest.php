@@ -47,6 +47,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
     public function test_expired_future_revoked_and_unconfirmed_scope_authorizations_are_denied(): void
     {
+        $this->travelTo(Carbon::parse('2026-12-18 01:30:00', 'UTC'));
         $membership = TenantMembership::factory()->create();
         $this->activate($membership);
         $this->roleFor($membership, Key::CertificatesApprove);
@@ -55,13 +56,15 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
         TechnicalAuthorization::factory()->for($service)->expired()->create();
         TechnicalAuthorization::factory()->for($service)->state([
-            'valid_from' => now()->addDay()->toDateString(), 'valid_until' => now()->addWeek()->toDateString(),
+            'valid_from' => now($membership->tenant->timezone)->addDay()->toDateString(),
+            'valid_until' => now($membership->tenant->timezone)->addWeek()->toDateString(),
         ])->create();
         TechnicalAuthorization::factory()->for($service)->revoked()->create();
         TechnicalAuthorization::factory()->for($service)->state(['scope_notes' => 'Somente faixa específica, pendente de avaliação'])->create();
 
         $this->assertFalse($gate->allows(Key::CertificatesApprove->value, [$service, Classification::NonAccredited]));
         $this->assertSame(4, TechnicalAuthorization::query()->count());
+        $this->travelBack();
     }
 
     public function test_validity_dates_are_inclusive_in_the_tenant_timezone_and_are_rechecked(): void
