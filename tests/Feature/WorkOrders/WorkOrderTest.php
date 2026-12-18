@@ -15,6 +15,7 @@ use App\Filament\Resources\WorkOrderResource\Pages\CreateWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Models\Customer;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
@@ -164,6 +165,68 @@ class WorkOrderTest extends AuthorizationTestCase
         $this->assertNull(WorkOrder::find($order->id));
         $this->invalid(fn () => $this->save->execute($external->user, $this->plan), 'customer_id');
         $this->assertDenied(fn () => $this->release->execute($external->user, $order, $order->fingerprint(), $this->approval));
+    }
+
+    public function test_customer_selection_defaults_to_first_available_options_and_keeps_manual_edits(): void
+    {
+        $member = $this->member;
+        $member->user->update(['name' => 'Zélia Demo']);
+        $other = TenantMembership::factory()->for($member->tenant)->create();
+        $other->user->update(['name' => 'Ana Demo']);
+        $inactive = TenantMembership::factory()->for($member->tenant)->inactive()->create();
+        $inactive->user->update(['name' => 'Aline Demo']);
+        $this->roleFor($member, PermissionKey::WorkOrdersAssign);
+        $customer = Customer::findOrFail($this->plan['customer_id']);
+        $contact = $customer->contacts()->create(['name' => 'Bia Demo']);
+        $location = app(ManageCustomers::class)->saveLocation($member->user, $customer, null, ['name' => 'Base demo', 'type' => 'site']);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+
+        Livewire::test(CreateWorkOrder::class)
+            ->assertSet('data.coordinator_membership_id', null)
+            ->set('data.customer_id', $customer->id)
+            ->assertSet('data.coordinator_membership_id', $other->id)
+            ->assertSet('data.customer_contact_id', $contact->id)
+            ->assertSet('data.default_location_id', $location->id)
+            ->set('data.coordinator_membership_id', $member->id)
+            ->set('data.customer_contact_id', $this->plan['customer_contact_id'])
+            ->set('data.default_location_id', $this->plan['default_location_id'])
+            ->set('data.direct_reason', 'Pedido de demonstração')
+            ->call('create')->assertHasNoFormErrors()->assertRedirect();
+
+        Livewire::test(EditWorkOrder::class, ['record' => WorkOrder::sole()->id])
+            ->assertSet('data.coordinator_membership_id', $member->id)
+            ->assertSet('data.customer_contact_id', $this->plan['customer_contact_id'])
+            ->assertSet('data.default_location_id', $this->plan['default_location_id']);
+    }
+
+    public function test_customer_change_clears_unavailable_options_and_respects_assignment_permission(): void
+    {
+        $member = $this->member;
+        $member->user->update(['name' => 'Zélia Demo']);
+        TenantMembership::factory()->for($member->tenant)->create()->user->update(['name' => 'Ana Demo']);
+        $manage = app(ManageCustomers::class);
+        $other = $manage->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente demo']);
+        $contact = $other->contacts()->create(['name' => 'Contato inativo']);
+        $location = $manage->saveLocation($member->user, $other, null, ['name' => 'Unidade inativa', 'type' => 'site']);
+        $manage->changeStatus($member->user, $other, false, $contact);
+        $manage->changeStatus($member->user, $other, false, $location);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+
+        Livewire::test(CreateWorkOrder::class)
+            ->set('data.customer_id', $this->plan['customer_id'])
+            ->assertSet('data.coordinator_membership_id', $member->id)
+            ->assertSet('data.customer_contact_id', $this->plan['customer_contact_id'])
+            ->assertSet('data.default_location_id', $this->plan['default_location_id'])
+            ->set('data.customer_id', $other->id)
+            ->assertSet('data.coordinator_membership_id', $member->id)
+            ->assertSet('data.customer_contact_id', null)
+            ->assertSet('data.default_location_id', null)
+            ->set('data.customer_id', null)
+            ->assertSet('data.coordinator_membership_id', null);
     }
 
     public function test_pages_search_edit_and_confirm_only_saved_planning(): void

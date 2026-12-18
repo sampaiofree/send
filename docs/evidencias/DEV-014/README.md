@@ -9,6 +9,7 @@ Capturas reais do Chrome local com dados fictícios e conta temporária desativa
 | Etapa | Desktop 1440 × 1000 | Celular 390 × 844 |
 |---|---|---|
 | Ordens de serviço | [Lista](desktop-lista.png) | [Lista](mobile-lista.png) |
+| Seleção do cliente | [Preenchimento automático](desktop-preenchimento.png) | [Preenchimento automático](mobile-preenchimento.png) |
 | Dados do rascunho | [Formulário](desktop-formulario.png) | [Formulário](mobile-formulario.png) |
 | Planejamento | [Dois itens](desktop-itens.png) | [Quantidade por tipo](mobile-itens.png) |
 | Conferência | [Rascunho](desktop-rascunho.png) | [Rascunho](mobile-rascunho.png) |
@@ -21,7 +22,7 @@ O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha
 ## Roteiro para homologação
 
 1. No ambiente local de demonstração, entrar no Atlas e abrir Operacional → Ordens de serviço. O comando `php artisan send:preview --work-orders` habilita as permissões no papel de demonstração do Atlas já preparado.
-2. Criar uma OS com cliente e justificativa fictícios. Salvar sem itens e conferir a situação Rascunho, sem número. A tela informa as pendências e o rascunho não autoriza execução.
+2. Criar uma OS com cliente e justificativa fictícios. Conferir se responsável, contato solicitante e endereço recebem a primeira opção disponível em cada lista. Trocar o cliente e verificar se as seleções são atualizadas e os campos sem opções ficam vazios. As escolhas manuais devem permanecer ao reabrir o rascunho. Salvar sem itens e conferir a situação Rascunho, sem número. A tela informa as pendências e o rascunho não autoriza execução.
 3. Editar, informar responsável e escopo, adicionar uma quantidade por tipo e um equipamento do cliente. Conferir modalidades e locais, remover um item e salvar. Serviço sem exigência de equipamento admite quantidade fracionária de até três casas.
 4. Conferir o planejamento salvo. Na ação Liberar OS, registrar quem autorizou, meio, horário local e referência fictícia. Uma data futura deve ser recusada sem consumir número. A confirmação válida fixa o número e a revisão 00.
 5. Reabrir a OS. Conferir o histórico preservado e a ausência de ações de edição e liberação. Pesquisar pelo número, cliente ou pedido e experimentar os filtros de período, responsável e situação.
@@ -36,7 +37,7 @@ O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha
 | Concorrência real | Quatro processos, quatro conexões, três OS distintas. Duas tentativas sobre a mesma OS retornaram o mesmo número. Três autorizações, três números atribuídos e três revisões liberadas |
 | Falha após atribuição | A transação reverteu autorização, sequência, número, mudanças nos itens e auditoria. A OS continuou em rascunho |
 | Segurança e integridade | Permissões independentes, URLs entre empresas, FK de cliente, incompatibilidade, responsável externo, data inválida, linha de outra OS, edição concorrente, chave abandonada e proteção do histórico |
-| Suíte final | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 166 testes e 1.636 asserções |
+| Suíte final | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 168 testes e 1.653 asserções |
 | Estilo e frontend | `vendor/bin/pint --test` e `npm run build` aprovados |
 
 O teste concorrente mantém os registros fictícios em um tenant desativado no banco isolado. Quatro asserções de clientes foram ajustadas para contar os registros da própria empresa, permitindo repetir a suíte com esses dados preservados.

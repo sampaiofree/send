@@ -57,7 +57,7 @@ class WorkOrderResource extends Resource
         $context = app(TenantContext::class);
 
         return TenantMembership::query()->where('tenant_id', $context->tenantId())->where('status', 'active')->whereNull('disabled_at')
-            ->whereHas('user', fn ($q) => $q->whereNull('disabled_at'))->with('user')
+            ->whereHas('user', fn ($q) => $q->whereNull('disabled_at'))->with('user')->orderBy('id')
             ->when($restrict, fn ($q) => $q->whereKey(array_filter([$current, $context->membership()->id])))
             ->get()->mapWithKeys(fn ($m) => [$m->id => $m->user->name])->sort()->all();
     }
@@ -65,16 +65,20 @@ class WorkOrderResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $locations = function ($customerId) {
-            return CustomerLocation::query()->where('active', true)->where('customer_id', $customerId)->orderBy('name')->pluck('name', 'id');
+            return CustomerLocation::query()->where('active', true)->where('customer_id', $customerId)->orderBy('name')->orderBy('id')->pluck('name', 'id');
         };
 
         return $schema->components([
             Section::make('OS direta')->description('Homologação com dados fictícios. Salvar o rascunho não autoriza a execução.')->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => Customer::query()->where('active', true)->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->searchable()->required()->live()->disabledOn('edit')->dehydrated()
-                    ->afterStateUpdated(function (Set $set, Get $get) {
-                        $set('customer_contact_id', null);
-                        $set('default_location_id', null);
+                    ->afterStateUpdated(function (Select $component, Set $set, Get $get, $state) {
+                        // Use the displayed options so customer, tenant and assignment rules stay in sync.
+                        foreach (['coordinator_membership_id', 'customer_contact_id', 'default_location_id'] as $field) {
+                            $select = $component->getContainer()->getComponentByStatePath($field);
+                            $set($field, filled($state) ? array_key_first($select->getOptions()) : null);
+                        }
+
                         foreach (array_keys($get('items') ?? []) as $key) {
                             $set("items.$key.customer_location_id", null);
                             $set("items.$key.asset_id", null);
@@ -83,7 +87,7 @@ class WorkOrderResource extends Resource
                 Select::make('coordinator_membership_id')->label('Responsável')->searchable()
                     ->options(fn (?WorkOrder $record) => self::coordinators(! Gate::allows('assign', WorkOrder::class), $record?->coordinator_membership_id)),
                 Select::make('customer_contact_id')->label('Contato solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->options(fn (Get $get) => CustomerContact::query()->where('customer_id', $get('customer_id'))->where('active', true)->orderBy('name')->pluck('name', 'id')),
+                    ->options(fn (Get $get) => CustomerContact::query()->where('customer_id', $get('customer_id'))->where('active', true)->orderBy('name')->orderBy('id')->pluck('name', 'id')),
                 Select::make('default_location_id')->label('Endereço ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
                     ->options(fn (Get $get) => $locations($get('customer_id'))),
                 Textarea::make('direct_reason')->label('Justificativa da OS direta')->required()->maxLength(10000)->rows(2)->columnSpanFull(),
