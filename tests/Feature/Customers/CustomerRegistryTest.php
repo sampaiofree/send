@@ -107,7 +107,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
                 $this->assertArrayHasKey('tax_id', $failure->errors());
             }
         }
-        $this->assertDatabaseCount('customers', count($profiles));
+        $this->assertSame(count($profiles), Customer::query()->count());
     }
 
     public function test_contact_and_location_changes_and_inactivation_preserve_history(): void
@@ -159,7 +159,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         } catch (ValidationException $failure) {
             $this->assertArrayHasKey('new_locations.1.type', $failure->errors());
         }
-        $this->assertDatabaseCount('customers', 0);
+        $this->assertSame(0, Customer::query()->count());
         $this->assertDatabaseCount('customer_contacts', 0);
         $this->assertDatabaseCount('customer_locations', 0);
         $this->assertDatabaseMissing('activity_logs', ['subject_type' => 'customer_contact']);

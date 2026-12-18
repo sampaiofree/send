@@ -263,6 +263,14 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 `UQ(tenant_id,work_order_revision_id,line_no)`, `UQ(tenant_id,work_order_revision_id,lineage_key)`. `IDX(tenant_id,lineage_key)` para comparar versões. Ativo específico exige quantidade 1. Tipo pode ser genérico; serviço sem ativo admite ambos nulos. `previous_item_id` só pode apontar para item da mesma OS em revisão anterior; linha mantida ou alterada retém `lineage_key`, nova linha recebe chave nova. Remoção de item não exclui linha histórica. Split/merge não é automatizado: criar novas linhas e justificar a correspondência na conciliação. Snapshot do serviço, identificação disponível e local ao liberar.
 
+### Implementação DEV-014 — planejamento direto
+
+As migrations 000022 e 000023 criam as quatro tabelas das seções 8.1–8.3 e 9.5 e alinham as datas de evento a `DATETIME(6)` UTC. A origem habilitada é `direct`. A revisão 00 passa de `draft` para `released`, e a OS passa de `draft` para `open`. A numeração definitiva é única por tenant e vinculada por FK composta com `document_type` fixado em `work_order`. O ponteiro da revisão liberada e a autorização só podem referenciar a revisão da própria OS. Contatos, locais e equipamentos usam chaves compostas com empresa e cliente.
+
+O planejamento usa `quantity DECIMAL(12,3)`. Tipos de equipamentos exigem quantidade inteira positiva e equipamentos identificados exigem uma unidade. O UUID de linhagem acompanha as linhas mantidas. A modalidade é definida por item e a classificação sugerida é apenas informativa. O snapshot da revisão inclui dados do cliente, local, solicitante, responsável, escopo, prazos, itens, autorização e número. Cada linha preserva o serviço e a identificação disponível.
+
+A autorização operacional é de inclusão única no fluxo de liberação, com `kind=direct_order` e `decision=authorized`. Referências de proposta, item anterior, execução, divergência, PDF e arquivo de evidência permanecem nulas por restrição de banco. As etapas correspondentes deverão ampliar as restrições e completar as FKs antes de habilitar esses vínculos.
+
 ## 9. Execução real e registros técnicos
 
 ### 9.1 `service_executions` — atendimento/visita

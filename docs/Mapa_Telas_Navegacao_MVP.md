@@ -320,3 +320,16 @@ Menu Equipamentos e Instrumentos, com identificação interna visível, pesquisa
 ### Ajuste de homologação DEV-011
 
 Cadastros agrupa Clientes e Equipamentos e Instrumentos. O cadastro inicial e a edição básica de equipamentos são independentes da seção Especificações técnicas do detalhe, com edição própria e proteção do schema associado. Comercial e Operacional serão exibidos conforme os módulos previstos na seção 3.1 forem efetivamente implementados. Ver [relatório e evidências dos ajustes](evidencias/DEV-011-Ajustes/README.md).
+
+### DEV-014 — Operacional → Ordens de serviço
+
+O grupo Operacional aparece antes de Cadastros para o usuário autorizado. As rotas abaixo são relativas a `/app/{tenant:slug}`.
+
+| Tela | Uso na homologação |
+|---|---|
+| OS-01 · `/work-orders` | Listagem paginada, pesquisa por número, cliente ou pedido, filtros por situação, cliente, responsável e previsão de entrega, opção Minhas OS. |
+| OS-03 · `/work-orders/create` | Nova OS direta em página dedicada. Cliente e justificativa são necessários para salvar o primeiro rascunho. |
+| OS-03 · `/work-orders/{record}/edit` | Editar rascunho, adicionar e remover itens. O cliente fica fixo após a criação. Serviços filtram tipos e equipamentos compatíveis. Cada item admite seu próprio local e modalidade. |
+| Conferência · `/work-orders/{record}` | Revisar dados salvos e pendências. Liberar OS abre confirmação com nome do autorizador, meio, data e hora locais e referência fictícia. Após a confirmação, a página mostra a revisão 00 em consulta. |
+
+A gravação do rascunho mantém a OS sem número e sem autorização de execução. A consulta da revisão 00 limita-se ao planejamento e à autorização registrada. A central operacional OS-02 permanece fora da DEV-014. Ver [evidências](evidencias/DEV-014/README.md).

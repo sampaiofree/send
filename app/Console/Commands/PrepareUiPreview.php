@@ -36,7 +36,7 @@ use Illuminate\Validation\ValidationException;
 
 class PrepareUiPreview extends Command
 {
-    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente} {--numbering : Preparar sequências de numeração fictícias no Atlas existente}';
+    protected $signature = 'send:preview {--work-orders : Habilitar OS fictícias no Atlas existente} {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente} {--numbering : Preparar sequências de numeração fictícias no Atlas existente}';
 
     protected $description = 'Prepare exclusively the local fictitious visual demonstration';
 
@@ -55,7 +55,7 @@ class PrepareUiPreview extends Command
 
         $email = 'ui-preview@send.test';
         $name = 'Marina Costa (Demonstração)';
-        if ($this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services') || $this->option('numbering')) {
+        if ($this->option('work-orders') || $this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services') || $this->option('numbering')) {
             return $this->refreshAtlasDemo($context, $email, $name);
         }
 
@@ -85,7 +85,7 @@ class PrepareUiPreview extends Command
             $this->callSilent('db:seed', ['--class' => PermissionSeeder::class, '--force' => true]);
 
             foreach ([
-                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage, PermissionKey::NumberingManage]],
+                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage, PermissionKey::NumberingManage, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersAssign]],
                 'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage]],
             ] as $slug => [$tenantName, $permissions]) {
                 $tenant = Tenant::query()->firstOrCreate(['slug' => $slug], [
@@ -157,6 +157,14 @@ class PrepareUiPreview extends Command
                     throw new \RuntimeException('O papel de demonstração está atribuído a outro vínculo.');
                 }
 
+                if ($this->option('work-orders')) {
+                    foreach ([PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersAssign] as $key) {
+                        RolePermission::query()->firstOrCreate(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->firstOrFail()->id]);
+                    }
+
+                    return;
+                }
+
                 RolePermission::query()->firstOrCreate([
                     'role_id' => $role->id,
                     'permission_id' => Permission::query()->where('key', (match (true) {
@@ -185,6 +193,7 @@ class PrepareUiPreview extends Command
         }
 
         $this->info(match (true) {
+            $this->option('work-orders') => 'Ordens disponíveis em /app/ui-preview-atlas/work-orders.',
             $this->option('numbering') => 'Sequências fictícias disponíveis em /app/ui-preview-atlas/settings/numbering.',
             $this->option('services') => 'Serviços disponíveis em /app/ui-preview-atlas/settings/services.',
             $this->option('assets') => 'Equipamentos disponíveis em /app/ui-preview-atlas/assets.',

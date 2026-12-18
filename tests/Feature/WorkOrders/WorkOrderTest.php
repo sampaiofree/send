@@ -1,0 +1,279 @@
+<?php
+
+namespace Tests\Feature\WorkOrders;
+
+use App\Actions\Assets\SaveAsset;
+use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Customers\ManageCustomers;
+use App\Actions\Numbering\ConfigureDocumentNumbering;
+use App\Actions\WorkOrders\ReleaseWorkOrder;
+use App\Actions\WorkOrders\SaveDirectWorkOrder;
+use App\Enums\DocumentType;
+use App\Enums\PermissionKey;
+use App\Enums\WorkOrderStatus;
+use App\Filament\Resources\WorkOrderResource\Pages\CreateWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
+use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Models\DocumentNumber;
+use App\Models\DocumentSequence;
+use App\Models\OperationalAuthorization;
+use App\Models\Service;
+use App\Models\TenantMembership;
+use App\Models\WorkOrder;
+use App\Models\WorkOrderRevision;
+use App\Models\WorkOrderRevisionItem;
+use App\Services\Numbering\DocumentNumberAllocator;
+use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\Feature\Authorization\AuthorizationTestCase;
+
+class WorkOrderTest extends AuthorizationTestCase
+{
+    private TenantMembership $member;
+
+    private Service $service;
+
+    private array $plan;
+
+    private array $approval;
+
+    private SaveDirectWorkOrder $save;
+
+    private ReleaseWorkOrder $release;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->member = $m = TenantMembership::factory()->create();
+        $this->activate($m);
+        $this->roleFor($m, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage);
+        $this->save = app(SaveDirectWorkOrder::class);
+        $this->release = app(ReleaseWorkOrder::class);
+        $customer = app(ManageCustomers::class)->save($m->user, null, ['person_type' => 'company', 'legal_name' => 'Oficina fictícia', 'new_locations' => [['name' => 'Unidade demo', 'type' => 'site']]]);
+        $contact = $customer->contacts()->create(['name' => 'Lia Demo']);
+        $type = app(SaveAssetType::class)->execute($m->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
+        $asset = app(SaveAsset::class)->execute($m->user, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'asset_type_version_id' => $type->current_version_id, 'status' => 'active', 'specifications' => []]);
+        $this->service = Service::factory()->create(['active' => true, 'execution_modes' => 'field']);
+        $this->service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
+        $this->plan = ['customer_id' => $customer->id, 'customer_contact_id' => $contact->id, 'default_location_id' => $customer->locations()->sole()->id, 'scope' => 'Inspeção fictícia', 'direct_reason' => 'Contrato demo', 'coordinator_membership_id' => $m->id,
+            'items' => [['service_id' => $this->service->id, 'asset_type_id' => $type->id, 'quantity' => 20], ['service_id' => $this->service->id, 'asset_id' => $asset->id, 'quantity' => 1]]];
+        $this->approval = ['authorized_by_name' => 'Lia Demo', 'method' => 'email', 'reference' => 'REF-DEMO', 'occurred_at' => '2025-01-02 10:30:00'];
+    }
+
+    private function invalid(callable $action, string $key): void
+    {
+        try {
+            $action();
+            $this->fail('Invalid operation accepted');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey($key, $e->errors());
+        }
+    }
+
+    public function test_direct_release_freezes_generic_and_specific_items_and_authorization_once(): void
+    {
+        $user = $this->member->user;
+        $order = $this->save->execute($user, $this->plan);
+        $this->assertNull($order->document_number_id);
+        $this->assertSame(0, DocumentSequence::count());
+        $this->assertFalse($user->can('viewAny', DocumentSequence::class));
+        $opened = $this->release->execute($user, $order, $order->fingerprint(), $this->approval);
+        $again = $this->release->execute($user, $order, $order->fingerprint(), $this->approval);
+        $this->assertSame($opened->document_number_id, $again->document_number_id);
+        $this->assertSame('assigned', DocumentNumber::sole()->state->value);
+        $this->assertSame(1, DocumentSequence::sole()->counters()->sole()->last_allocated);
+        $this->assertSame(WorkOrderStatus::Open, $opened->operational_status);
+        $revision = $opened->initialRevision;
+        $this->assertSame($revision->id, $opened->current_released_revision_id);
+        $this->assertSame(0, $revision->revision_no);
+        $this->assertSame('20.000', $revision->snapshot['items'][0]['quantity']);
+        $this->assertNull($revision->snapshot['items'][0]['asset']);
+        $this->assertSame($this->plan['items'][1]['asset_id'], $revision->snapshot['items'][1]['asset']['id']);
+        $this->assertSame('Lia Demo', $revision->snapshot['contact']['name']);
+        $this->assertSame('REF-DEMO', OperationalAuthorization::sole()->reference);
+        $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $order->tenant_id)->where('action', 'work_order.opened')->count());
+        $this->service->update(['name' => 'Nome alterado']);
+        $this->assertSame('Serviço fictício', $revision->refresh()->snapshot['items'][0]['service']['name']);
+        $this->assertDenied(fn () => $this->save->execute($user, $this->plan, $order, $order->fingerprint()));
+        $this->assertDenied(fn () => $revision->update(['scope' => 'Mudança']));
+        $this->assertDenied(fn () => $revision->items->first()->update(['quantity' => 42]));
+        $this->assertDenied(fn () => OperationalAuthorization::sole()->update(['reference' => 'Troca']));
+        $this->assertDenied(fn () => $opened->delete());
+        $this->assertSame(0, WorkOrderRevision::query()->update(['scope' => 'Alteração']));
+        $this->assertSame(0, WorkOrderRevisionItem::query()->delete());
+        $this->assertSame(0, WorkOrderRevision::query()->whereKey($revision->id)->orWhere('id', 0)->update(['scope' => 'Alteração']));
+        $this->assertDenied(fn () => $revision->items->first()->replicate()->save());
+        $this->assertSame(2, $revision->items()->count());
+    }
+
+    public function test_draft_can_be_incomplete_and_edited_but_never_release_stale_or_invalid_scope(): void
+    {
+        $user = $this->member->user;
+        $d = $this->save->execute($user, ['customer_id' => $this->plan['customer_id'], 'direct_reason' => 'Demo']);
+        $this->invalid(fn () => $this->release->execute($user, $d, $d->fingerprint(), $this->approval), 'items');
+        $current = $this->save->execute($user, $this->plan, $d, $d->fingerprint());
+        $this->invalid(fn () => $this->release->execute($user, $d, $d->fingerprint(), $this->approval), 'revision');
+        $this->invalid(fn () => $this->save->execute($user, $this->plan, $d, $d->fingerprint()), 'revision');
+        $edit = $current->planningData();
+        $key = $current->initialRevision->items[1]->lineage_key;
+        array_shift($edit['items']);
+        $new = $this->save->execute($user, $edit, $current, $current->fingerprint());
+        $this->assertSame($key, $new->initialRevision->items->sole()->lineage_key);
+        $this->invalid(fn () => $this->release->execute($user, $new, $new->fingerprint(), []), 'reference');
+        $this->invalid(fn () => $this->release->execute($user, $new, $new->fingerprint(), ['occurred_at' => '2037-12-01 00:00:00'] + $this->approval), 'occurred_at');
+        $this->service->update(['active' => false]);
+        $this->invalid(fn () => $this->release->execute($user, $new, $new->fingerprint(), $this->approval), 'items.0.service_id');
+        $this->assertSame(0, OperationalAuthorization::count());
+        $this->assertSame(0, DocumentNumber::count());
+    }
+
+    public function test_rejects_incompatible_equipment_wrong_customer_mode_and_quantities(): void
+    {
+        $user = $this->member->user;
+        $other = app(ManageCustomers::class)->save($user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente demo']);
+        $otherType = app(SaveAssetType::class)->execute($user, null, ['name' => 'Outro tipo demo', 'active' => true, 'fields' => []]);
+        foreach (['items.0.quantity' => '2.01', 'items.1.quantity' => 2, 'items.0.planned_mode' => 'laboratory', 'items.0.asset_type_id' => $otherType->id, 'customer_contact_id' => $other->contacts()->create(['name' => 'Contato demo'])->id, 'tenant_id' => 999] as $key => $value) {
+            $data = $this->plan;
+            data_set($data, $key, $value);
+            $this->invalid(fn () => $this->save->execute($user, $data), $key);
+        }
+        $data = ['customer_id' => $other->id, 'customer_contact_id' => null, 'default_location_id' => null] + $this->plan;
+        $this->invalid(fn () => $this->save->execute($user, $data), 'items.1.asset_id');
+        $draft = $this->save->execute($user, $this->plan);
+        $this->expectException(QueryException::class);
+        DB::table('work_order_revision_items')->where('work_order_revision_id', $draft->initialRevision->id)->update(['customer_id' => $other->id]);
+    }
+
+    public function test_permissions_and_tenant_isolation(): void
+    {
+        $m = $this->member;
+        $order = $this->save->execute($m->user, $this->plan);
+        $other = TenantMembership::factory()->for($m->tenant)->create();
+        $this->assertDenied(fn () => $this->save->execute($m->user, ['coordinator_membership_id' => $other->id] + $this->plan));
+        $this->activate($other);
+        $this->assertDenied(fn () => $this->save->execute($other->user, $this->plan));
+        $this->roleFor($other, PermissionKey::WorkOrdersManage);
+        $this->assertDenied(fn () => $this->release->execute($other->user, $order, $order->fingerprint(), $this->approval));
+        $external = TenantMembership::factory()->create();
+        $this->activate($external);
+        $this->roleFor($external, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease);
+        $this->assertNull(WorkOrder::find($order->id));
+        $this->invalid(fn () => $this->save->execute($external->user, $this->plan), 'customer_id');
+        $this->assertDenied(fn () => $this->release->execute($external->user, $order, $order->fingerprint(), $this->approval));
+    }
+
+    public function test_pages_search_edit_and_confirm_only_saved_planning(): void
+    {
+        $m = $this->member;
+        $this->actingAs($m->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($m->tenant);
+        Livewire::test(CreateWorkOrder::class)->call('create')->assertHasFormErrors(['customer_id', 'direct_reason']);
+        $plan = $this->plan;
+        $plan['items'][0] += ['kind' => 'type', 'planned_mode' => 'field'];
+        $plan['items'][1] += ['kind' => 'asset', 'planned_mode' => 'field'];
+        Livewire::test(CreateWorkOrder::class)->fillForm($plan)->set('data.items.0.asset_type_id', $plan['items'][0]['asset_type_id'])->set('data.items.1.kind', 'asset')->set('data.items.1.asset_id', $plan['items'][1]['asset_id'])->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $order = WorkOrder::sole();
+        $this->assertCount(2, $order->initialRevision->items);
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id])->fillForm(['purchase_order_reference' => 'PED-FICTICIO'])->call('save')->assertHasNoFormErrors()->assertRedirect();
+        Livewire::test(ListWorkOrders::class)->searchTable('PED-FICTICIO')->assertCanSeeTableRecords([$order]);
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertSee('Conferir rascunho')->callAction('release', $this->approval)->assertHasNoActionErrors()->assertRedirect();
+        $order->refresh();
+        $this->service->update(['name' => 'Outro nome']);
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertSee($order->number->display_number)->assertSee('Serviço fictício')->assertDontSee('Outro nome')->assertActionHidden('release');
+        Livewire::test(ListWorkOrders::class)->filterTable('operational_status', 'draft')->assertCanNotSeeTableRecords([$order]);
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id])->assertForbidden();
+    }
+
+    public function test_failure_after_assignment_rolls_back_number_authorization_and_audit(): void
+    {
+        $actor = $this->member->user;
+        $draft = $this->save->execute($actor, $this->plan);
+        $events = DB::table('activity_logs')->where('tenant_id', $draft->tenant_id);
+        $initial = $events->count();
+        WorkOrderRevision::updating(function (WorkOrderRevision $revision) {
+            if ($revision->status === 'released') {
+                throw new \RuntimeException('Simulated snapshot failure');
+            }
+        });
+        try {
+            $this->release->execute($actor, $draft, $draft->fingerprint(), $this->approval);
+            $this->fail('Release should have failed.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Simulated snapshot failure', $exception->getMessage());
+        }
+        $this->assertSame($initial, $events->count());
+        $this->assertSame(WorkOrderStatus::Draft, $draft->refresh()->operational_status);
+        $this->assertNull($draft->initialRevision->items->first()->planning_snapshot);
+        $this->assertSame(0, OperationalAuthorization::count());
+        $this->assertSame(0, DocumentNumber::count());
+        $this->assertSame(0, DocumentSequence::count());
+    }
+
+    public function test_release_only_role_uses_existing_sequence_without_configuration_rights(): void
+    {
+        $member = $this->member;
+        $this->roleFor($member, PermissionKey::NumberingManage, PermissionKey::WorkOrdersAssign);
+        $other = TenantMembership::factory()->for($member->tenant)->create();
+        $this->roleFor($other, PermissionKey::WorkOrdersRelease);
+        $draft = $this->save->execute($member->user, ['coordinator_membership_id' => $other->id] + $this->plan);
+        app(ConfigureDocumentNumbering::class)->execute($member->user, DocumentType::WorkOrder, [
+            'default' => ['prefix' => 'FICTICIA-', 'initial_counter' => 77, 'padding' => 3, 'year_format' => 'none', 'reset_annually' => false],
+        ]);
+        $this->activate($other);
+        $this->assertFalse($other->user->can('create', WorkOrder::class));
+        $this->assertFalse($other->user->can('viewAny', DocumentSequence::class));
+        $this->assertTrue($other->user->can('view', $draft));
+        $this->assertDenied(fn () => app(DocumentNumberAllocator::class)->assignToWorkOrder($other->user, $draft));
+        $opened = $this->release->execute($other->user, $draft, $draft->fingerprint(), $this->approval);
+        $this->assertSame('FICTICIA-077', $opened->number->display_number);
+        $this->assertSame($other->id, OperationalAuthorization::sole()->recorded_by_membership_id);
+    }
+
+    public function test_foreign_work_order_routes_and_relations_are_inaccessible(): void
+    {
+        $draft = $this->save->execute($this->member->user, $this->plan);
+        $external = TenantMembership::factory()->create();
+        $this->activate($external);
+        $this->roleFor($external, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease);
+        $this->actingAs($external->user);
+        $this->get("/app/{$external->tenant->slug}/work-orders/{$draft->id}")->assertNotFound();
+        $this->get("/app/{$external->tenant->slug}/work-orders/{$draft->id}/edit")->assertNotFound();
+        Filament::setTenant($this->member->tenant);
+        $this->activate($this->member);
+        $this->invalid(fn () => $this->save->execute($this->member->user, ['coordinator_membership_id' => $external->id] + $this->plan), 'coordinator_membership_id');
+        $this->assertDenied(fn () => $this->save->execute($external->user, $this->plan));
+    }
+
+    public function test_abandoned_request_key_cannot_be_reassigned_to_a_draft(): void
+    {
+        $member = $this->member;
+        $this->roleFor($member, PermissionKey::NumberingManage);
+        $draft = $this->save->execute($member->user, $this->plan);
+        $allocator = app(DocumentNumberAllocator::class);
+        $reservation = $allocator->reserveForIssuance($member->user, DocumentType::WorkOrder, "work-order.{$draft->id}.release.0");
+        $allocator->abandon($member->user, $reservation, 'Reserva fictícia abandonada');
+        $this->invalid(fn () => $this->release->execute($member->user, $draft, $draft->fingerprint(), $this->approval), 'sequence');
+        $this->assertSame('abandoned', DocumentNumber::sole()->state->value);
+        $this->assertSame(WorkOrderStatus::Draft, $draft->refresh()->operational_status);
+        $this->assertSame(0, OperationalAuthorization::count());
+    }
+
+    public function test_invalid_dates_and_foreign_line_identity_do_not_replace_existing_planning(): void
+    {
+        $actor = $this->member->user;
+        $this->invalid(fn () => $this->save->execute($actor, [
+            'expected_start_date' => '2027-04-01', 'expected_delivery_date' => '2027-03-01',
+        ] + $this->plan), 'expected_delivery_date');
+        $first = $this->save->execute($actor, $this->plan);
+        $second = $this->save->execute($actor, $this->plan);
+        $before = $first->fingerprint();
+        $this->invalid(fn () => $this->save->execute($actor, $second->planningData(), $first, $before), 'items.0.service_id');
+        $this->assertSame($before, $first->fresh()->fingerprint());
+        $this->assertSame(2, $first->initialRevision->items()->count());
+    }
+}

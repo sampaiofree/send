@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Actions\WorkOrders;
+
+use App\Enums\AssetStatus;
+use App\Enums\ServiceCompatibility;
+use App\Enums\ServiceExecutionMode;
+use App\Models\Asset;
+use App\Models\AssetType;
+use App\Models\Customer;
+use App\Models\CustomerLocation;
+use App\Models\Service;
+use App\Models\TenantMembership;
+use App\Models\WorkOrderRevision;
+use App\Models\WorkOrderRevisionItem;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+// Resolve all references again under the tenant lock, including at release.
+final readonly class ResolvePlanning
+{
+    public function __construct(private TenantContext $context) {}
+
+    public function execute(array $input, bool $release): array
+    {
+        $required = $release ? 'required' : 'nullable';
+        $id = ['nullable', 'integer', 'min:1'];
+        $text = ['nullable', 'string', 'max:10000'];
+        Validator::make($input, [
+            'tenant_id' => 'missing',
+            'customer_id' => 'required|integer|min:1', 'direct_reason' => 'required|string|max:10000',
+            'coordinator_membership_id' => [$required, 'integer', 'min:1'],
+            'customer_contact_id' => $id, 'default_location_id' => $id, 'scope' => [$required, 'string', 'max:10000'],
+            'expected_start_date' => 'nullable|date_format:Y-m-d', 'expected_delivery_date' => 'nullable|date_format:Y-m-d',
+            'purchase_order_reference' => 'nullable|string|max:120', 'notes' => $text,
+            'items' => [$release ? 'required' : 'sometimes', 'array', 'list'],
+            'items.*' => 'array', 'items.*.id' => [...$id, 'distinct'], 'items.*.service_id' => 'required|integer|min:1',
+            'items.*.asset_id' => $id, 'items.*.asset_type_id' => $id, 'items.*.customer_location_id' => $id,
+            'items.*.description' => $text, 'items.*.notes' => $text,
+            'items.*.quantity' => ['required', 'regex:/^[0-9]{1,9}(\.[0-9]{1,3})?$/D', 'numeric', 'gt:0'],
+            'items.*.planned_mode' => 'nullable|in:field,laboratory',
+        ], [
+            'items.required' => 'Inclua ao menos um item antes de liberar.',
+            'coordinator_membership_id.required' => 'Indique o responsável pela OS.',
+            'scope.required' => 'Informe o escopo do serviço.',
+            'items.*.quantity.regex' => 'Informe até nove dígitos e três casas decimais.',
+            'items.*.quantity.gt' => 'Informe uma quantidade positiva com até três casas decimais.',
+        ])->validate();
+        $customer = Customer::query()->where('active', true)->lockForUpdate()->find($input['customer_id']) ?? $this->invalid('customer_id');
+        $revision = array_replace(array_fill_keys(WorkOrderRevision::FIELDS, null), Arr::only($input, WorkOrderRevision::FIELDS));
+        if ($revision['expected_start_date'] && $revision['expected_delivery_date'] && $revision['expected_start_date'] > $revision['expected_delivery_date']) {
+            $this->invalid('expected_delivery_date', 'A entrega deve ocorrer a partir do início previsto.');
+        }
+        $coordinator = null;
+        if ($input['coordinator_membership_id'] ?? null) {
+            $coordinator = TenantMembership::query()->where('tenant_id', $this->context->tenantId())->where('status', 'active')->whereNull('disabled_at')
+                ->with(['user' => fn ($query) => $query->whereNull('disabled_at')->lockForUpdate()])->lockForUpdate()->find($input['coordinator_membership_id']);
+            if (! $coordinator?->user) {
+                $this->invalid('coordinator_membership_id');
+            }
+        }
+        $contact = $revision['customer_contact_id'] ? ($customer->contacts()->where('active', true)->lockForUpdate()->find($revision['customer_contact_id']) ?? $this->invalid('customer_contact_id')) : null;
+        $lines = collect($input['items'] ?? []);
+        $locations = $customer->locations()->where('active', true)->whereKey($lines->pluck('customer_location_id')->push($revision['default_location_id'])->filter()->all())->lockForUpdate()->get()->keyBy('id');
+        $location = $revision['default_location_id'] ? ($locations->get($revision['default_location_id']) ?? $this->invalid('default_location_id')) : null;
+        $services = Service::query()->where('active', true)->whereKey($lines->pluck('service_id')->all())->with(['assetTypeLinks' => fn ($q) => $q->lockForUpdate()])->lockForUpdate()->get()->keyBy('id');
+        $assets = Asset::query()->where('customer_id', $customer->id)->where('status', AssetStatus::Active)->whereKey($lines->pluck('asset_id')->filter()->all())->lockForUpdate()->get()->keyBy('id');
+        $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->filter()->all())->lockForUpdate()->get()->keyBy('id');
+
+        $items = [];
+        foreach ($lines as $i => $line) {
+            $line = array_replace(array_fill_keys(WorkOrderRevisionItem::FIELDS, null), Arr::only($line, [...WorkOrderRevisionItem::FIELDS, 'id']));
+            $service = $services->get($line['service_id']) ?? $this->invalid("items.$i.service_id");
+            $asset = $line['asset_id'] ? ($assets->get($line['asset_id']) ?? $this->invalid("items.$i.asset_id")) : null;
+            $typeId = $asset?->asset_type_id ?? $line['asset_type_id'];
+            $type = $types->get($typeId);
+            $target = $asset ? 'asset_id' : 'asset_type_id';
+            if ((! $type && ($service->requires_asset || $typeId)) || ($asset && $line['asset_type_id'] && (int) $line['asset_type_id'] !== $typeId)
+                || ($type && $service->compatibility_mode === ServiceCompatibility::Specific && ! $service->assetTypeLinks->contains('asset_type_id', $typeId))) {
+                $this->invalid("items.$i.$target", 'Selecione um equipamento ou tipo ativo compatível com o serviço.');
+            }
+            if (($type && ! preg_match('/^\d+(\.0+)?$/D', (string) $line['quantity'])) || ($asset && (int) $line['quantity'] !== 1)) {
+                $this->invalid("items.$i.quantity", $asset ? 'Use quantidade 1 para equipamento identificado.' : 'Informe uma quantidade inteira de equipamentos.');
+            }
+            $mode = $service->execution_modes;
+            $line['planned_mode'] ??= $mode === ServiceExecutionMode::Both ? null : $mode->value;
+            if (! $line['planned_mode'] || ($mode !== ServiceExecutionMode::Both && $line['planned_mode'] !== $mode->value)) {
+                $this->invalid("items.$i.planned_mode", 'Escolha uma modalidade atendida por este serviço.');
+            }
+            $local = $line['customer_location_id'] ? ($locations->get($line['customer_location_id']) ?? $this->invalid("items.$i.customer_location_id")) : $location;
+            $line['asset_type_id'] = $type?->id;
+            $line['description'] = filled($line['description']) ? $line['description'] : $service->name;
+            $items[] = $line + ['classification_hint' => $service->default_classification?->value,
+                'service' => $service->only('id', 'code', 'name', 'billing_unit', 'requires_document', 'requires_technical_approval', 'default_classification'),
+                'asset' => $asset?->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model'),
+                'type' => $type?->only('id', 'name'), 'location' => $this->location($local)];
+        }
+
+        return $revision + [
+            'tenant' => $this->context->tenant()->only('id', 'legal_name', 'trade_name', 'timezone'),
+            'customer' => $customer->only('id', 'internal_code', 'legal_name', 'trade_name', 'tax_id'),
+            'contact' => $contact?->only('id', 'name', 'phones', 'email'), 'location' => $this->location($location),
+            'coordinator_membership_id' => $coordinator?->id, 'coordinator' => $coordinator?->user->name,
+            'direct_reason' => $input['direct_reason'], 'items' => $items,
+        ];
+    }
+
+    private function location(?CustomerLocation $location): ?array
+    {
+        return $location?->only('id', 'name', 'code', 'address');
+    }
+
+    private function invalid(string $field, string $message = 'Selecione um registro ativo e disponível para esta OS.'): never
+    {
+        throw ValidationException::withMessages([$field => $message]);
+    }
+}

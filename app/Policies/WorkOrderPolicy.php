@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Policies;
+
+use App\Enums\PermissionKey;
+use App\Enums\WorkOrderStatus;
+use App\Models\User;
+use App\Models\WorkOrder;
+use App\Services\Authorization\PermissionResolver;
+use App\Services\Tenancy\TenantContext;
+
+class WorkOrderPolicy
+{
+    public function __construct(private PermissionResolver $permissions, private TenantContext $context) {}
+
+    private function available(User $actor): bool
+    {
+        return $this->permissions->activeMembership($actor) !== null && (app()->runningUnitTests() ||
+            (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($this->context->tenant()->slug, 'ui-preview-')));
+    }
+
+    public function viewAny(User $actor): bool
+    {
+        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value]) !== [];
+    }
+
+    public function view(User $actor, WorkOrder $order): bool
+    {
+        return $this->viewAny($actor) && $order->tenant_id === $this->context->tenantId();
+    }
+
+    public function create(User $actor): bool
+    {
+        return $this->available($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersManage);
+    }
+
+    public function update(User $actor, WorkOrder $order): bool
+    {
+        return $this->create($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status === WorkOrderStatus::Draft;
+    }
+
+    public function release(User $actor, WorkOrder $order): bool
+    {
+        return $this->available($actor) && $order->tenant_id === $this->context->tenantId() && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
+    }
+
+    public function assign(User $actor): bool
+    {
+        return $this->create($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersAssign);
+    }
+
+    public function delete(User $actor, WorkOrder $order): bool
+    {
+        return false;
+    }
+}

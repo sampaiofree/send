@@ -8,14 +8,20 @@ use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
 use App\Enums\IssuanceScope;
 use App\Enums\TechnicalClassification;
+use App\Enums\WorkOrderStatus;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
+use App\Models\OperationalAuthorization;
 use App\Models\User;
+use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Tenancy\TenantContext;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final readonly class DocumentNumberAllocator
@@ -75,6 +81,38 @@ final readonly class DocumentNumberAllocator
                 'classification' => $classification?->value,
             ]);
         });
+    }
+
+    // A release can consume only its own fixed route, never edit settings or
+    // choose a sequence, a number, or a request key from the browser.
+    public function assignToWorkOrder(User $actor, WorkOrder $order): DocumentNumber
+    {
+        throw_unless(DB::transactionLevel() > 0, AuthorizationException::class);
+        $order = WorkOrder::query()->lockForUpdate()->findOrFail($order->id);
+        Gate::forUser($actor)->authorize('release', $order);
+        throw_unless($order->operational_status === WorkOrderStatus::Draft &&
+            OperationalAuthorization::query()->where('work_order_id', $order->id)->where('kind', 'direct_order')
+                ->where('decision', 'authorized')->where('recorded_by_membership_id', $this->context->membership()->id)->exists(), AuthorizationException::class);
+        $key = "work-order.{$order->id}.release.0";
+        if (DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->first()) {
+            throw ValidationException::withMessages(['sequence' => 'A solicitação de numeração já está vinculada. Confira o histórico.']);
+        }
+        $type = DocumentType::WorkOrder;
+        $routes = DocumentSequence::query()->where('document_type', $type)->lockForUpdate()->get();
+        if ($routes->isEmpty()) {
+            $sequence = new DocumentSequence(NumberingDefaults::format($type) + ['document_type' => $type, 'series_key' => (string) Str::uuid(), 'active' => true]);
+            $sequence->issuance_scope = IssuanceScope::Shared;
+            $sequence->save();
+            $this->audit->current($actor, 'document_sequence.created', 'document_sequence', $sequence->id, after: $sequence->attributesToArray());
+        } else {
+            $sequence = $routes->firstWhere('issuance_scope', IssuanceScope::Shared);
+            if (! $sequence || $sequence->issuance_paused) {
+                throw ValidationException::withMessages(['sequence' => 'Solicite a conferência da numeração de ordens de serviço.']);
+            }
+        }
+        $number = $this->generate($actor, $sequence, $key, ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, 'work_order_id' => $order->id]);
+
+        return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, $type);
     }
 
     public function reserve(User $actor, DocumentSequence $record, string $requestKey): DocumentNumber
@@ -177,22 +215,28 @@ final readonly class DocumentNumberAllocator
         return $this->transaction->run(function () use ($actor, $record, $state, $expectedType, $reason) {
             $number = DocumentNumber::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('update', $number->sequence);
-            if ($expectedType !== null && $number->document_type !== $expectedType) {
-                throw ValidationException::withMessages(['document_type' => 'O número pertence a outro tipo documental.']);
-            }
-            if ($number->state === $state) {
-                return $number;
-            }
-            if ($number->state !== DocumentNumberState::Reserved) {
-                throw ValidationException::withMessages(['state' => 'A reserva já foi atribuída ou abandonada.']);
-            }
-            $number->state = $state;
-            $number->save();
-            $this->audit->current($actor, 'document_number.'.$state->value, 'document_number', $number->id,
-                ['state' => 'reserved'], ['state' => $state->value], $reason === null ? [] : ['reason' => $reason]);
 
-            return $number;
+            return $this->applyTransition($actor, $number, $state, $expectedType, $reason);
         });
+    }
+
+    private function applyTransition(User $actor, DocumentNumber $number, DocumentNumberState $state, ?DocumentType $expectedType, ?string $reason = null): DocumentNumber
+    {
+        if ($expectedType !== null && $number->document_type !== $expectedType) {
+            throw ValidationException::withMessages(['document_type' => 'O número pertence a outro tipo documental.']);
+        }
+        if ($number->state === $state) {
+            return $number;
+        }
+        if ($number->state !== DocumentNumberState::Reserved) {
+            throw ValidationException::withMessages(['state' => 'A reserva já foi atribuída ou abandonada.']);
+        }
+        $number->state = $state;
+        $number->save();
+        $this->audit->current($actor, 'document_number.'.$state->value, 'document_number', $number->id,
+            ['state' => 'reserved'], ['state' => $state->value], $reason === null ? [] : ['reason' => $reason]);
+
+        return $number;
     }
 
     private function authorizedSequence(User $actor, DocumentSequence $record): DocumentSequence

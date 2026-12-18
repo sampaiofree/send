@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\WorkOrderStatus;
+use App\Models\Concerns\BelongsToWorkOrderPlan;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Validation\ValidationException;
+
+class WorkOrder extends Model
+{
+    use BelongsToWorkOrderPlan;
+
+    protected $fillable = ['customer_id', 'direct_reason', 'coordinator_membership_id', 'created_by_membership_id'];
+
+    protected function casts(): array
+    {
+        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime'];
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function coordinator(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'coordinator_membership_id');
+    }
+
+    public function number(): BelongsTo
+    {
+        return $this->belongsTo(DocumentNumber::class, 'document_number_id');
+    }
+
+    public function initialRevision(): HasOne
+    {
+        return $this->hasOne(WorkOrderRevision::class)->where('revision_no', 0);
+    }
+
+    public function planningData(): array
+    {
+        $revision = $this->initialRevision;
+
+        return $this->only('customer_id', 'direct_reason', 'coordinator_membership_id') + $revision->only(WorkOrderRevision::FIELDS) + [
+            'items' => $revision->items->map(fn ($item) => $item->only(WorkOrderRevisionItem::FIELDS) + ['id' => $item->id])->all(),
+        ];
+    }
+
+    public function fingerprint(): string
+    {
+        return hash('sha256', json_encode($this->planningData(), JSON_THROW_ON_ERROR));
+    }
+
+    public function lockPlanning(?string $fingerprint): WorkOrderRevision
+    {
+        $revision = $this->initialRevision()->lockForUpdate()->firstOrFail();
+        $revision->setRelation('items', $revision->items()->lockForUpdate()->get());
+        $this->setRelation('initialRevision', $revision);
+        if ($revision->status !== 'draft' || $this->fingerprint() !== $fingerprint) {
+            throw ValidationException::withMessages(['revision' => 'O planejamento mudou. Reabra a OS e confira os dados antes de continuar.']);
+        }
+
+        return $revision;
+    }
+}

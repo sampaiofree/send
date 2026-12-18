@@ -1,0 +1,46 @@
+# DEV-014 — Ordem de serviço direta e revisão 00
+
+Implementação local de RF-06, OS-01 e OS-03, com foco em RN-OS-001 a RN-OS-005, preservação prevista em RN-OS-006 a RN-OS-010, RN-NUM, RN-ACL, RN-AUD, CA-01, CA-03 e CT-04. Aguardando homologação.
+
+## Conferência visual
+
+Capturas reais do Chrome local com dados fictícios e conta temporária desativada após a sessão. As páginas mantiveram a largura do viewport em ambas as resoluções. Foram verificados o foco com Tab, o aviso de saída com alterações pendentes, a inclusão de item, a validação da data e a confirmação pelo celular.
+
+| Etapa | Desktop 1440 × 1000 | Celular 390 × 844 |
+|---|---|---|
+| Ordens de serviço | [Lista](desktop-lista.png) | [Lista](mobile-lista.png) |
+| Dados do rascunho | [Formulário](desktop-formulario.png) | [Formulário](mobile-formulario.png) |
+| Planejamento | [Dois itens](desktop-itens.png) | [Quantidade por tipo](mobile-itens.png) |
+| Conferência | [Rascunho](desktop-rascunho.png) | [Rascunho](mobile-rascunho.png) |
+| Horário futuro recusado | [Erro no campo](desktop-validacao.png) | [Erro no campo](mobile-validacao.png) |
+| Confirmação | [Autorização](desktop-liberacao.png) | [Autorização](mobile-liberacao.png) |
+| Consulta da revisão 00 | [OS liberada](desktop-revisao.png) | [Dados](mobile-revisao.png) e [itens e autorização](mobile-autorizacao.png) |
+
+O pedido fictício PED-DEMO-142 recebeu o número DEMO-OS-00300. O lote continha 20 manômetros planejados para laboratório e um instrumento identificado para inspeção em campo. O segundo exemplo PED-DEMO-143 ilustra o modal preenchido antes da confirmação.
+
+## Roteiro para homologação
+
+1. No ambiente local de demonstração, entrar no Atlas e abrir Operacional → Ordens de serviço. O comando `php artisan send:preview --work-orders` habilita as permissões no papel de demonstração do Atlas já preparado.
+2. Criar uma OS com cliente e justificativa fictícios. Salvar sem itens e conferir a situação Rascunho, sem número. A tela informa as pendências e o rascunho não autoriza execução.
+3. Editar, informar responsável e escopo, adicionar uma quantidade por tipo e um equipamento do cliente. Conferir modalidades e locais, remover um item e salvar. Serviço sem exigência de equipamento admite quantidade fracionária de até três casas.
+4. Conferir o planejamento salvo. Na ação Liberar OS, registrar quem autorizou, meio, horário local e referência fictícia. Uma data futura deve ser recusada sem consumir número. A confirmação válida fixa o número e a revisão 00.
+5. Reabrir a OS. Conferir o histórico preservado e a ausência de ações de edição e liberação. Pesquisar pelo número, cliente ou pedido e experimentar os filtros de período, responsável e situação.
+
+## Validação executada
+
+| Verificação | Resultado |
+|---|---|
+| Plataforma local | PHP CLI 8.5.1, extensões inspecionadas, `composer validate --strict` e `composer check-platform-reqs --lock` aprovados |
+| Antes da DEV-014 | 155 testes e 1.507 asserções aprovados, incluindo a configuração simplificada da DEV-013 |
+| MySQL 8.4 | Migrations incrementais 000022 e 000023 aplicadas em desenvolvimento e testes |
+| Concorrência real | Quatro processos, quatro conexões, três OS distintas. Duas tentativas sobre a mesma OS retornaram o mesmo número. Três autorizações, três números atribuídos e três revisões liberadas |
+| Falha após atribuição | A transação reverteu autorização, sequência, número, mudanças nos itens e auditoria. A OS continuou em rascunho |
+| Segurança e integridade | Permissões independentes, URLs entre empresas, FK de cliente, incompatibilidade, responsável externo, data inválida, linha de outra OS, edição concorrente, chave abandonada e proteção do histórico |
+| Suíte final | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 166 testes e 1.636 asserções |
+| Estilo e frontend | `vendor/bin/pint --test` e `npm run build` aprovados |
+
+O teste concorrente mantém os registros fictícios em um tenant desativado no banco isolado. Quatro asserções de clientes foram ajustadas para contar os registros da própria empresa, permitindo repetir a suíte com esses dados preservados.
+
+## Limites
+
+Somente testes e demonstração local autorizada. G02/PV-09 continuam pendentes para a numeração real da SEND. G03 permanece pendente para as regras operacionais e técnicas definitivas. A autorização registrada cobre o escopo da revisão inicial. Não concede competência técnica nem implementa execução. Propostas, recebimento, ordens originadas de propostas, revisões seguintes, encerramento, certificados e a central da DEV-015 permanecem fora desta entrega.

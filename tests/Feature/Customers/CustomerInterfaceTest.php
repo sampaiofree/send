@@ -99,7 +99,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         ]);
         $key = array_keys($page->get('data.new_locations'))[1];
         $page->call('create')->assertHasErrors(['data.new_locations.'.$key.'.name']);
-        $this->assertDatabaseCount('customers', 0);
+        $this->assertSame(0, Customer::query()->count());
     }
 
     public function test_document_input_requires_digits_and_correct_length_by_person_type(): void

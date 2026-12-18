@@ -95,7 +95,7 @@ class CustomerPhonesTest extends AuthorizationTestCase
                 $this->assertTrue(collect(array_keys($failure->errors()))->contains(fn ($key) => str_starts_with($key, 'phones.0.')));
             }
         }
-        $this->assertDatabaseCount('customers', 0);
+        $this->assertSame(0, Customer::query()->count());
         $customer = $manage->save($member->user, null, $base);
         try {
             $manage->saveContact($member->user, $customer, null, ['name' => 'Inválido', 'phones' => [['country' => 'BR', 'number' => '00123456789']]]);
