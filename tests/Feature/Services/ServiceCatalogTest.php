@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ServiceCatalogTest extends AuthorizationTestCase
@@ -198,6 +200,8 @@ class ServiceCatalogTest extends AuthorizationTestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_filament_contextual_categories_and_service_actions(): void
     {
         $member = $this->manager();

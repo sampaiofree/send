@@ -6,9 +6,10 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
-use App\Actions\WorkOrders\RegisterWorkOrderOption;
+use App\Actions\Registrations\RegisterFormOption;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
+use App\Actions\WorkOrders\WorkOrderRegistration;
 use App\Enums\DocumentType;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
@@ -285,7 +286,7 @@ class WorkOrderTest extends AuthorizationTestCase
     {
         $this->actingAs($this->member->user);
         $first = Asset::sole();
-        $second = app(RegisterWorkOrderOption::class)->asset($this->member->user, null, $first->customer_id, $this->service->id, [
+        $second = app(RegisterFormOption::class)->asset($this->member->user, new WorkOrderRegistration(null), $first->customer_id, $this->service->id, [
             'asset_type_id' => $first->asset_type_id, 'customer_id' => 0, 'status' => 'inactive',
         ]);
         $this->assertSame($first->customer_id, $second->customer_id);
@@ -391,34 +392,36 @@ class WorkOrderTest extends AuthorizationTestCase
     {
         $member = $this->member;
         $order = $this->save->execute($member->user, $this->plan);
-        $register = app(RegisterWorkOrderOption::class);
+        $register = app(RegisterFormOption::class);
+        $draft = new WorkOrderRegistration($order);
+        $creating = new WorkOrderRegistration(null);
         $contact = ['name' => 'Contato fictício'];
         $address = ['name' => 'Local fictício', 'type' => 'site'];
         $other = TenantMembership::factory()->for($member->tenant)->create();
         $this->activate($other);
         $this->roleFor($other, PermissionKey::WorkOrdersManage);
-        $this->assertDenied(fn () => $register->customer($other->user, null, []));
-        $this->assertDenied(fn () => $register->location($other->user, $order, $order->customer_id, $address));
-        $this->assertDenied(fn () => $register->contact($other->user, null, $order->customer_id, $contact));
-        $this->assertDenied(fn () => $register->service($other->user, $order, []));
+        $this->assertDenied(fn () => $register->customer($other->user, $creating, []));
+        $this->assertDenied(fn () => $register->location($other->user, $draft, $order->customer_id, $address));
+        $this->assertDenied(fn () => $register->contact($other->user, $creating, $order->customer_id, $contact));
+        $this->assertDenied(fn () => $register->service($other->user, $draft, []));
         $foreign = TenantMembership::factory()->create();
         $this->activate($foreign);
         $this->roleFor($foreign, PermissionKey::CustomersManage);
-        $this->assertDenied(fn () => $register->customer($foreign->user, null, []));
+        $this->assertDenied(fn () => $register->customer($foreign->user, $creating, []));
         $this->roleFor($foreign, PermissionKey::WorkOrdersManage);
-        $this->invalid(fn () => $register->contact($foreign->user, null, $order->customer_id, $contact), 'customer_id');
-        $this->assertDenied(fn () => $register->location($foreign->user, $order, $order->customer_id, $address));
+        $this->invalid(fn () => $register->contact($foreign->user, $creating, $order->customer_id, $contact), 'customer_id');
+        $this->assertDenied(fn () => $register->location($foreign->user, $draft, $order->customer_id, $address));
         $this->activate($member);
-        $extra = $register->customer($member->user, null, ['legal_name' => 'Outro demo', 'person_type' => 'individual']);
-        $this->invalid(fn () => $register->customer($member->user, $order, []), 'customer_id');
-        $this->invalid(fn () => $register->location($member->user, $order, $extra->id, $address), 'customer_id');
+        $extra = $register->customer($member->user, $creating, ['legal_name' => 'Outro demo', 'person_type' => 'individual']);
+        $this->invalid(fn () => $register->customer($member->user, $draft, []), 'customer_id');
+        $this->invalid(fn () => $register->location($member->user, $draft, $extra->id, $address), 'customer_id');
         app(ManageCustomers::class)->changeStatus($member->user, $extra, false);
-        $this->invalid(fn () => $register->contact($member->user, null, $extra->id, $contact), 'customer_id');
+        $this->invalid(fn () => $register->contact($member->user, $creating, $extra->id, $contact), 'customer_id');
         $this->roleFor($member, PermissionKey::ServicesManage);
         $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
-        $this->assertDenied(fn () => $register->contact($member->user, $order, $order->customer_id, $contact));
-        $this->assertDenied(fn () => $register->location($member->user, $order, $order->customer_id, $address));
-        $this->assertDenied(fn () => $register->service($member->user, $order, []));
+        $this->assertDenied(fn () => $register->contact($member->user, $draft, $order->customer_id, $contact));
+        $this->assertDenied(fn () => $register->location($member->user, $draft, $order->customer_id, $address));
+        $this->assertDenied(fn () => $register->service($member->user, $draft, []));
         $this->assertSame(1, $order->customer->contacts()->count());
         $this->assertSame(1, $order->customer->locations()->count());
     }
@@ -429,15 +432,17 @@ class WorkOrderTest extends AuthorizationTestCase
     {
         $member = $this->member;
         $order = $this->save->execute($member->user, $this->plan);
-        $register = app(RegisterWorkOrderOption::class);
+        $register = app(RegisterFormOption::class);
+        $draft = new WorkOrderRegistration($order);
         $data = ['asset_type_id' => $this->plan['items'][0]['asset_type_id']];
+        $this->invalid(fn () => $register->asset($member->user, $draft, $order->customer_id, null, $data), 'asset_type_id');
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Tipo não atendido', 'active' => true, 'fields' => []]);
-        $this->invalid(fn () => $register->asset($member->user, $order, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');
-        $this->invalid(fn () => $register->asset($member->user, $order, $order->customer_id + 1, $this->service->id, $data), 'customer_id');
+        $this->invalid(fn () => $register->asset($member->user, $draft, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');
+        $this->invalid(fn () => $register->asset($member->user, $draft, $order->customer_id + 1, $this->service->id, $data), 'customer_id');
         $other = TenantMembership::factory()->for($member->tenant)->create();
         $this->activate($other);
         $this->roleFor($other, PermissionKey::WorkOrdersManage);
-        $this->assertDenied(fn () => $register->asset($other->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->assertDenied(fn () => $register->asset($other->user, $draft, $order->customer_id, $this->service->id, $data));
         $this->actingAs($other->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($other->tenant);
@@ -450,7 +455,7 @@ class WorkOrderTest extends AuthorizationTestCase
             ->assertDontSee('Cadastrar novo endereço')->assertDontSee('Cadastrar novo serviço');
         $this->activate($member);
         $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
-        $this->assertDenied(fn () => $register->asset($member->user, $order, $order->customer_id, $this->service->id, $data));
+        $this->assertDenied(fn () => $register->asset($member->user, $draft, $order->customer_id, $this->service->id, $data));
         $this->assertSame(1, Asset::count());
     }
 

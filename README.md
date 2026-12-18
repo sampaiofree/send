@@ -2,6 +2,8 @@
 
 Base de desenvolvimento do sistema de gestão de serviços de inspeção e certificados. Consulte [AGENTS.md](AGENTS.md) e o [planejamento oficial](docs/Planejamento_Desenvolvimento_MVP.md).
 
+Para adicionar **Salvar e selecionar** em um formulário, consulte o [guia de cadastros rápidos do Filament](docs/Cadastros_Rapidos_Filament.md).
+
 ## Ambiente local
 
 - Laravel Herd com PHP 8.5.x, Composer 2 e Node 22 (22.12 ou superior).

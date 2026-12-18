@@ -457,6 +457,10 @@ Mapa de telas e navegação, priorizando um fluxo de ponta a ponta: cliente → 
 - A inserção Eloquent sincroniza o atributo original `tenant_id` somente após validar e atribuir o tenant pelo TenantContext. Isso permite ao observador Filament no evento `created` resolver a relação de propriedade com a verificação original intacta. O fluxo HTTP de criação e os testes de isolamento foram repetidos.
 - A tabela `assets`, os schemas imutáveis e as FKs existentes dão suporte ao cadastro básico e à complementação técnica. A modelagem conceitual da custódia foi ajustada para permitir evento anterior à execução; a sua implementação pertence à DEV-017.
 
+### Cadastros rápidos compartilhados
+
+RF-02, RF-03, RF-04, RF-06, RN-CLI, RN-ATV, RN-SRV, RN-OS-003/004 e UX-16. O componente `App\Filament\Support\RegistrationActions` fornece os cinco painéis de cadastro e a seleção no campo de origem. `RegisterFormOption` exige um `RegistrationContext` para autorizar cada gravação sob bloqueio do tenant antes de chamar as ações de domínio. As regras específicas do rascunho ficam em `WorkOrderRegistration`. Consulte o [guia de integração com exemplos e testes](Cadastros_Rapidos_Filament.md).
+
 ### DEV-014 — liberação de OS direta
 
 RF-06, RN-OS-001–010, RN-NUM, RN-ACL, RN-AUD e ADR-01 a ADR-04. A aplicação disponibiliza o fluxo apenas em testes e em demonstrações locais com `ui.preview_enabled` e slug iniciado por `ui-preview-`. G02 e G03 permanecem abertos.

@@ -40,6 +40,10 @@ RF-02, RF-04, RF-06, RN-CLI-001–004, RN-SRV-001–006 e RN-OS-003/004. Os atal
 
 No Chrome local, o cadastro do Estaleiro Horizonte (Demo), do contato e da Unidade Santos preservou a justificativa já preenchida. A criação do serviço com um único tipo compatível preencheu Laboratório e Manômetro. A reabertura da OS confirmou Unidade Santos como local geral e Galpão de testes como local do item. O fechamento sem alterações foi direto. Com alterações, Cancelar, Escape e o botão de fechar solicitaram confirmação. Continuar editando preservou o conteúdo. Descartar o cadastro manteve o rascunho e o contato anterior.
 
+### Reutilização em outros formulários
+
+Os cinco atalhos usam o mesmo [componente compartilhado](../../../app/Filament/Support/RegistrationActions.php). O [guia para desenvolvedores](../../Cadastros_Rapidos_Filament.md) explica como conectar cada campo e como autorizar o formulário de origem. Um formulário de teste sem acesso a OS verificou os cinco cadastros, com nomes de campo próprios, dois contatos selecionados e um equipamento sem serviço. A OS continua exigindo serviço para esse cadastro. Outro teste confirmou a recusa quando o ator podia criar o serviço, mas não tinha autorização no formulário de origem.
+
 ## Roteiro para homologação
 
 1. No ambiente local de demonstração, entrar no Atlas e abrir Operacional → Ordens de serviço. O comando `php artisan send:preview --work-orders` habilita as permissões no papel de demonstração do Atlas já preparado.
@@ -58,8 +62,8 @@ No Chrome local, o cadastro do Estaleiro Horizonte (Demo), do contato e da Unida
 | Concorrência real | Quatro processos, quatro conexões, três OS distintas. Duas tentativas sobre a mesma OS retornaram o mesmo número. Três autorizações, três números atribuídos e três revisões liberadas |
 | Falha após atribuição | A transação reverteu autorização, sequência, número, mudanças nos itens e auditoria. A OS continuou em rascunho |
 | Segurança e integridade | Permissões independentes, URLs entre empresas, FK de cliente, incompatibilidade, responsável externo, data inválida, linha de outra OS, edição concorrente, chave abandonada e proteção do histórico |
-| Suíte após os cadastros na OS | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 177 testes e 1.881 asserções no ambiente local compartilhado |
-| Testes de interface da OS | Sete testes Livewire executados em processos separados para respeitar o limite de 128 MB do PHP |
+| Suíte após a extração dos cadastros compartilhados | `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` aprovou 179 testes e 1.927 asserções no ambiente local compartilhado |
+| Testes de interface | Os sete testes Livewire da OS, os dois de reutilização e o teste de ações do catálogo rodam em processos separados. A execução final usou o limite padrão de 128 MB do PHP. |
 | Estilo e frontend | `vendor/bin/pint --test` e `npm run build` aprovados |
 
 O teste concorrente mantém os registros fictícios em um tenant desativado no banco isolado. Quatro asserções de clientes foram ajustadas para contar os registros da própria empresa, permitindo repetir a suíte com esses dados preservados.
