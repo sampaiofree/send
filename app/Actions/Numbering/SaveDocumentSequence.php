@@ -13,6 +13,7 @@ use App\Services\Numbering\NumberFormat;
 use App\Services\Numbering\SequenceCounters;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -26,18 +27,22 @@ final readonly class SaveDocumentSequence
             $sequence = $record === null ? new DocumentSequence : DocumentSequence::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize($record === null ? 'create' : 'update', $record === null ? DocumentSequence::class : $sequence);
             $before = $record === null ? [] : $sequence->attributesToArray();
+            $data['series_key'] ??= $sequence->series_key ?? (string) Str::uuid();
             $validated = self::validateFormat($data);
             if ($record !== null && ($validated['document_type'] !== $sequence->document_type->value || $validated['series_key'] !== $sequence->series_key)) {
-                throw ValidationException::withMessages(['series_key' => 'O tipo e a identificação da série são permanentes. Use uma nova série quando necessário.']);
+                throw ValidationException::withMessages(['series_key' => 'O tipo e a identificação da sequência são permanentes. Use uma nova sequência quando necessário.']);
             }
             if ($record !== null && (int) $validated['initial_counter'] !== $sequence->initial_counter) {
                 throw ValidationException::withMessages(['initial_counter' => 'Use a ação Ajustar contador para confirmar a alteração.']);
             }
             if (DocumentSequence::query()->where('document_type', $validated['document_type'])->where('series_key', $validated['series_key'])
                 ->when($sequence->exists, fn ($query) => $query->whereKeyNot($sequence->id))->lockForUpdate()->first()) {
-                throw ValidationException::withMessages(['series_key' => 'Já existe uma série com esta identificação para o tipo de documento.']);
+                throw ValidationException::withMessages(['series_key' => 'Já existe uma sequência com esta identificação para o tipo de documento.']);
             }
             $sequence->fill($validated);
+            if ($sequence->exists && $sequence->isDirty('reset_annually') && ($sequence->counters()->exists() || $sequence->numbers()->exists())) {
+                throw ValidationException::withMessages(['reset_annually' => 'O período desta sequência já foi utilizado. Para mudar o reinício anual, configure outra sequência.']);
+            }
             $year = $this->counters->year($this->counters->timezone(lock: true));
             if ($sequence->active) {
                 $this->conflicts->validateConfiguration($sequence, $year, $this->counters->next($sequence, $year, lock: true));

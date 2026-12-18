@@ -2,9 +2,12 @@
 
 namespace App\Services\Numbering;
 
+use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Enums\DocumentNumberSource;
 use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
+use App\Enums\IssuanceScope;
+use App\Enums\TechnicalClassification;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\User;
@@ -23,7 +26,56 @@ final readonly class DocumentNumberAllocator
         private NumberConflicts $conflicts,
         private TenantContext $context,
         private ActivityRecorder $audit,
+        private ConfigureDocumentNumbering $configure,
     ) {}
+
+    public function reserveForIssuance(User $actor, DocumentType $type, string $requestKey, ?TechnicalClassification $classification = null): DocumentNumber
+    {
+        return $this->transaction->run(function () use ($actor, $type, $requestKey, $classification) {
+            Gate::forUser($actor)->authorize('viewAny', DocumentSequence::class);
+            $this->validateKey($requestKey);
+            if (($type === DocumentType::Certificate) !== ($classification !== null)) {
+                throw ValidationException::withMessages(['classification' => 'Informe a classificação técnica confirmada apenas para certificados.']);
+            }
+
+            // A retry belongs to its original configuration even after a change of mode.
+            $existing = DocumentNumber::query()->where('request_key', $requestKey)->lockForUpdate()->first();
+            if ($existing) {
+                Gate::forUser($actor)->authorize('update', $existing->sequence);
+                if ($existing->document_type !== $type || $existing->source !== DocumentNumberSource::Generated
+                    || ! isset($existing->format_snapshot['issuance_scope'])
+                    || $existing->format_snapshot['classification'] !== $classification?->value) {
+                    throw ValidationException::withMessages(['request_key' => 'A solicitação já foi usada em outro contexto de emissão.']);
+                }
+
+                return $existing;
+            }
+
+            // Materialize a fresh tenant's default only on the first actual reservation.
+            // Never infer a route from existing, possibly historical, independent sequences.
+            $sequences = DocumentSequence::query()->where('document_type', $type);
+            if (isset(NumberingDefaults::TYPES[$type->value]) && ! (clone $sequences)->lockForUpdate()->first()) {
+                $this->configure->execute($actor, $type, ['default' => NumberingDefaults::format($type)]);
+            }
+            $configured = $sequences->whereNotNull('issuance_scope')->where('issuance_paused', false)->lockForUpdate()->get()
+                ->keyBy(fn ($sequence) => $sequence->issuance_scope->value);
+            $shared = $configured->get(IssuanceScope::Shared->value);
+            $sequence = match (true) {
+                $configured->count() === 1 && $shared !== null => $shared,
+                $configured->count() === 2 && ! $shared && $classification !== null => $configured->get($classification->value),
+                default => null,
+            };
+            if (! $sequence) {
+                throw ValidationException::withMessages(['sequence' => 'Confirme a configuração da sequência de numeração antes da emissão.']);
+            }
+            Gate::forUser($actor)->authorize('update', $sequence);
+
+            return $this->generate($actor, $sequence, $requestKey, [
+                'issuance_scope' => $sequence->issuance_scope->value,
+                'classification' => $classification?->value,
+            ]);
+        });
+    }
 
     public function reserve(User $actor, DocumentSequence $record, string $requestKey): DocumentNumber
     {
@@ -34,22 +86,28 @@ final readonly class DocumentNumberAllocator
             if ($existing !== null) {
                 return $existing;
             }
-            if (! $sequence->active) {
-                throw ValidationException::withMessages(['sequence' => 'A série está inativa.']);
-            }
 
-            $timezone = $this->counters->timezone(lock: true);
-            $year = $this->counters->year($timezone);
-            $counter = $this->counters->lock($sequence, $year);
-            $next = $this->counters->nextAfter($sequence, $counter->last_allocated);
-            $display = NumberFormat::display($sequence, $next, $year);
-            $this->conflicts->ensureAvailable($sequence, $display);
-            $number = $this->persist($actor, $sequence, $year, $next, $display, DocumentNumberSource::Generated, $requestKey, $timezone);
-            $counter->last_allocated = $next;
-            $counter->save();
-
-            return $number;
+            return $this->generate($actor, $sequence, $requestKey);
         });
+    }
+
+    private function generate(User $actor, DocumentSequence $sequence, string $requestKey, array $context = []): DocumentNumber
+    {
+        if (! $sequence->active) {
+            throw ValidationException::withMessages(['sequence' => 'A sequência está inativa.']);
+        }
+
+        $timezone = $this->counters->timezone(lock: true);
+        $year = $this->counters->year($timezone);
+        $counter = $this->counters->lock($sequence, $year);
+        $next = $this->counters->nextAfter($sequence, $counter->last_allocated);
+        $display = NumberFormat::display($sequence, $next, $year);
+        $this->conflicts->ensureAvailable($sequence, $display);
+        $number = $this->persist($actor, $sequence, $year, $next, $display, DocumentNumberSource::Generated, $requestKey, $timezone, $context);
+        $counter->last_allocated = $next;
+        $counter->save();
+
+        return $number;
     }
 
     // Historical year and exact displayed identification come from the import
@@ -154,13 +212,13 @@ final readonly class DocumentNumberAllocator
     {
         $existing = DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->first();
         if ($existing !== null && ($existing->sequence_id !== $sequence->id || $existing->source !== $source)) {
-            throw ValidationException::withMessages(['request_key' => 'A solicitação já está vinculada a outra série ou origem.']);
+            throw ValidationException::withMessages(['request_key' => 'A solicitação já está vinculada a outra sequência ou origem.']);
         }
 
         return $existing;
     }
 
-    private function persist(User $actor, DocumentSequence $sequence, int $year, ?int $counter, string $display, DocumentNumberSource $source, string $requestKey, string $timezone): DocumentNumber
+    private function persist(User $actor, DocumentSequence $sequence, int $year, ?int $counter, string $display, DocumentNumberSource $source, string $requestKey, string $timezone, array $context = []): DocumentNumber
     {
         $number = $sequence->numbers()->create([
             'document_type' => $sequence->document_type,
@@ -168,7 +226,7 @@ final readonly class DocumentNumberAllocator
             'counter_value' => $counter,
             'display_number' => $display,
             'normalized_number' => NumberFormat::normalize($display),
-            'format_snapshot' => NumberFormat::snapshot($sequence, $year, $timezone),
+            'format_snapshot' => NumberFormat::snapshot($sequence, $year, $timezone) + $context,
             'source' => $source,
             'reserved_by_membership_id' => $this->context->membership()->id,
             'reserved_at' => now('UTC'),

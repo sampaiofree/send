@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Numbering;
 
+use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Actions\Numbering\SaveDocumentSequence;
 use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
+use App\Enums\IssuanceScope;
 use App\Enums\PermissionKey;
+use App\Enums\TechnicalClassification;
 use App\Filament\Resources\DocumentSequenceResource\Pages\ListDocumentSequences;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
@@ -19,6 +22,7 @@ use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
@@ -261,6 +265,185 @@ class DocumentNumberingTest extends AuthorizationTestCase
         $this->assertDenied(fn () => app(SaveDocumentSequence::class)->execute($unprivileged->user, null, $this->data()));
     }
 
+    public function test_new_company_can_reserve_without_setup_and_keep_separate_counters(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-17 18:00:00', 'UTC'));
+        $member = $this->manager();
+        $allocator = app(DocumentNumberAllocator::class);
+        $this->invalid(fn () => $allocator->reserveForIssuance($member->user, DocumentType::Certificate, 'no-classification'), 'classification');
+        $this->assertSame(0, DocumentSequence::count());
+        foreach ([
+            [DocumentType::Proposal, null, 'PROP-00001/2026'],
+            [DocumentType::WorkOrder, null, 'OS-00001/2026'],
+            [DocumentType::Certificate, TechnicalClassification::Accredited, 'CERT-00001/2026'],
+        ] as [$type, $classification, $expected]) {
+            $first = $allocator->reserveForIssuance($member->user, $type, $type->value, $classification);
+            $this->assertSame($expected, $first->display_number);
+            $this->assertSame($first->id, $allocator->reserveForIssuance($member->user, $type, $type->value, $classification)->id);
+        }
+        $this->assertSame('CERT-00002/2026', $allocator->reserveForIssuance($member->user, DocumentType::Certificate, 'demo-second', TechnicalClassification::NonAccredited)->display_number);
+        $this->assertSame(3, DocumentSequence::count());
+        $this->assertSame(3, DocumentSequenceCounter::count());
+        $this->assertSame(4, DocumentNumber::count());
+        $other = $this->manager();
+        $this->assertSame('PROP-00001/2026', $allocator->reserveForIssuance($other->user, DocumentType::Proposal, 'proposal')->display_number);
+        $this->travelBack();
+    }
+
+    public function test_filament_toggle_uses_ready_formats_and_restores_each_mode_without_restarting(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $issue = fn (string $key) => app(DocumentNumberAllocator::class)->reserveForIssuance($member->user, DocumentType::Certificate, $key, TechnicalClassification::Accredited);
+        $shared = $issue('demo-first');
+        $toggle = fn (bool $split) => Livewire::test(ListDocumentSequences::class)
+            ->callAction('configure', arguments: ['type' => 'certificate'], data: ['split' => $split])->assertHasNoActionErrors();
+        $toggle(true)->assertSee('CERT-A-00001/')->assertSee('CERT-NA-00001/');
+        $first = $issue('demo-first-split');
+        $toggle(false)->assertSee('CERT-00002/');
+        $second = $issue('demo-second');
+        $this->assertSame($shared->sequence_id, $second->sequence_id);
+        $this->assertSame(2, $second->counter_value);
+        $toggle(true)->assertSee('CERT-A-00002/');
+        $this->assertSame($first->sequence_id, $issue('demo-second-split')->sequence_id);
+        $this->assertSame(3, DocumentSequence::count());
+    }
+
+    public function test_mysql_rejects_duplicate_and_invalid_automatic_assignments(): void
+    {
+        $member = $this->manager();
+        app(DocumentNumberAllocator::class)->reserveForIssuance($member->user, DocumentType::Proposal, 'demo-proposal');
+        $other = $this->sequence($member, ['document_type' => 'proposal', 'prefix' => 'DEMO-ALT-']);
+        foreach ([
+            ['issuance_scope' => 'default'],
+            ['issuance_scope' => 'accredited'],
+            ['issuance_scope' => 'other'],
+            ['issuance_paused' => 1],
+        ] as $attributes) {
+            try {
+                DB::table('document_sequences')->where('tenant_id', $member->tenant_id)->where('id', $other->id)->update($attributes);
+                $this->fail('MySQL accepted an invalid automatic assignment.');
+            } catch (QueryException $exception) {
+                $this->assertContains($exception->errorInfo[1], [1062, 3819]);
+            }
+        }
+    }
+
+    public function test_overview_shows_ready_defaults_and_configures_without_exposing_internal_keys(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $page = Livewire::test(ListDocumentSequences::class)
+            ->assertSeeInOrder(['Sequência de numeração', 'Propostas', 'Ordens de Serviço', 'Certificados', 'Opções avançadas'])
+            ->assertSee('PROP-00001/')->assertSee('OS-00001/')->assertSee('CERT-00001/')->assertDontSee('Série documental');
+        $this->assertSame(0, DocumentSequence::count());
+        $page->callAction('configure', arguments: ['type' => 'proposal'], data: [
+            'default' => ['prefix' => 'DEMO-P-', 'initial_counter' => 27, 'series_key' => 'forged'],
+        ])->assertHasNoActionErrors()->assertSee('DEMO-P-00027');
+        $proposal = DocumentSequence::query()->sole();
+        $this->assertTrue(Str::isUuid($proposal->series_key));
+        $this->assertSame(DocumentType::Proposal, $proposal->document_type);
+        $page->assertDontSee($proposal->series_key)->assertDontSee('Identificação da série')
+            ->callAction('configure', arguments: ['type' => 'proposal'], data: [
+                'default' => ['prefix' => 'DEMO-EDIT-'],
+            ])->assertHasNoActionErrors()->assertSee('DEMO-EDIT-00027');
+        $this->assertSame('DEMO-EDIT-', $proposal->fresh()->prefix);
+        $this->assertSame(1, DocumentSequence::count());
+
+        $page->callAction('configure', arguments: ['type' => 'certificate'], data: [
+            'split' => true,
+            'accredited' => ['prefix' => 'DEMO-A-'], 'non_accredited' => ['prefix' => 'DEMO-A-'],
+        ])->assertHasActionErrors(['non_accredited.prefix']);
+        $this->assertSame(1, DocumentSequence::count());
+        $page->setActionData(['non_accredited' => ['prefix' => 'DEMO-N-']])->callMountedAction()
+            ->assertHasNoActionErrors()->assertSee('Acreditados')->assertSee('Não acreditados')
+            ->assertSee('DEMO-A-00001')->assertSee('DEMO-N-00001');
+        $this->assertSame(3, DocumentSequence::count());
+        $this->assertSame(0, DocumentSequenceCounter::count());
+        $this->assertSame(0, DocumentNumber::count());
+    }
+
+    public function test_automatic_issuance_preserves_history_across_shared_and_split_modes(): void
+    {
+        $member = $this->manager();
+        $configure = app(ConfigureDocumentNumbering::class);
+        $allocator = app(DocumentNumberAllocator::class);
+        $issue = fn (string $key, ?TechnicalClassification $classification) => $allocator->reserveForIssuance($member->user, DocumentType::Certificate, $key, $classification);
+        $a = TechnicalClassification::Accredited;
+        $n = TechnicalClassification::NonAccredited;
+        $shared = $this->sequence($member, ['series_key' => 'demo-any-key']);
+        $this->invalid(fn () => $issue('demo-retry', $a), 'sequence');
+        $configure->execute($member->user, DocumentType::Certificate, ['default' => ['sequence_id' => $shared->id]]);
+        $this->invalid(fn () => $issue('demo-retry', null), 'classification');
+        $first = $issue('demo-retry', $a);
+        $assigned = $allocator->assign($member->user, $first, DocumentType::Certificate);
+        $this->assertSame($shared->id, $first->sequence_id);
+        $this->assertSame(13, $issue('demo-shared', $n)->counter_value);
+        $this->assertSame('default', $first->format_snapshot['issuance_scope']);
+        $this->assertSame('accredited', $first->format_snapshot['classification']);
+
+        $split = [
+            'split' => true,
+            'accredited' => $this->data(['prefix' => 'DEMO-X-']),
+            'non_accredited' => $this->data(['prefix' => 'DEMO-Y-']),
+        ];
+        $configure->execute($member->user, DocumentType::Certificate, $split);
+        $this->assertTrue($shared->fresh()->issuance_paused);
+        $this->assertSame($assigned->id, $issue('demo-retry', $a)->id);
+        $this->invalid(fn () => $issue('demo-retry', $n), 'request_key');
+        $accredited = $issue('demo-split-a', $a);
+        $nonAccredited = $issue('demo-split-n', $n);
+        $this->assertStringStartsWith('DEMO-X-00012', $accredited->display_number);
+        $this->assertStringStartsWith('DEMO-Y-00012', $nonAccredited->display_number);
+        $this->assertNotSame($accredited->sequence_id, $nonAccredited->sequence_id);
+        $save = app(SaveDocumentSequence::class);
+        $save->changeStatus($member->user, $nonAccredited->sequence, false);
+        $this->invalid(fn () => $issue('demo-inactive', $n), 'sequence');
+        $this->assertSame(13, $issue('demo-still-active', $a)->counter_value);
+        $allocator->abandon($member->user, $nonAccredited, 'Exemplo fictício');
+        $configure->execute($member->user, DocumentType::Certificate, ['default' => ['sequence_id' => $shared->id]]);
+        $this->assertSame(DocumentNumberState::Abandoned, $issue('demo-split-n', $n)->state);
+        $this->assertSame(14, $issue('demo-return', $n)->counter_value);
+        $this->assertSame($assigned->format_snapshot, $assigned->fresh()->format_snapshot);
+        $this->assertSame($assigned->display_number, $assigned->fresh()->display_number);
+        $this->invalid(fn () => $save->execute($member->user, $shared, array_replace($shared->attributesToArray(), ['reset_annually' => false])), 'reset_annually');
+        $this->assertDatabaseHas('activity_logs', ['subject_id' => $shared->id, 'subject_type' => 'document_sequence', 'action' => 'document_sequence.issuance_changed']);
+    }
+
+    public function test_issuance_scopes_enforce_type_tenant_permissions_and_atomic_selection(): void
+    {
+        $foreign = $this->manager();
+        $foreignSequence = $this->sequence($foreign);
+        $member = $this->manager();
+        $configure = app(ConfigureDocumentNumbering::class);
+        $allocator = app(DocumentNumberAllocator::class);
+        $sequence = $this->sequence($member);
+        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Certificate, ['default' => ['sequence_id' => $foreignSequence->id]]), 'default.sequence_id');
+        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Certificate, [
+            'split' => true, 'accredited' => ['sequence_id' => $sequence->id, 'prefix' => 'DEMO-ROLLBACK-'],
+            'non_accredited' => ['sequence_id' => $sequence->id],
+        ]), 'non_accredited.sequence_id');
+        $this->assertSame($sequence->prefix, $sequence->fresh()->prefix);
+        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Proposal, ['split' => true]), 'split');
+        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Proposal, ['default' => ['sequence_id' => $sequence->id]]), 'default.sequence_id');
+        foreach ([DocumentType::Proposal, DocumentType::WorkOrder] as $type) {
+            $configure->execute($member->user, $type, ['default' => $this->data()]);
+            $number = $allocator->reserveForIssuance($member->user, $type, 'demo-'.$type->value);
+            $this->assertSame($type, $number->document_type);
+            $this->assertSame(12, $number->counter_value);
+        }
+        $this->invalid(fn () => $allocator->reserveForIssuance($member->user, DocumentType::Proposal, 'demo-work_order'), 'request_key');
+        $this->invalid(fn () => $allocator->reserveForIssuance($member->user, DocumentType::Proposal, 'demo-extra', TechnicalClassification::Accredited), 'classification');
+        $unprivileged = TenantMembership::factory()->for($member->tenant)->create();
+        $this->activate($unprivileged);
+        $this->assertDenied(fn () => $configure->execute($unprivileged->user, DocumentType::Proposal, ['default' => $this->data()]));
+        $this->assertDenied(fn () => $allocator->reserveForIssuance($unprivileged->user, DocumentType::Proposal, 'demo-proposal'));
+    }
+
     public function test_filament_configuration_and_counter_adjustment_without_exposing_reservations(): void
     {
         $member = $this->manager();
@@ -269,8 +452,10 @@ class DocumentNumberingTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
 
         Livewire::test(ListDocumentSequences::class)
-            ->callAction('create', data: $this->data())->assertHasNoActionErrors();
+            ->callAction(TestAction::make('create')->table(), data: $this->data())->assertHasNoActionErrors();
         $sequence = DocumentSequence::query()->sole();
+        $this->assertTrue(Str::isUuid($sequence->series_key));
+        $this->assertSame(IssuanceScope::Shared, $sequence->issuance_scope);
         $this->assertSame(0, DocumentSequenceCounter::query()->count());
         $this->assertSame(0, DocumentNumber::query()->count());
         Livewire::test(ListDocumentSequences::class)->assertCanSeeTableRecords([$sequence])

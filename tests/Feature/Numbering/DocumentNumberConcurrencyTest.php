@@ -3,8 +3,11 @@
 namespace Tests\Feature\Numbering;
 
 use App\Actions\Numbering\SaveDocumentSequence;
+use App\Enums\DocumentType;
 use App\Enums\PermissionKey;
+use App\Enums\TechnicalClassification;
 use App\Enums\TenantStatus;
+use App\Models\DocumentSequence;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\RolePermission;
@@ -16,12 +19,19 @@ use App\Services\Tenancy\TenantContext;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class DocumentNumberConcurrencyTest extends TestCase
 {
-    public function test_independent_mysql_connections_serialize_first_period_and_idempotent_retries(): void
+    public static function configurations(): array
+    {
+        return ['existing' => [false, 100], 'automatic' => [true, 1]];
+    }
+
+    #[DataProvider('configurations')]
+    public function test_independent_mysql_connections_serialize_first_period_and_idempotent_retries(bool $automatic, int $start): void
     {
         // Committed test-only fixture so independent processes can see it.
         // The isolated tenant is deactivated at the end, preserving reservations.
@@ -36,7 +46,7 @@ class DocumentNumberConcurrencyTest extends TestCase
             'permission_id' => Permission::query()->where('key', PermissionKey::NumberingManage->value)->sole()->id,
         ]);
         TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $member->id]);
-        $sequence = app(SaveDocumentSequence::class)->execute($member->user, null, [
+        $sequence = $automatic ? null : app(SaveDocumentSequence::class)->execute($member->user, null, [
             'document_type' => 'certificate', 'series_key' => 'demo-concurrency', 'prefix' => 'DEMO-CONC-', 'suffix' => null,
             'year_format' => 'none', 'reset_annually' => false, 'padding' => 5, 'initial_counter' => 100, 'active' => true,
         ]);
@@ -48,7 +58,7 @@ class DocumentNumberConcurrencyTest extends TestCase
             foreach ($keys as $key) {
                 $process = new Process([
                     PHP_BINARY, base_path('tests/Fixtures/numbering-worker.php'), $tenant->slug,
-                    (string) $member->user_id, (string) $sequence->id, $key,
+                    (string) $member->user_id, (string) ($sequence?->id ?? 'auto'), $key,
                 ], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
                 $process->start();
                 $processes[] = $process;
@@ -84,15 +94,19 @@ class DocumentNumberConcurrencyTest extends TestCase
             $this->assertCount(5, array_unique(array_column($results, 'number')));
             $counters = array_values(array_unique(array_column($results, 'counter')));
             sort($counters);
-            $this->assertSame([100, 101, 102, 103, 104], $counters);
+            $this->assertSame(range($start, $start + 4), $counters);
+            $sequence = DocumentSequence::query()->sole();
             $this->assertSame(1, $sequence->counters()->count());
-            $this->assertSame(104, $sequence->counters()->sole()->last_allocated);
+            $this->assertSame($start + 4, $sequence->counters()->sole()->last_allocated);
 
             $shared = $sequence->numbers()->where('request_key', 'demo-concurrent-shared')->sole();
             $allocator = app(DocumentNumberAllocator::class);
             $allocator->abandon($member->user, $shared, 'Reserva fictícia abandonada após concorrência');
-            $this->assertSame($shared->id, $allocator->reserve($member->user, $sequence, 'demo-concurrent-shared')->id);
-            $this->assertSame(105, $allocator->reserve($member->user, $sequence, 'demo-concurrent-next')->counter_value);
+            $reserve = fn (string $key) => $automatic
+                ? $allocator->reserveForIssuance($member->user, DocumentType::Certificate, $key, TechnicalClassification::Accredited)
+                : $allocator->reserve($member->user, $sequence, $key);
+            $this->assertSame($shared->id, $reserve('demo-concurrent-shared')->id);
+            $this->assertSame($start + 5, $reserve('demo-concurrent-next')->counter_value);
             $this->assertSame(6, $sequence->numbers()->count());
         } finally {
             if (DB::transactionLevel() > 0) {

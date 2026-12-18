@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DocumentType;
 use App\Enums\DocumentYearFormat;
+use App\Enums\IssuanceScope;
 use App\Models\Builders\DocumentSequenceBuilder;
 use App\Models\Concerns\PreservesCatalogRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,8 @@ class DocumentSequence extends Model
     {
         return [
             'document_type' => DocumentType::class,
+            'issuance_scope' => IssuanceScope::class,
+            'issuance_paused' => 'boolean',
             'year_format' => DocumentYearFormat::class,
             'reset_annually' => 'boolean',
             'padding' => 'integer',

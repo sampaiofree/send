@@ -54,7 +54,7 @@ final readonly class NumberConflicts
             if ([$prefix, $suffix] === $otherAffixes
                 || ($hereInOther !== null && $hereInOther >= $otherNext)
                 || ($otherInHere !== null && $otherInHere >= $next)) {
-                throw ValidationException::withMessages([$field => 'O formato entra em conflito com a série '.$other->series_key.'.']);
+                throw ValidationException::withMessages([$field => 'O formato entra em conflito com outra sequência de numeração ativa.']);
             }
         }
     }

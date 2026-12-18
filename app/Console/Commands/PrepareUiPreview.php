@@ -5,9 +5,11 @@ namespace App\Console\Commands;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Actions\Numbering\SaveDocumentSequence;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
+use App\Enums\DocumentType;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Models\Asset;
@@ -34,7 +36,7 @@ use Illuminate\Validation\ValidationException;
 
 class PrepareUiPreview extends Command
 {
-    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente} {--numbering : Preparar séries documentais fictícias no Atlas existente}';
+    protected $signature = 'send:preview {--customers : Atualizar apenas a demonstração de clientes do Atlas existente} {--asset-types : Preparar tipos técnicos fictícios no Atlas existente} {--assets : Preparar equipamentos fictícios no Atlas existente} {--services : Preparar serviços fictícios no Atlas existente} {--numbering : Preparar sequências de numeração fictícias no Atlas existente}';
 
     protected $description = 'Prepare exclusively the local fictitious visual demonstration';
 
@@ -183,7 +185,7 @@ class PrepareUiPreview extends Command
         }
 
         $this->info(match (true) {
-            $this->option('numbering') => 'Séries fictícias disponíveis em /app/ui-preview-atlas/settings/numbering.',
+            $this->option('numbering') => 'Sequências fictícias disponíveis em /app/ui-preview-atlas/settings/numbering.',
             $this->option('services') => 'Serviços disponíveis em /app/ui-preview-atlas/settings/services.',
             $this->option('assets') => 'Equipamentos disponíveis em /app/ui-preview-atlas/assets.',
             $this->option('asset-types') => 'Tipos disponíveis em /app/ui-preview-atlas/settings/asset-types.',
@@ -336,6 +338,26 @@ class PrepareUiPreview extends Command
                 'initial_counter' => $initial,
                 'active' => $active,
             ]);
+        }
+
+        foreach ([
+            'proposal' => ['default' => 'demo-proposta'],
+            'work_order' => ['default' => 'demo-os'],
+            'certificate' => ['accredited' => 'demo-acreditado', 'non_accredited' => 'demo-nao-acreditado'],
+        ] as $type => $keys) {
+            $existing = DocumentSequence::query()->where('document_type', $type)->get();
+            if ($existing->whereNotNull('issuance_scope')->isNotEmpty()) {
+                continue;
+            }
+            $data = ['split' => count($keys) === 2];
+            foreach ($keys as $scope => $key) {
+                $sequence = $existing->firstWhere('series_key', $key);
+                if (! $sequence?->active) {
+                    continue 2;
+                }
+                $data[$scope] = ['sequence_id' => $sequence->id];
+            }
+            app(ConfigureDocumentNumbering::class)->execute($actor, DocumentType::from($type), $data);
         }
     }
 

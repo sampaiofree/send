@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\DocumentType;
+use App\Enums\TechnicalClassification;
 use App\Models\DocumentSequence;
 use App\Models\User;
 use App\Services\Numbering\DocumentNumberAllocator;
@@ -25,12 +27,14 @@ if (! str_starts_with($tenantSlug, 'test-numbering-')) {
 }
 $actor = User::query()->findOrFail($actorId);
 app(TenantContext::class)->activate($actor, $tenantSlug);
-$sequence = DocumentSequence::query()->findOrFail($sequenceId);
 
 echo 'READY:'.$server->connection_id.PHP_EOL;
 flush();
 
-$number = app(DocumentNumberAllocator::class)->reserve($actor, $sequence, $key);
+$allocator = app(DocumentNumberAllocator::class);
+$number = $sequenceId === 'auto'
+    ? $allocator->reserveForIssuance($actor, DocumentType::Certificate, $key, TechnicalClassification::Accredited)
+    : $allocator->reserve($actor, DocumentSequence::query()->findOrFail($sequenceId), $key);
 echo 'RESULT:'.json_encode([
     'id' => $number->id, 'counter' => $number->counter_value,
     'number' => $number->display_number, 'key' => $key, 'connection' => $server->connection_id,

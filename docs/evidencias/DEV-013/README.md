@@ -6,6 +6,45 @@
 
 **Situação** implementada localmente e disponível para homologação com séries fictícias.
 
+## Sequências prontas para uso
+
+Em Configurações → Numeração de documentos, uma empresa nova já recebe as prévias abaixo. A empresa só precisa abrir **Editar** se desejar personalizar a numeração. O servidor gera a chave interna. O contador começa em 1, com pelo menos cinco dígitos, ano completo, reinício anual no fuso da empresa e sufixo adicional vazio.
+
+| Documento | Exemplo de homologação |
+|---|---|
+| Propostas | `PROP-00001/2026` |
+| Ordens de Serviço | `OS-00001/2026` |
+| Certificados em sequência única | `CERT-00001/2026` |
+| Certificados acreditados, se separados | `CERT-A-00001/2026` |
+| Certificados não acreditados, se separados | `CERT-NA-00001/2026` |
+
+- **Editar → Separar a numeração por acreditação** abre dois formatos preenchidos. Ao voltar a um modo já usado, cada sequência retoma seu contador. A empresa pode selecionar outra sequência existente pela prévia ou criar uma nova. Dígitos e sufixo ficam recolhidos em **Mais opções de formato**.
+- **Opções avançadas** reúne a listagem completa, a criação de sequências adicionais, os filtros e as confirmações de ajuste de contador e situação. A configuração de reinício anual fica protegida após o uso. Mudanças válidas de formato afetam apenas reservas futuras.
+- A prévia não grava dados. A primeira edição ou reserva de um tipo principal sem cadastro persiste o padrão. A migração preserva sequências anteriores e exige seleção explícita quando já existirem sequências sem vínculo. O Atlas Demo mantém os formatos fictícios próprios e a separação por acreditação.
+- A seleção em `reserveForIssuance` usa a classificação efetiva confirmada, com transação, RBAC, auditoria e isolamento por empresa. As repetições respeitam o número e o contexto originais até depois de troca de modo ou abandono. Não há emissão de documentos nesta etapa. Os exemplos continuam sujeitos a PV-09 e G02 antes de uso real pela SEND.
+
+### Evidências do ajuste
+
+| Tela | Desktop | Celular |
+|---|---|---|
+| Empresa nova | [Formatos padrão](desktop-padroes.png) | [Formatos padrão](mobile-padroes.png) |
+| Edição de certificados | [Painel](desktop-certificados.png) | [Painel](mobile-certificados.png) |
+| Numeração separada | [Configuração](desktop-separar.png) e [resultado](desktop-separadas.png) | [Resultado](mobile-separadas.png) |
+| Gestão de sequências | [Opções avançadas](desktop-avancadas.png) | |
+
+No Chrome com Herd, a verificação cobriu 1440 × 1000 e 390 × 844, sem transbordamento horizontal da página. O painel abriu com as opções avançadas recolhidas. Foram conferidos foco com Tab, prévias, gravação sem digitar formatos, retorno ao modo único, restauração da separação e abertura da criação avançada. A conta temporária foi desativada e sua senha substituída. A base local de desenvolvimento permaneceu com zero reservas.
+
+### Validação do ajuste
+
+- PHP 8.5.1, extensões, `composer validate --strict` e `composer check-platform-reqs --lock` verificados. Migrations incrementais 000020 e 000021 aplicadas em send_dev e send_test.
+- `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` passou com 152 testes e 1.448 asserções em 27,04 s.
+- Dois cenários com seis processos e conexões MySQL independentes por cenário. A primeira reserva automática criou uma única sequência e cinco números distintos de 1 a 5. O cenário com sequência existente produziu 100 a 104. Em ambos, a repetição manteve a reserva original e o abandono não liberou o número.
+- `vendor/bin/pint --test`, `npm run build` e `git diff --check` aprovados.
+
+## Registro da entrega anterior
+
+As capturas e os resultados abaixo documentam a implementação anterior ao ajuste de interface.
+
 ## Entrega
 
 - Migration incremental 000019 cria `document_sequences`, `document_sequence_counters` e `document_numbers`. FKs compostas preservam o tenant, a identidade da série, o tipo documental e o vínculo do responsável. Unicidade por série/período/contador, por tipo/número normalizado e por chave de solicitação no tenant.
