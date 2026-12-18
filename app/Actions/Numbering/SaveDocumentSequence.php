@@ -30,7 +30,7 @@ final readonly class SaveDocumentSequence
             $data['series_key'] ??= $sequence->series_key ?? (string) Str::uuid();
             $validated = self::validateFormat($data);
             if ($record !== null && ($validated['document_type'] !== $sequence->document_type->value || $validated['series_key'] !== $sequence->series_key)) {
-                throw ValidationException::withMessages(['series_key' => 'O tipo e a identificação da sequência são permanentes. Use uma nova sequência quando necessário.']);
+                throw ValidationException::withMessages(['series_key' => 'O tipo e a identificação da sequência são permanentes.']);
             }
             if ($record !== null && (int) $validated['initial_counter'] !== $sequence->initial_counter) {
                 throw ValidationException::withMessages(['initial_counter' => 'Use a ação Ajustar contador para confirmar a alteração.']);
@@ -41,7 +41,7 @@ final readonly class SaveDocumentSequence
             }
             $sequence->fill($validated);
             if ($sequence->exists && $sequence->isDirty('reset_annually') && ($sequence->counters()->exists() || $sequence->numbers()->exists())) {
-                throw ValidationException::withMessages(['reset_annually' => 'O período desta sequência já foi utilizado. Para mudar o reinício anual, configure outra sequência.']);
+                throw ValidationException::withMessages(['reset_annually' => 'O reinício anual não pode mudar após o primeiro uso do contador ou da numeração.']);
             }
             $year = $this->counters->year($this->counters->timezone(lock: true));
             if ($sequence->active) {

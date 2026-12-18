@@ -18,26 +18,28 @@ Em Configurações → Numeração de documentos, uma empresa nova já recebe as
 | Certificados acreditados, se separados | `CERT-A-00001/2026` |
 | Certificados não acreditados, se separados | `CERT-NA-00001/2026` |
 
-- **Editar → Separar a numeração por acreditação** abre dois formatos preenchidos. Ao voltar a um modo já usado, cada sequência retoma seu contador. A empresa pode selecionar outra sequência existente pela prévia ou criar uma nova. Dígitos e sufixo ficam recolhidos em **Mais opções de formato**.
-- **Opções avançadas** reúne a listagem completa, a criação de sequências adicionais, os filtros e as confirmações de ajuste de contador e situação. A configuração de reinício anual fica protegida após o uso. Mudanças válidas de formato afetam apenas reservas futuras.
-- A prévia não grava dados. A primeira edição ou reserva de um tipo principal sem cadastro persiste o padrão. A migração preserva sequências anteriores e exige seleção explícita quando já existirem sequências sem vínculo. O Atlas Demo mantém os formatos fictícios próprios e a separação por acreditação.
+- **Editar** abre o painel lateral de cada tipo. A tela usa uma sequência por empresa para propostas e outra para ordens de serviço. Em Certificados, **Separar a numeração por acreditação** abre dois formatos preenchidos e editáveis. Ao voltar a um modo já usado, cada sequência retoma seu contador. Dígitos e sufixo ficam em **Mais opções de formato**.
+- **Ajustar contador** fica no menu ao lado de Editar para configurações ativas já salvas. No modo separado, escolha a classificação. O modal mostra o período e exige motivo e confirmação. O sistema recusa o ajuste se o período mudou ou se a sequência saiu de uso enquanto o modal estava aberto.
+- A página não oferece criação livre, troca manual de vínculo ou ações de tabela. A prévia não grava dados. A primeira edição ou reserva de um tipo principal sem cadastro persiste o padrão. A simplificação não requer migração. Registros sem vínculo permanecem preservados. Se o tipo só tiver registros legados sem vínculo, é necessária conferência para a associação inicial interna. O Atlas Demo mantém os formatos fictícios próprios e a separação por acreditação.
 - A seleção em `reserveForIssuance` usa a classificação efetiva confirmada, com transação, RBAC, auditoria e isolamento por empresa. As repetições respeitam o número e o contexto originais até depois de troca de modo ou abandono. Não há emissão de documentos nesta etapa. Os exemplos continuam sujeitos a PV-09 e G02 antes de uso real pela SEND.
 
 ### Evidências do ajuste
 
 | Tela | Desktop | Celular |
 |---|---|---|
-| Empresa nova | [Formatos padrão](desktop-padroes.png) | [Formatos padrão](mobile-padroes.png) |
-| Edição de certificados | [Painel](desktop-certificados.png) | [Painel](mobile-certificados.png) |
-| Numeração separada | [Configuração](desktop-separar.png) e [resultado](desktop-separadas.png) | [Resultado](mobile-separadas.png) |
-| Gestão de sequências | [Opções avançadas](desktop-avancadas.png) | |
+| Empresa nova | [Formatos padrão](desktop-simplificada.png) | [Formatos padrão](mobile-simplificada.png) |
+| Edição de certificados | [Painel](desktop-edicao-simplificada.png) | [Painel](mobile-edicao-simplificada.png) |
+| Numeração separada | [Antes do ajuste](desktop-por-acreditacao.png) | [Após o ajuste](mobile-por-acreditacao.png) |
+| Menu de contadores | [Desktop](desktop-menu-contador.png) | [Celular](mobile-menu-contador.png) |
+| Confirmação | [Ajuste de não acreditados](desktop-confirmacao-contador.png) | [Contador atualizado](mobile-confirmacao-contador.png) |
 
-No Chrome com Herd, a verificação cobriu 1440 × 1000 e 390 × 844, sem transbordamento horizontal da página. O painel abriu com as opções avançadas recolhidas. Foram conferidos foco com Tab, prévias, gravação sem digitar formatos, retorno ao modo único, restauração da separação e abertura da criação avançada. A conta temporária foi desativada e sua senha substituída. A base local de desenvolvimento permaneceu com zero reservas.
+No Chrome com Herd, a verificação cobriu 1440 × 1000 e 390 × 844, sem transbordamento horizontal. Foram conferidos foco com Tab, prévias, gravação dos formatos prontos e legibilidade das duas opções de ajuste. A única mudança de contador afetou os certificados não acreditados. A prévia passou de 1 para 25, mantendo os acreditados em 1. A empresa fictícia terminou com quatro sequências, um registro de auditoria de ajuste, limite consumido de 24 e zero reservas. A conta temporária foi desativada e sua senha substituída.
 
 ### Validação do ajuste
 
-- PHP 8.5.1, extensões, `composer validate --strict` e `composer check-platform-reqs --lock` verificados. Migrations incrementais 000020 e 000021 aplicadas em send_dev e send_test.
-- `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` passou com 152 testes e 1.448 asserções em 27,04 s.
+- PHP 8.5.1, extensões, `composer validate --strict` e `composer check-platform-reqs --lock` verificados. A rota `settings/numbering` continua única.
+- `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php artisan test` passou com 155 testes e 1.507 asserções em 48,43 s.
+- A cobertura inclui ausência das antigas ações, tentativas de informar IDs ou tipos indevidos, preservação das sequências existentes, mudança de modo durante o ajuste, RBAC e isolamento multiempresa.
 - Dois cenários com seis processos e conexões MySQL independentes por cenário. A primeira reserva automática criou uma única sequência e cinco números distintos de 1 a 5. O cenário com sequência existente produziu 100 a 104. Em ambos, a repetição manteve a reserva original e o abandono não liberou o número.
 - `vendor/bin/pint --test`, `npm run build` e `git diff --check` aprovados.
 

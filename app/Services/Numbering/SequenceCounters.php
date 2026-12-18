@@ -36,7 +36,7 @@ final readonly class SequenceCounters
     public function nextAfter(DocumentSequence $sequence, int $last): int
     {
         if ($last === PHP_INT_MAX) {
-            throw ValidationException::withMessages(['next_counter' => 'O contador atingiu o limite numérico. Configure uma nova sequência.']);
+            throw ValidationException::withMessages(['next_counter' => 'O contador atingiu o limite numérico. Solicite a revisão da numeração.']);
         }
 
         return max($sequence->initial_counter, $last + 1);

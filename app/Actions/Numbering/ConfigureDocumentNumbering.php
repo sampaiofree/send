@@ -8,6 +8,7 @@ use App\Models\DocumentSequence;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Numbering\NumberingDefaults;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -21,43 +22,46 @@ final readonly class ConfigureDocumentNumbering
         private ActivityRecorder $audit,
     ) {}
 
-    public function create(User $actor, array $data): DocumentSequence
+    // Only the initial reconciliation of existing records supplies bindings.
+    // Settings and automatic reservations always resolve the scope on the server.
+    public function execute(User $actor, DocumentType $type, array $data, array $bindings = []): void
     {
-        return $this->transaction->run(function () use ($actor, $data) {
-            unset($data['series_key']);
-            $sequence = $this->save->execute($actor, null, $data);
-            if ($sequence->active && ! DocumentSequence::query()->where('document_type', $sequence->document_type)
-                ->whereKeyNot($sequence->id)->lockForUpdate()->first()) {
-                $this->setScope($actor, $sequence, IssuanceScope::Shared);
-            }
-
-            return $sequence;
-        });
-    }
-
-    public function execute(User $actor, DocumentType $type, array $data): void
-    {
-        $this->transaction->run(function () use ($actor, $type, $data) {
+        $this->transaction->run(function () use ($actor, $type, $data, $bindings) {
             Gate::forUser($actor)->authorize('viewAny', DocumentSequence::class);
             Validator::make($data, ['split' => ['sometimes', 'boolean']])->validate();
             $split = (bool) ($data['split'] ?? false);
-            if ($split && $type !== DocumentType::Certificate) {
-                throw ValidationException::withMessages(['split' => 'A separação por acreditação só está disponível para certificados.']);
+            if (! isset(NumberingDefaults::TYPES[$type->value]) || ($split && $type !== DocumentType::Certificate)) {
+                throw ValidationException::withMessages(['split' => 'Configuração indisponível para este tipo de documento.']);
             }
 
             $sequences = DocumentSequence::query()->where('document_type', $type)->lockForUpdate()->get()->keyBy('id');
-            $selected = [];
-            foreach (IssuanceScope::forMode($split) as $scope) {
+            $configured = $sequences->whereNotNull('issuance_scope')->keyBy(fn ($record) => $record->issuance_scope->value);
+            $scopes = IssuanceScope::forMode($split);
+            if ($bindings && $configured->isNotEmpty()) {
+                throw ValidationException::withMessages(['sequence' => 'A numeração deste documento já está vinculada.']);
+            }
+
+            foreach ($scopes as $scope) {
                 $key = $scope->value;
-                Validator::make($data, [$key => ['required', 'array'], "$key.sequence_id" => ['nullable', 'integer', 'min:1']])->validate();
-                $input = $data[$key];
-                $id = $input['sequence_id'] ?? null;
-                $record = $id ? $sequences->get((int) $id) : null;
-                if ($id && (! $record?->active || isset($selected[$record->id]))) {
-                    throw ValidationException::withMessages(["$key.sequence_id" => 'Escolha uma sequência ativa e distinta para este documento.']);
+                $record = $configured->get($key);
+                if ($bindings) {
+                    $record = $sequences->get($bindings[$key] ?? null);
+                    if (! $record?->active || $record->issuance_scope !== null) {
+                        throw ValidationException::withMessages([$key => 'Vínculo de numeração inválido.']);
+                    }
+                } elseif ($sequences->isNotEmpty() && $configured->isEmpty()) {
+                    throw ValidationException::withMessages(["$key.prefix" => 'A numeração anterior precisa de conferência antes da edição.']);
+                }
+                if ($record && ! $record->active) {
+                    throw ValidationException::withMessages(["$key.prefix" => 'Esta numeração está inativa. Solicite a conferência da configuração.']);
                 }
 
-                $format = Arr::only($input, ['prefix', 'suffix', 'padding', 'year_format', 'reset_annually', 'initial_counter']);
+                if (! $bindings) {
+                    Validator::make($data, [$key => ['required', 'array'], "$key.sequence_id" => ['missing']])->validate();
+                }
+                $input = $data[$key] ?? [];
+                $defaults = NumberingDefaults::format($type, $scope);
+                $format = Arr::only($input, array_keys($defaults));
                 if ($record) {
                     $format['initial_counter'] = $record->initial_counter;
                 }
@@ -65,33 +69,43 @@ final readonly class ConfigureDocumentNumbering
                     $sequence = $this->save->execute($actor, $record, [
                         'document_type' => $type->value,
                         'active' => true,
-                    ] + $format + ($record?->attributesToArray() ?? []));
+                    ] + $format + ($record?->attributesToArray() ?? $defaults));
                 } catch (ValidationException $failure) {
                     throw ValidationException::withMessages(collect($failure->errors())
                         ->mapWithKeys(fn ($messages, $field) => ["$key.$field" => $messages])->all());
                 }
-                $selected[$sequence->id] = $scope;
-                $sequences->put($sequence->id, $sequence);
-            }
-
-            // Release previous assignments before switching the two unique slots.
-            foreach ($sequences as $sequence) {
-                if ($sequence->issuance_scope && $sequence->issuance_scope !== ($selected[$sequence->id] ?? null)) {
-                    $remember = ! isset($selected[$sequence->id]) && ! in_array($sequence->issuance_scope, $selected, true);
-                    $this->setScope($actor, $sequence, $remember ? $sequence->issuance_scope : null, $remember);
+                $this->setScope($actor, $sequence, $scope, false);
+                if ($bindings) {
+                    $sequences->forget($sequence->id);
                 }
             }
-            foreach ($selected as $id => $scope) {
-                $this->setScope($actor, $sequences[$id], $scope);
+
+            foreach ($configured as $sequence) {
+                if (! in_array($sequence->issuance_scope, $scopes, true)) {
+                    $this->setScope($actor, $sequence, $sequence->issuance_scope, true);
+                }
             }
         });
     }
 
-    private function setScope(User $actor, DocumentSequence $sequence, ?IssuanceScope $scope, bool $paused = false): void
+    public function adjustCounter(User $actor, DocumentType $type, IssuanceScope $scope, array $data): void
+    {
+        $this->transaction->run(function () use ($actor, $type, $scope, $data) {
+            Gate::forUser($actor)->authorize('viewAny', DocumentSequence::class);
+            $sequence = DocumentSequence::query()->where('document_type', $type)->where('issuance_scope', $scope)
+                ->where('active', true)->where('issuance_paused', false)->lockForUpdate()->first();
+            if (! isset(NumberingDefaults::TYPES[$type->value]) || ! $sequence) {
+                throw ValidationException::withMessages(['next_counter' => 'Numeração indisponível. Reabra a configuração para conferir o modo em uso.']);
+            }
+            $this->save->adjustCounter($actor, $sequence, $data);
+        });
+    }
+
+    private function setScope(User $actor, DocumentSequence $sequence, IssuanceScope $scope, bool $paused): void
     {
         Gate::forUser($actor)->authorize('update', $sequence);
         $before = ['issuance_scope' => $sequence->issuance_scope?->value, 'issuance_paused' => (bool) $sequence->issuance_paused];
-        $after = ['issuance_scope' => $scope?->value, 'issuance_paused' => $paused];
+        $after = ['issuance_scope' => $scope->value, 'issuance_paused' => $paused];
         if ($before === $after) {
             return;
         }

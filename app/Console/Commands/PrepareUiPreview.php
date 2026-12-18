@@ -349,15 +349,15 @@ class PrepareUiPreview extends Command
             if ($existing->whereNotNull('issuance_scope')->isNotEmpty()) {
                 continue;
             }
-            $data = ['split' => count($keys) === 2];
+            $bindings = [];
             foreach ($keys as $scope => $key) {
                 $sequence = $existing->firstWhere('series_key', $key);
                 if (! $sequence?->active) {
                     continue 2;
                 }
-                $data[$scope] = ['sequence_id' => $sequence->id];
+                $bindings[$scope] = $sequence->id;
             }
-            app(ConfigureDocumentNumbering::class)->execute($actor, DocumentType::from($type), $data);
+            app(ConfigureDocumentNumbering::class)->execute($actor, DocumentType::from($type), ['split' => count($keys) === 2], $bindings);
         }
     }
 
