@@ -39,14 +39,27 @@ final class TechnicalAuthorizationResolver
         return $this->validQuery($member, $service, $classification)->whereKey($authorization->id)->exists();
     }
 
+    public function eligibleApprovals(User $actor): Builder
+    {
+        $membership = $this->permissions->activeMembership($actor);
+        if (! $membership || ! $this->permissions->allows($actor, PermissionKey::CertificatesApprove)) {
+            return TechnicalAuthorization::query()->whereRaw('1 = 0');
+        }
+
+        return $this->validMembershipQuery($membership);
+    }
+
     private function validQuery(TenantMembership $membership, Service $service, TechnicalClassification $classification): Builder
+    {
+        return $this->validMembershipQuery($membership)->where('service_id', $service->getKey())->where('classification', $classification);
+    }
+
+    private function validMembershipQuery(TenantMembership $membership): Builder
     {
         $today = now($this->context->tenant()->timezone)->toDateString();
 
         return TechnicalAuthorization::query()
             ->where('tenant_user_id', $membership->id)
-            ->where('service_id', $service->getKey())
-            ->where('classification', $classification)
             ->where('valid_from', '<=', $today)
             ->where(fn (Builder $query) => $query->whereNull('valid_until')->orWhere('valid_until', '>=', $today))
             ->whereNull('revoked_at')

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\TenantStatus;
+use App\Services\Locations\LocationCatalogDefaults;
 use Database\Factories\TenantFactory;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -25,6 +26,14 @@ class Tenant extends Model implements HasName
     protected function casts(): array
     {
         return ['address' => 'array', 'status' => TenantStatus::class];
+    }
+
+    protected static function booted(): void
+    {
+        static::created(function (Tenant $tenant): void {
+            LocationCatalogDefaults::provisionTypes($tenant->id);
+            LocationCatalogDefaults::provisionSectors($tenant->id);
+        });
     }
 
     public function customers(): HasMany

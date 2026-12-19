@@ -37,7 +37,7 @@ class Certificate extends Model
 
     public function workingRevision(): HasOne
     {
-        return $this->hasOne(CertificateRevision::class)->where('revision_no', 0);
+        return $this->hasOne(CertificateRevision::class)->ofMany('revision_no', 'max');
     }
 
     public function publishedRevision(): BelongsTo

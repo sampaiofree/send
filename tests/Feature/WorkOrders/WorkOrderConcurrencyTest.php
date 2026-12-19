@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\WorkOrders;
 
+use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
@@ -107,6 +108,93 @@ class WorkOrderConcurrencyTest extends TestCase
             $context->clear();
             $member->user->update(['disabled_at' => now()]);
             $tenant->update(['status' => TenantStatus::Inactive]);
+        }
+    }
+
+    public function test_parallel_creation_editing_and_release_of_revisions(): void
+    {
+        $this->seed(PermissionSeeder::class);
+        $tenant = Tenant::factory()->create(['slug' => 'test-work-revisions-'.Str::lower(Str::random(20)), 'legal_name' => 'Concorrência Fictícia DEV-027']);
+        $member = TenantMembership::factory()->for($tenant)->create();
+        $context = app(TenantContext::class);
+        $context->activate($member->user, $tenant);
+        $role = Role::factory()->create();
+        foreach ([PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersRelease] as $key) {
+            RolePermission::query()->create(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->sole()->id]);
+        }
+        TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $member->id]);
+        $customer = new Customer(['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
+        $customer->internal_code = 'CLI-REV';
+        $customer->save();
+        $service = Service::factory()->create(['requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all']);
+        $order = app(SaveDirectWorkOrder::class)->execute($member->user, ['customer_id' => $customer->id, 'direct_reason' => 'Contrato fictício', 'scope' => 'Escopo inicial', 'coordinator_membership_id' => $member->id, 'items' => [['service_id' => $service->id, 'quantity' => '1.250', 'planned_mode' => 'field']]]);
+        $order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'TESTE-027', 'occurred_at' => '2025-01-01 09:00:00']);
+        $numberId = $order->document_number_id;
+        try {
+            $result = $this->revisionWorkers($tenant, $member, $order->id, 'create', [(string) Str::uuid(), (string) Str::uuid()]);
+            $this->assertCount(1, array_filter($result, fn ($row) => isset($row['rejected'])));
+            $this->assertSame(1, $order->revisions()->where('status', 'draft')->count());
+            $draft = $order->draftRevision()->sole();
+            $this->assertSame(1, $draft->revision_no);
+            $result = $this->revisionWorkers($tenant, $member, $order->id, 'edit', ['A', 'B'], $draft->id, $draft->fingerprint());
+            $this->assertCount(1, array_filter($result, fn ($row) => isset($row['rejected'])));
+            $this->assertContains($draft->refresh()->scope, ['Escopo A', 'Escopo B']);
+            $result = $this->revisionWorkers($tenant, $member, $order->id, 'release', ['A', 'B'], $draft->id, $draft->fingerprint());
+            $this->assertSame($result[0]['id'], $result[1]['id']);
+            $this->assertSame($draft->id, $order->refresh()->current_released_revision_id);
+            $this->assertSame($numberId, $order->document_number_id);
+            $this->assertSame(1, DocumentNumber::query()->count());
+            $this->assertSame(1, $order->revisions()->where('status', 'released')->count());
+            $this->assertSame(1, $order->revisions()->where('status', 'superseded')->count());
+            $this->assertSame(0, $order->revisions()->where('status', 'draft')->count());
+            $this->assertSame(2, OperationalAuthorization::query()->count());
+        } finally {
+            $context->clear();
+            $member->user->update(['disabled_at' => now()]);
+            $tenant->update(['status' => TenantStatus::Inactive]);
+        }
+    }
+
+    private function revisionWorkers(Tenant $tenant, TenantMembership $member, int $orderId, string $mode, array $keys, int $revisionId = 0, string $fingerprint = ''): array
+    {
+        $processes = [];
+        try {
+            DB::beginTransaction();
+            Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+            foreach ($keys as $key) {
+                $process = new Process([PHP_BINARY, base_path('tests/Fixtures/work-order-revision-worker.php'), $tenant->slug, (string) $member->user_id, (string) $orderId, $mode, $key, (string) $revisionId, $fingerprint], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
+                $process->start();
+                $processes[] = $process;
+            }
+            $deadline = microtime(true) + 15;
+            do {
+                $ready = collect($processes)->every(fn (Process $process) => str_contains($process->getOutput(), 'READY:'));
+                if (! $ready) {
+                    usleep(50000);
+                }
+            } while (! $ready && microtime(true) < $deadline);
+            $this->assertTrue($ready, 'Workers did not reach lock barrier.');
+            DB::commit();
+            $results = [];
+            foreach ($processes as $process) {
+                $process->wait();
+                $this->assertTrue($process->isSuccessful(), $process->getErrorOutput());
+                $this->assertMatchesRegularExpression('/RESULT:\{.+\}/', $process->getOutput());
+                preg_match('/RESULT:(\{.+\})/', $process->getOutput(), $matches);
+                $results[] = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+            }
+            $this->assertCount(count($keys), array_unique(array_column($results, 'connection')));
+
+            return $results;
+        } finally {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            foreach ($processes as $process) {
+                if ($process->isRunning()) {
+                    $process->stop(1);
+                }
+            }
         }
     }
 }

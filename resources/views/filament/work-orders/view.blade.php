@@ -4,13 +4,52 @@
         $quantity = fn ($value) => str_replace('.', ',', str_contains((string) $value, '.') ? rtrim(rtrim((string) $value, '0'), '.') : (string) $value);
         $pending = array_keys(array_filter(['responsável' => !$plan['coordinator'], 'escopo' => blank($plan['scope']), 'itens' => !$plan['items']]));
     @endphp
+    @if($this->record->source_proposal_id || ($draft && ($commercialBlocker = app(\App\Services\WorkOrders\CommercialReleaseGuard::class)->initialBlocker($this->record))))
+        @php
+            $commercialProposal = $this->record->sourceProposal;
+            $commercialAcceptance = $this->record->latestCommercialAcceptance()->first();
+            $commercialBlocker = $draft ? app(\App\Services\WorkOrders\CommercialReleaseGuard::class)->initialBlocker($this->record) : null;
+        @endphp
+        <x-filament::section>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <p class="font-semibold">{{ $commercialProposal ? 'Vínculo comercial' : 'Liberação comercial pendente' }}</p>
+                    @if($commercialProposal)
+                        <p class="text-sm text-gray-500">{{ $commercialProposal->number?->display_number ?? 'Proposta em rascunho' }}{{ $commercialAcceptance ? ' · Revisão '.$commercialAcceptance->proposalRevision->displayNumber() : '' }}</p>
+                    @endif
+                    @if($deliveryTerms = $commercialAcceptance?->proposalRevision->snapshot['terms']['delivery_terms'] ?? null)
+                        <p class="mt-1 text-sm text-gray-500">Prazo informado na proposta: {{ $deliveryTerms }}</p>
+                    @endif
+                    @if($commercialBlocker)
+                        <p class="mt-1 text-sm text-warning-700 dark:text-warning-300">{{ $commercialBlocker }}</p>
+                    @elseif($this->needsCommercialApplication())
+                        <p class="mt-1 text-sm text-warning-700 dark:text-warning-300">O aceite comercial vigente aguarda aplicação ao planejamento.</p>
+                    @elseif($commercialAcceptance)
+                        <p class="mt-1 text-sm text-success-600">Aceite comercial registrado</p>
+                    @endif
+                </div>
+                @if($commercialProposal && Gate::allows('view', $commercialProposal))
+                    <x-filament::link :href="\App\Filament\Resources\ProposalResource::getUrl('view', ['record' => $commercialProposal, 'revision' => $commercialAcceptance?->proposal_revision_id])">Consultar proposta</x-filament::link>
+                @endif
+            </div>
+        </x-filament::section>
+    @endif
     @unless($draft)
         <div class="flex flex-wrap items-center gap-3">
             <x-filament::badge :color="$this->record->operational_status->getColor()">{{ $this->record->operational_status->getLabel() }}</x-filament::badge>
-            <span class="text-sm text-gray-500">{{ $plan['customer']['legal_name'] }} · Revisão {{ str_pad((string) $plan['revision_no'], 2, '0', STR_PAD_LEFT) }}</span>
+            <span class="text-sm text-gray-500">{{ $plan['customer']['legal_name'] }} · Revisão vigente {{ str_pad((string) $plan['revision_no'], 2, '0', STR_PAD_LEFT) }}</span>
         </div>
+        @if($draftRevision)
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
+                <div><p class="font-medium">Revisão {{ $draftRevision->displayNumber() }} em elaboração</p><p class="text-gray-600 dark:text-gray-300">{{ $draftRevision->change_reason }}</p></div>
+                <div class="flex flex-wrap gap-2">
+                    @can('revise', $this->record)<x-filament::button tag="a" size="sm" :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $draftRevision->id])">Continuar revisão</x-filament::button>@endcan
+                    <x-filament::button tag="a" size="sm" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $draftRevision->id, 'tab' => 'comparison'])">Comparar revisões</x-filament::button>
+                </div>
+            </div>
+        @endif
         <x-filament::tabs label="Central da OS" class="flex-wrap justify-center gap-y-1">
-            @foreach (['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções', 'comparison' => 'Comparativo'] + ($canAudit ? ['history' => 'Histórico'] : []) as $key => $label)
+            @foreach (['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções', 'comparison' => 'Comparativo', 'revisions' => 'Revisões', 'closure' => 'Encerramento'] + ($canAudit ? ['history' => 'Histórico'] : []) as $key => $label)
                 <x-filament::tabs.item :active="$tab === $key" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</x-filament::tabs.item>
             @endforeach
         </x-filament::tabs>
@@ -41,7 +80,7 @@
                     @foreach($plannedLines as $line)
                         @php
                             $progress = $lineProgress[$line->id];
-                            $latest = $line->executionItems->where('asset_id', $line->asset_id)->where('service_id', $line->service_id)->sortByDesc('id')->first();
+                            $latest = $line->coveredExecutions()->where('asset_id', $line->asset_id)->where('service_id', $line->service_id)->sortByDesc('id')->first();
                             $fulfilled = bccomp($progress['outstanding'], '0', 3) === 0;
                             $hasExcess = bccomp($progress['excess'], '0', 3) > 0;
                             $label = $hasExcess ? 'Acima do previsto' : ($fulfilled ? 'Executado' : ($progress['occurrences'] ? 'Saldo em aberto' : 'Pendente'));
@@ -109,6 +148,12 @@
         @if($tab === 'comparison')
             @include('filament.work-orders.comparison')
         @endif
+        @if($tab === 'revisions')
+            @include('filament.work-orders.revisions')
+        @endif
+        @if($tab === 'closure')
+            @include('filament.work-orders.closure')
+        @endif
         @if($tab === 'history')
             <x-filament::section heading="Histórico operacional">
                 <div class="divide-y divide-gray-200">
@@ -116,6 +161,9 @@
                         <div class="py-3 text-sm">
                             <p class="font-medium">{{ match($event->action) {
                                 'work_order.opened' => 'OS liberada',
+                                'work_order.completed' => 'OS concluída',
+                                'work_order.disposition_recorded' => 'Destinação registrada',
+                                'work_order.disposition_reversed' => 'Destinação revertida',
                                 'work_order_revision.released' => 'Revisão liberada',
                                 'service_execution_item.recorded' => 'Execução de serviço registrada',
                                 'service_execution_item.updated' => 'Execução de serviço atualizada',
@@ -127,6 +175,10 @@
                                 default => 'Registro operacional',
                             } }}</p>
                             <p class="text-gray-500">{{ $event->occurred_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ $event->actor_name ?? 'Sistema' }}</p>
+                            @if(in_array($event->action, ['work_order.disposition_recorded', 'work_order.disposition_reversed', 'work_order.completed'], true))
+                                <p class="mt-1">{{ $event->after_data['event']['reason'] ?? $event->after_data['closure_reason'] ?? '' }}</p>
+                                @if($reference = $event->after_data['authorization']['reference'] ?? null)<p class="text-gray-500">Autorização {{ $reference }}</p>@endif
+                            @endif
                         </div>
                     @empty
                         <p class="text-sm text-gray-500">Nenhum evento registrado.</p>
@@ -138,7 +190,7 @@
     @endunless
     @if($draft || in_array($tab, ['summary', 'planning'], true))
     <x-filament::section>
-        <x-slot name="heading">Ordem de serviço direta · Revisão {{ str_pad((string) ($plan['revision_no'] ?? 0), 2, '0', STR_PAD_LEFT) }}</x-slot>
+        <x-slot name="heading">{{ $this->record->source_proposal_id ? 'Ordem de serviço vinculada à proposta' : 'Ordem de serviço direta' }} · Revisão {{ str_pad((string) ($plan['revision_no'] ?? 0), 2, '0', STR_PAD_LEFT) }}</x-slot>
         <x-slot name="afterHeader">
             <x-filament::badge :color="$draft ? 'warning' : 'success'">{{ $draft ? 'Rascunho' : 'Liberada' }}</x-filament::badge>
         </x-slot>
@@ -150,7 +202,7 @@
             @endif
         </x-slot>
         <dl class="grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            @foreach (['Cliente' => $plan['customer']['legal_name'], 'Contato solicitante' => $plan['contact']['name'] ?? null, 'Endereço ou instalação' => $plan['location']['name'] ?? null, 'Responsável' => $plan['coordinator'], 'Início previsto' => $date($plan['expected_start_date']), 'Entrega prevista' => $date($plan['expected_delivery_date']), 'Pedido do cliente' => $plan['purchase_order_reference'], 'Justificativa da OS direta' => $plan['direct_reason'], 'Escopo do serviço' => $plan['scope'], 'Observações' => $plan['notes']] as $label => $value)
+            @foreach (['Cliente' => $plan['customer']['legal_name'], 'Contato solicitante' => $plan['contact']['name'] ?? null, 'Endereço ou instalação' => $plan['location']['name'] ?? null, 'Responsável' => $plan['coordinator'], 'Início previsto' => $date($plan['expected_start_date']), 'Entrega prevista' => $date($plan['expected_delivery_date']), 'Pedido do cliente' => $plan['purchase_order_reference'], 'Motivo do atendimento' => $plan['direct_reason'], 'Solicitação do cliente' => $this->record->customer_request, 'Escopo do serviço' => $plan['scope'], 'Observações' => $plan['notes']] as $label => $value)
                 @continue($label === 'Observações' && blank($value))
                 <div class="min-w-0"><dt class="text-gray-500">{{ $label }}</dt><dd class="mt-1 font-medium whitespace-pre-line wrap-anywhere">{{ $value ?: '—' }}</dd></div>
             @endforeach
@@ -163,7 +215,7 @@
             @forelse($plan['items'] as $item)
                 <div class="grid gap-3 py-4 first:pt-0 last:pb-0 sm:grid-cols-2 lg:grid-cols-3">
                     <div class="wrap-anywhere"><strong>{{ $item['service']['name'] }}</strong>
-                        <p class="mt-1 text-gray-500">{{ \App\Enums\ServiceExecutionMode::from($item['planned_mode'])->getLabel() }}@if($item['planned_mode'] === 'field') · {{ $item['location']['name'] ?? 'Local a definir' }}@endif</p>
+                        <p class="mt-1 text-gray-500">{{ \App\Enums\ServiceExecutionMode::from($item['planned_mode'])->getLabel() }} · {{ $item['location']['name'] ?? 'Local a definir' }}</p>
                     </div>
                     <div class="wrap-anywhere">{{ str_replace('.', ',', rtrim(rtrim($item['quantity'], '0'), '.')) }} × {{ $item['type']['name'] ?? $item['service']['billing_unit'] }}
                         <p class="mt-1 text-gray-500">{{ $item['asset'] ? implode(' · ', array_filter([$item['asset']['internal_code'], $item['asset']['name'], $item['asset']['tag'], $item['asset']['serial_number']])) : ($item['type'] ? 'Quantidade por tipo' : 'Sem equipamento') }}</p>

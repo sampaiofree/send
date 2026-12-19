@@ -9,6 +9,7 @@ use App\Filament\Support\FormErrors;
 use App\Models\TenantSetting;
 use App\Services\Files\PrivateFiles;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\CommercialPolicy;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -16,6 +17,7 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Pages\Page;
@@ -53,6 +55,7 @@ class CompanySettings extends Page
         $this->form->fill($tenant->only(['legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'timezone', 'address']) + [
             'accreditation_profile' => $settings?->accreditation_profile ?? [],
             'document_defaults' => $settings?->document_defaults ?? [],
+            'requires_approved_proposal' => app(CommercialPolicy::class)->requiresApprovedProposal(),
         ]);
         $this->rememberData();
     }
@@ -125,6 +128,10 @@ class CompanySettings extends Page
                     Textarea::make('accreditation_profile.reference')->label('Referências')->rows(2)->maxLength(500)->columnSpanFull(),
                     Textarea::make('accreditation_profile.approved_text')->label('Texto aprovado de acreditação')->rows(3)->maxLength(3000)->columnSpanFull(),
                 ]),
+            Section::make('Política comercial')->schema([
+                Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para liberar uma OS')
+                    ->helperText('O recebimento físico e o registro da solicitação continuam disponíveis em rascunho.'),
+            ]),
             Section::make('Configurações documentais')->schema([
                 Textarea::make('document_defaults.footer')->label('Rodapé padrão')->rows(3)->maxLength(3000),
                 Textarea::make('document_defaults.conditions')->label('Condições padrão')->rows(3)->maxLength(3000),

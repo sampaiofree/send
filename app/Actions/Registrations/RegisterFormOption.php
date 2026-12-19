@@ -84,7 +84,7 @@ final readonly class RegisterFormOption
                 'customer_id' => $customerId,
                 'status' => AssetStatus::Active->value,
             ] + Arr::only($data, ['asset_type_id', 'name', 'tag', 'serial_number', 'manufacturer', 'model',
-                'customer_location_id', 'location_detail', 'notes', 'confirm_duplicates']));
+                'customer_location_id', 'sector_catalog_id', 'location_detail', 'notes', 'confirm_duplicates']));
         });
     }
 

@@ -5,5 +5,5 @@
     @endif
     <div class="md:hidden">{{ $record->customer->legal_name }}</div>
     <div class="lg:hidden">{{ $record->assetType->name }}</div>
-    <div class="xl:hidden">{{ $record->location?->name }} {{ $record->location_detail }}</div>
+    <div class="xl:hidden">{{ implode(' · ', array_filter([$record->location?->name, $record->locationSector?->catalog?->name, $record->location_detail])) }}</div>
 </div>

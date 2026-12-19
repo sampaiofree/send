@@ -13,7 +13,7 @@ final class PortalCertificateController
     public function index(Request $request, string $tenant, PortalAccess $access, PortalCertificates $certificates)
     {
         $company = $access->tenant($tenant);
-        $actor = Auth::guard('portal')->user();
+        $actor = $access->actor($request);
         if (! $actor) {
             return redirect()->route('portal.login', ['tenant' => $tenant]);
         }
@@ -32,10 +32,42 @@ final class PortalCertificateController
             return response()->view('portal.choose-customer', compact('company', 'actor', 'links'))->header('Cache-Control', 'no-store, private');
         }
 
-        $documents = $certificates->list($actor, $company, $link);
+        $filters = $request->validate([
+            'view' => 'nullable|in:current,history', 'q' => 'nullable|string|max:160', 'tag' => 'nullable|string|max:160', 'serial' => 'nullable|string|max:160',
+            'location' => 'nullable|string|max:255', 'os' => 'nullable|string|max:120', 'due_from' => 'nullable|date_format:Y-m-d', 'due_to' => 'nullable|date_format:Y-m-d',
+            'due_state' => 'nullable|in:overdue,due_today,upcoming,undefined',
+        ]);
+        $documents = $certificates->list($actor, $company, $link, $filters);
         $hasOtherCustomers = $access->links($actor, $company)->where('link.id', '<>', $link->id)->exists();
 
-        return response()->view('portal.certificates', compact('company', 'actor', 'link', 'documents', 'hasOtherCustomers'))->header('Cache-Control', 'no-store, private');
+        return response()->view('portal.certificates', compact('company', 'actor', 'link', 'documents', 'hasOtherCustomers', 'filters'))->header('Cache-Control', 'no-store, private');
+    }
+
+    public function detail(Request $request, string $tenant, int $revision, PortalAccess $access, PortalCertificates $certificates)
+    {
+        $company = $access->tenant($tenant);
+        $actor = $access->actor($request);
+        if (! $actor) {
+            return redirect()->route('portal.login', ['tenant' => $tenant]);
+        }
+        $link = $access->selected($request, $company);
+        abort_unless($link, 404);
+        [$document, $history] = $certificates->detail($actor, $company, $link, $revision);
+
+        return response()->view('portal.certificate-detail', compact('company', 'actor', 'link', 'document', 'history'))->header('Cache-Control', 'no-store, private');
+    }
+
+    public function account(Request $request, string $tenant, PortalAccess $access)
+    {
+        $company = $access->tenant($tenant);
+        $actor = $access->actor($request);
+        if (! $actor) {
+            return redirect()->route('portal.login', ['tenant' => $tenant]);
+        }
+        $link = $access->selected($request, $company);
+        abort_unless($link, 404);
+
+        return response()->view('portal.account', compact('company', 'actor', 'link'))->header('Cache-Control', 'no-store, private');
     }
 
     public function switchCustomer(Request $request, string $tenant, PortalAccess $access)
@@ -50,7 +82,7 @@ final class PortalCertificateController
     public function download(Request $request, string $tenant, int $revision, PortalAccess $access, PortalCertificates $certificates)
     {
         $company = $access->tenant($tenant);
-        $actor = Auth::guard('portal')->user();
+        $actor = $access->actor($request);
         if (! $actor) {
             return redirect()->route('portal.login', ['tenant' => $tenant]);
         }

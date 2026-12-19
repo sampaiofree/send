@@ -85,8 +85,8 @@ class PrepareUiPreview extends Command
             $this->callSilent('db:seed', ['--class' => PermissionSeeder::class, '--force' => true]);
 
             foreach ([
-                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage, PermissionKey::NumberingManage, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersAssign, PermissionKey::ExecutionsRecord, PermissionKey::AuditView, PermissionKey::CustodyRecord, PermissionKey::CertificatesDraft, PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish]],
-                'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage]],
+                'ui-preview-atlas' => ['Atlas Metrologia (Demo)', [PermissionKey::CompanyManage, PermissionKey::LocationCatalogManage, PermissionKey::SectorCreate, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::ServicesManage, PermissionKey::NumberingManage, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::WorkOrdersClose, PermissionKey::WorkOrdersAssign, PermissionKey::ExecutionsRecord, PermissionKey::AuditView, PermissionKey::CustodyRecord, PermissionKey::CertificatesDraft, PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish]],
+                'ui-preview-norte' => ['Norte Laboratório (Demo)', [PermissionKey::CompanyManage, PermissionKey::LocationCatalogManage, PermissionKey::SectorCreate]],
             ] as $slug => [$tenantName, $permissions]) {
                 $tenant = Tenant::query()->firstOrCreate(['slug' => $slug], [
                     'legal_name' => $tenantName, 'timezone' => 'America/Sao_Paulo',
@@ -158,7 +158,7 @@ class PrepareUiPreview extends Command
                 }
 
                 if ($this->option('work-orders')) {
-                    foreach ([PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersAssign, PermissionKey::ExecutionsRecord, PermissionKey::AuditView, PermissionKey::CustodyRecord, PermissionKey::CertificatesDraft, PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish] as $key) {
+                    foreach ([PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::WorkOrdersClose, PermissionKey::WorkOrdersAssign, PermissionKey::ExecutionsRecord, PermissionKey::AuditView, PermissionKey::CustodyRecord, PermissionKey::CertificatesDraft, PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish] as $key) {
                         RolePermission::query()->firstOrCreate(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->firstOrFail()->id]);
                     }
 

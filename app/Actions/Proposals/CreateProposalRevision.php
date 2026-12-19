@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Actions\Proposals;
+
+use App\Models\Proposal;
+use App\Models\ProposalItem;
+use App\Models\ProposalRevision;
+use App\Models\User;
+use App\Services\Audit\ActivityRecorder;
+use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+final readonly class CreateProposalRevision
+{
+    public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit) {}
+
+    public function execute(User $actor, Proposal $record, int $baseId, string $reason): ProposalRevision
+    {
+        $reason = trim($reason);
+        Validator::make(['reason' => $reason], ['reason' => 'required|string|max:10000'])->validate();
+
+        return $this->transaction->run(function () use ($actor, $record, $baseId, $reason) {
+            $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
+            Gate::forUser($actor)->authorize('revise', $proposal);
+            if ($proposal->current_revision_id !== $baseId) {
+                throw ValidationException::withMessages(['reason' => 'A revisão vigente mudou. Consulte a versão atual.']);
+            }
+            if ($draft = $proposal->draftRevision()->lockForUpdate()->first()) {
+                if ($draft->base_revision_id === $baseId && $draft->change_reason === $reason) {
+                    return $draft;
+                }
+                throw ValidationException::withMessages(['reason' => 'Já existe uma revisão em elaboração. Continue o rascunho existente.']);
+            }
+            $base = $proposal->revisions()->whereIn('status', ['awaiting_approval', 'approved', 'rejected'])->lockForUpdate()->findOrFail($baseId);
+            $base->load('items');
+            $data = Arr::except($base->formData(), ['items']);
+            $today = now($this->context->tenant()->timezone)->toDateString();
+            $data['issue_date'] = $today;
+            if ($data['valid_until'] && $data['valid_until'] < $today) {
+                $data['valid_until'] = null;
+            }
+            $revision = $proposal->revisions()->create($data + $base->only('subtotal', 'discount_total', 'grand_total') + [
+                'customer_id' => $proposal->customer_id, 'revision_no' => $base->revision_no + 1,
+                'base_revision_id' => $base->id, 'change_reason' => $reason, 'created_by_membership_id' => $this->context->membership()->id,
+            ]);
+            foreach ($base->items as $item) {
+                $revision->items()->create($item->only([...ProposalItem::FIELDS, 'line_no', 'line_total', 'classification_hint']) + ['customer_id' => $proposal->customer_id]);
+            }
+            $this->audit->current($actor, 'proposal.revision_created', 'proposal', $proposal->id, after: ['revision_id' => $revision->id, 'revision_no' => $revision->revision_no, 'base_revision_id' => $base->id, 'reason' => $reason], customerId: $proposal->customer_id);
+
+            return $revision->refresh();
+        });
+    }
+}

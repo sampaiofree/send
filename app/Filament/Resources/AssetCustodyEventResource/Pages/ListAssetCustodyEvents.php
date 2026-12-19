@@ -6,6 +6,7 @@ use App\Actions\Custody\CustodyRegistration;
 use App\Enums\AssetCustodyEventType;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\AuthorizedListRecords;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
@@ -15,14 +16,13 @@ use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
-use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
-class ListAssetCustodyEvents extends ListRecords
+class ListAssetCustodyEvents extends AuthorizedListRecords
 {
     protected static string $resource = AssetCustodyEventResource::class;
 

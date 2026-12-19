@@ -2,7 +2,7 @@
 
 namespace App\Filament\Resources;
 
-use App\Enums\CustomerLocationType;
+use App\Enums\CustomerLocationType as Classification;
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource\Pages\CreateCustomer;
 use App\Filament\Resources\CustomerResource\Pages\EditCustomer;
@@ -14,6 +14,7 @@ use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationMa
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\PhoneFields;
 use App\Models\Customer;
+use App\Models\CustomerLocationType;
 use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
 use BackedEnum;
@@ -122,7 +123,16 @@ class CustomerResource extends Resource
     public static function locationFields(): array
     {
         return [
-            Select::make('type')->label('Tipo')->options(CustomerLocationType::class)->required()->default(CustomerLocationType::Site->value),
+            Select::make('customer_location_type_id')->label('Tipo')->options(fn (Get $get) => CustomerLocationType::query()
+                ->where(fn ($query) => $query->where('active', true)->orWhereKey($get('customer_location_type_id')))
+                ->orderBy('name')->get()->mapWithKeys(fn ($type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')]))
+                ->required()->searchable()->live()->default(fn () => CustomerLocationType::query()->where('code', 'site')->where('active', true)->value('id')),
+            TextInput::make('external_code')->label('Código informado pelo cliente')->maxLength(160),
+            TextInput::make('vessel_type')->label('Tipo de embarcação')->maxLength(160)->visible(fn (Get $get) => CustomerLocationType::query()->find($get('customer_location_type_id'))?->type === Classification::Vessel),
+            TextInput::make('imo_number')->label('Número IMO')->maxLength(160)->visible(fn (Get $get) => CustomerLocationType::query()->find($get('customer_location_type_id'))?->type === Classification::Vessel),
+            TextInput::make('responsible_name')->label('Responsável')->maxLength(160),
+            TextInput::make('phone')->label('Telefone')->tel()->maxLength(160),
+            TextInput::make('email')->label('E-mail')->email()->maxLength(255),
             TextInput::make('name')->label('Nome')->required()->maxLength(255)->columnSpanFull(),
             Group::make(self::addressFields())->statePath('address')->columns(2)->columnSpanFull(),
             Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),

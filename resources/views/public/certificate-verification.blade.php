@@ -21,19 +21,24 @@
         <h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Verificação de certificado</h1>
 
         @if ($certificate)
+            @php
+                $superseded = ($certificate->status ?? 'published') === 'superseded';
+                $cancelled = ($certificate->status ?? 'published') === 'cancelled';
+                $label = ($certificate->document_kind ?? 'certificate') === 'report' ? 'Laudo' : 'Certificado';
+            @endphp
             <section aria-label="Resultado da verificação" class="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                <div class="flex items-start gap-4 border-b border-emerald-100 bg-emerald-50 px-5 py-5 sm:px-7">
-                    <div class="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                        <x-filament::icon icon="heroicon-o-shield-check" class="size-6"/>
+                <div class="flex items-start gap-4 border-b px-5 py-5 sm:px-7 {{ $cancelled ? 'border-red-100 bg-red-50 text-red-900' : ($superseded ? 'border-amber-100 bg-amber-50 text-amber-900' : 'border-emerald-100 bg-emerald-50 text-emerald-900') }}">
+                    <div class="flex size-11 shrink-0 items-center justify-center rounded-full {{ $cancelled ? 'bg-red-100 text-red-700' : ($superseded ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700') }}">
+                        <x-filament::icon :icon="$cancelled ? 'heroicon-o-x-circle' : ($superseded ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-shield-check')" class="size-6"/>
                     </div>
                     <div class="min-w-0">
-                        <p class="text-sm font-medium text-emerald-800">Registro localizado</p>
-                        <h2 class="mt-1 text-lg font-semibold text-emerald-950">Certificado vigente</h2>
-                        <p class="mt-1 text-sm leading-relaxed text-emerald-900">A revisão consultada está publicada no sistema de demonstração.</p>
+                        <p class="text-sm font-medium">Registro localizado</p>
+                        <h2 class="mt-1 text-lg font-semibold">{{ $label }} {{ $cancelled ? 'cancelado' : ($superseded ? 'substituído' : 'vigente') }}</h2>
+                        <p class="mt-1 text-sm leading-relaxed">{{ $cancelled ? 'A revisão consultada foi cancelada pela empresa emissora.' : ($superseded ? 'A revisão consultada foi substituída por uma revisão posterior.' : 'A revisão consultada está publicada no sistema de demonstração.') }}</p>
                     </div>
                 </div>
                 <div class="px-5 py-6 sm:px-7 sm:py-8">
-                    <p class="text-sm text-slate-600">Número do certificado</p>
+                    <p class="text-sm text-slate-600">{{ ($certificate->document_kind ?? 'certificate') === 'report' ? 'Número do laudo' : 'Número do certificado' }}</p>
                     <p class="mt-1 break-words text-2xl font-semibold tracking-tight text-[#203B56] sm:text-3xl">{{ $certificate->number }}</p>
                     <dl class="mt-6 grid grid-cols-1 gap-5 border-t border-slate-200 pt-5 sm:grid-cols-2">
                         <div class="sm:col-span-2">

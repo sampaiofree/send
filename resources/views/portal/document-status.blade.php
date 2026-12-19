@@ -1,0 +1,1 @@
+<span class="mt-2 inline-flex rounded-md px-2 py-0.5 text-xs font-medium {{ match($status) {'published' => 'bg-emerald-50 text-emerald-800', 'cancelled' => 'bg-red-50 text-red-800', default => 'bg-amber-50 text-amber-800'} }}">{{ match($status) {'published' => 'Vigente', 'superseded' => 'Substituído', 'cancelled' => 'Cancelado', default => 'Indisponível'} }}</span>

@@ -32,7 +32,7 @@ final class CustomerData
             'new_contacts' => ['nullable', 'array', 'max:50'],
             'new_contacts.*' => ['required', 'array:name,position,email,phones,notes'],
             'new_locations' => ['nullable', 'array', 'max:50'],
-            'new_locations.*' => ['required', 'array:name,type,address,notes'],
+            'new_locations.*' => ['required', 'array:name,type,customer_location_type_id,address,notes,external_code,vessel_type,imo_number,responsible_name,phone,email'],
         ], [
             ...PhoneNumbers::messages(),
             'person_type.enum' => 'Selecione um tipo de pessoa válido.',
@@ -73,7 +73,14 @@ final class CustomerData
     {
         $validated = Validator::make($data, [
             'name' => ['required', 'string', 'max:255'],
-            'type' => ['required', Rule::enum(CustomerLocationType::class)],
+            'type' => ['required_without:customer_location_type_id', Rule::enum(CustomerLocationType::class)],
+            'customer_location_type_id' => ['required_without:type', 'integer', 'min:1'],
+            'external_code' => ['nullable', 'string', 'max:160'],
+            'vessel_type' => ['nullable', 'string', 'max:160'],
+            'imo_number' => ['nullable', 'string', 'max:160'],
+            'responsible_name' => ['nullable', 'string', 'max:160'],
+            'phone' => ['nullable', 'string', 'max:160'],
+            'email' => ['nullable', 'email', 'max:255'],
             ...self::addressRules('address'),
             'notes' => ['nullable', 'string', 'max:10000'],
         ], [

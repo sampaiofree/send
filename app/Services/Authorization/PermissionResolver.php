@@ -12,7 +12,27 @@ use Illuminate\Support\Facades\DB;
 
 final class PermissionResolver
 {
+    private bool $rendering = false;
+
+    private array $renderMemberships = [];
+
+    private array $renderKeys = [];
+
     public function __construct(private TenantContext $context) {}
+
+    /** A list render projects the same permissions for every row. Mutations and downloads use fresh checks. */
+    public function beginListRender(): void
+    {
+        $this->endListRender();
+        $this->rendering = true;
+    }
+
+    public function endListRender(): void
+    {
+        $this->rendering = false;
+        $this->renderMemberships = [];
+        $this->renderKeys = [];
+    }
 
     public function activeMembership(User $actor): ?TenantMembership
     {
@@ -27,8 +47,16 @@ final class PermissionResolver
             return null;
         }
 
-        return TenantMembership::query()->authorizedFor($actor)
-            ->where('tenant_id', $tenantId)->whereKey($membership->id)->first();
+        $key = $tenantId.':'.$membership->id.':'.$actor->getKey();
+        if ($this->rendering && array_key_exists($key, $this->renderMemberships)) {
+            return $this->renderMemberships[$key];
+        }
+        $resolved = TenantMembership::query()->authorizedFor($actor)->where('tenant_id', $tenantId)->whereKey($membership->id)->first();
+        if ($this->rendering) {
+            $this->renderMemberships[$key] = $resolved;
+        }
+
+        return $resolved;
     }
 
     /** @return list<string> */
@@ -38,6 +66,10 @@ final class PermissionResolver
 
         if (! $membership) {
             return [];
+        }
+
+        if ($this->rendering) {
+            return $this->renderKeys[$membership->id] ??= $this->membershipKeys($membership);
         }
 
         return $this->membershipKeys($membership);
@@ -59,7 +91,7 @@ final class PermissionResolver
     private function membershipKeys(TenantMembership $membership): array
     {
         // Every join across tenant-owned tables includes the tenant column.
-        // No cache: revoked permissions are reflected on the next check.
+        // Fresh lookup for mutations, downloads, and each new rendering snapshot.
         return DB::table('tenant_user_role as assignment')
             ->join('roles as role', function (JoinClause $join) {
                 $join->on('role.id', '=', 'assignment.role_id')

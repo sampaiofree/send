@@ -10,6 +10,7 @@ use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Numbering\DocumentNumberAllocator;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\CommercialReleaseGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -20,7 +21,7 @@ final readonly class ReleaseWorkOrder
 {
     public const METHODS = ['email' => 'E-mail', 'purchase_order' => 'Pedido do cliente', 'written' => 'Autorização escrita'];
 
-    public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolvePlanning $planning, private DocumentNumberAllocator $allocator) {}
+    public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolvePlanning $planning, private DocumentNumberAllocator $allocator, private CommercialReleaseGuard $commercial) {}
 
     public function execute(User $actor, WorkOrder $record, string $fingerprint, array $authorization): WorkOrder
     {
@@ -31,31 +32,36 @@ final readonly class ReleaseWorkOrder
                 return $order;
             }
             $revision = $order->lockPlanning($fingerprint);
+            $acceptance = $this->commercial->initial($order);
             $plan = $this->planning->execute($order->planningData(), true);
-            $data = Validator::make($authorization, [
-                'authorized_by_name' => 'required|string|max:255', 'occurred_at' => 'required|date_format:Y-m-d H:i:s',
-                'method' => ['required', Rule::in(array_keys(self::METHODS))], 'reference' => 'required|string|max:255',
-            ])->validate();
-            $occurred = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $data['occurred_at'], $plan['tenant']['timezone']);
-            if ($occurred->isFuture() || $occurred->format('Y-m-d H:i:s') !== $data['occurred_at'] || $occurred->utc()->year < 1000) {
-                throw ValidationException::withMessages(['occurred_at' => 'Informe uma data válida de autorização já ocorrida.']);
+            if ($acceptance) {
+                $data = $this->commercial->authorization($acceptance);
+            } else {
+                $data = Validator::make($authorization, [
+                    'authorized_by_name' => 'required|string|max:255', 'occurred_at' => 'required|date_format:Y-m-d H:i:s',
+                    'method' => ['required', Rule::in(array_keys(self::METHODS))], 'reference' => 'required|string|max:255',
+                ])->validate();
+                $occurred = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $data['occurred_at'], $plan['tenant']['timezone']);
+                if ($occurred->isFuture() || $occurred->format('Y-m-d H:i:s') !== $data['occurred_at'] || $occurred->utc()->year < 1000) {
+                    throw ValidationException::withMessages(['occurred_at' => 'Informe uma data válida de autorização já ocorrida.']);
+                }
+                $data['occurred_at'] = $occurred->utc();
             }
-            $data['occurred_at'] = $occurred->utc();
             $member = $this->context->membership()->id;
             $approval = OperationalAuthorization::query()->create($data + [
                 'work_order_id' => $order->id, 'work_order_revision_id' => $revision->id, 'customer_id' => $order->customer_id,
-                'kind' => 'direct_order', 'decision' => 'authorized', 'scope' => $revision->scope, 'recorded_by_membership_id' => $member,
+                'kind' => $acceptance ? 'proposal_acceptance' : 'direct_order', 'decision' => 'authorized', 'scope' => $revision->scope, 'recorded_by_membership_id' => $member,
             ]);
             $number = $this->allocator->assignToWorkOrder($actor, $order);
             $now = now('UTC');
             foreach ($revision->items as $i => $item) {
-                $plan['items'][$i] += $item->only('line_no', 'lineage_key');
+                $plan['items'][$i] += $item->only('line_no', 'lineage_key', 'source_proposal_item_id');
                 $item->planning_snapshot = $plan['items'][$i];
                 $item->classification_hint = $plan['items'][$i]['classification_hint'];
                 $item->save();
             }
             $revision->snapshot = $plan + [
-                'work_order_id' => $order->id, 'revision_no' => 0, 'origin' => 'direct', 'number' => $number->display_number,
+                'work_order_id' => $order->id, 'revision_no' => 0, 'origin' => $order->origin, 'source_proposal_revision_id' => $order->source_proposal_revision_id, 'commercial_acceptance_id' => $acceptance?->id, 'number' => $number->display_number,
                 'released_at' => $now->toIso8601String(), 'released_by' => $actor->name, 'released_by_membership_id' => $member,
                 'authorization' => $approval->attributesToArray(),
             ];

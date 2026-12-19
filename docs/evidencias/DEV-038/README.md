@@ -1,0 +1,5 @@
+# DEV-038 — Consulta de vencimentos
+
+RF-12, CA-11, RN-VEN-001–008, CT-20/21. A lista de equipamentos interna e no portal permite filtrar serviço, situação e intervalo de próxima intervenção. Os resultados apresentam os serviços e prazos correspondentes. A cronologia compartilhada usa data real do serviço e considera confirmação da revisão vigente, ambiguidade e cancelamento. O prazo previsto interno permanece identificado como previsão quando aplicável; o portal exige histórico documental publicado. Filtros são aplicados antes da paginação, com leitura em lotes e relações carregadas conjuntamente. Nenhum indicador interfere na autenticidade do QR.
+
+Testes direcionados: 5 testes, 206 asserções, aprovados (ordem cronológica, duas atividades independentes, filtro, revisão/cancelamento e isolamento). Chrome/Herd: [portal pendente](01-portal-pendente.png), [vence hoje](02-vence-hoje.png), [consulta interna](03-interno-filtrado.png). Pint e build executados com sucesso. Medição de volume representativo na DEV-042 e homologação consolidada pendentes.

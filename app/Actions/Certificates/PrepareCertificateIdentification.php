@@ -35,24 +35,26 @@ final readonly class PrepareCertificateIdentification
             if ($revision->status !== 'draft' || ! hash_equals($revision->workflowFingerprint(), $fingerprint)) {
                 throw ValidationException::withMessages(['review' => 'A situação ou o conteúdo mudou. Reabra o certificado.']);
             }
-            $this->readiness->assertReady($revision);
+            $this->readiness->assertReady($revision, forIdentification: true);
             $number = $this->allocator->assignToCertificate($actor, $certificate);
             if ($revision->public_token) {
                 return $revision;
             }
 
-            $template = PressureGaugeTemplate::numberedVersion();
-            PressureGaugeTemplate::assertRenderer($template);
+            $template = $revision->generation_mode === 'native' ? PressureGaugeTemplate::numberedVersion($revision->template) : null;
+            if ($template) {
+                PressureGaugeTemplate::assertRenderer($template);
+            }
             $token = (string) Str::uuid();
             $url = $this->qr->certificateUrl($token);
             $revision->setRelation('certificate', $certificate->refresh()->setRelation('number', $number));
             $revision->setRelation('template', $template);
-            $revision->forceFill(['template_version_id' => $template->id, 'public_token' => $token, 'verification_url' => $url]);
+            $revision->forceFill(['template_version_id' => $template?->id, 'public_token' => $token, 'verification_url' => $url]);
             $hash = CertificateContent::hash($revision);
-            throw_unless(CertificateRevision::query()->whereKey($revision->id)->prepareIdentification($template->id, $token, $url, $hash) === 1,
+            throw_unless(CertificateRevision::query()->whereKey($revision->id)->prepareIdentification($template?->id, $token, $url, $hash) === 1,
                 ValidationException::withMessages(['review' => 'A identificação do certificado mudou. Reabra o rascunho.']));
             $this->audit->current($actor, 'certificate.identification_prepared', 'certificate_revision', $revision->id,
-                after: ['document_number_id' => $number->id, 'template_version_id' => $template->id, 'content_hash' => $hash], customerId: $revision->customer_id);
+                after: ['document_number_id' => $number->id, 'template_version_id' => $template?->id, 'content_hash' => $hash], customerId: $revision->customer_id);
 
             return $certificate->workingRevision()->with('template')->firstOrFail();
         });

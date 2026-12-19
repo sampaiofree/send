@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CustomerResource\Pages;
 use App\Actions\Customers\ManageCustomers;
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource;
+use App\Filament\Support\AuthorizedListRecords;
 use App\Models\Customer;
 use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
@@ -15,14 +16,13 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
-use Filament\Resources\Pages\ListRecords;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 
-class ListCustomers extends ListRecords
+class ListCustomers extends AuthorizedListRecords
 {
     protected static string $resource = CustomerResource::class;
 

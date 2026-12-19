@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\ServiceExecutionItem;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
@@ -19,31 +20,37 @@ final readonly class CurrentDueDateQuery
     {
         Gate::forUser($actor)->authorize('view', $asset);
 
-        return ServiceExecutionItem::query()->where('customer_id', $asset->customer_id)->where('asset_id', $asset->id)
+        return $this->summarize(ServiceExecutionItem::query()->where('customer_id', $asset->customer_id)->where('asset_id', $asset->id)
             ->with(['currentTechnicalRecord', 'execution.workOrder', 'dueRecords.revision.certificate'])
-            ->where(fn ($query) => $query->whereNotNull('performed_on')->orWhereNotNull('started_at'))
-            ->get()->groupBy('service_id')
-            ->map(fn (Collection $items) => $this->latest($items))->sortBy('service')->values();
+            ->where(fn ($query) => $query->whereNotNull('performed_on')->orWhereNotNull('started_at'))->get());
+    }
+
+    public function summarize(Collection $items): Collection
+    {
+        return $items->groupBy('service_id')->map(fn (Collection $occurrences) => $this->latest($occurrences))->sortBy('service')->values();
+    }
+
+    public function matchingAssets(User $actor, Builder $assets, array $filters): array
+    {
+        Gate::forUser($actor)->authorize('viewAny', Asset::class);
+        $matches = [];
+        $assets->select('assets.id')->reorder()->chunkById(150, function ($chunk) use ($filters, &$matches) {
+            $items = ServiceExecutionItem::query()->whereIntegerInRaw('asset_id', $chunk->modelKeys())
+                ->with(['currentTechnicalRecord', 'dueRecords.revision.certificate'])
+                ->where(fn ($query) => $query->whereNotNull('performed_on')->orWhereNotNull('started_at'))->get()->groupBy('asset_id');
+            foreach ($items as $assetId => $occurrences) {
+                if ($this->summarize($occurrences)->contains(fn ($row) => DueDateFilter::matches($filters, $row['service'], $row['date_state'], $row['definition']['next_due_date'] ?? null))) {
+                    $matches[] = $assetId;
+                }
+            }
+        });
+
+        return $matches;
     }
 
     private function latest(Collection $items): array
     {
-        $timezone = $this->context->tenant()->timezone;
-        $date = fn (ServiceExecutionItem $item) => $item->performed_on?->toDateString() ?? $item->started_at?->setTimezone($timezone)->toDateString();
-        $latestDate = $items->map($date)->max();
-        $candidates = $items->filter(fn (ServiceExecutionItem $item) => $date($item) === $latestDate);
-
-        $time = function (ServiceExecutionItem $item) use ($timezone, $latestDate) {
-            $instant = ($item->ended_at ?? $item->started_at)?->setTimezone($timezone);
-
-            return $instant?->toDateString() === $latestDate ? $instant->format('H:i:s.u') : null;
-        };
-        $latest = $candidates->count() === 1 ? $candidates->first() : null;
-        if ($candidates->count() > 1 && $candidates->every(fn ($item) => $time($item) !== null)) {
-            $latestTime = $candidates->map($time)->max();
-            $matches = $candidates->filter(fn ($item) => $time($item) === $latestTime);
-            $latest = $matches->count() === 1 ? $matches->first() : null;
-        }
+        [$latestDate, $candidates, $latest] = OccurrenceChronology::latest($items, $this->context->tenant()->timezone);
 
         $performed = $latest?->status === ExecutionItemStatus::Performed;
         $confirmed = $performed ? $latest->confirmedDueRecord() : null;
@@ -67,7 +74,7 @@ final readonly class CurrentDueDateQuery
                 $nextDate === null => 'Não definido',
                 default => 'Previsão sem confirmação técnica',
             },
-            'history' => $items->sortByDesc($date)->values(),
+            'history' => $items->sortByDesc(fn ($item) => OccurrenceChronology::date($item, $this->context->tenant()->timezone))->values(),
         ];
     }
 }

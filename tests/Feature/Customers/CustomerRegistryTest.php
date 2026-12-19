@@ -195,6 +195,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         DB::table('customer_locations')->insert([
             'tenant_id' => $customer->tenant_id, 'customer_id' => $customer->id,
             'code' => 'LOC-003', 'name' => 'Local legado', 'type' => 'site', 'active' => false,
+            'customer_location_type_id' => $customer->primaryLocation->customer_location_type_id,
         ]);
         $location = $manage->saveLocation($member->user, $customer, null, ['name' => 'Novo local', 'type' => 'site', 'code' => 'INDEVIDO']);
         $this->assertSame('LOC-004', $location->code);

@@ -11,6 +11,7 @@ use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
 use App\Filament\Resources\CustomerResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationManager;
 use App\Models\Customer;
+use App\Models\CustomerLocationType;
 use App\Models\TenantMembership;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -41,7 +42,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
                 'tax_id' => '12345678000195',
                 'primary_address' => ['city' => 'Niterói', 'state' => 'RJ'],
                 'new_contacts' => [['name' => 'Contato integrado']],
-                'new_locations' => [['name' => 'Local integrado', 'type' => 'vessel']],
+                'new_locations' => [['name' => 'Local integrado', 'customer_location_type_id' => CustomerLocationType::query()->where('code', 'vessel')->sole()->id]],
             ])->call('create')->assertHasNoFormErrors();
 
         $customer = Customer::query()->sole();
@@ -60,11 +61,11 @@ class CustomerInterfaceTest extends AuthorizationTestCase
             ->assertHasNoActionErrors();
         Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
             ->assertSee('Local integrado')->assertDontSee('LOC-002')->assertDontSee('Código da localização')
-            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Unidade de teste', 'type' => 'site'])
+            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Unidade de teste', 'customer_location_type_id' => CustomerLocationType::query()->where('code', 'site')->sole()->id])
             ->assertHasNoActionErrors();
 
         Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
-            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Duplicada', 'type' => 'site'])
+            ->callAction(TestAction::make('addLocation')->table(), data: ['name' => 'Duplicada', 'customer_location_type_id' => CustomerLocationType::query()->where('code', 'site')->sole()->id])
             ->assertHasNoActionErrors();
         $this->assertDatabaseHas('customer_locations', ['customer_id' => $customer->id, 'code' => 'LOC-004']);
 
@@ -93,8 +94,8 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $page = Livewire::test(CreateCustomer::class)->fillForm([
             'legal_name' => 'Teste', 'person_type' => 'company',
             'new_locations' => [
-                ['name' => 'Unidade 1', 'type' => 'site'],
-                ['name' => '', 'type' => 'site'],
+                ['name' => 'Unidade 1', 'customer_location_type_id' => CustomerLocationType::query()->where('code', 'site')->sole()->id],
+                ['name' => '', 'customer_location_type_id' => CustomerLocationType::query()->where('code', 'site')->sole()->id],
             ],
         ]);
         $key = array_keys($page->get('data.new_locations'))[1];

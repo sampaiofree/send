@@ -21,7 +21,7 @@ class WorkOrderPolicy
 
     public function viewAny(User $actor): bool
     {
-        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value, PermissionKey::ExecutionsRecord->value, PermissionKey::CustodyRecord->value]) !== [];
+        return $this->available($actor) && array_intersect($this->permissions->effectiveKeys($actor), [PermissionKey::WorkOrdersManage->value, PermissionKey::WorkOrdersRelease->value, PermissionKey::WorkOrdersRevise->value, PermissionKey::WorkOrdersReconcile->value, PermissionKey::WorkOrdersClose->value, PermissionKey::ExecutionsRecord->value, PermissionKey::CustodyRecord->value]) !== [];
     }
 
     public function view(User $actor, WorkOrder $order): bool
@@ -49,6 +49,34 @@ class WorkOrderPolicy
             && $this->permissions->allows($actor, PermissionKey::CustodyRecord);
     }
 
+    public function reconcile(User $actor, WorkOrder $order): bool
+    {
+        return $this->view($actor, $order)
+            && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
+            && $this->permissions->allows($actor, PermissionKey::WorkOrdersReconcile);
+    }
+
+    public function close(User $actor, WorkOrder $order): bool
+    {
+        return $this->view($actor, $order)
+            && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress, WorkOrderStatus::Completed], true)
+            && $this->permissions->allows($actor, PermissionKey::WorkOrdersClose);
+    }
+
+    public function revise(User $actor, WorkOrder $order): bool
+    {
+        return $this->view($actor, $order)
+            && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
+            && $this->permissions->allows($actor, PermissionKey::WorkOrdersRevise);
+    }
+
+    public function releaseRevision(User $actor, WorkOrder $order): bool
+    {
+        return $this->view($actor, $order)
+            && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
+            && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
+    }
+
     public function create(User $actor): bool
     {
         return $this->available($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersManage);
@@ -61,7 +89,7 @@ class WorkOrderPolicy
 
     public function release(User $actor, WorkOrder $order): bool
     {
-        return $this->available($actor) && $order->tenant_id === $this->context->tenantId() && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
+        return $this->available($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status !== WorkOrderStatus::Completed && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
     }
 
     public function assign(User $actor): bool

@@ -41,10 +41,16 @@ final readonly class ReviewCertificate
         $fingerprint = $revision->workflowFingerprint();
         // Rendering occurs before the transaction. The content and workflow fingerprint
         // are checked again under the tenant lock before linking the candidate.
-        $bytes = $this->renderer->renderCertificateDraft($revision);
+        $this->readiness->assertReady($revision);
+        $bytes = $revision->generation_mode === 'native'
+            ? $this->renderer->renderCertificateDraft($revision)
+            : $this->files->read($actor, $revision->sourcePdf->identifier)[1];
         $this->files->storeCertificateCandidate($actor, $revision, $bytes, function (CertificateRevision $locked, StoredFile $file) use ($actor, $fingerprint) {
             $this->expect($locked, $fingerprint, 'draft');
             $this->readiness->assertReady($locked);
+            if ($locked->generation_mode === 'imported' && ! hash_equals($locked->source_pdf_sha256, $file->sha256)) {
+                $this->invalid('O PDF recebido mudou durante o envio. Confira a revisão.');
+            }
             $locked->files()->create(['customer_id' => $locked->customer_id, 'stored_file_id' => $file->id, 'purpose' => 'candidate_pdf']);
             $this->event($actor, $locked, $file, 'submitted', content: CertificateContent::snapshot($locked));
             $this->transition($locked, 'awaiting_approval', ['candidate_file_id' => $file->id]);
@@ -153,6 +159,9 @@ final readonly class ReviewCertificate
         if (! $candidate || ! $submitted || $candidate->purpose !== FilePurpose::CertificateCandidate || $candidate->status !== 'ready'
             || ! hash_equals($submitted->content_hash, $revision->content_hash) || ! hash_equals($submitted->pdf_sha256, $candidate->sha256)) {
             $this->invalid('O PDF candidato não corresponde ao conteúdo encaminhado.');
+        }
+        if ($revision->generation_mode === 'imported' && ! hash_equals($revision->source_pdf_sha256 ?? '', $candidate->sha256)) {
+            $this->invalid('O PDF candidato diverge do arquivo original importado.');
         }
         if ($verifyBytes) {
             $this->files->read($actor, $candidate->identifier);

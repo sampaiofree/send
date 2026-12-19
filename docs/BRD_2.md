@@ -293,7 +293,7 @@ As regras abaixo não ampliam o escopo aprovado; detalham comportamentos ainda n
 | PV-01 | Autorização em campo | SEND define quais mudanças exigem autorização prévia, quem pode concedê-la, evidências aceitas e quais pendências bloqueiam a publicação. Não confundir flexibilidade de registro com dispensa de autorização. |
 | PV-02 | Encerramento e retomada de OS | Validar os critérios da RN-OS-013 e se a retomada de OS encerrada ocorrerá por reabertura auditada ou nova OS. |
 | PV-03 | Aprovação técnica | Confirmar escopos e critérios de competência do signatário, separação de funções quando exigida, fluxo de conferência e evidência da aprovação/assinatura. |
-| PV-04 | Modelos nativos | Aprovar os dois layouts de manômetro, campos obrigatórios, textos, unidades, regras de arredondamento de apresentação e marcas de acreditação. O material analisado contém um PDF de referência, não os dois layouts homologados. |
+| PV-04 | Modelos nativos | Os modelos de referência foram disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração com diferentes versões de certificados. Utilizá-los como base de implementação dos modelos nativos acreditado e não acreditado. Permanecem pendentes exclusivamente as validações e homologações de layouts, campos obrigatórios, textos, unidades, arredondamento de apresentação e marcas de acreditação para uso oficial. |
 | PV-05 | PDF externo e QR | Definir tratamento de documentos já assinados, importações históricas e documentos que chegam sem QR. Não modificar assinatura existente; nenhum procedimento de reemissão é presumido. |
 | PV-06 | Dados públicos | Aprovar lista mínima de metadados da página pública e tratamento de tenant desativado. Até validação, não expor cliente/TAG ou resultados sensíveis por padrão. |
 | PV-07 | Histórico no portal | Confirmar se clientes poderão baixar versões substituídas/canceladas; proposta conservadora: exibir histórico/status, restringir download ao vigente por padrão. |
@@ -345,3 +345,53 @@ Permanecem fora do MVP: motor metrológico, gestão central de padrões, modelos
 Este BRD v0.1 consolida decisões do PRD e da conversa de levantamento. Os estados, limites de aprovação, detalhes de encerramento e políticas conservadoras explicitadas na seção 15 são propostas de refinamento, não confirmação de procedimento oficial da SEND.
 
 **Ajuste de homologação DEV-011 (17/12/2026):** aprovados os esclarecimentos de RN-ATV-001/002/004/006, RN-OS-002, RN-EXE-005/006 e RN-CER-008 sobre base permanente, cadastro básico, complementação técnica, recebimento independente de proposta e vínculo à OS em rascunho. As exigências técnicas e autorizações das etapas futuras permanecem sujeitas aos procedimentos aplicáveis e aos PV correspondentes.
+
+
+## Evolução aprovada — instalações, setores e locais de atendimento (19/12/2026)
+
+| ID | Regra |
+|---|---|
+| RN-INS-001 | Instalações pertencem a um único cliente e tenant. |
+| RN-INS-002 | Um cliente pode manter diversas instalações do mesmo tipo. |
+| RN-INS-003 | Cada tenant pode cadastrar tipos de instalação próprios. |
+| RN-INS-004 | Tipos personalizados utilizam formulário padrão. Embarcações possuem campos opcionais próprios. |
+| RN-INS-005 | Tipos utilizados podem ser inativados e reativados. |
+| RN-INS-006 | Vínculos existentes continuam válidos e operacionais após a inativação, sem desativação em cascata. Edições não relacionadas permanecem permitidas. |
+| RN-INS-007 | A instalação permanece subordinada ao cliente. |
+| RN-INS-008 | O endereço principal é administrado no cliente. Endereço da instalação é opcional e o endereço principal pode ser utilizado como referência sem duplicação. |
+| RN-SET-001 | O catálogo de setores pertence ao tenant e tipo de instalação. |
+| RN-SET-002 | Setores podem ser compartilhados por instalações do mesmo tipo. |
+| RN-SET-003 | Cada combinação de instalação e setor possui vínculo individual. |
+| RN-SET-004 | O vínculo pode ser criado automaticamente no primeiro uso. |
+| RN-SET-005 | Setor é opcional. |
+| RN-SET-006 | Setor exige instalação compatível. |
+| RN-SET-007 | Usuário autorizado pode cadastrar setor pelo cadastro rápido do equipamento. |
+| RN-SET-008 | Inativação impede novos vínculos, preservando vínculos atuais, continuidade operacional, histórico e documentos. Permitir reativação. |
+| RN-SET-009 | Nome normalizado é único por tenant e tipo. Renomear setor compartilhado exige permissão administrativa e indicação do número de instalações vinculadas. |
+| RN-MOV-001 | Mudança efetiva da instalação, setor ou detalhe permanente gera histórico com origem, destino, data e autor. |
+| RN-MOV-002 | Motivo é opcional. |
+| RN-MOV-003 | Movimentação individual e em massa são permitidas. |
+| RN-MOV-004 | Movimentação restrita ao mesmo cliente e tenant. |
+| RN-MOV-005 | Documentos e atendimentos formalizados preservam os snapshots originais. |
+| RN-MOV-006 | Custódia laboratorial e local efetivo do atendimento são independentes da localização permanente. |
+| RN-MOV-007 | Histórico operacional íntegro, consultável, sem edição ou exclusão pelo fluxo normal. |
+| RN-MOV-008 | Edição sem alteração efetiva de localização não gera nova movimentação. |
+| RN-LOC-001 | A OS distingue laboratório próprio, instalação do cliente e outro local. O item pode herdar o local padrão ou sobrescrevê-lo explicitamente, preservando a modalidade admitida pelo serviço. |
+| RN-LOC-002 | Local efetivo diferente do planejado exige justificativa e divergência vinculada ao item. Permitir registro e elaboração de rascunho. Publicação do documento afetado fica sujeita à avaliação autorizada; revisão da OS é decisão da conciliação. Local planejado ausente admite complementação sem divergência exclusiva por esse motivo. PV-01 permanece pendente. |
+| RN-LOC-003 | Capturar localização permanente na execução e copiar para o certificado. Correções no rascunho exigem justificativa, autorização, auditoria e novo hash. |
+| RN-LOC-004 | Modelo aplicável apresenta endereço do cliente, Navio para embarcação ou Unidade para demais instalações, setor e detalhe combinados, e ----- para ausência. Dados ausentes permanecem nulos nos snapshots. Preservar arquivos e modelos anteriores. |
+
+**Portal:** RN-ACL-005 e RN-POR-001 permanecem vigentes. Múltiplos usuários e controle individual de acesso por certificado constituem evolução futura.
+
+### Critérios de aceite adicionais
+
+| ID | Cenário esperado |
+|---|---|
+| CT-INS-01–03 | Embarcação sem endereço, tipo personalizado isolado e inativação com histórico preservado. |
+| CT-SET-01–03 | ROV compartilhado no mesmo tipo, setor sem instalação e setor de instalação incompatível recusados. |
+| CT-MOV-01–04 | Transferência entre instalações com histórico, cliente distinto recusado, movimentação em massa individualizada e custódia preservando a localização permanente. |
+| CT-LOC-01–02 | Locais distintos por item, laboratório próprio sobrescrevendo a instalação padrão; diferenças justificadas e conciliáveis. |
+| CT-CER-01–04 | Rótulo Navio, ausência com traços, transferência após emissão sem alteração e transferência entre execução e emissão preservando a localização histórica. |
+| CT-SEC-01 | Setor de outro tenant inacessível. |
+| CT-LEG-01 | Registros anteriores permanecem utilizáveis. |
+| CT-POR-01 | Portal existente mantém acesso e isolamento. |

@@ -13,6 +13,7 @@ use App\Models\Certificate;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
+use App\Models\Proposal;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
@@ -82,10 +83,11 @@ final readonly class DocumentNumberAllocator
         $revision = $certificate->draft()->firstOrFail();
         throw_unless($certificate->item->classification === $revision->classification, AuthorizationException::class);
         $classification = TechnicalClassification::from($revision->classification);
+        $documentType = DocumentType::from($certificate->document_kind);
         $key = "certificate.{$certificate->id}.issuance";
         if ($certificate->document_number_id) {
             $number = $certificate->number;
-            throw_unless($number->request_key === $key && $number->document_type === DocumentType::Certificate
+            throw_unless($number->request_key === $key && $number->document_type === $documentType
                 && $number->state === DocumentNumberState::Assigned && ($number->format_snapshot['certificate_id'] ?? null) === $certificate->id
                 && ($number->format_snapshot['classification'] ?? null) === $classification->value, AuthorizationException::class);
 
@@ -94,9 +96,9 @@ final readonly class DocumentNumberAllocator
         if (DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->exists()) {
             throw ValidationException::withMessages(['sequence' => 'A numeração deste certificado já está vinculada. Confira o histórico.']);
         }
-        $sequence = $this->configuredSequence(DocumentType::Certificate, $classification);
+        $sequence = $this->configuredSequence($documentType, $documentType === DocumentType::Certificate ? $classification : null);
         $number = $this->generate($actor, $sequence, $key, ['issuance_scope' => $sequence->issuance_scope->value, 'classification' => $classification->value, 'certificate_id' => $certificate->id]);
-        $number = $this->applyTransition($actor, $number, DocumentNumberState::Assigned, DocumentType::Certificate);
+        $number = $this->applyTransition($actor, $number, DocumentNumberState::Assigned, $documentType);
         throw_unless(Certificate::query()->whereKey($certificate->id)->attachNumber($number->id) === 1, AuthorizationException::class);
 
         return $number;
@@ -119,6 +121,73 @@ final readonly class DocumentNumberAllocator
         return $sequence;
     }
 
+    public function reserveForProposal(User $actor, Proposal $record): DocumentNumber
+    {
+        throw_unless(DB::transactionLevel() > 0, AuthorizationException::class);
+        $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
+        Gate::forUser($actor)->authorize('issue', $proposal);
+        if ($proposal->document_number_id) {
+            $number = $proposal->number;
+            $this->assertProposalNumber($proposal, $number);
+            throw_unless($number->state === DocumentNumberState::Assigned, AuthorizationException::class);
+
+            return $number;
+        }
+
+        $key = "proposal.{$proposal->id}.issuance";
+        while ($existing = DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->first()) {
+            $this->assertProposalNumber($proposal, $existing);
+            if ($existing->state === DocumentNumberState::Reserved) {
+                return $existing;
+            }
+            throw_unless($existing->state === DocumentNumberState::Abandoned, AuthorizationException::class);
+            $key = "proposal.{$proposal->id}.issuance.after.{$existing->id}";
+        }
+        $sequence = $this->sharedOrDefaultSequence($actor, DocumentType::Proposal);
+
+        return $this->generate($actor, $sequence, $key, ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, 'proposal_id' => $proposal->id]);
+    }
+
+    public function assignToProposal(User $actor, Proposal $record, DocumentNumber $reserved): DocumentNumber
+    {
+        throw_unless(DB::transactionLevel() > 0, AuthorizationException::class);
+        $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
+        Gate::forUser($actor)->authorize('issue', $proposal);
+        $number = DocumentNumber::query()->lockForUpdate()->findOrFail($reserved->id);
+        $this->assertProposalNumber($proposal, $number);
+        throw_unless(! $proposal->document_number_id || $proposal->document_number_id === $number->id, AuthorizationException::class);
+
+        return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, DocumentType::Proposal);
+    }
+
+    private function assertProposalNumber(Proposal $proposal, DocumentNumber $number): void
+    {
+        throw_unless($number->document_type === DocumentType::Proposal && $number->source === DocumentNumberSource::Generated
+            && ($number->format_snapshot['proposal_id'] ?? null) === $proposal->id
+            && $number->tenant_id === $proposal->tenant_id, AuthorizationException::class);
+    }
+
+    private function sharedOrDefaultSequence(User $actor, DocumentType $type): DocumentSequence
+    {
+        $routes = DocumentSequence::query()->where('document_type', $type)->lockForUpdate()->get();
+        if ($routes->isEmpty()) {
+            $sequence = new DocumentSequence(NumberingDefaults::format($type) + ['document_type' => $type, 'series_key' => (string) Str::uuid(), 'active' => true]);
+            $sequence->issuance_scope = IssuanceScope::Shared;
+            $sequence->save();
+            $this->audit->current($actor, 'document_sequence.created', 'document_sequence', $sequence->id, after: $sequence->attributesToArray());
+
+            return $sequence;
+        }
+        $sequence = $routes->firstWhere('issuance_scope', IssuanceScope::Shared);
+        if (! $sequence || $sequence->issuance_paused) {
+            throw ValidationException::withMessages(['sequence' => $type === DocumentType::WorkOrder
+                ? 'Solicite a conferência da numeração de ordens de serviço.'
+                : 'Solicite a conferência da numeração de propostas.']);
+        }
+
+        return $sequence;
+    }
+
     // A release can consume only its own fixed route, never edit settings or
     // choose a sequence, a number, or a request key from the browser.
     public function assignToWorkOrder(User $actor, WorkOrder $order): DocumentNumber
@@ -127,25 +196,14 @@ final readonly class DocumentNumberAllocator
         $order = WorkOrder::query()->lockForUpdate()->findOrFail($order->id);
         Gate::forUser($actor)->authorize('release', $order);
         throw_unless($order->operational_status === WorkOrderStatus::Draft &&
-            OperationalAuthorization::query()->where('work_order_id', $order->id)->where('kind', 'direct_order')
+            OperationalAuthorization::query()->where('work_order_id', $order->id)->where('kind', $order->origin === 'proposal' ? 'proposal_acceptance' : 'direct_order')
                 ->where('decision', 'authorized')->where('recorded_by_membership_id', $this->context->membership()->id)->exists(), AuthorizationException::class);
         $key = "work-order.{$order->id}.release.0";
         if (DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->first()) {
             throw ValidationException::withMessages(['sequence' => 'A solicitação de numeração já está vinculada. Confira o histórico.']);
         }
         $type = DocumentType::WorkOrder;
-        $routes = DocumentSequence::query()->where('document_type', $type)->lockForUpdate()->get();
-        if ($routes->isEmpty()) {
-            $sequence = new DocumentSequence(NumberingDefaults::format($type) + ['document_type' => $type, 'series_key' => (string) Str::uuid(), 'active' => true]);
-            $sequence->issuance_scope = IssuanceScope::Shared;
-            $sequence->save();
-            $this->audit->current($actor, 'document_sequence.created', 'document_sequence', $sequence->id, after: $sequence->attributesToArray());
-        } else {
-            $sequence = $routes->firstWhere('issuance_scope', IssuanceScope::Shared);
-            if (! $sequence || $sequence->issuance_paused) {
-                throw ValidationException::withMessages(['sequence' => 'Solicite a conferência da numeração de ordens de serviço.']);
-            }
-        }
+        $sequence = $this->sharedOrDefaultSequence($actor, $type);
         $number = $this->generate($actor, $sequence, $key, ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, 'work_order_id' => $order->id]);
 
         return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, $type);

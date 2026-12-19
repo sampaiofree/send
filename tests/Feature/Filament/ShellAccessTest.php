@@ -5,6 +5,7 @@ namespace Tests\Feature\Filament;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\Preview\ComponentList;
 use App\Filament\Pages\Preview\FormExample;
+use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\RolePermission;
@@ -134,6 +135,20 @@ class ShellAccessTest extends TestCase
         RolePermission::query()->where('role_id', $role->id)->delete();
         $context->clear();
         $this->postJson(app('livewire')->getUpdateUri(), $payload)->assertForbidden();
+    }
+
+    public function test_open_operational_list_rechecks_revoked_permission_on_livewire_update(): void
+    {
+        $member = $this->membership('lista-autorizada');
+        $role = $this->grant($member, PermissionKey::AssetsManage);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $context = app(TenantContext::class);
+        $context->activate($member->user, $member->tenant);
+        $page = Livewire::test(ListAssets::class)->assertOk();
+        RolePermission::query()->where('role_id', $role->id)->delete();
+        $page->set('tableSearch', 'teste')->assertForbidden();
     }
 
     public function test_demo_form_actions_validate_and_store_only_temporary_records(): void

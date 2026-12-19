@@ -9,6 +9,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Asset extends Model
 {
@@ -17,7 +18,7 @@ class Asset extends Model
     }
 
     protected $fillable = [
-        'customer_id', 'customer_location_id', 'asset_type_id', 'asset_type_version_id',
+        'customer_id', 'customer_location_id', 'customer_location_sector_id', 'asset_type_id', 'asset_type_version_id',
         'name', 'tag', 'serial_number', 'manufacturer', 'model', 'location_detail',
         'specifications', 'status', 'notes',
     ];
@@ -25,7 +26,7 @@ class Asset extends Model
     protected function casts(): array
     {
         return [
-            'customer_id' => 'integer', 'customer_location_id' => 'integer',
+            'customer_id' => 'integer', 'customer_location_id' => 'integer', 'customer_location_sector_id' => 'integer',
             'asset_type_id' => 'integer', 'asset_type_version_id' => 'integer',
             'specifications' => 'array', 'status' => AssetStatus::class,
         ];
@@ -38,7 +39,7 @@ class Asset extends Model
 
     protected function setKeysForSaveQuery($query)
     {
-        throw_if($this->isDirty(['id', 'internal_code']), AuthorizationException::class);
+        throw_if($this->isDirty(['id', 'internal_code', 'customer_id']), AuthorizationException::class);
 
         return $this->setTenantKeysForSaveQuery($query);
     }
@@ -56,6 +57,21 @@ class Asset extends Model
     public function location(): BelongsTo
     {
         return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
+    }
+
+    public function locationSector(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocationSector::class, 'customer_location_sector_id');
+    }
+
+    public function executionItems(): HasMany
+    {
+        return $this->hasMany(ServiceExecutionItem::class);
+    }
+
+    public function locationMovements(): HasMany
+    {
+        return $this->hasMany(AssetLocationMovement::class);
     }
 
     public function assetType(): BelongsTo

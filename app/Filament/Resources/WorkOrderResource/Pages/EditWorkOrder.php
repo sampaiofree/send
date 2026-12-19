@@ -34,15 +34,8 @@ class EditWorkOrder extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $this->fingerprint = $this->record->fingerprint();
-        $data = $this->record->planningData();
-        foreach ($data['items'] as &$item) {
-            $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
-            $item['asset_ids'] = $item['asset_id'] ? [$item['asset_id']] : [];
-            unset($item['asset_id']);
-            $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
-        }
 
-        return $data;
+        return DraftForm::display($this->record->planningData());
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model

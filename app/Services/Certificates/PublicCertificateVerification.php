@@ -21,8 +21,7 @@ final class PublicCertificateVerification
             ->join('certificates as certificate', function (JoinClause $join) {
                 $join->on('certificate.tenant_id', '=', 'revision.tenant_id')
                     ->on('certificate.customer_id', '=', 'revision.customer_id')
-                    ->on('certificate.id', '=', 'revision.certificate_id')
-                    ->on('certificate.current_published_revision_id', '=', 'revision.id');
+                    ->on('certificate.id', '=', 'revision.certificate_id');
             })
             ->join('document_numbers as number', function (JoinClause $join) {
                 $join->on('number.tenant_id', '=', 'certificate.tenant_id')
@@ -30,12 +29,13 @@ final class PublicCertificateVerification
             })
             ->join('tenants as tenant', 'tenant.id', '=', 'revision.tenant_id')
             ->where('revision.public_token', $token)
-            ->where('revision.status', 'published')
-            ->where('number.document_type', 'certificate')
+            ->where(fn ($query) => $query->where(fn ($current) => $current->where('revision.status', 'published')->whereColumn('certificate.current_published_revision_id', 'revision.id'))
+                ->orWhereIn('revision.status', ['superseded', 'cancelled']))
+            ->whereColumn('number.document_type', 'certificate.document_kind')
             ->where('number.state', 'assigned')
             ->where('tenant.status', 'active')
             ->where('tenant.slug', 'like', 'ui-preview-%')
-            ->select('number.display_number as number', 'revision.revision_no', 'revision.issue_date')
+            ->select('number.display_number as number', 'revision.revision_no', 'revision.issue_date', 'certificate.document_kind', 'revision.status')
             ->selectRaw("JSON_UNQUOTE(JSON_EXTRACT(revision.issuer_snapshot, '$.legal_name')) AS issuer")
             ->first();
     }

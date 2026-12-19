@@ -5,26 +5,42 @@ namespace Tests\Feature\Executions;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Discrepancies\ReconcileDiscrepancy;
 use App\Actions\Executions\RecordExecutionItem;
+use App\Actions\Portal\ClaimCustomerPortalInvite;
+use App\Actions\Portal\ManageCustomerPortal;
+use App\Actions\WorkOrders\ManageWorkOrderRevisions;
+use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
+use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\ExecutionItemStatus;
 use App\Enums\PermissionKey;
+use App\Filament\Pages\AuditHistory;
+use App\Filament\Pages\Overview;
+use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\WorkOrderRevisionPage;
 use App\Models\Asset;
+use App\Models\DiscrepancyEvent;
 use App\Models\Service;
 use App\Models\ServiceExecutionItem;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderRevision;
 use App\Services\Executions\PlannedItemProgress;
+use App\Services\Executions\WorkOrderRevisionDiff;
 use App\Services\Files\PrivateFiles;
 use App\Services\Interventions\CurrentDueDateQuery;
+use App\Services\WorkOrders\WorkOrderClosureReadiness;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
@@ -64,6 +80,32 @@ class ExecutionItemTest extends AuthorizationTestCase
         $order = app(SaveDirectWorkOrder::class)->execute($member->user, $plan);
         $this->order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF-FICTICIO', 'occurred_at' => '2025-01-02 10:30:00']);
         $this->base = ['mode' => 'field', 'customer_location_id' => $location, 'service_id' => $service->id, 'quantity' => '1', 'status' => 'performed', 'performed_on' => '2025-01-03', 'asset_id' => $this->first->id, 'technical' => ['results' => '10,00 bar']];
+    }
+
+    public function test_location_difference_requires_reason_and_unplanned_location_can_be_completed(): void
+    {
+        $actor = $this->member->user;
+        $action = app(RecordExecutionItem::class);
+        $input = array_replace($this->base, ['customer_location_id' => null, 'location_kind' => 'other', 'location_name' => 'Porto fictício']);
+        $plan = $this->order->releasedRevision->snapshot;
+        try {
+            $action->create($actor, $this->order, (string) Str::uuid(), $input);
+            $this->fail('Diferença sem motivo aceita.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('difference_reason', $failure->errors());
+        }
+        $this->assertSame(0, $this->order->executionItems()->count());
+        $item = $action->create($actor, $this->order, (string) Str::uuid(), $input + ['difference_reason' => 'Mudança solicitada']);
+        $this->assertSame('location_change', $item->discrepancies()->sole()->kind);
+        $this->assertSame('Porto fictício', $item->location_snapshot['name']);
+        $this->assertSame($plan, $this->order->releasedRevision->snapshot);
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+            'customer_id' => $this->order->customer_id, 'direct_reason' => 'Demo', 'scope' => 'Local a definir',
+            'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $this->base['service_id'], 'asset_type_id' => $this->first->asset_type_id, 'quantity' => 1, 'planned_mode' => 'field']],
+        ]);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF', 'occurred_at' => '2025-01-02 10:30:00']);
+        $completed = $action->create($actor, $order, (string) Str::uuid(), $input);
+        $this->assertCount(0, $completed->discrepancies);
     }
 
     public function test_generic_identification_additional_and_technical_versions(): void
@@ -262,6 +304,319 @@ class ExecutionItemTest extends AuthorizationTestCase
         return app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF-COMPARATIVO', 'occurred_at' => '2025-01-02 10:30:00']);
     }
 
+    public function test_authorized_substitution_destines_original_item_and_cannot_duplicate_coverage(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::WorkOrdersReconcile);
+        $order = $this->releasedOrder([['service_id' => $this->base['service_id'], 'asset_id' => $this->first->id, 'quantity' => '1', 'planned_mode' => 'field']]);
+        $revision = $order->releasedRevision;
+        $line = $revision->items()->sole();
+        $actual = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id, 'asset_id' => $this->second->id, 'difference_reason' => 'Substituição consentida'] + $this->base);
+        $difference = $actual->discrepancies()->sole();
+        $dispose = app(RecordFinalDisposition::class);
+        $inspect = app(WorkOrderClosureReadiness::class);
+        $data = ['disposition' => 'substituted', 'quantity' => '1', 'expected_remaining' => '1', 'discrepancy_id' => $difference->id, 'reason' => 'Cliente aceitou a substituição', 'authorized_by_name' => 'Cliente demo', 'occurred_at' => '2025-01-02 10:00:00', 'method' => 'email', 'reference' => 'SUB-DEMO'];
+        try {
+            $dispose->execute($actor, $order, $revision->id, 'planning', $line->id, $data);
+            $this->fail('Substitution without reconciliation accepted');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('discrepancy_id', $failure->errors());
+        }
+        app(ReconcileDiscrepancy::class)->execute($actor, $order, $difference->id, 0, [
+            'decision' => 'accept', 'impact' => 'technical', 'scope' => 'items', 'requires_revision' => false, 'requires_commercial_acceptance' => false, 'reason' => 'Aceite autorizado',
+            'authorization_decision' => 'authorized', 'authorized_by_name' => 'Cliente demo', 'authorization_occurred_at' => '2025-01-02 10:00:00', 'authorization_method' => 'email', 'authorization_scope' => 'Substituição do equipamento', 'authorization_reference' => 'SUB-DEMO',
+        ]);
+        $dispose->execute($actor, $order, $revision->id, 'planning', $line->id, $data);
+        $row = $inspect->inspect($order)['planning'][$line->id];
+        $this->assertSame('0.000', $row['progress']['executed']);
+        $this->assertSame('1.000', $row['disposed']);
+        $this->assertSame('0.000', $row['remaining']);
+        $event = $row['destinations']->sole();
+        $this->assertSame($actual->id, $event->execution_item_id);
+        try {
+            $dispose->execute($actor, $order, $revision->id, 'planning', $line->id, $data);
+            $this->fail('Substitution counted twice');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('quantity', $failure->errors());
+        }
+        $dispose->reverse($actor, $order, 'planning', $event->id, 'Reavaliar destinação');
+        $this->assertSame('1.000', $inspect->inspect($order)['planning'][$line->id]['remaining']);
+    }
+
+    public function test_revised_order_preserves_occurrences_and_maps_coverage_across_versions(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile);
+        $this->activate($this->member);
+        $order = $this->releasedOrder(array_map(fn ($asset) => ['service_id' => $this->base['service_id'], 'asset_id' => $asset->id, 'quantity' => '1', 'planned_mode' => 'field'], [$this->first, $this->second]));
+        $base = $order->releasedRevision;
+        [$lineA, $lineB] = $base->items;
+        $assetData = ['customer_id' => $order->customer_id, 'asset_type_id' => $this->first->asset_type_id, 'status' => 'active'];
+        $c = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'REV-C']);
+        $d = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'REV-D']);
+        $action = app(RecordExecutionItem::class);
+        $a = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $lineA->id] + $this->base);
+        $b = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $lineB->id, 'asset_id' => $this->second->id, 'status' => 'not_performed', 'performed_on' => null, 'non_execution_kind' => 'not_found', 'non_execution_reason' => 'B ausente'] + $this->base);
+        $substitute = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $lineB->id, 'asset_id' => $c->id, 'difference_reason' => 'Substituição de B por C'] + $this->base);
+        $additional = $action->create($actor, $order, (string) Str::uuid(), ['asset_id' => $d->id, 'difference_reason' => 'Adicional D'] + $this->base);
+        $snapshot = $base->snapshot;
+        $facts = $order->executionItems()->orderBy('id')->get()->map(fn ($item) => $item->getRawOriginal())->all();
+        $reconcile = app(ReconcileDiscrepancy::class);
+        $assessment = ['decision' => 'assess', 'impact' => 'technical', 'scope' => 'items', 'requires_revision' => true, 'requires_commercial_acceptance' => false, 'reason' => 'Adequação do planejamento'];
+        $authorization = ['authorization_decision' => 'authorized', 'authorized_by_name' => 'Responsável fictício', 'authorization_occurred_at' => '2025-01-02 10:00:00', 'authorization_method' => 'email', 'authorization_scope' => 'Alteração de escopo documentada', 'authorization_reference' => 'REV-DEMO'];
+        $ids = [];
+        foreach ([$b, $substitute, $additional] as $item) {
+            $difference = $item->discrepancies()->sole();
+            $ids[] = $difference->id;
+            $reconcile->execute($actor, $order, $difference->id, 0, $assessment + ($item->id === $additional->id ? [] : $authorization));
+        }
+        $manage = app(ManageWorkOrderRevisions::class);
+        $release = app(ReleaseWorkOrderRevision::class);
+        $key = (string) Str::uuid();
+        $revision = $manage->create($actor, $order, $key, 'Substituir B por C e incluir D', $ids);
+        $this->assertSame(1, $revision->revision_no);
+        $this->assertSame($revision->id, $manage->create($actor, $order, $key, 'Substituir B por C e incluir D', $ids)->id);
+        $this->assertSame($base->id, $order->refresh()->current_released_revision_id);
+        $this->assertSame('released', $base->refresh()->status);
+        $this->assertSame($lineB->id, $revision->items[1]->previous_item_id);
+        $this->assertSame($lineB->lineage_key, $revision->items[1]->lineage_key);
+        $linked = $substitute->discrepancies()->sole();
+        try {
+            $reconcile->execute($actor, $order, $linked->id, $linked->latestEvent->id, ['decision' => 'accept', 'requires_revision' => false] + $assessment + $authorization);
+            $this->fail('A draft revision released the discrepancy prematurely');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('requires_revision', $failure->errors());
+        }
+        $before = $revision->fingerprint();
+        $input = $revision->planningData() + ['change_reason' => $revision->change_reason];
+        $input['items'][1]['asset_id'] = $c->id;
+        $input['items'][] = ['service_id' => $lineA->service_id, 'asset_id' => $d->id, 'quantity' => '1', 'planned_mode' => 'field'];
+        $revision = $manage->save($actor, $order, $revision->id, $before, $input, $ids);
+        $this->assertSame($base->id, $order->refresh()->current_released_revision_id);
+        $diff = app(WorkOrderRevisionDiff::class)->compare($snapshot, $revision->preview_snapshot);
+        $this->assertSame(['changed', 'added'], array_column($diff['items'], 'type'));
+        $approval = ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'REV-01', 'occurred_at' => '2025-01-04 10:00:00'];
+        try {
+            $release->execute($actor, $order, $revision->id, $before, $approval);
+            $this->fail('Stale revision released');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('revision', $failure->errors());
+        }
+        $numberId = $order->document_number_id;
+        $fingerprint = $revision->fingerprint();
+        $failRelease = true;
+        Event::listen('eloquent.updating: '.WorkOrderRevision::class, function ($model) use (&$failRelease, $revision) {
+            if ($failRelease && $model->id === $revision->id && $model->status === 'released') {
+                throw new \RuntimeException('Falha fictícia depois da substituição da revisão anterior.');
+            }
+        });
+        try {
+            $release->execute($actor, $order, $revision->id, $fingerprint, $approval);
+            $this->fail('A failed revision release was committed');
+        } catch (\RuntimeException $failure) {
+            $this->assertStringContainsString('Falha fictícia', $failure->getMessage());
+        } finally {
+            $failRelease = false;
+        }
+        $this->assertSame('released', $base->refresh()->status);
+        $this->assertSame('draft', $revision->refresh()->status);
+        $this->assertSame($base->id, $order->refresh()->current_released_revision_id);
+        $this->assertSame(0, $revision->executionLinks()->count());
+        $this->assertSame(0, $revision->authorizations()->count());
+        $revision = $release->execute($actor, $order, $revision->id, $fingerprint, $approval);
+        $this->assertSame($revision->id, $release->execute($actor, $order, $revision->id, $fingerprint, $approval)->id);
+        $this->assertSame($numberId, $order->refresh()->document_number_id);
+        $this->assertSame('in_progress', $order->operational_status->value);
+        $this->assertSame('superseded', $base->refresh()->status);
+        $this->assertSame($snapshot, $base->snapshot);
+        $this->assertSame($facts, $order->executionItems()->orderBy('id')->get()->map(fn ($item) => $item->getRawOriginal())->all());
+        $this->assertSame('resolved', $b->discrepancies()->sole()->status);
+        $this->assertSame($revision->id, $substitute->discrepancies()->sole()->currentResolution->reconciled_revision_id);
+        $this->assertSame('in_review', $additional->discrepancies()->sole()->status);
+        foreach ($revision->items as $line) {
+            $this->assertSame('1.000', app(PlannedItemProgress::class)->calculate($line, $line->coveredExecutions())['executed']);
+        }
+        $this->assertSame(3, $revision->executionLinks()->count());
+        $pending = $additional->discrepancies()->sole();
+        $lateDecision = $reconcile->execute($actor, $order, $pending->id, $pending->latestEvent->id, ['decision' => 'accept', 'requires_revision' => false, 'requires_commercial_acceptance' => true, 'reason' => 'Documento de autorização prévia localizado após a liberação.'] + $assessment + $authorization);
+        $this->assertSame('revised_order', $lateDecision->disposition);
+        $this->assertSame($revision->id, $lateDecision->reconciled_revision_id);
+        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $revision->items[1]->id, 'repeated_from_item_id' => $substitute->id, 'asset_id' => $c->id] + $this->base);
+        $this->assertSame($revision->id, $repeat->reference_work_order_revision_id);
+        $this->assertCount(0, $repeat->discrepancies);
+        $this->assertSame('1.000', app(PlannedItemProgress::class)->calculate($revision->items[1], $revision->items[1]->fresh()->coveredExecutions())['executed']);
+        $next = $manage->create($actor, $order, (string) Str::uuid(), 'Alteração futura');
+        $this->assertSame(2, $next->revision_no);
+        $abandoned = $manage->abandon($actor, $order, $next->id, $next->fingerprint(), 'Planejamento cancelado');
+        $this->assertSame('abandoned', $abandoned->status);
+        $this->assertDenied(fn () => $abandoned->update(['scope' => 'Mudança']));
+        $this->assertSame(3, $manage->create($actor, $order, (string) Str::uuid(), 'Nova alteração')->revision_no);
+        $this->assertSame(1, $order->revisions()->where('status', 'released')->count());
+    }
+
+    public function test_revision_comparison_quantities_removal_and_identifiers_without_divergences(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::WorkOrdersRevise);
+        $this->activate($this->member);
+        $base = $this->order->releasedRevision;
+        $actual = app(RecordExecutionItem::class)->create($actor, $this->order, (string) Str::uuid(), $this->base);
+        $manage = app(ManageWorkOrderRevisions::class);
+        $release = app(ReleaseWorkOrderRevision::class);
+        $draft = $manage->create($actor, $this->order, (string) Str::uuid(), 'Ampliar quantidade programada');
+        $data = $draft->planningData() + ['change_reason' => $draft->change_reason];
+        $data['scope'] = 'Escopo ampliado';
+        $data['items'][0]['quantity'] = '3';
+        $data['items'][] = ['service_id' => $this->base['service_id'], 'asset_id' => $this->second->id, 'quantity' => '1', 'planned_mode' => 'field'];
+        $tampered = $data;
+        $tampered['items'][0]['id'] = $base->items()->sole()->id;
+        try {
+            $manage->save($actor, $this->order, $draft->id, $draft->fingerprint(), $tampered, []);
+            $this->fail('A historical line was accepted as a draft line');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('items.0.service_id', $failure->errors());
+        }
+        $draft = $manage->save($actor, $this->order, $draft->id, $draft->fingerprint(), $data, []);
+        $comparison = app(WorkOrderRevisionDiff::class)->compare($base->snapshot, $draft->preview_snapshot);
+        $this->assertContains(['field' => 'Quantidade', 'before' => '1', 'after' => '3'], $comparison['items'][0]['changes']);
+        $this->assertSame('added', $comparison['items'][1]['type']);
+        $this->assertContains('Escopo', array_column($comparison['general'], 'field'));
+        $approval = ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'REV-02', 'occurred_at' => '2025-01-04 10:00:00'];
+        $released = $release->execute($actor, $this->order, $draft->id, $draft->fingerprint(), $approval);
+        $this->assertSame($actual->id, $released->items[0]->coveredExecutions()->sole()->id);
+        $this->assertSame('2.000', app(PlannedItemProgress::class)->calculate($released->items[0], $released->items[0]->coveredExecutions())['outstanding']);
+        $next = $manage->create($actor, $this->order, (string) Str::uuid(), 'Retirar item não iniciado');
+        $data = $next->planningData() + ['change_reason' => $next->change_reason];
+        array_pop($data['items']);
+        $next = $manage->save($actor, $this->order, $next->id, $next->fingerprint(), $data, []);
+        $this->assertSame('removed', app(WorkOrderRevisionDiff::class)->compare($released->snapshot, $next->preview_snapshot)['items'][0]['type']);
+        $next = $release->execute($actor, $this->order, $next->id, $next->fingerprint(), $approval);
+        $this->assertSame(2, $next->revision_no);
+        $this->assertSame(2, $released->items()->count());
+        $this->assertSame('superseded', $released->refresh()->status);
+        $this->assertSame($actual->id, $next->items()->sole()->coveredExecutions()->sole()->id);
+        $this->assertSame($base->id, $actual->refresh()->reference_work_order_revision_id);
+    }
+
+    public function test_revision_permission_and_interface(): void
+    {
+        $actor = $this->member->user;
+        $this->assertDenied(fn () => app(ManageWorkOrderRevisions::class)->create($actor, $this->order, (string) Str::uuid(), 'Mudança'));
+        $this->roleFor($this->member, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile);
+        $this->activate($this->member);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $page = Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->mountAction('createRevision')->fillForm(['reason' => 'Ajuste de escopo'])->callMountedAction()->assertHasNoActionErrors()->assertRedirect();
+        $revision = $this->order->draftRevision()->sole();
+        Livewire::test(WorkOrderRevisionPage::class, ['record' => $this->order->id, 'revision' => $revision->id])->assertSee('Em elaboração')->fillForm(['scope' => 'Escopo revisado'])->call('save')->assertHasNoFormErrors()->assertSee('Escopo revisado')->assertSee('Comparação do planejamento');
+        $revision->refresh();
+        $this->assertSame('Escopo revisado', $revision->scope);
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::WorkOrdersRevise);
+        $this->assertDenied(fn () => app(ManageWorkOrderRevisions::class)->create($foreign->user, $this->order, (string) Str::uuid(), 'Tentativa cruzada'));
+    }
+
+    public function test_reconciliation_preserves_independent_revision_requirements_authorizations_and_history(): void
+    {
+        Storage::fake('private');
+        $actor = $this->member->user;
+        $execution = app(RecordExecutionItem::class);
+        $first = $execution->create($actor, $this->order, (string) Str::uuid(), $this->base);
+        $second = $execution->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => $this->second->id, 'difference_reason' => 'Instrumento adicional'] + $this->base);
+        $difference = $second->discrepancies()->sole();
+        $snapshot = $this->order->releasedRevision->snapshot;
+        $assessment = ['decision' => 'assess', 'impact' => 'technical', 'scope' => 'items', 'reason' => 'Mudança técnica do planejamento.', 'requires_revision' => true, 'requires_commercial_acceptance' => false];
+        $reconcile = app(ReconcileDiscrepancy::class);
+        $this->assertDenied(fn () => $reconcile->execute($actor, $this->order, $difference->id, 0, $assessment));
+        $this->roleFor($this->member, PermissionKey::WorkOrdersReconcile);
+        $this->activate($this->member);
+        $event = $reconcile->execute($actor, $this->order, $difference->id, 0, $assessment);
+        $this->assertTrue($event->requires_revision);
+        $this->assertFalse($event->requires_commercial_acceptance);
+        $this->assertSame('in_review', $difference->refresh()->status);
+        $this->assertSame('blocking', $difference->blocking_status);
+        $this->assertSame([$second->id], $difference->affectedItems()->pluck('execution_item_id')->all());
+        $this->assertSame($snapshot, $this->order->releasedRevision->snapshot);
+        $this->assertDenied(fn () => $event->update(['reason' => 'Reescrever histórico']));
+        $this->assertDenied(fn () => DiscrepancyEvent::query()->whereKey($event->id)->delete());
+        $authorization = ['authorization_decision' => 'authorized', 'authorized_by_name' => 'Responsável fictício', 'authorization_occurred_at' => '2025-01-02 10:00:00', 'authorization_method' => 'email', 'authorization_scope' => 'Autorização expressa para o instrumento adicional', 'authorization_reference' => 'ACEITE-DEMO'];
+        foreach ([
+            [0, $assessment, 'decision'],
+            [$event->id, ['decision' => 'accept', 'requires_revision' => false] + $assessment, 'authorization_decision'],
+            [$event->id, ['decision' => 'accept', 'requires_revision' => false, 'authorization_decision' => 'refused'] + $assessment + $authorization, 'authorization_decision'],
+            [$event->id, ['decision' => 'accept', 'requires_revision' => false, 'authorization_decision' => 'acknowledged'] + $assessment + $authorization, 'authorization_decision'],
+            [$event->id, ['decision' => 'accept'] + $assessment + $authorization, 'decision'],
+            [$event->id, ['decision' => 'accept', 'requires_revision' => false, 'authorization_occurred_at' => '2025-01-04 10:00:00'] + $assessment + $authorization, 'authorization_occurred_at'],
+        ] as [$version, $input, $field]) {
+            try {
+                $reconcile->execute($actor, $this->order, $difference->id, $version, $input);
+                $this->fail('Invalid decision accepted');
+            } catch (ValidationException $failure) {
+                $this->assertArrayHasKey($field, $failure->errors());
+            }
+        }
+        $this->assertCount(1, $difference->events);
+        $otherOrder = $this->releasedOrder([['service_id' => $this->base['service_id'], 'asset_type_id' => $this->first->asset_type_id, 'quantity' => '1', 'planned_mode' => 'field']]);
+        $otherItem = $execution->create($actor, $otherOrder, (string) Str::uuid(), $this->base);
+        try {
+            $reconcile->execute($actor, $this->order, $difference->id, $event->id, ['affected_item_ids' => [$otherItem->id]] + $assessment);
+            $this->fail('Cross-order item accepted');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('affected_item_ids', $failure->errors());
+        }
+        $accepted = $reconcile->execute($actor, $this->order, $difference->id, $event->id, ['decision' => 'accept', 'impact' => 'commercial', 'requires_revision' => false, 'requires_commercial_acceptance' => true, 'affected_item_ids' => [$first->id]] + $assessment + $authorization, UploadedFile::fake()->image('aceite.png'));
+        $this->assertSame('resolved', $difference->refresh()->status);
+        $this->assertSame('non_blocking', $difference->blocking_status);
+        $this->assertSame($accepted->id, $difference->current_resolution_id);
+        $this->assertFalse($accepted->requires_revision);
+        $this->assertTrue($accepted->requires_commercial_acceptance);
+        $this->assertSame('authorized', $accepted->authorization->decision);
+        $this->assertSame('Data anterior à data do serviço', $accepted->authorizationTiming($this->member->tenant->timezone));
+        $this->assertSame($accepted->evidence_file_id, $accepted->authorization->evidence_file_id);
+        [$file, $bytes] = app(PrivateFiles::class)->read($actor, $accepted->evidence->identifier);
+        $this->assertSame($file->sha256, hash('sha256', $bytes));
+        $reopened = $reconcile->execute($actor, $this->order, $difference->id, $accepted->id, ['decision' => 'reopen', 'reason' => 'Nova informação relevante.']);
+        $this->assertTrue($reopened->requires_commercial_acceptance);
+        $this->assertSame('blocking', $difference->refresh()->blocking_status);
+        $this->assertNull($difference->current_resolution_id);
+        $this->assertCount(2, $reopened->affected_items_snapshot);
+        $this->assertSame($snapshot, $this->order->releasedRevision->snapshot);
+        $this->assertNull($second->refresh()->planned_item_id);
+        $reused = $reconcile->execute($actor, $this->order, $difference->id, $reopened->id, ['decision' => 'accept', 'impact' => 'commercial', 'requires_revision' => false, 'requires_commercial_acceptance' => true, 'affected_item_ids' => [$first->id], 'authorization_decision' => 'reuse'] + $assessment);
+        $this->assertSame($accepted->authorization_id, $reused->authorization_id);
+        $this->assertSame(4, $difference->events()->count());
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::WorkOrdersReconcile);
+        $this->assertDenied(fn () => $reconcile->execute($foreign->user, $this->order, $difference->id, $reopened->id, $assessment));
+        $this->assertDenied(fn () => app(PrivateFiles::class)->read($foreign->user, $file->identifier));
+    }
+
+    public function test_reconciliation_interface_records_assessment_and_not_publish(): void
+    {
+        $actor = $this->member->user;
+        $execution = app(RecordExecutionItem::class);
+        $execution->create($actor, $this->order, (string) Str::uuid(), $this->base);
+        $item = $execution->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => $this->second->id, 'difference_reason' => 'Instrumento adicional'] + $this->base);
+        $difference = $item->discrepancies()->sole();
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'comparison')->assertDontSee('Avaliar divergência');
+        $this->roleFor($this->member, PermissionKey::WorkOrdersReconcile);
+        $this->activate($this->member);
+        $page = Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'comparison')->assertSee('Avaliar divergência');
+        $page->mountAction('reconcileDiscrepancy', arguments: ['difference' => $difference->id, 'event' => 0])->assertActionMounted('reconcileDiscrepancy')
+            ->fillForm(['decision' => 'not_publish', 'impact' => 'technical', 'scope' => 'items', 'requires_revision' => 0, 'requires_commercial_acceptance' => 0, 'reason' => 'Documento não aprovado para entrega.'])
+            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Não publicar');
+        $this->assertSame('resolved', $difference->refresh()->status);
+        $this->assertSame('blocking', $difference->blocking_status);
+        $this->assertSame('not_publish', $difference->currentResolution->disposition);
+        $page->mountAction('discrepancyHistory', arguments: ['difference' => $difference->id])->assertActionMounted('discrepancyHistory')->assertSee('Documento não aprovado para entrega.');
+    }
+
     public function test_additional_requires_reason_and_attachment_is_private(): void
     {
         $action = app(RecordExecutionItem::class);
@@ -392,6 +747,14 @@ class ExecutionItemTest extends AuthorizationTestCase
         $otherService->assetTypeLinks()->create(['asset_type_id' => $this->first->asset_type_id]);
         $action->create($actor, $this->order, (string) Str::uuid(), ['service_id' => $otherService->id, 'difference_reason' => 'Serviço adicional', 'next_intervention' => ['next_due_date' => '2027-05-03', 'source' => 'customer']] + $this->base);
         $this->assertEqualsCanonicalizing(['due_today', 'upcoming'], $query->forAsset($actor, $this->first)->pluck('date_state')->all());
+        $this->travelTo(CarbonImmutable::parse('2026-12-19 12:00:00', $this->member->tenant->timezone));
+        $this->assertEqualsCanonicalizing(['overdue', 'upcoming'], $query->forAsset($actor, $this->first)->pluck('date_state')->all());
+        $this->travelTo(CarbonImmutable::parse('2026-12-18 12:00:00', $this->member->tenant->timezone));
+
+        $this->assertSame([$this->first->id], $query->matchingAssets($actor, Asset::query(), ['due_state' => 'due_today']));
+        $this->assertSame([$this->first->id], $query->matchingAssets($actor, Asset::query(), ['due_from' => '2027-05-01', 'due_to' => '2027-05-05']));
+        $this->assertSame([], $query->matchingAssets($actor, Asset::query(), ['due_from' => '2027-02-01', 'due_to' => '2027-02-01']));
+
         $newer = $action->create($actor, $this->order, (string) Str::uuid(), [
             'repeated_from_item_id' => $item->id, 'planned_item_id' => $item->planned_item_id, 'performed_on' => '2026-12-01',
         ] + $this->base);
@@ -438,6 +801,121 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $action->update($other->user, $item, $action->fingerprint($item), $this->base));
     }
 
+    public function test_representative_equipment_lists_and_due_filter_benchmark(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $action = app(RecordExecutionItem::class);
+        $item = $action->create($actor, $this->order, (string) Str::uuid(), ['next_intervention' => ['next_due_date' => '2027-02-03', 'source' => 'customer']] + $this->base);
+        $asset = $this->first->getAttributes();
+        unset($asset['id']);
+        $rows = [];
+        for ($i = 1; $i <= 1200; $i++) {
+            $rows[] = array_replace($asset, ['internal_code' => 'PERF-'.str_pad((string) $i, 5, '0', STR_PAD_LEFT), 'tag' => 'PERF-'.$i, 'name' => 'Instrumento fictício '.$i]);
+        }
+        foreach (array_chunk($rows, 200) as $chunk) {
+            DB::table('assets')->insert($chunk);
+        }
+        $ids = Asset::query()->where('internal_code', 'like', 'PERF-%')->orderBy('id')->limit(600)->pluck('id');
+        $occurrence = $item->getAttributes();
+        unset($occurrence['id']);
+        $rows = [];
+        foreach ($ids as $id) {
+            $snapshot = json_decode($occurrence['asset_snapshot'], true, flags: JSON_THROW_ON_ERROR);
+            $snapshot['id'] = $id;
+            $rows[] = array_replace($occurrence, ['asset_id' => $id, 'asset_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'current_technical_record_id' => null, 'planned_item_id' => null, 'registration_key' => (string) Str::uuid()]);
+        }
+        foreach (array_chunk($rows, 150) as $chunk) {
+            DB::table('service_execution_items')->insert($chunk);
+        }
+        $measurements = [];
+        $measure = function (string $label, callable $callback) use (&$measurements) {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $start = hrtime(true);
+            try {
+                $result = $callback();
+                $queries = DB::getQueryLog();
+                $elapsed = (hrtime(true) - $start) / 1e6;
+                $measurements[$label][] = ['ms' => $elapsed, 'queries' => count($queries)];
+                $patterns = collect($queries)->countBy('query')->sortDesc()->take(5)->values()->all();
+                fwrite(STDOUT, sprintf("\n%s: %.1f ms; %d SQL; %.1f ms SQL; repetições %s\n", $label, $elapsed, count($queries), array_sum(array_column($queries, 'time')), json_encode($patterns)));
+
+                return $result;
+            } finally {
+                DB::disableQueryLog();
+                DB::flushQueryLog();
+            }
+        };
+        $this->assertSame(1202, Asset::query()->count());
+        $list = $measure('ATV-01 25 linhas, 1202 equipamentos', fn () => Livewire::test(ListAssets::class));
+        $measure('ATV-01 50 linhas, 1202 equipamentos', fn () => $list->set('tableRecordsPerPage', 50));
+        $matches = $measure('Filtro de prazo, 1202 equipamentos/601 ocorrências', fn () => app(CurrentDueDateQuery::class)->matchingAssets($actor, Asset::query(), ['due_state' => 'undefined']));
+        $this->assertCount(600, $matches);
+        $measure('ATV-01 filtro 50 linhas', fn () => $list->filterTable('interventions', ['due_state' => 'undefined']));
+        $this->assertSame(50, $list->instance()->getTableRecords()->count());
+        $list->filterTable('interventions', ['due_state' => null]);
+        for ($i = 0; $i < 10; $i++) {
+            $measure('ATV-01 paginação 25/50', fn () => $list->set('tableRecordsPerPage', $i % 2 === 0 ? 25 : 50));
+        }
+        for ($i = 0; $i < 5; $i++) {
+            $list->filterTable('interventions', ['due_state' => null]);
+            $measure('ATV-01 filtro repetido 50 linhas', fn () => $list->filterTable('interventions', ['due_state' => 'undefined']));
+        }
+        $this->roleFor($this->member, PermissionKey::AuditView);
+        $audit = (array) DB::table('activity_logs')->where('tenant_id', $this->member->tenant_id)->first();
+        unset($audit['id']);
+        $audit['action'] = 'performance.synthetic';
+        $audit['before_data'] = null;
+        $audit['after_data'] = null;
+        $audit['context'] = null;
+        for ($i = 0; $i < 6; $i++) {
+            DB::table('activity_logs')->insert(array_fill(0, 250, $audit));
+        }
+        $auditList = Livewire::test(AuditHistory::class);
+        for ($i = 0; $i < 5; $i++) {
+            $measure('AUD-01 paginação 25/50, 1500 eventos', fn () => $auditList->set('tableRecordsPerPage', $i % 2 === 0 ? 25 : 50));
+        }
+        $tenant = $this->member->tenant;
+        $tenant->update(['slug' => 'ui-preview-perf-'.Str::lower(Str::random(8))]);
+        $this->activate($this->member);
+        $customer = $this->first->customer;
+        $email = 'perf-'.Str::random(8).'@example.test';
+        $password = 'Demo-Portal-Perf-2026!';
+        $invite = parse_url(app(ManageCustomerPortal::class)->issue($actor, $customer, 'Portal fictício', $email), PHP_URL_FRAGMENT);
+        app(ClaimCustomerPortalInvite::class)->execute($tenant, $invite, $email, $password);
+        $this->post(route('portal.authenticate', ['tenant' => $tenant->slug]), ['email' => $email, 'password' => $password])->assertRedirect();
+        for ($i = 0; $i < 5; $i++) {
+            $measure('POR-05 paginação de 1202 equipamentos', fn () => $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'page' => $i + 1]))->assertOk());
+        }
+        foreach (['ATV-01 paginação 25/50' => 25, 'ATV-01 filtro repetido 50 linhas' => 100, 'AUD-01 paginação 25/50, 1500 eventos' => 25, 'POR-05 paginação de 1202 equipamentos' => 30] as $label => $maximum) {
+            $samples = collect($measurements[$label]);
+            $times = $samples->pluck('ms')->sort()->values();
+            fwrite(STDOUT, sprintf("\n%s p95: %.1f ms, máximo %d SQL\n", $label, $times[(int) ceil($times->count() * .95) - 1], $samples->max('queries')));
+            $this->assertLessThanOrEqual($maximum, $samples->max('queries'));
+        }
+
+    }
+
+    public function test_overview_links_to_authorized_operational_queue(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $page = Livewire::test(Overview::class)->assertSee('OS liberadas ou em execução');
+        $card = collect($page->instance()->indicators())->firstWhere('label', 'OS liberadas ou em execução');
+        $this->assertSame(1, $card['count']);
+        $this->assertStringContainsString('active_orders', $card['url']);
+        $this->get($card['url'])->assertOk();
+        $limited = TenantMembership::factory()->create();
+        $this->activate($limited);
+        $this->roleFor($limited, PermissionKey::AssetsManage);
+        $this->actingAs($limited->user)->get('/app/'.$limited->tenant->slug)->assertOk()->assertDontSee('OS liberadas ou em execução')->assertDontSee('Certificados para aprovar');
+    }
+
     public function test_next_intervention_form_and_asset_detail(): void
     {
         $this->actingAs($this->member->user);
@@ -458,6 +936,12 @@ class ExecutionItemTest extends AuthorizationTestCase
         $content = $page->instance()->getMountedAction()->getModalContent()->render();
         $this->assertStringContainsString('03/04/2027', $content);
         $this->assertStringContainsString('Abrir execução', $content);
+        Livewire::test(ListAssets::class)
+            ->filterTable('interventions', ['due_from' => '2027-04-01', 'due_to' => '2027-04-04'])
+            ->assertCanSeeTableRecords([$this->first])->assertSee('03/04/2027')
+            ->filterTable('interventions', ['due_from' => '2028-01-01', 'due_to' => null])
+            ->assertCanNotSeeTableRecords([$this->first]);
+
     }
 
     public function test_execution_item_form_discard_in_browser(): void

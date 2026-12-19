@@ -6,7 +6,9 @@
             <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div><dt class="text-gray-500">Equipamento</dt><dd class="font-medium">{{ $executionItem->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($executionItem->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</dd></div>
                 <div><dt class="text-gray-500">Técnico</dt><dd>{{ $executionItem->responsible->user->name }}</dd></div>
-                <div><dt class="text-gray-500">Modalidade e local</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
+                <div><dt class="text-gray-500">Localização permanente registrada</dt><dd>{{ implode(' · ', array_filter([$executionItem->asset_snapshot['installation']['name'] ?? null, $executionItem->asset_snapshot['sector']['name'] ?? null, $executionItem->asset_snapshot['location_detail'] ?? null])) ?: 'Não informada' }}</dd></div>
+                <div><dt class="text-gray-500">Local planejado</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
+                <div><dt class="text-gray-500">Modalidade e local efetivo</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
                 <div><dt class="text-gray-500">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
                 <div><dt class="text-gray-500">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
             </dl>
@@ -19,7 +21,7 @@
             @endif
             @foreach($executionItem->discrepancies as $difference)
                 <div class="mt-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900 dark:border-warning-500/20 dark:bg-warning-500/10 dark:text-warning-200">
-                    <p class="font-medium">{{ $difference->label() }} · Pendente de avaliação</p>
+                    <p class="font-medium">{{ $difference->label() }} · {{ $difference->statusLabel() }}</p>
                     <p class="mt-1 whitespace-pre-line">{{ $difference->description }}</p>
                 </div>
             @endforeach

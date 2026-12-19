@@ -45,4 +45,4 @@ Durante a validação foi verificado que o campo de motivo obrigatório exibia c
 - Verificação direcionada do atalho ao item previsto após serviço alterado: um teste e sete asserções aprovadas.
 - Pint, build Vite e verificação de whitespace aprovados.
 
-A DEV-026 aguarda homologação e autorização.
+Homologação aprovada em 19/12/2026. DEV-026 autorizada na mesma data.

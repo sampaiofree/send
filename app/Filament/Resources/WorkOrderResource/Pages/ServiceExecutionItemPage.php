@@ -19,6 +19,7 @@ use App\Models\Service;
 use App\Models\ServiceExecutionItem;
 use App\Models\TenantMembership;
 use App\Services\Certificates\CertificateDraftEligibility;
+use App\Services\Executions\RevisionCoverage;
 use App\Services\Files\PrivateFiles;
 use App\Services\Interventions\NextIntervention;
 use App\Services\Tenancy\TenantContext;
@@ -90,15 +91,17 @@ class ServiceExecutionItemPage extends Page
             $repeat ??= request()->integer('repeat') ?: null;
             $previous = $repeat ? $this->record->executionItems()->findOrFail($repeat) : null;
             abort_if($previous && ! $previous->status->final(), 403);
-            $planned = $previous?->planned_item_id ?? $planned;
+            $planned = $previous ? app(RevisionCoverage::class)->lineForRepeat($revision, $previous)?->id : $planned;
             $line = $planned ? $revision->items()->findOrFail($planned) : null;
             $modes = collect($revision->snapshot['items'])->pluck('planned_mode')->unique();
             $mode = $previous?->execution->mode->value ?? $line?->planned_mode ?? ($modes->count() === 1 ? $modes->first() : null);
-            $locationId = $mode === 'field' ? ($previous?->execution->customer_location_id ?? $line?->customer_location_id ?? $revision->default_location_id) : null;
+            $local = $previous?->location_snapshot ?? $line?->planning_snapshot['location'] ?? null;
+            $locationId = $mode === 'field' ? ($local['id'] ?? null) : null;
+            $locationName = ($local['kind'] ?? null) === 'other' ? $local['name'] : null;
             $this->form->fill([
                 'customer_id' => $this->record->customer_id, 'planned_item_id' => $line?->id, 'service_id' => $previous?->service_id ?? $line?->service_id,
                 'asset_id' => $previous?->asset_id ?? $line?->asset_id, 'quantity' => $previous?->quantity ?? 1, 'repeated_from_item_id' => $previous?->id,
-                'mode' => $mode, 'customer_location_id' => $locationId, 'responsible_membership_id' => app(TenantContext::class)->membership()->id,
+                'mode' => $mode, 'customer_location_id' => $locationId, 'location_name' => $locationName, 'location_kind' => $local['kind'] ?? null, 'responsible_membership_id' => app(TenantContext::class)->membership()->id,
                 'status' => ExecutionItemStatus::Pending->value, 'technical' => [],
             ]);
         }
@@ -122,7 +125,7 @@ class ServiceExecutionItemPage extends Page
 
     protected function item(): ?ServiceExecutionItem
     {
-        return $this->itemId ? $this->record->executionItems()->with(['currentTechnicalRecord', 'discrepancies', 'asset', 'execution', 'responsible.user', 'registeredBy.user', 'attachments.file'])->findOrFail($this->itemId) : null;
+        return $this->itemId ? $this->record->executionItems()->with(['currentTechnicalRecord', 'discrepancies', 'plannedItem', 'asset', 'execution', 'responsible.user', 'registeredBy.user', 'attachments.file'])->findOrFail($this->itemId) : null;
     }
 
     public function getTitle(): string
@@ -151,8 +154,10 @@ class ServiceExecutionItemPage extends Page
                             $set('service_id', $line->service_id);
                             $set('asset_id', $line->asset_id);
                             $set('mode', $line->planned_mode);
-                            $set('customer_location_id', $line->planned_mode === 'field' ? ($line->customer_location_id ?? $this->record->releasedRevision->default_location_id) : null);
-                            $set('location_name', null);
+                            $local = $line->planning_snapshot['location'] ?? null;
+                            $set('customer_location_id', $line->planned_mode === 'field' ? ($local['id'] ?? null) : null);
+                            $set('location_name', ($local['kind'] ?? null) === 'other' ? $local['name'] : null);
+                            $set('location_kind', $local['kind'] ?? null);
                         }
                     })->columnSpanFull(),
                 Select::make('service_id')->label('Serviço real')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->searchable()->required()->live(),
@@ -165,8 +170,9 @@ class ServiceExecutionItemPage extends Page
             $sections[] = Section::make('Local e responsável')->columns(2)->schema([
                 Select::make('mode')->label('Modalidade')->options(['field' => 'Campo', 'laboratory' => 'Laboratório'])->required()->live()
                     ->afterStateUpdated(function (Set $set, $state) {
-                        $set('customer_location_id', $state === 'field' ? $this->record->releasedRevision->default_location_id : null);
+                        $set('customer_location_id', null);
                         $set('location_name', null);
+                        $set('location_kind', null);
                     }),
                 Select::make('responsible_membership_id')->label('Técnico responsável')->required()->searchable()
                     ->options(fn () => TenantMembership::query()->where('tenant_id', app(TenantContext::class)->tenantId())
@@ -174,11 +180,18 @@ class ServiceExecutionItemPage extends Page
                         ->when(Gate::denies(PermissionKey::WorkOrdersAssign->value), fn ($q) => $q->whereKey(app(TenantContext::class)->membership()->id))
                         ->with('user')->get()->mapWithKeys(fn ($member) => [$member->id => $member->user->name]))
                     ->disabled(fn () => Gate::denies(PermissionKey::WorkOrdersAssign->value))->dehydrated(),
+                Select::make('location_kind')->label('Tipo de local efetivo')->options(fn (Get $get) => $get('mode') === 'laboratory'
+                    ? ['own_laboratory' => 'Laboratório próprio', 'other' => 'Outro local']
+                    : ['customer_location' => 'Instalação do cliente', 'other' => 'Outro local'])->live()
+                    ->afterStateUpdated(function (Set $set) {
+                        $set('customer_location_id', null);
+                        $set('location_name', null);
+                    }),
                 Select::make('customer_location_id')->label('Instalação do cliente')->options(fn () => CustomerLocation::query()->where('active', true)->where('customer_id', $this->record->customer_id)->orderBy('name')->pluck('name', 'id'))->searchable()->live()
-                    ->visible(fn (Get $get) => $get('mode') === 'field'),
+                    ->visible(fn (Get $get) => $get('mode') === 'field' && (blank($get('location_kind')) || $get('location_kind') === 'customer_location')),
                 TextInput::make('location_name')->label('Local efetivo')->maxLength(255)
-                    ->visible(fn (Get $get) => $get('mode') === 'laboratory' || ($get('mode') === 'field' && ! $get('customer_location_id')))
-                    ->required(fn (Get $get) => $get('mode') === 'field' && ! $get('customer_location_id'))
+                    ->visible(fn (Get $get) => $get('location_kind') === 'other' || (blank($get('location_kind')) && ($get('mode') === 'laboratory' || ($get('mode') === 'field' && ! $get('customer_location_id')))))
+                    ->required(fn (Get $get) => $get('location_kind') === 'other' || (blank($get('location_kind')) && $get('mode') === 'field' && ! $get('customer_location_id')))
                     ->placeholder(fn (Get $get) => $get('mode') === 'laboratory' ? app(TenantContext::class)->tenant()->getFilamentName() : 'Informe o local da execução'),
             ]);
 

@@ -4,14 +4,14 @@ namespace App\Filament\Resources\ServiceResource\Pages;
 
 use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
+use App\Filament\Support\AuthorizedListRecords;
 use App\Models\Service;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\Facades\Gate;
 
-class ListServices extends ListRecords
+class ListServices extends AuthorizedListRecords
 {
     protected static string $resource = ServiceResource::class;
 

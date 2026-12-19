@@ -35,6 +35,7 @@ final class PortalSessionController
 
         $request->session()->regenerate();
         $request->session()->forget('portal_selection');
+        $request->session()->put('portal_password_fingerprint', hash('sha256', $guard->user()->getAuthPassword()));
         $links = $access->links($guard->user(), $company)->get();
         if ($links->count() === 1) {
             $access->select($request, $links->sole());
@@ -46,7 +47,7 @@ final class PortalSessionController
     public function choose(Request $request, string $tenant, PortalAccess $access)
     {
         $company = $access->tenant($tenant);
-        $actor = Auth::guard('portal')->user();
+        $actor = $access->actor($request);
         if (! $actor) {
             return redirect()->route('portal.login', ['tenant' => $tenant]);
         }
@@ -65,7 +66,7 @@ final class PortalSessionController
     {
         $access->tenant($tenant);
         Auth::guard('portal')->logout();
-        $request->session()->forget('portal_selection');
+        $request->session()->forget(['portal_selection', 'portal_password_fingerprint']);
         $request->session()->regenerate();
         $request->session()->regenerateToken();
 

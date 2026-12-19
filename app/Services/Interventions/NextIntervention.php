@@ -82,12 +82,12 @@ final class NextIntervention
         return Arr::only($data ?? [], self::FIELDS);
     }
 
-    public static function dateState(?string $date): string
+    public static function dateState(?string $date, ?string $timezone = null): string
     {
         if (! $date) {
             return 'undefined';
         }
-        $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
+        $today = now($timezone ?? app(TenantContext::class)->tenant()->timezone)->toDateString();
 
         return match (true) {
             $date < $today => 'overdue',

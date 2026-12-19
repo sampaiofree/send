@@ -3,12 +3,12 @@
 namespace App\Filament\Resources\AssetTypeResource\Pages;
 
 use App\Filament\Resources\AssetTypeResource;
+use App\Filament\Support\AuthorizedListRecords;
 use App\Models\AssetType;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\Gate;
 
-class ListAssetTypes extends ListRecords
+class ListAssetTypes extends AuthorizedListRecords
 {
     protected static string $resource = AssetTypeResource::class;
 

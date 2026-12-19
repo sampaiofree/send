@@ -3,6 +3,7 @@
 namespace App\Services\Certificates;
 
 use App\Enums\ExecutionItemStatus;
+use App\Enums\FilePurpose;
 use App\Models\AssetTypeVersion;
 use App\Models\CertificateRevision;
 use App\Services\AssetTypes\SpecificationValidator;
@@ -14,7 +15,7 @@ final readonly class CertificateReviewReadiness
     public function __construct(private SpecificationValidator $specifications, private NextIntervention $nextIntervention) {}
 
     /** Provisional completeness criteria for the individual demonstration model (PV-03/PV-04). */
-    public function issues(CertificateRevision $revision): array
+    public function issues(CertificateRevision $revision, bool $forIdentification = false): array
     {
         $issues = [];
         $item = $revision->certificate->item;
@@ -24,10 +25,22 @@ final readonly class CertificateReviewReadiness
             || $item->performed_on?->toDateString() !== $revision->performed_on->toDateString()) {
             $issues[] = 'Confira a correspondência com a execução realizada, equipamento, cliente, serviço, classificação e data real.';
         }
-        try {
-            PressureGaugeTemplate::assertRenderer($revision->template);
-        } catch (ValidationException) {
-            $issues[] = 'O modelo versionado está indisponível.';
+        $native = $revision->generation_mode === 'native';
+        if ($native) {
+            try {
+                PressureGaugeTemplate::assertRenderer($revision->template);
+            } catch (ValidationException) {
+                $issues[] = 'O modelo versionado está indisponível.';
+            }
+        } elseif (! $forIdentification) {
+            $source = $revision->sourcePdf;
+            if (! $source || $source->purpose !== FilePurpose::CertificateSource || $source->status !== 'ready' || $source->customer_id !== $revision->customer_id || ! hash_equals($source->sha256, $revision->source_pdf_sha256 ?? '')) {
+                $issues[] = 'Importe o PDF da revisão com a identidade e o QR correspondentes.';
+            } elseif ($revision->import_status !== 'ready') {
+                $issues[] = 'O arquivo original preservado aguarda tratamento ou conferência de identidade e QR.';
+            } elseif (! hash_equals($revision->source_identity_hash ?? '', CertificateContent::importIdentityHash($revision))) {
+                $issues[] = 'Os dados do documento mudaram. Importe e confirme novamente o PDF correspondente.';
+            }
         }
         if (! hash_equals($revision->content_hash, CertificateContent::hash($revision))) {
             $issues[] = 'A integridade do conteúdo salvo não foi confirmada.';
@@ -36,32 +49,38 @@ final readonly class CertificateReviewReadiness
             $issues[] = 'Informe a data prevista de emissão.';
         }
 
-        $tech = $revision->technical_snapshot;
-        foreach (['procedure_description', 'temperature', 'humidity', 'indicated_unit', 'reference_unit'] as $field) {
-            if (blank($tech[$field] ?? null)) {
-                $issues[] = 'Informe '.mb_strtolower(PressureGaugeTemplate::SCHEMA[$field]).'.';
-            }
-        }
-        if (empty($tech['standards'])) {
-            $issues[] = 'Informe ao menos um padrão de referência.';
-        }
-        foreach ($tech['standards'] ?? [] as $index => $standard) {
-            foreach (['identifier', 'certificate_number', 'laboratory'] as $field) {
-                if (blank($standard[$field] ?? null)) {
-                    $issues[] = 'Padrão '.($index + 1).': informe '.mb_strtolower(PressureGaugeTemplate::STANDARD_FIELDS[$field]).'.';
+        if ($native) {
+            $tech = $revision->technical_snapshot;
+            foreach (['procedure_description', 'temperature', 'humidity', 'indicated_unit', 'reference_unit'] as $field) {
+                if (blank($tech[$field] ?? null)) {
+                    $issues[] = 'Informe '.mb_strtolower(PressureGaugeTemplate::SCHEMA[$field]).'.';
                 }
             }
-        }
-        if (empty($tech['rows'])) {
-            $issues[] = 'Informe ao menos um ponto de medição.';
-        }
-        foreach ($tech['rows'] ?? [] as $index => $row) {
-            if (blank($row['indicated'] ?? null) || collect(['cycle_1_up', 'cycle_1_down', 'cycle_2_up', 'cycle_2_down'])->every(fn ($field) => blank($row[$field] ?? null))) {
-                $issues[] = 'Ponto '.($index + 1).': informe a indicação e uma leitura de referência.';
+            if (empty($tech['standards'])) {
+                $issues[] = 'Informe ao menos um padrão de referência.';
+            }
+            foreach ($tech['standards'] ?? [] as $index => $standard) {
+                foreach (['identifier', 'certificate_number', 'laboratory'] as $field) {
+                    if (blank($standard[$field] ?? null)) {
+                        $issues[] = 'Padrão '.($index + 1).': informe '.mb_strtolower(PressureGaugeTemplate::STANDARD_FIELDS[$field]).'.';
+                    }
+                }
+            }
+            if (empty($tech['rows'])) {
+                $issues[] = 'Informe ao menos um ponto de medição.';
+            }
+            foreach ($tech['rows'] ?? [] as $index => $row) {
+                if (blank($row['indicated'] ?? null) || collect(['cycle_1_up', 'cycle_1_down', 'cycle_2_up', 'cycle_2_down'])->every(fn ($field) => blank($row[$field] ?? null))) {
+                    $issues[] = 'Ponto '.($index + 1).': informe a indicação e uma leitura de referência.';
+                }
+            }
+            try {
+                PressureGaugeTemplate::validate($tech, $revision->template);
+            } catch (ValidationException $failure) {
+                $issues = [...$issues, ...collect($failure->errors())->flatten()->all()];
             }
         }
         try {
-            PressureGaugeTemplate::validate($tech);
             $this->nextIntervention->validateForDate($revision->performed_on, [
                 'next_due_date' => $revision->next_due_date?->toDateString(), 'source' => $revision->due_date_source,
                 'recurrence_value' => $revision->recurrence_value, 'recurrence_unit' => $revision->recurrence_unit, 'notes' => $revision->due_date_notes,
@@ -71,6 +90,9 @@ final readonly class CertificateReviewReadiness
         }
 
         $asset = $revision->asset_snapshot;
+        if (empty($asset['id'])) {
+            return array_values(array_unique($issues));
+        }
         $version = AssetTypeVersion::query()->find($asset['asset_type_version_id'] ?? null);
         if (! $version || $version->asset_type_id !== ($asset['asset_type_id'] ?? null) || $version->schema['fields'] != ($asset['specification_fields'] ?? [])) {
             $issues[] = 'Confira a versão das especificações técnicas do equipamento.';
@@ -90,9 +112,9 @@ final readonly class CertificateReviewReadiness
         return array_values(array_unique($issues));
     }
 
-    public function assertReady(CertificateRevision $revision): void
+    public function assertReady(CertificateRevision $revision, bool $forIdentification = false): void
     {
-        if ($issues = $this->issues($revision)) {
+        if ($issues = $this->issues($revision, $forIdentification)) {
             throw ValidationException::withMessages(['review' => $issues]);
         }
     }

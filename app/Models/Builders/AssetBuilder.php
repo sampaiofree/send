@@ -11,7 +11,7 @@ class AssetBuilder extends TenantBuilder
     {
         parent::assertMutableColumns($columns);
         foreach ($columns as $column) {
-            throw_if(in_array(Str::afterLast($column, '.'), ['id', 'internal_code'], true), AuthorizationException::class);
+            throw_if(in_array(Str::afterLast($column, '.'), ['id', 'internal_code', 'customer_id'], true), AuthorizationException::class);
         }
     }
 

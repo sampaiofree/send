@@ -16,12 +16,15 @@ enum PermissionKey: string
     case AuditView = 'audit.view';
     case CustomersManage = 'customers.manage';
     case AssetsManage = 'assets.manage';
+    case LocationCatalogManage = 'location_catalog.manage';
+    case SectorCreate = 'sectors.create';
     case ProposalsManage = 'proposals.manage';
     case ProposalsRecordDecision = 'proposals.record_decision';
     case WorkOrdersManage = 'work_orders.manage';
     case WorkOrdersRelease = 'work_orders.release';
     case WorkOrdersRevise = 'work_orders.revise';
     case WorkOrdersReconcile = 'work_orders.reconcile';
+    case WorkOrdersClose = 'work_orders.close';
     case WorkOrdersAssign = 'work_orders.assign';
     case CustodyRecord = 'asset_custody.record';
     case ExecutionsRecord = 'executions.record';
@@ -31,4 +34,40 @@ enum PermissionKey: string
     case CertificatesPublish = 'certificates.publish';
     case CertificatesRevise = 'certificates.revise';
     case CertificatesCancel = 'certificates.cancel';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::CompanyManage => 'Gerenciar empresa',
+            self::UsersManage => 'Gerenciar usuários',
+            self::RolesManage => 'Gerenciar papéis',
+            self::RolesAssign => 'Atribuir papéis',
+            self::TechnicalAuthorizationsManage => 'Gerenciar autorizações técnicas',
+            self::AssetTypesManage => 'Gerenciar tipos de equipamento',
+            self::ServicesManage => 'Gerenciar serviços',
+            self::TemplatesManage => 'Gerenciar modelos',
+            self::NumberingManage => 'Gerenciar numeração',
+            self::AuditView => 'Consultar auditoria',
+            self::CustomersManage => 'Gerenciar clientes',
+            self::AssetsManage => 'Gerenciar equipamentos',
+            self::LocationCatalogManage => 'Gerenciar instalações e setores',
+            self::SectorCreate => 'Cadastrar setor',
+            self::ProposalsManage => 'Gerenciar propostas',
+            self::ProposalsRecordDecision => 'Registrar decisão comercial',
+            self::WorkOrdersManage => 'Gerenciar OS',
+            self::WorkOrdersRelease => 'Liberar OS',
+            self::WorkOrdersRevise => 'Revisar OS',
+            self::WorkOrdersReconcile => 'Conciliar divergências',
+            self::WorkOrdersClose => 'Encerrar OS',
+            self::WorkOrdersAssign => 'Distribuir OS',
+            self::CustodyRecord => 'Registrar recebimento e devolução',
+            self::ExecutionsRecord => 'Registrar execução',
+            self::CertificatesDraft => 'Elaborar certificados',
+            self::CertificatesReview => 'Conferir certificados',
+            self::CertificatesApprove => 'Aprovar certificados',
+            self::CertificatesPublish => 'Publicar certificados',
+            self::CertificatesRevise => 'Revisar certificados',
+            self::CertificatesCancel => 'Cancelar certificados',
+        };
+    }
 }

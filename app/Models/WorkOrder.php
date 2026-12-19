@@ -14,11 +14,16 @@ class WorkOrder extends Model
 {
     use BelongsToWorkOrderPlan;
 
-    protected $fillable = ['customer_id', 'direct_reason', 'coordinator_membership_id', 'created_by_membership_id'];
+    protected $fillable = ['customer_id', 'direct_reason', 'customer_request', 'coordinator_membership_id', 'created_by_membership_id'];
 
     protected function casts(): array
     {
-        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime'];
+        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
+    }
+
+    public function completedBy(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'completed_by_membership_id');
     }
 
     public function customer(): BelongsTo
@@ -29,6 +34,21 @@ class WorkOrder extends Model
     public function coordinator(): BelongsTo
     {
         return $this->belongsTo(TenantMembership::class, 'coordinator_membership_id');
+    }
+
+    public function sourceProposal(): BelongsTo
+    {
+        return $this->belongsTo(Proposal::class, 'source_proposal_id');
+    }
+
+    public function commercialAcceptances(): HasMany
+    {
+        return $this->hasMany(WorkOrderCommercialAcceptance::class);
+    }
+
+    public function latestCommercialAcceptance(): HasOne
+    {
+        return $this->hasOne(WorkOrderCommercialAcceptance::class)->latestOfMany();
     }
 
     public function number(): BelongsTo
@@ -44,6 +64,23 @@ class WorkOrder extends Model
     public function releasedRevision(): BelongsTo
     {
         return $this->belongsTo(WorkOrderRevision::class, 'current_released_revision_id');
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(WorkOrderRevision::class);
+    }
+
+    public function draftRevision(): HasOne
+    {
+        return $this->hasOne(WorkOrderRevision::class)->where('status', 'draft');
+    }
+
+    public function currentPlanningRevision(): HasOne
+    {
+        return $this->hasOne(WorkOrderRevision::class)->where(function ($query) {
+            $query->where('status', 'released')->orWhere(fn ($draft) => $draft->where('revision_no', 0)->where('status', 'draft'));
+        });
     }
 
     public function executions(): HasMany
@@ -70,7 +107,7 @@ class WorkOrder extends Model
     {
         $revision = $this->initialRevision;
 
-        return $this->only('customer_id', 'direct_reason', 'coordinator_membership_id') + $revision->only(WorkOrderRevision::FIELDS) + [
+        return $this->only('customer_id', 'direct_reason', 'customer_request', 'coordinator_membership_id') + $revision->only(WorkOrderRevision::FIELDS) + [
             'items' => $revision->items->map(fn ($item) => $item->only(WorkOrderRevisionItem::FIELDS) + ['id' => $item->id])->all(),
         ];
     }

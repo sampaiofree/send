@@ -18,6 +18,7 @@ class EditAsset extends EditRecord
     {
         // The identification editor must never submit a snapshot of technical values.
         unset($data['specifications'], $data['asset_type_version_id']);
+        $data['sector_catalog_id'] = $this->record->locationSector?->sector_catalog_id;
 
         return $data;
     }

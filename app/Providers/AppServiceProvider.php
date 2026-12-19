@@ -49,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(TenantContext::class);
+        $this->app->scoped(PermissionResolver::class);
     }
 
     public function boot(): void

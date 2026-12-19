@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\AuthorizedListRecords;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
 
-class ListWorkOrders extends ListRecords
+class ListWorkOrders extends AuthorizedListRecords
 {
     protected static string $resource = WorkOrderResource::class;
 

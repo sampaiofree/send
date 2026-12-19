@@ -15,7 +15,7 @@ class CertificateRevision extends Model
 
     protected $fillable = [
         'certificate_id', 'customer_id', 'execution_item_id', 'revision_no', 'status', 'generation_mode', 'classification',
-        'template_version_id', 'technical_record_id', 'issuer_snapshot', 'customer_snapshot', 'asset_snapshot', 'service_snapshot',
+        'template_version_id', 'technical_record_id', 'base_revision_id', 'change_reason', 'issuer_snapshot', 'customer_snapshot', 'asset_snapshot', 'service_snapshot',
         'technical_snapshot', 'performed_on', 'issue_date', 'next_due_date', 'due_date_source', 'recurrence_value', 'recurrence_unit',
         'due_date_notes', 'content_hash', 'created_by_membership_id',
     ];
@@ -52,6 +52,11 @@ class CertificateRevision extends Model
     public function files(): HasMany
     {
         return $this->hasMany(CertificateRevisionFile::class);
+    }
+
+    public function sourcePdf(): BelongsTo
+    {
+        return $this->belongsTo(StoredFile::class, 'source_pdf_file_id');
     }
 
     public function candidate(): BelongsTo

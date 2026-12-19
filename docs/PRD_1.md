@@ -167,7 +167,7 @@ Cálculos metrológicos no Laravel; automação de macros/planilhas; cadastro, h
 | Campo sem internet | Técnicos mantêm planilhas externas e registram dados posteriormente. |
 | Portal com uma conta por cliente | Restrição deliberada do MVP; não resolve acesso individual por unidade. Evitar compartilhamento de credenciais entre pessoas; múltiplas contas ficam para fase posterior. |
 | Dados públicos | Validar com a SEND quais metadados podem ser exibidos, especialmente identificação do ativo e informações do cliente. |
-| Numeração e modelos | Confirmar formatos reais, séries, escopo de acreditação e modelo não acreditado com a SEND; apenas um PDF de certificado de manômetro foi analisado como referência principal. |
+| Numeração e modelos | Confirmar formatos reais, séries, escopo de acreditação e homologar os modelos nativos com a SEND. Os modelos de referência já estão no Google Drive da SEND, inclusive nas planilhas de calibração. |
 | Migração histórica | Estratégia e volume de importação de clientes, ativos e certificados antigos ainda não definidos; não presumir migração em massa como requisito contratado. |
 | Identidade do produto | Nome comercial, domínio, propriedade intelectual, licenciamento e operação SaaS ainda não definidos. |
 
@@ -180,3 +180,10 @@ Documentos disponibilizados pela SEND na pasta do Google Drive informada no proj
 Após aprovação deste PRD, detalhar as regras de negócio (transições de estados, autorização em campo, conciliação, emissão/revisão e permissões), antes da modelagem do banco de dados e da implementação.
 
 **Ajuste de homologação DEV-011 (17/12/2026):** os esclarecimentos de RF-03, RF-06, RF-07, CA-05 e CA-13 relativos à identificação, complementação técnica e custódia estão aprovados. A implantação das etapas operacionais e da conferência/aprovação segue o planejamento correspondente.
+
+
+## Evolução incremental aprovada em 19/12/2026
+
+RF-02 e RF-03 passam a abranger tipos de instalação configuráveis, embarcações, catálogo de setores por tipo, vínculo opcional de instalação/setor e histórico de movimentação individual ou em massa. RF-06/07 distinguem localização permanente, local planejado e local efetivo. RF-09 incorpora snapshots de instalação/setor e apresentação conforme modelo documental. Aplicam-se RN-INS, RN-SET, RN-MOV e RN-LOC do BRD. A conta ativa única do portal permanece vigente.
+
+Os modelos de referência estão disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração com diversas versões dos certificados. São a base para desenvolver os modelos nativos acreditado e não acreditado. PV-04/G04 tratam exclusivamente das validações e homologações necessárias ao uso oficial, com desenvolvimento permitido.

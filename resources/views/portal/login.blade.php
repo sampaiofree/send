@@ -5,7 +5,8 @@
     <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <h1 class="text-2xl font-semibold tracking-tight">Acesse seus certificados</h1>
         <p class="mt-2 text-sm leading-relaxed text-slate-600">Entre com o e-mail e a senha da sua conta de cliente.</p>
-        <form novalidate method="post" action="{{ route('portal.authenticate', ['tenant' => $company->slug]) }}" data-submit-label="Entrando…" class="mt-6 space-y-5">
+        @if(session('portal_password_updated'))<p role="status" class="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">Senha alterada. Entre com a nova senha.</p>@endif
+            <form novalidate method="post" action="{{ route('portal.authenticate', ['tenant' => $company->slug]) }}" data-submit-label="Entrando…" class="mt-6 space-y-5">
             @csrf
             <div>
                 <label for="email" class="mb-2 block text-sm font-medium">E-mail</label>

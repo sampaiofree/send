@@ -11,6 +11,7 @@ final class NumberingDefaults
         'proposal' => 'Propostas',
         'work_order' => 'Ordens de Serviço',
         'certificate' => 'Certificados',
+        'report' => 'Laudos',
     ];
 
     public static function format(DocumentType $type, IssuanceScope $scope = IssuanceScope::Shared): array

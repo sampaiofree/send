@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\WorkOrderResource;
 
+use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderRevision;
 use Filament\Facades\Filament;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -14,9 +17,30 @@ final class DraftForm
     // row for each line so validation still points to the right repeater.
     public static function save(array $data, ?WorkOrder $order = null, ?string $fingerprint = null): WorkOrder
     {
+        return self::persist($data, $order?->initialRevision->items->keyBy('id'), fn ($normalized) => app(SaveDirectWorkOrder::class)->execute(Filament::auth()->user(), $normalized, $order, $fingerprint));
+    }
+
+    public static function saveRevision(array $data, WorkOrder $order, WorkOrderRevision $revision, string $fingerprint): WorkOrderRevision
+    {
+        return self::persist($data, $revision->items->keyBy('id'), fn ($normalized) => app(ManageWorkOrderRevisions::class)->save(Filament::auth()->user(), $order, $revision->id, $fingerprint, $normalized, $normalized['difference_ids'] ?? []));
+    }
+
+    public static function display(array $data): array
+    {
+        foreach ($data['items'] as &$item) {
+            $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
+            $item['asset_ids'] = $item['asset_id'] ? [$item['asset_id']] : [];
+            unset($item['asset_id']);
+            $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
+        }
+
+        return $data;
+    }
+
+    private static function persist(array $data, ?Collection $existing, callable $save): WorkOrder|WorkOrderRevision
+    {
         $lines = [];
         $rows = [];
-        $existing = $order?->initialRevision->items->keyBy('id');
         foreach ($data['items'] ?? [] as $index => $item) {
             if ($item['kind'] !== 'asset') {
                 $rows[] = $index;
@@ -46,7 +70,7 @@ final class DraftForm
         try {
             $data['items'] = $lines;
 
-            return app(SaveDirectWorkOrder::class)->execute(Filament::auth()->user(), $data, $order, $fingerprint);
+            return $save($data);
         } catch (ValidationException $failure) {
             $errors = [];
             foreach ($failure->errors() as $field => $messages) {

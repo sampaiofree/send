@@ -35,6 +35,11 @@ class ServiceExecutionItem extends Model
         return $this->belongsTo(ServiceExecution::class, 'service_execution_id');
     }
 
+    public function plannedItem(): BelongsTo
+    {
+        return $this->belongsTo(WorkOrderRevisionItem::class, 'planned_item_id');
+    }
+
     public function responsible(): BelongsTo
     {
         return $this->belongsTo(TenantMembership::class, 'responsible_membership_id');
@@ -61,6 +66,11 @@ class ServiceExecutionItem extends Model
             && $record->revision->certificate->current_published_revision_id === $record->certificate_revision_id);
 
         return $records->count() === 1 ? $records->first() : null;
+    }
+
+    public function documentDispositions(): HasMany
+    {
+        return $this->hasMany(DocumentDisposition::class, 'execution_item_id');
     }
 
     public function certificates(): HasMany

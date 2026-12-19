@@ -2,17 +2,22 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\AccountProfile;
+use App\Filament\Pages\AuditHistory;
 use App\Filament\Pages\CompanySettings;
+use App\Filament\Pages\LocationCatalog;
 use App\Filament\Pages\NumberingSettings;
 use App\Filament\Pages\Overview;
 use App\Filament\Pages\Preview\ComponentList;
 use App\Filament\Pages\Preview\FormExample;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Filament\Pages\TeamSettings;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\CustomerResource;
+use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
 use App\Filament\Resources\WorkOrderResource;
@@ -41,9 +46,13 @@ class AppPanelProvider extends PanelProvider
             ->path('app')
             ->authGuard('web')
             ->login()
+            ->profile(AccountProfile::class)
             ->tenant(Tenant::class, slugAttribute: 'slug')
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
                 $builder->items(Overview::getNavigationItems());
+                if (ProposalResource::canViewAny()) {
+                    $builder->group('Comercial', ProposalResource::getNavigationItems());
+                }
                 $operations = [];
                 if (WorkOrderResource::canViewAny()) {
                     $operations = WorkOrderResource::getNavigationItems();
@@ -72,6 +81,9 @@ class AppPanelProvider extends PanelProvider
                 if (CompanySettings::canAccess()) {
                     $settings = CompanySettings::getNavigationItems();
                 }
+                if (LocationCatalog::canAccess()) {
+                    $settings = [...$settings, ...LocationCatalog::getNavigationItems()];
+                }
                 if (AssetTypeResource::canViewAny()) {
                     $settings = [...$settings, ...AssetTypeResource::getNavigationItems()];
                 }
@@ -80,6 +92,12 @@ class AppPanelProvider extends PanelProvider
                 }
                 if (NumberingSettings::canAccess()) {
                     $settings = [...$settings, ...NumberingSettings::getNavigationItems()];
+                }
+                if (TeamSettings::canAccess()) {
+                    $settings = [...$settings, ...TeamSettings::getNavigationItems()];
+                }
+                if (AuditHistory::canAccess()) {
+                    $settings = [...$settings, ...AuditHistory::getNavigationItems()];
                 }
                 if ($settings !== []) {
                     $builder->group('Configurações', $settings);
@@ -94,8 +112,8 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder->group('Homologação visual', $previewItems);
             })
-            ->resources([WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
-            ->pages([Overview::class, CompanySettings::class, NumberingSettings::class, ...$previewPages])
+            ->resources([ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
+            ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))
             ->tenantMiddleware([ResolveTenantContext::class], isPersistent: true)

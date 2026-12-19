@@ -26,6 +26,13 @@
                 </form>
             @endisset
         </div>
+        @isset($link)
+            <nav aria-label="Navegação do portal" class="mx-auto flex max-w-6xl flex-wrap gap-1 px-5 sm:px-8">
+                <a href="{{ route('portal.certificates', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.certificates', 'portal.documents', 'portal.certificate-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Certificados</a>
+                <a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.assets', 'portal.asset-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Equipamentos</a>
+                <a href="{{ route('portal.account', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.account') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Minha conta</a>
+            </nav>
+        @endisset
     </header>
     @yield('content')
     <script>

@@ -14,7 +14,10 @@ use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Executions\PlannedItemProgress;
+use App\Services\Executions\RevisionCoverage;
 use App\Services\Interventions\NextIntervention;
+use App\Services\Locations\AssetLocation;
+use App\Services\Locations\ExecutionLocation;
 use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -40,6 +43,7 @@ final readonly class RecordExecutionItem
         private RecordServiceExecution $attendances,
         private NextIntervention $nextIntervention,
         private PlannedItemProgress $progress,
+        private RevisionCoverage $revisionCoverage,
     ) {}
 
     public function create(User $actor, WorkOrder $record, string $key, array $input): ServiceExecutionItem
@@ -67,12 +71,12 @@ final readonly class RecordExecutionItem
                 'quantity' => ['required', 'regex:/^[0-9]{1,9}(\.[0-9]{1,3})?$/D', 'numeric', 'gt:0'],
                 'mode' => 'required|in:field,laboratory',
                 'customer_location_id' => 'nullable|integer|min:1',
-                'location_name' => 'nullable|string|max:255',
+                'location_name' => 'nullable|string|max:255', 'location_kind' => 'nullable|in:own_laboratory,customer_location,other',
                 'difference_reason' => 'nullable|string|max:10000',
             ])->validate();
             $state = $this->state($input);
             $revision = $order->releasedRevision()->where('status', 'released')->lockForUpdate()->firstOrFail();
-            $planned = filled($data['planned_item_id'] ?? null) ? $revision->items()->with('executionItems')->find($data['planned_item_id']) : null;
+            $planned = filled($data['planned_item_id'] ?? null) ? $revision->items()->with(['executionItems', 'carriedExecutions'])->find($data['planned_item_id']) : null;
             if (filled($data['planned_item_id'] ?? null) && ! $planned) {
                 $this->invalid('planned_item_id', 'Selecione um item da revisão liberada desta OS.');
             }
@@ -97,15 +101,15 @@ final readonly class RecordExecutionItem
             if (filled($data['repeated_from_item_id'] ?? null) && (! $repeat || ! $repeat->status->final() || $repeat->asset_id !== $asset?->id || $repeat->service_id !== $service->id)) {
                 $this->invalid('repeated_from_item_id', 'Selecione uma ocorrência finalizada do mesmo equipamento e serviço.');
             }
-            if ($repeat && $planned?->id !== $repeat->planned_item_id) {
+            if ($repeat && $planned?->id !== $this->revisionCoverage->lineForRepeat($revision, $repeat)?->id) {
                 $this->invalid('planned_item_id', 'Mantenha a origem da ocorrência que será repetida.');
             }
 
             // A generic forecast can be consumed by multiple identified assets.
             if (! $planned && ! $repeat) {
-                $candidates = $revision->items()->where('service_id', $service->id)->with('executionItems')->get()
+                $candidates = $revision->items()->where('service_id', $service->id)->with(['executionItems', 'carriedExecutions'])->get()
                     ->filter(fn ($line) => $this->progress->matches($line, $service->id, $asset?->id, $asset?->asset_type_id)
-                        && bccomp($this->progress->calculate($line, $line->executionItems)['available'], $data['quantity'], 3) >= 0);
+                        && bccomp($this->progress->calculate($line, $line->coveredExecutions())['available'], $data['quantity'], 3) >= 0);
                 if ($candidates->count() > 1) {
                     $this->invalid('planned_item_id', 'Há mais de uma previsão correspondente. Selecione sua origem.');
                 }
@@ -130,8 +134,8 @@ final readonly class RecordExecutionItem
                     'service_id' => $service->id, 'asset_id' => $asset?->id, 'asset_snapshot' => $asset?->only('asset_type_id'),
                     'repeated_from_item_id' => $repeat?->id, 'quantity' => $data['quantity'],
                 ]);
-                $before = $this->progress->calculate($planned, $planned->executionItems);
-                $after = $this->progress->calculate($planned, $planned->executionItems, $prospective);
+                $before = $this->progress->calculate($planned, $planned->coveredExecutions());
+                $after = $this->progress->calculate($planned, $planned->coveredExecutions(), $prospective);
                 if (bccomp($after['allocated'], $before['allocated'], 3) > 0 && bccomp($after['allocated'], $planned->quantity, 3) > 0) {
                     $differences[] = 'quantity_change';
                     $quantityDifference = ['expected' => $planned->quantity, 'actual' => $after['allocated']];
@@ -142,7 +146,7 @@ final readonly class RecordExecutionItem
                 $differences[] = 'other';
             }
             if ($repeat) {
-                $inherited = $repeat->discrepancies()->whereNotIn('kind', ['not_performed', 'not_found'])->get()->keyBy('kind');
+                $inherited = $repeat->discrepancies()->where('status', '!=', 'resolved')->whereNotIn('kind', ['not_performed', 'not_found'])->get()->keyBy('kind');
                 $differences = [...$differences, ...$inherited->keys()->all()];
                 if (! $quantityDifference && ($previousQuantity = $inherited->get('quantity_change'))) {
                     $quantityDifference = ['expected' => $previousQuantity->expected_quantity, 'actual' => $previousQuantity->actual_quantity];
@@ -155,17 +159,26 @@ final readonly class RecordExecutionItem
             // Context is persisted with each service occurrence. No explicit grouping is required.
             $attendance = $this->attendances->create($actor, $order, $key, [
                 'mode' => $data['mode'], 'responsible_membership_id' => $data['responsible_membership_id'] ?? $member,
-                'customer_location_id' => $data['customer_location_id'] ?? null, 'location_name' => $data['location_name'] ?? null,
+                'customer_location_id' => $data['customer_location_id'] ?? null, 'location_name' => $data['location_name'] ?? null, 'location_kind' => $data['location_kind'] ?? null,
                 'started_at' => $input['started_at'] ?? null,
                 'ended_at' => $state['status']->final() ? ($input['ended_at'] ?? null) : null,
             ]);
+
+            $plannedLocation = $planned?->planning_snapshot['location'] ?? null;
+            if ($planned && ExecutionLocation::differs($plannedLocation, $attendance->location_snapshot)) {
+                if (blank($data['difference_reason'] ?? null)) {
+                    $this->invalid('difference_reason', 'Justifique a diferença entre o local planejado e o efetivo.');
+                }
+                $differences[] = 'location_change';
+            }
 
             $item = ServiceExecutionItem::query()->create($state + [
                 'customer_id' => $order->customer_id, 'work_order_id' => $order->id, 'service_execution_id' => $attendance->id,
                 'reference_work_order_revision_id' => $revision->id, 'planned_item_id' => $planned?->id, 'service_id' => $service->id,
                 'asset_id' => $asset?->id, 'responsible_membership_id' => $attendance->responsible_membership_id, 'repeated_from_item_id' => $repeat?->id,
                 'quantity' => $data['quantity'], 'requires_document' => $service->requires_document, 'requires_technical_approval' => $service->requires_technical_approval,
-                'asset_snapshot' => $asset?->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model', 'asset_type_id', 'asset_type_version_id', 'specifications'),
+                'asset_snapshot' => $asset ? $asset->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model', 'asset_type_id', 'asset_type_version_id', 'specifications')
+                    + app(AssetLocation::class)->snapshot($asset) + ['customer_address' => $order->customer->primaryLocation?->address] : null,
                 'service_snapshot' => $service->only('id', 'code', 'name', 'requires_asset', 'billing_unit'),
                 'location_snapshot' => $attendance->location_snapshot, 'created_by_membership_id' => $member, 'registration_key' => $key,
             ]);

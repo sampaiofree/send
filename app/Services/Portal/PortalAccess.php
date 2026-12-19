@@ -45,9 +45,33 @@ final class PortalAccess
             ->select('link.id', 'link.tenant_id', 'link.customer_id', 'link.user_id', 'link.access_version', 'customer.legal_name as customer_name');
     }
 
-    public function selected(Request $request, Tenant $tenant): ?stdClass
+    public function revalidate(User $actor, Tenant $tenant, stdClass $selection): stdClass
+    {
+        $link = $this->links($actor, $tenant)->where('link.id', $selection->id)->where('link.access_version', $selection->access_version)->first();
+        $passwordHash = DB::table('users')->where('id', $actor->id)->value('password');
+        abort_unless($link !== null && is_string($passwordHash) && hash_equals($actor->getAuthPassword(), $passwordHash), 404);
+
+        return $link;
+    }
+
+    public function actor(Request $request): ?User
     {
         $actor = Auth::guard('portal')->user();
+        $fingerprint = $request->session()->get('portal_password_fingerprint');
+        if ($actor && (! is_string($fingerprint) || ! hash_equals(hash('sha256', $actor->getAuthPassword()), $fingerprint))) {
+            Auth::guard('portal')->logout();
+            $request->session()->forget(['portal_selection', 'portal_password_fingerprint']);
+            $request->session()->regenerate();
+
+            return null;
+        }
+
+        return $actor;
+    }
+
+    public function selected(Request $request, Tenant $tenant): ?stdClass
+    {
+        $actor = $this->actor($request);
         $selection = $request->session()->get('portal_selection');
         if (! $actor || ! is_array($selection) || ($selection['tenant_id'] ?? null) !== $tenant->id) {
             return null;

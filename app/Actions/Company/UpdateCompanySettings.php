@@ -37,6 +37,7 @@ final class UpdateCompanySettings
                 'accreditation_profile.responsible_name' => ['nullable', 'string', 'max:160'],
                 'accreditation_profile.responsible_registration' => ['nullable', 'string', 'max:100'],
                 'document_defaults' => ['nullable', 'array:footer,conditions'],
+                'requires_approved_proposal' => ['sometimes', 'boolean'],
                 'document_defaults.footer' => ['nullable', 'string', 'max:3000'],
                 'document_defaults.conditions' => ['nullable', 'string', 'max:3000'],
             ])->validate();

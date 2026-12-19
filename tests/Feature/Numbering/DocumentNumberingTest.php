@@ -337,10 +337,10 @@ class DocumentNumberingTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
         $page = Livewire::test(NumberingSettings::class)
-            ->assertSeeInOrder(['Sequência de numeração', 'Propostas', 'Ordens de Serviço', 'Certificados'])
-            ->assertDontSee('Opções avançadas')->assertDontSee('Nova sequência')->assertDontSee('Laudo')
+            ->assertSeeInOrder(['Sequência de numeração', 'Propostas', 'Ordens de Serviço', 'Certificados', 'Laudos'])
+            ->assertDontSee('Opções avançadas')->assertDontSee('Nova sequência')
             ->assertActionDoesNotExist('create')->assertActionDoesNotExist('changeStatus')->assertActionDoesNotExist('edit')
-            ->assertSee('PROP-00001/')->assertSee('OS-00001/')->assertSee('CERT-00001/')->assertDontSee('Série documental');
+            ->assertSee('PROP-00001/')->assertSee('OS-00001/')->assertSee('CERT-00001/')->assertSee('LAU-00001/')->assertDontSee('Série documental');
         $this->assertSame(0, DocumentSequence::count());
         $page->callAction('configure', arguments: ['type' => 'proposal'], data: [
             'default' => ['prefix' => 'DEMO-P-', 'initial_counter' => 27, 'series_key' => 'forged'],
@@ -458,7 +458,7 @@ class DocumentNumberingTest extends AuthorizationTestCase
         $original = $legacy->fresh()->attributesToArray();
         $this->invalid(fn () => $configure->execute($member->user, $type, ['default' => ['sequence_id' => $legacy->id]]), 'default.sequence_id');
         $this->invalid(fn () => $configure->execute($member->user, $type, [], bindings: ['default' => $legacy->id]), 'sequence');
-        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Report, ['default' => $this->data()]), 'split');
+        $this->invalid(fn () => $configure->execute($member->user, DocumentType::Report, ['split' => true, 'default' => $this->data()]), 'split');
 
         Livewire::test(NumberingSettings::class)->assertDontSee('DEMO-LEGACY-')
             ->callAction('configure', arguments: ['type' => 'work_order'], data: [
@@ -470,7 +470,7 @@ class DocumentNumberingTest extends AuthorizationTestCase
         $this->assertSame($current->series_key, $current->fresh()->series_key);
         $this->assertSame($original, $legacy->fresh()->attributesToArray());
 
-        Livewire::test(NumberingSettings::class)->mountAction('configure', arguments: ['type' => 'report'])->assertForbidden();
+        Livewire::test(NumberingSettings::class)->mountAction('configure', arguments: ['type' => 'unknown'])->assertForbidden();
         $this->assertSame(2, DocumentSequence::count());
     }
 

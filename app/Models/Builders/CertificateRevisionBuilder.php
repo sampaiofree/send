@@ -20,6 +20,8 @@ class CertificateRevisionBuilder extends TenantBuilder
             ['awaiting_approval', 'awaiting_approval'] => array_keys($values) === ['checked_event_id'] && $values['checked_event_id'] > 0,
             ['awaiting_approval', 'returned'] => $values === [],
             ['awaiting_approval', 'approved'] => array_keys($values) === ['approved_event_id'] && $values['approved_event_id'] > 0,
+            ['published', 'cancelled'] => $values === [],
+            ['published', 'superseded'] => array_keys($values) === ['superseded_by_revision_id'] && $values['superseded_by_revision_id'] > 0,
             ['approved', 'published'] => array_keys($values) === ['final_pdf_file_id', 'pdf_sha256', 'published_at', 'published_by_membership_id'],
             ['returned', 'draft'], ['approved', 'draft'] => $values === ['candidate_file_id' => null, 'checked_event_id' => null, 'approved_event_id' => null],
             default => false,
@@ -29,10 +31,20 @@ class CertificateRevisionBuilder extends TenantBuilder
         return $this->where('status', $from)->toBase()->update($values + ['status' => $to, 'updated_at' => now('UTC')->format('Y-m-d H:i:s.u')]);
     }
 
-    public function prepareIdentification(int $templateId, string $token, string $url, string $contentHash): int
+    public function prepareIdentification(?int $templateId, string $token, string $url, string $contentHash): int
     {
         return $this->where('status', 'draft')->whereNull('public_token')->toBase()->update([
             'template_version_id' => $templateId, 'public_token' => $token, 'verification_url' => $url,
+            'content_hash' => $contentHash, 'updated_at' => now('UTC')->format('Y-m-d H:i:s.u'),
+        ]);
+    }
+
+    public function attachSource(int $fileId, string $sha256, string $status, string $identityHash, string $contentHash): int
+    {
+        throw_unless(in_array($status, ['ready', 'requires_treatment'], true), AuthorizationException::class);
+
+        return $this->where('status', 'draft')->where('generation_mode', 'imported')->whereNotNull('public_token')->toBase()->update([
+            'source_pdf_file_id' => $fileId, 'source_pdf_sha256' => $sha256, 'source_identity_hash' => $identityHash, 'import_status' => $status,
             'content_hash' => $contentHash, 'updated_at' => now('UTC')->format('Y-m-d H:i:s.u'),
         ]);
     }

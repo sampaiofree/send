@@ -97,6 +97,10 @@ class ServiceResource extends Resource
                             ->options([PressureGaugeTemplate::KEY => PressureGaugeTemplate::NAME.' (Demo)'])
                             ->placeholder('Importação de PDF')->columnSpanFull()
                             ->visible(fn (Get $get) => PressureGaugeTemplate::available() && $get('document_kinds.non_accredited') === 'certificate'),
+                        Select::make('native_accredited_template')->label('Modelo nativo para certificado acreditado')
+                            ->options([PressureGaugeTemplate::ACCREDITED_KEY => 'Manômetro acreditado (Demo)'])
+                            ->placeholder('Importação de PDF')->columnSpanFull()
+                            ->visible(fn (Get $get) => PressureGaugeTemplate::available() && $get('document_kinds.accredited') === 'certificate'),
                     ])->visible(fn (Get $get) => (bool) $get('requires_document'))->columns(2)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
         ]);

@@ -2,10 +2,16 @@
 
 use App\Http\Controllers\AdministratorAccessController;
 use App\Http\Controllers\CertificateDraftPreviewController;
+use App\Http\Controllers\CertificateQrController;
+use App\Http\Controllers\EmployeeActivationController;
 use App\Http\Controllers\PortalActivationController;
+use App\Http\Controllers\PortalAssetController;
+use App\Http\Controllers\PortalBatchController;
 use App\Http\Controllers\PortalCertificateController;
+use App\Http\Controllers\PortalPasswordController;
 use App\Http\Controllers\PortalSessionController;
 use App\Http\Controllers\PrivateFileController;
+use App\Http\Controllers\ProposalDocumentController;
 use App\Http\Controllers\PublicCertificateVerificationController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -24,12 +30,21 @@ Route::middleware(['auth:web', 'tenant.context'])->prefix('private-files/{tenant
     Route::get('/{identifier}', [PrivateFileController::class, 'download'])->whereUuid('identifier')->name('private-files.download');
 });
 
+Route::get('/proposal-documents/{tenant}/{proposal}/{revision}', ProposalDocumentController::class)
+    ->whereNumber(['proposal', 'revision'])->middleware(['auth:web', 'tenant.context', 'throttle:10,1'])->name('proposals.document');
+
 Route::get('/certificate-drafts/{tenant}/{certificate}/preview', CertificateDraftPreviewController::class)
     ->whereNumber('certificate')->middleware(['auth:web', 'tenant.context', 'throttle:10,1'])->name('certificates.draft-preview');
+
+Route::get('/certificate-drafts/{tenant}/{certificate}/qr', CertificateQrController::class)
+    ->whereNumber('certificate')->middleware(['auth:web', 'tenant.context', 'throttle:30,1'])->name('certificates.draft-qr');
 
 Route::get('/certificate-verification/{token}', PublicCertificateVerificationController::class)
     ->name('certificates.public-verification')->middleware('throttle:certificate-verification')
     ->withoutMiddleware([EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
+
+Route::get('/employee/{tenant}/activate', [EmployeeActivationController::class, 'show'])->name('employee.activation');
+Route::post('/employee/{tenant}/activate', [EmployeeActivationController::class, 'claim'])->middleware('throttle:10,1,employee-activation:')->name('employee.claim');
 
 Route::prefix('portal/{tenant}')->name('portal.')->group(function () {
     Route::get('/login', [PortalSessionController::class, 'show'])->name('login');
@@ -40,6 +55,14 @@ Route::prefix('portal/{tenant}')->name('portal.')->group(function () {
     Route::get('/', [PortalCertificateController::class, 'index'])->name('certificates');
     Route::post('/select-customer', [PortalSessionController::class, 'choose'])->name('select-customer');
     Route::post('/switch-customer', [PortalCertificateController::class, 'switchCustomer'])->name('switch-customer');
+    Route::get('/certificates', [PortalCertificateController::class, 'index'])->name('documents');
+    Route::get('/certificates/{revision}', [PortalCertificateController::class, 'detail'])->whereNumber('revision')->name('certificate-detail');
+    Route::post('/downloads', [PortalBatchController::class, 'prepare'])->middleware('throttle:6,1,portal-batch:')->name('batch.prepare');
+    Route::get('/downloads/{identifier}', [PortalBatchController::class, 'download'])->whereUuid('identifier')->middleware('throttle:30,1,portal-batch-download:')->name('batch.download');
+    Route::post('/account/password', [PortalPasswordController::class, 'update'])->middleware('throttle:6,1,portal-password:')->name('account.password');
+    Route::get('/account', [PortalCertificateController::class, 'account'])->name('account');
+    Route::get('/assets', [PortalAssetController::class, 'index'])->name('assets');
+    Route::get('/assets/{asset}', [PortalAssetController::class, 'show'])->whereNumber('asset')->name('asset-detail');
     Route::get('/certificates/{revision}/download', [PortalCertificateController::class, 'download'])->whereNumber('revision')->middleware('throttle:30,1,portal-download:')->name('download');
 });
 

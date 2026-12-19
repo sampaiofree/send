@@ -2,8 +2,12 @@
 
 namespace App\Services\Documents;
 
+use App\Enums\FilePurpose;
 use App\Models\CertificateRevision;
+use App\Models\StoredFile;
 use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Files\PrivateFileContents;
+use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Tenancy\TenantContext;
 use Dom\HTMLDocument;
 use InvalidArgumentException;
@@ -29,15 +33,38 @@ class PdfRenderer
         throw_unless($revision->tenant_id === app(TenantContext::class)->tenantId() && $revision->status === 'draft' && PressureGaugeTemplate::available(), InvalidArgumentException::class);
         PressureGaugeTemplate::assertRenderer($revision->template);
 
-        if ($revision->template->renderer_key === PressureGaugeTemplate::NUMBERED_RENDERER) {
+        if (PressureGaugeTemplate::isNumbered($revision->template)) {
             throw_unless($revision->public_token && $revision->verification_url && $revision->certificate->number, InvalidArgumentException::class);
 
-            return $this->renderHtml(view(PressureGaugeTemplate::NUMBERED_RENDERER, [
+            return $this->renderHtml(view($revision->template->renderer_key, [
                 'revision' => $revision, 'qr' => base64_encode(app(QrCode::class)->encode($revision->verification_url)),
             ])->render(), 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
         }
 
-        return $this->renderHtml(view(PressureGaugeTemplate::RENDERER, ['revision' => $revision])->render(), 'RASCUNHO • SEM VALIDADE TÉCNICA');
+        return $this->renderHtml(view($revision->template->renderer_key, ['revision' => $revision])->render(), 'RASCUNHO • SEM VALIDADE TÉCNICA');
+    }
+
+    public function renderProposal(array $snapshot, bool $draft): string
+    {
+        throw_unless(($snapshot['issuer']['id'] ?? null) === app(TenantContext::class)->tenantId()
+            && hash_equals(ProposalSnapshot::templateChecksum($snapshot['template']), $snapshot['template_checksum'])
+            && ($draft || filled($snapshot['number'])), InvalidArgumentException::class);
+        $logo = null;
+        if ($reference = $snapshot['issuer']['logo']) {
+            $file = StoredFile::query()->where('purpose', FilePurpose::CompanyLogo)->whereNull('customer_id')->where('status', 'ready')->findOrFail($reference['id']);
+            throw_unless(hash_equals($reference['sha256'], $file->sha256), InvalidArgumentException::class);
+            $bytes = app(PrivateFileContents::class)->read($file->tenant_id, $file->identifier, $file->disk, $file->storage_key, $file->size_bytes, $file->sha256);
+            $image = @imagecreatefromstring($bytes);
+            throw_unless($image !== false, InvalidArgumentException::class);
+            imagesavealpha($image, true);
+            ob_start();
+            imagepng($image);
+            $logo = base64_encode(ob_get_clean());
+            unset($image);
+        }
+
+        return $this->renderHtml(view($snapshot['template'], ['snapshot' => $snapshot, 'draft' => $draft, 'logo' => $logo])->render(),
+            $draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO');
     }
 
     private function renderHtml(string $html, string $header): string

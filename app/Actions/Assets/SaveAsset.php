@@ -4,6 +4,7 @@ namespace App\Actions\Assets;
 
 use App\Enums\AssetStatus;
 use App\Models\Asset;
+use App\Models\AssetLocationMovement;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\AssetTypes\SpecificationValidator;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Locations\AssetLocation;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -33,6 +35,9 @@ final readonly class SaveAsset
             $validated = Validator::make($data, [
                 'customer_id' => ['required', 'integer', 'min:1'],
                 'customer_location_id' => ['nullable', 'integer', 'min:1'],
+                'customer_location_sector_id' => ['nullable', 'integer', 'min:1'],
+                'sector_catalog_id' => ['nullable', 'integer', 'min:1'],
+                'movement_reason' => ['nullable', 'string', 'max:10000'],
                 'asset_type_id' => ['required', 'integer', 'min:1'],
                 'asset_type_version_id' => [Rule::requiredIf(array_key_exists('specifications', $data)), 'integer', 'min:1'],
                 'name' => ['nullable', 'string', 'max:255'],
@@ -52,13 +57,26 @@ final readonly class SaveAsset
             if (! $customer || (! $customer->active && $asset->customer_id !== $customer->id)) {
                 $this->fail('customer_id', 'Selecione um cliente ativo e disponível.');
             }
+            if (! $creating && $asset->customer_id !== $customer->id) {
+                $this->fail('customer_id', 'O equipamento deve permanecer vinculado ao mesmo cliente.');
+            }
             $locationId = $validated['customer_location_id'] ?? null;
+            $location = null;
             if ($locationId !== null) {
                 $location = CustomerLocation::query()->where('customer_id', $customer->id)->find($locationId);
-                if (! $location || (! $location->active && $asset->customer_location_id !== $location->id)) {
+                if (! $location || ((! $location->active || ! $location->locationType->active) && $asset->customer_location_id !== $location->id)) {
                     $this->fail('customer_location_id', 'Selecione uma localização ativa deste cliente.');
                 }
             }
+
+            $locations = app(AssetLocation::class);
+            $previousLocation = $creating ? null : $locations->snapshot($asset);
+            $sectorId = $validated['customer_location_sector_id'] ?? null;
+            if (! array_key_exists('sector_catalog_id', $validated) && ! array_key_exists('customer_location_sector_id', $validated) && $asset->customer_location_id == $locationId) {
+                $sectorId = $asset->customer_location_sector_id;
+            }
+            $sector = $locations->sector($location, isset($validated['sector_catalog_id']) ? (int) $validated['sector_catalog_id'] : null, $sectorId ? (int) $sectorId : null, $asset);
+            $validated['customer_location_sector_id'] = $sector?->id;
 
             $type = AssetType::query()->lockForUpdate()->find($validated['asset_type_id']);
             if (! $type || (! $type->active && $asset->asset_type_id !== $type->id)) {
@@ -93,14 +111,18 @@ final readonly class SaveAsset
             if (! $creating) {
                 ksort($before['specifications']);
             }
-            $asset->fill(Arr::except($validated, ['confirm_duplicates', 'confirm_type_change']));
+            $asset->fill(Arr::except($validated, ['confirm_duplicates', 'confirm_type_change', 'sector_catalog_id', 'movement_reason']));
             if ($creating) {
                 $tenant = Tenant::query()->findOrFail(app(TenantContext::class)->tenantId());
                 $asset->internal_code = sprintf('EQP-%06d', $tenant->next_asset_number);
                 $tenant->next_asset_number++;
                 $tenant->save();
             }
+            $locationChanged = ! $creating && $asset->isDirty(['customer_location_id', 'customer_location_sector_id', 'location_detail']);
             $asset->save();
+            if ($locationChanged) {
+                $this->recordMovement($actor, $asset, $previousLocation, $locations->snapshot($asset), $validated['movement_reason'] ?? null);
+            }
             $after = $asset->only([...$asset->getFillable(), 'internal_code']);
             ksort($after['specifications']);
             if ($before !== $after) {
@@ -109,6 +131,51 @@ final readonly class SaveAsset
 
             return $asset;
         });
+    }
+
+    public function move(User $actor, array $ids, array $data): void
+    {
+        $this->transaction->run(function () use ($actor, $ids, $data) {
+            $assets = Asset::query()->whereKey(array_unique($ids))->orderBy('id')->lockForUpdate()->get();
+            if ($assets->isEmpty() || $assets->count() !== count(array_unique($ids)) || $assets->pluck('customer_id')->unique()->count() !== 1) {
+                $this->fail('customer_location_id', 'Selecione equipamentos do mesmo cliente.');
+            }
+            $locations = app(AssetLocation::class);
+            $validated = Validator::make($data, [
+                'customer_location_id' => 'nullable|integer|min:1',
+                'sector_catalog_id' => 'nullable|integer|min:1',
+                'location_detail' => 'nullable|string|max:255',
+                'movement_reason' => 'nullable|string|max:10000',
+            ])->validate();
+            $location = filled($validated['customer_location_id'] ?? null)
+                ? CustomerLocation::query()->where('customer_id', $assets->first()->customer_id)->where('active', true)->find($validated['customer_location_id']) : null;
+            if (filled($validated['customer_location_id'] ?? null) && ! $location) {
+                $this->fail('customer_location_id', 'Selecione uma instalação ativa deste cliente.');
+            }
+            foreach ($assets as $asset) {
+                Gate::forUser($actor)->authorize('update', $asset);
+                if ($location && ! $location->locationType->active && $asset->customer_location_id !== $location->id) {
+                    $this->fail('customer_location_id', 'O tipo da instalação está inativo.');
+                }
+                $before = $locations->snapshot($asset);
+                $sector = $locations->sector($location, isset($validated['sector_catalog_id']) ? (int) $validated['sector_catalog_id'] : null, null, $asset);
+                $asset->fill(['customer_location_id' => $location?->id, 'customer_location_sector_id' => $sector?->id,
+                    'location_detail' => filled($validated['location_detail'] ?? null) ? trim($validated['location_detail']) : null]);
+                if ($asset->isDirty()) {
+                    $asset->save();
+                    $this->recordMovement($actor, $asset, $before, $locations->snapshot($asset), $validated['movement_reason'] ?? null);
+                }
+            }
+        });
+    }
+
+    private function recordMovement(User $actor, Asset $asset, array $before, array $after, ?string $reason): void
+    {
+        $movement = AssetLocationMovement::query()->create([
+            'asset_id' => $asset->id, 'customer_id' => $asset->customer_id, 'actor_membership_id' => app(TenantContext::class)->membership()->id,
+            'previous_location' => $before, 'new_location' => $after, 'reason' => filled($reason) ? trim($reason) : null, 'occurred_at' => now('UTC'),
+        ]);
+        $this->audit->current($actor, 'asset.location_moved', 'asset_location_movement', $movement->id, $before, $after, customerId: $asset->customer_id);
     }
 
     public function saveSpecifications(User $actor, Asset $record, int $expectedVersionId, array $expectedValues, array $values): Asset

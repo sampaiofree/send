@@ -2,6 +2,10 @@
 
 namespace App\Filament\Resources\CertificateResource\Pages;
 
+use App\Actions\Certificates\CancelCertificateRevision;
+use App\Actions\Certificates\CreateCertificateRevision;
+use App\Actions\Certificates\ImportCertificatePdf;
+use App\Actions\Certificates\PrepareCertificateIdentification;
 use App\Actions\Certificates\PublishCertificateRevision;
 use App\Actions\Certificates\ReviewCertificate;
 use App\Actions\Certificates\SaveCertificateDraft;
@@ -11,6 +15,8 @@ use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
 use App\Models\CertificateRevision;
+use App\Models\CustomerLocation;
+use App\Models\CustomerLocationSector;
 use App\Services\Certificates\CertificateReviewReadiness;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Interventions\NextIntervention;
@@ -18,16 +24,21 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -53,10 +64,14 @@ class EditCertificateDraft extends Page
     #[Locked]
     public string $workflowFingerprint = '';
 
-    public function mount(int|string $record): void
+    #[Locked]
+    public int $viewRevisionNo;
+
+    public function mount(int|string $record, ?int $revision = null): void
     {
         $this->record = $this->resolveRecord($record);
         $this->authorizeDraft();
+        $this->viewRevisionNo = $revision ?? $this->record->workingRevision()->firstOrFail()->revision_no;
         $this->fillDraft($this->revision());
     }
 
@@ -72,7 +87,7 @@ class EditCertificateDraft extends Page
 
     private function revision(): CertificateRevision
     {
-        return $this->record->workingRevision()->with(['template', 'checkedEvent.actor.user', 'approvedEvent.actor.user'])->firstOrFail();
+        return $this->record->revisions()->where('revision_no', $this->viewRevisionNo)->with(['template', 'checkedEvent.actor.user', 'approvedEvent.actor.user'])->firstOrFail();
     }
 
     private function fillDraft(CertificateRevision $revision): void
@@ -94,10 +109,12 @@ class EditCertificateDraft extends Page
     public function getTitle(): string
     {
         return match ($this->revision()->status) {
-            'draft' => 'Elaborar certificado',
+            'draft' => $this->record->document_kind === 'report' ? 'Elaborar laudo' : 'Elaborar certificado',
             'returned' => 'Certificado devolvido',
             'approved' => 'Certificado aprovado',
             'published' => 'Certificado publicado',
+            'superseded' => 'Certificado substituído',
+            'cancelled' => 'Certificado cancelado',
             default => 'Conferência e aprovação',
         };
     }
@@ -111,7 +128,26 @@ class EditCertificateDraft extends Page
 
     public function form(Schema $schema): Schema
     {
-        return $schema->statePath('data')->disabled(fn () => Gate::denies('update', $this->record))->components([
+        $revision = $this->revision();
+        if ($revision->generation_mode === 'imported') {
+            return $schema->statePath('data')->disabled(fn () => ! $this->canEditRevision())->components([
+                Section::make('Dados do documento')->columns(2)->schema([
+                    DatePicker::make('issue_date')->label('Data prevista de emissão'),
+                    Textarea::make('technical.observations')->label('Observações')->rows(2)->maxLength(20000)->columnSpanFull(),
+                    ...(! empty($revision->asset_snapshot['id']) ? [
+                        DatePicker::make('next_intervention.next_due_date')->label('Próxima intervenção')->placeholder('Não definida'),
+                        Select::make('next_intervention.source')->label('Origem do prazo')->options(NextIntervention::SOURCES),
+                        TextInput::make('next_intervention.recurrence_value')->label('Periodicidade')->integer()->minValue(1)->maxValue(9999),
+                        Select::make('next_intervention.recurrence_unit')->label('Unidade de periodicidade')->options(NextIntervention::UNITS),
+                        Textarea::make('next_intervention.notes')->label('Observações ou justificativa do prazo')->rows(2)->maxLength(10000)->columnSpanFull(),
+                    ] : []),
+                ])->columnSpanFull(),
+            ]);
+        }
+        $reference = PressureGaugeTemplate::isReference($revision->template);
+        $fields = PressureGaugeTemplate::schema($reference);
+
+        return $schema->statePath('data')->disabled(fn () => ! $this->canEditRevision())->components([
             Tabs::make('Dados do certificado')->persistTabInQueryString()->tabs([
                 Tab::make('Procedimento')->columns(2)->schema([
                     TextInput::make('technical.procedure_code')->label('Código do procedimento')->maxLength(160),
@@ -119,12 +155,16 @@ class EditCertificateDraft extends Page
                     Textarea::make('technical.procedure_description')->label('Procedimento utilizado')->rows(2)->maxLength(20000)->columnSpanFull(),
                     TextInput::make('technical.temperature')->label('Temperatura')->suffix('°C')->inputMode('decimal')->maxLength(80),
                     TextInput::make('technical.humidity')->label('Umidade relativa')->suffix('%')->inputMode('decimal')->maxLength(80),
+                    ...($reference ? [
+                        TextInput::make('technical.temperature_variation')->label('Variação da temperatura')->suffix('°C')->inputMode('decimal')->maxLength(80),
+                        TextInput::make('technical.humidity_variation')->label('Variação da umidade')->suffix('%')->inputMode('decimal')->maxLength(80),
+                    ] : []),
                     Textarea::make('technical.environment_notes')->label('Condições ambientais e observações')->rows(2)->maxLength(20000)->columnSpanFull(),
                 ]),
                 Tab::make('Padrões e rastreabilidade')->schema([
                     Repeater::make('technical.standards')->label('Padrões utilizados')->defaultItems(0)->maxItems(30)
                         ->addActionLabel('Adicionar padrão')->columns(2)->reorderable(false)->schema([
-                            ...collect(PressureGaugeTemplate::STANDARD_FIELDS)->map(fn ($label, $key) => $key === 'due_date'
+                            ...collect($fields['standards'])->map(fn ($label, $key) => $key === 'due_date'
                                 ? DatePicker::make($key)->label($label)
                                 : TextInput::make($key)->label($label)->maxLength($key === 'uncertainty' ? 80 : 255))->values()->all(),
                         ])->itemLabel(fn (array $state) => $state['identifier'] ?? 'Padrão de referência'),
@@ -133,10 +173,16 @@ class EditCertificateDraft extends Page
                 Tab::make('Resultados de calibração')->columns(2)->schema([
                     TextInput::make('technical.indicated_unit')->label('Unidade indicada')->maxLength(160),
                     TextInput::make('technical.reference_unit')->label('Unidade de referência')->maxLength(160),
+                    ...($reference ? [
+                        TextInput::make('technical.calibrated_range')->label('Faixa calibrada')->maxLength(160),
+                        TextInput::make('technical.si_unit')->label('Unidade SI')->maxLength(160),
+                        TextInput::make('technical.uncertainty_unit')->label('Unidade da incerteza expandida')->maxLength(160),
+                    ] : []),
                     Repeater::make('technical.rows')->label('Pontos de medição')->defaultItems(0)->maxItems(100)->columns(4)->columnSpanFull()
                         ->addActionLabel('Adicionar ponto de medição')->reorderable(false)->schema(
-                            collect(PressureGaugeTemplate::RESULT_FIELDS)->map(fn ($label, $key) => TextInput::make($key)->label($label)->inputMode('decimal')->maxLength(80))->values()->all()
+                            collect($fields['rows'])->map(fn ($label, $key) => TextInput::make($key)->label($label)->inputMode('decimal')->maxLength(80))->values()->all()
                         )->itemLabel(fn (array $state) => filled($state['indicated'] ?? null) ? 'Indicação '.$state['indicated'] : 'Ponto de medição'),
+                    ...($reference ? collect(PressureGaugeTemplate::REFERENCE_FIELDS)->only(['hysteresis', 'repeatability', 'fiducial_error', 'fiducial_error_point', 'curve_intercept', 'curve_slope', 'curve_uncertainty', 'correlation_coefficient'])->map(fn ($label, $key) => TextInput::make('technical.'.$key)->label($label)->maxLength(80))->values()->all() : []),
                     Textarea::make('technical.results_notes')->label('Resultados complementares')->rows(2)->maxLength(20000)->columnSpanFull(),
                 ]),
                 Tab::make('Observações e datas')->columns(2)->schema([
@@ -152,6 +198,11 @@ class EditCertificateDraft extends Page
         ]);
     }
 
+    public function canEditRevision(): bool
+    {
+        return $this->revision()->status === 'draft' && Gate::allows('update', $this->record);
+    }
+
     public function save(): void
     {
         if ($this->saveCurrentDraft()) {
@@ -162,6 +213,9 @@ class EditCertificateDraft extends Page
     private function saveCurrentDraft(): ?CertificateRevision
     {
         $this->authorizeDraft();
+        if (! $this->canEditRevision()) {
+            return null;
+        }
         try {
             $revision = app(SaveCertificateDraft::class)->save(Filament::auth()->user(), $this->record, $this->fingerprint, $this->form->getState());
         } catch (ValidationException $failure) {
@@ -218,7 +272,10 @@ class EditCertificateDraft extends Page
 
         return [
             'revision' => $revision,
+            'revisions' => $this->record->revisions()->orderByDesc('revision_no')->get(),
+            'currentPublishedId' => $this->record->fresh()->current_published_revision_id,
             'issues' => in_array($revision->status, ['draft', 'awaiting_approval'], true) ? app(CertificateReviewReadiness::class)->issues($revision) : [],
+            'cancellationEvent' => $revision->status === 'cancelled' ? $revision->reviewEvents()->where('event_type', 'cancelled')->with('actor.user')->latest('id')->first() : null,
             'returnEvent' => $revision->status === 'returned' ? $revision->reviewEvents()->where('event_type', 'returned')->with('actor.user')->latest('id')->first() : null,
             'publication' => $revision->approved_event_id ? $revision->publicationRequests()->where('approved_event_id', $revision->approved_event_id)->first() : null,
             'missingIdentification' => in_array($revision->status, ['awaiting_approval', 'approved'], true) && ! $revision->public_token,
@@ -230,8 +287,78 @@ class EditCertificateDraft extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('cancelCertificate')->label('Cancelar revisão')->icon('heroicon-o-x-circle')->color('danger')
+                ->visible(fn () => $this->revision()->status === 'published' && $this->record->fresh()->current_published_revision_id === $this->revision()->id && Gate::allows('cancel', $this->record))
+                ->authorize(fn () => Gate::allows('cancel', $this->record))
+                ->requiresConfirmation()->modalHeading('Cancelar esta revisão publicada?')
+                ->modalDescription('O QR indicará cancelamento e o documento sairá da lista de vigentes. O PDF, número e histórico serão preservados.')
+                ->modalSubmitActionLabel('Cancelar revisão')
+                ->schema([Textarea::make('reason')->label('Motivo do cancelamento')->required()->maxLength(10000)->rows(3)])
+                ->action(function (array $data) {
+                    try {
+                        $revision = app(CancelCertificateRevision::class)->execute(Filament::auth()->user(), $this->record, $this->revision()->id, $data['reason']);
+                    } catch (ValidationException $failure) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                    }
+                    $this->fillDraft($revision);
+                    Notification::make()->success()->title('Revisão cancelada')->send();
+                }),
+            Action::make('createRevision')->label('Nova revisão')->icon('heroicon-o-document-plus')
+                ->visible(fn () => in_array($this->revision()->status, ['published', 'cancelled'], true) && $this->record->workingRevision()->firstOrFail()->id === $this->revision()->id && Gate::allows('revise', $this->record))
+                ->authorize(fn () => Gate::allows('revise', $this->record))
+                ->requiresConfirmation()->modalHeading('Criar nova revisão do documento?')
+                ->modalDescription(fn () => $this->revision()->status === 'cancelled' ? 'O número permanecerá vinculado ao histórico. A nova revisão precisa de conferência, aprovação e publicação próprias.' : 'O número será preservado. A versão publicada continuará vigente enquanto a nova revisão passa pela conferência e aprovação.')
+                ->modalSubmitActionLabel('Criar revisão')
+                ->schema([Textarea::make('reason')->label('Motivo da revisão')->required()->maxLength(10000)->rows(3)])
+                ->action(function (array $data) {
+                    try {
+                        $revision = app(CreateCertificateRevision::class)->execute(Filament::auth()->user(), $this->record, $this->revision()->id, $data['reason']);
+                    } catch (ValidationException $failure) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                    }
+                    Notification::make()->success()->title('Revisão criada')->send();
+                    $this->redirect(CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $revision->revision_no]));
+                }),
+            Action::make('prepareIdentification')->label('Preparar identificação')->icon('heroicon-o-identification')
+                ->visible(fn () => $this->revision()->generation_mode === 'imported' && ! $this->revision()->public_token && $this->canEditRevision())
+                ->requiresConfirmation()->modalHeading('Preparar número e QR Code?')
+                ->modalDescription('O número será reservado para este documento e o QR ficará disponível para inclusão no PDF externo.')
+                ->modalSubmitActionLabel('Preparar')
+                ->action(function () {
+                    if ($this->saveCurrentDraft()) {
+                        $this->runWorkflow(fn () => app(PrepareCertificateIdentification::class)->execute(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Identificação preparada');
+                    }
+                }),
+            Action::make('downloadQr')->label('Baixar QR Code')->icon('heroicon-o-qr-code')->color('gray')
+                ->visible(fn () => $this->revision()->status === 'draft' && $this->revision()->public_token && Gate::allows('submit', $this->record))
+                ->url(fn () => route('certificates.draft-qr', ['tenant' => Filament::getTenant()->slug, 'certificate' => $this->record->id])),
+            Action::make('importPdf')->label('Importar PDF')->icon('heroicon-o-arrow-up-tray')->color('gray')
+                ->visible(fn () => $this->revision()->generation_mode === 'imported' && $this->revision()->public_token && $this->canEditRevision())
+                ->authorize(fn () => $this->canEditRevision())
+                ->slideOver()->unsavedChangesAlert()->modalHeading('Importar PDF da revisão')
+                ->modalDescription('Use o arquivo preparado com o número e QR desta revisão. Arquivos assinados ou incompatíveis são preservados e ficam pendentes de tratamento.')
+                ->modalSubmitActionLabel('Importar PDF')
+                ->schema([
+                    FileUpload::make('pdf')->label('PDF original')->storeFiles(false)->acceptedFileTypes(['application/pdf'])->maxSize(10240)->required(),
+                    Toggle::make('identity_confirmed')->label('Conferi o número, a revisão, os dados e o QR Code deste documento')->helperText('O responsável pela conferência técnica verificará novamente o PDF e sua correspondência.')->default(false),
+                ])->action(function (array $data) {
+                    if (! $this->saveCurrentDraft()) {
+                        return;
+                    }
+                    try {
+                        $revision = app(ImportCertificatePdf::class)->execute(Filament::auth()->user(), $this->record, $this->workflowFingerprint, $data['pdf'], (bool) ($data['identity_confirmed'] ?? false));
+                    } catch (ValidationException $failure) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                    }
+                    $this->fillDraft($revision);
+                    if ($revision->import_status === 'ready') {
+                        Notification::make()->success()->title('PDF importado')->send();
+                    } else {
+                        Notification::make()->warning()->persistent()->title('Original preservado')->body('O PDF aguarda tratamento ou conferência de identidade e QR.')->send();
+                    }
+                }),
             Action::make('submit')->label('Enviar para conferência')->icon('heroicon-o-paper-airplane')
-                ->visible(fn () => $this->revision()->status === 'draft' && Gate::allows('submit', $this->record))
+                ->visible(fn () => $this->revision()->status === 'draft' && Gate::allows('submit', $this->record) && ($this->revision()->generation_mode === 'native' || $this->revision()->import_status === 'ready'))
                 ->requiresConfirmation()->modalHeading('Enviar para conferência?')
                 ->modalDescription('As alterações serão salvas e o PDF candidato será registrado. O certificado ficará disponível para conferência.')
                 ->modalSubmitActionLabel('Enviar para conferência')
@@ -245,7 +372,7 @@ class EditCertificateDraft extends Page
                 }),
             Action::make('check')->label('Registrar conferência')->icon('heroicon-o-clipboard-document-check')
                 ->visible(fn () => $this->revision()->status === 'awaiting_approval' && $this->revision()->public_token && ! $this->revision()->checked_event_id && Gate::allows('review', $this->record))
-                ->requiresConfirmation()->modalHeading('Registrar conferência?')->modalDescription('Confirme que conferiu os dados técnicos e o PDF candidato desta versão.')
+                ->requiresConfirmation()->modalHeading('Registrar conferência?')->modalDescription(fn () => $this->revision()->generation_mode === 'imported' ? 'Confirme a correspondência dos dados técnicos, número, revisão, QR Code e PDF original desta versão.' : 'Confirme que conferiu os dados técnicos e o PDF candidato desta versão.')
                 ->modalSubmitActionLabel('Confirmar conferência')
                 ->action(fn () => $this->runWorkflow(fn () => app(ReviewCertificate::class)->check(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Conferência registrada')),
             Action::make('approve')->label('Aprovar certificado')->icon('heroicon-o-check-circle')
@@ -274,24 +401,57 @@ class EditCertificateDraft extends Page
                 ->modalSubmitActionLabel('Publicar')
                 ->action(function () {
                     $this->runWorkflow(function () {
-                        $request = app(PublishCertificateRevision::class)->request(Filament::auth()->user(), $this->record, $this->workflowFingerprint);
+                        $request = app(PublishCertificateRevision::class)->request(Filament::auth()->user(), $this->record, $this->workflowFingerprint, $this->revision()->id);
 
                         return $this->revision();
                     }, 'Publicação solicitada');
                 }),
-            Action::make('download')->label('Baixar PDF')->icon('heroicon-o-arrow-down-tray')->visible(fn () => $this->revision()->status === 'published')
+            Action::make('download')->label('Baixar PDF')->icon('heroicon-o-arrow-down-tray')->visible(fn () => in_array($this->revision()->status, ['published', 'superseded', 'cancelled'], true))
                 ->url(fn () => route('private-files.download', ['tenant' => Filament::getTenant()->slug, 'identifier' => $this->revision()->finalPdf->identifier])),
             Action::make('preview')->label(fn () => match ($this->revision()->status) {
-                'draft' => 'Prévia PDF', 'published' => 'Visualizar PDF', default => 'PDF para conferência'
+                'draft' => 'Prévia PDF', 'published', 'superseded', 'cancelled' => 'Visualizar PDF', default => 'PDF para conferência'
             })
                 ->icon('heroicon-o-document-arrow-down')->color('gray')
-                ->url(fn () => route('certificates.draft-preview', ['tenant' => Filament::getTenant()->slug, 'certificate' => $this->record->id]), shouldOpenInNewTab: true),
+                ->visible(fn () => $this->revision()->generation_mode === 'native' || $this->revision()->status !== 'draft' || $this->revision()->import_status === 'ready')
+                ->url(fn () => route('certificates.draft-preview', ['tenant' => Filament::getTenant()->slug, 'certificate' => $this->record->id, 'revision' => $this->viewRevisionNo]), shouldOpenInNewTab: true),
             ActionGroup::make([
                 Action::make('history')->label('Histórico')->icon('heroicon-o-clock')->slideOver()->modalWidth(Width::TwoExtraLarge)
                     ->modalHeading('Histórico do certificado')->modalSubmitAction(false)->modalCancelActionLabel('Fechar')
                     ->modalContent(fn () => view('filament.certificates.review-history', ['events' => $this->revision()->reviewEvents()->with(['actor.user', 'candidate'])->latest('id')->get()])),
+                Action::make('correctLocation')->label('Corrigir localização do certificado')
+                    ->visible(fn () => $this->canEditRevision() && ! empty($this->revision()->asset_snapshot['id']) && ($this->revision()->generation_mode === 'imported' || PressureGaugeTemplate::supportsLocation($this->revision()->template)))
+                    ->authorize(fn () => $this->canEditRevision())
+                    ->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false)
+                    ->fillForm(fn () => [
+                        'customer_location_id' => $this->revision()->asset_snapshot['installation']['id'] ?? null,
+                        'customer_location_sector_id' => $this->revision()->asset_snapshot['sector']['id'] ?? null,
+                        'location_detail' => $this->revision()->asset_snapshot['location_detail'] ?? null,
+                    ])
+                    ->schema([
+                        Select::make('customer_location_id')->label('Instalação')->searchable()->live()
+                            ->options(fn () => CustomerLocation::query()->where('customer_id', $this->record->customer_id)->orderBy('name')->pluck('name', 'id'))
+                            ->afterStateUpdated(fn (Set $set) => $set('customer_location_sector_id', null)),
+                        Select::make('customer_location_sector_id')->label('Setor')->searchable()
+                            ->options(fn (Get $get) => CustomerLocationSector::query()
+                                ->where('customer_id', $this->record->customer_id)->where('customer_location_id', $get('customer_location_id'))
+                                ->with('catalog')->get()->mapWithKeys(fn ($sector) => [$sector->id => $sector->catalog->name])),
+                        TextInput::make('location_detail')->label('Localização complementar')->maxLength(255),
+                        Textarea::make('reason')->label('Justificativa da correção')->required()->maxLength(10000),
+                    ])
+                    ->action(function (array $data) {
+                        if (! $this->saveCurrentDraft()) {
+                            return;
+                        }
+                        try {
+                            $revision = app(SaveCertificateDraft::class)->correctLocation(Filament::auth()->user(), $this->record, $this->fingerprint, $data);
+                        } catch (ValidationException $failure) {
+                            throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                        }
+                        $this->fillDraft($revision);
+                        Notification::make()->success()->title('Localização do rascunho corrigida')->send();
+                    }),
                 Action::make('refreshSpecifications')->label('Atualizar especificações')
-                    ->visible(fn () => Gate::allows('update', $this->record))
+                    ->visible(fn () => $this->canEditRevision() && ! empty($this->revision()->asset_snapshot['id']))
                     ->requiresConfirmation()->modalHeading('Atualizar especificações do rascunho?')
                     ->modalDescription('Os dados técnicos da versão vinculada ao equipamento serão atualizados a partir do cadastro.')
                     ->modalSubmitActionLabel('Atualizar')

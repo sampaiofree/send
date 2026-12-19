@@ -20,7 +20,7 @@ class CertificatePolicy
         return $this->permissions->activeMembership($actor) !== null && PressureGaugeTemplate::available()
             && array_intersect($this->permissions->effectiveKeys($actor), [
                 PermissionKey::CertificatesDraft->value, PermissionKey::CertificatesReview->value,
-                PermissionKey::CertificatesApprove->value, PermissionKey::CertificatesPublish->value,
+                PermissionKey::CertificatesApprove->value, PermissionKey::CertificatesPublish->value, PermissionKey::CertificatesRevise->value, PermissionKey::CertificatesCancel->value,
             ]) !== [];
     }
 
@@ -74,6 +74,16 @@ class CertificatePolicy
     public function publish(User $actor, Certificate $certificate): bool
     {
         return $this->view($actor, $certificate) && $this->permissions->allows($actor, PermissionKey::CertificatesPublish);
+    }
+
+    public function revise(User $actor, Certificate $certificate): bool
+    {
+        return $this->view($actor, $certificate) && $this->permissions->allows($actor, PermissionKey::CertificatesRevise);
+    }
+
+    public function cancel(User $actor, Certificate $certificate): bool
+    {
+        return $this->view($actor, $certificate) && $this->permissions->allows($actor, PermissionKey::CertificatesCancel);
     }
 
     public function delete(User $actor, Certificate $certificate): bool

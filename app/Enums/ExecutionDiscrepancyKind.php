@@ -12,6 +12,7 @@ enum ExecutionDiscrepancyKind: string implements HasLabel
     case ServiceChange = 'service_change';
     case QuantityChange = 'quantity_change';
     case NotPerformed = 'not_performed';
+    case LocationChange = 'location_change';
     case Other = 'other';
 
     public function getLabel(): string
@@ -23,6 +24,7 @@ enum ExecutionDiscrepancyKind: string implements HasLabel
             self::ServiceChange => 'Serviço alterado',
             self::QuantityChange => 'Quantidade acima do previsto',
             self::NotPerformed => 'Serviço não realizado ou interrompido',
+            self::LocationChange => 'Local de execução diferente',
             self::Other => 'Outra diferença',
         };
     }

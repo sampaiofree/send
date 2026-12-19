@@ -11,7 +11,7 @@ use App\Models\Certificate;
 use App\Models\CertificatePublicationRequest;
 use App\Models\CertificateReviewEvent;
 use App\Models\CertificateRevision;
-use App\Models\ExecutionDiscrepancy;
+use App\Models\DocumentDisposition;
 use App\Models\ServiceDueRecord;
 use App\Models\StoredFile;
 use App\Models\TechnicalAuthorization;
@@ -24,6 +24,8 @@ use App\Services\Certificates\CertificateReviewReadiness;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Files\PrivateFiles;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\WorkOrderClosureReadiness;
+use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -41,13 +43,13 @@ final readonly class PublishCertificateRevision
         private PrivateFiles $files,
     ) {}
 
-    public function request(User $actor, Certificate $record, string $fingerprint): CertificatePublicationRequest
+    public function request(User $actor, Certificate $record, string $fingerprint, ?int $revisionId = null): CertificatePublicationRequest
     {
-        [$request, $dispatch] = $this->transaction->run(function () use ($actor, $record, $fingerprint) {
+        [$request, $dispatch] = $this->transaction->run(function () use ($actor, $record, $fingerprint, $revisionId) {
             $certificate = Certificate::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('publish', $certificate);
-            $revision = $certificate->workingRevision()->lockForUpdate()->firstOrFail();
-            if ($revision->status === 'published') {
+            $revision = $revisionId ? $certificate->revisions()->lockForUpdate()->findOrFail($revisionId) : $certificate->workingRevision()->lockForUpdate()->firstOrFail();
+            if (in_array($revision->status, ['published', 'superseded', 'cancelled'], true)) {
                 return [$revision->publicationRequests()->where('approved_event_id', $revision->approved_event_id)->where('status', 'completed')->firstOrFail(), false];
             }
             if (! hash_equals($revision->workflowFingerprint(), $fingerprint)) {
@@ -124,22 +126,27 @@ final readonly class PublishCertificateRevision
                     'actor_membership_id' => $member, 'event_type' => 'published', 'content_hash' => $locked->content_hash,
                     'pdf_sha256' => $final->sha256, 'occurred_at' => $publishedAt,
                 ]);
+                $previousId = $locked->certificate->current_published_revision_id;
+                if ($previousId) {
+                    $previous = $locked->certificate->revisions()->lockForUpdate()->findOrFail($previousId);
+                    $this->supersede($actor, $previous, $locked, $publishedAt, $member);
+                }
                 throw_unless(CertificateRevision::query()->whereKey($locked->id)->transition('approved', 'published', [
                     'final_pdf_file_id' => $final->id, 'pdf_sha256' => $final->sha256,
                     'published_at' => $publishedAt->format('Y-m-d H:i:s.u'), 'published_by_membership_id' => $member,
                 ]) === 1, AuthorizationException::class);
-                throw_unless(Certificate::query()->whereKey($locked->certificate_id)->markPublished($locked->id) === 1, AuthorizationException::class);
-                $due = ServiceDueRecord::query()->create([
+                throw_unless(Certificate::query()->whereKey($locked->certificate_id)->markPublished($locked->id, $previousId) === 1, AuthorizationException::class);
+                $due = ! empty($locked->asset_snapshot['id']) ? ServiceDueRecord::query()->create([
                     'customer_id' => $locked->customer_id, 'execution_item_id' => $locked->execution_item_id,
                     'asset_id' => $locked->asset_snapshot['id'], 'service_id' => $locked->service_snapshot['id'],
                     'certificate_revision_id' => $locked->id, 'next_due_date' => $locked->next_due_date,
                     'source' => $locked->due_date_source, 'recurrence_value' => $locked->recurrence_value,
                     'recurrence_unit' => $locked->recurrence_unit, 'notes' => $locked->due_date_notes,
                     'confirmed_by_membership_id' => $approved->actor_membership_id, 'confirmed_at' => $publishedAt,
-                ]);
+                ]) : null;
                 $request->update(['status' => 'completed', 'completed_at' => $publishedAt, 'failure_message' => null]);
                 $this->audit->current($actor, 'certificate.published', 'certificate_review_event', $event->id,
-                    after: ['certificate_revision_id' => $locked->id, 'final_pdf_file_id' => $final->id, 'pdf_sha256' => $final->sha256, 'due_record_id' => $due->id], customerId: $locked->customer_id);
+                    after: ['certificate_revision_id' => $locked->id, 'final_pdf_file_id' => $final->id, 'pdf_sha256' => $final->sha256, 'due_record_id' => $due?->id], customerId: $locked->customer_id);
             });
         } catch (Throwable $failure) {
             if (! $failure instanceof ValidationException && ! $failure instanceof AuthorizationException) {
@@ -167,15 +174,33 @@ final readonly class PublishCertificateRevision
         }
     }
 
+    private function supersede(User $actor, CertificateRevision $previous, CertificateRevision $replacement, CarbonInterface $publishedAt, int $member): void
+    {
+        $reason = 'Substituído pela revisão '.str_pad((string) $replacement->revision_no, 2, '0', STR_PAD_LEFT).'.';
+        $event = $previous->reviewEvents()->create([
+            'customer_id' => $previous->customer_id, 'candidate_file_id' => $previous->candidate_file_id,
+            'actor_membership_id' => $member, 'event_type' => 'superseded', 'content_hash' => $previous->content_hash,
+            'pdf_sha256' => $previous->pdf_sha256, 'reason' => $reason, 'occurred_at' => $publishedAt,
+        ]);
+        throw_unless(CertificateRevision::query()->whereKey($previous->id)->transition('published', 'superseded', ['superseded_by_revision_id' => $replacement->id]) === 1, AuthorizationException::class);
+        $this->audit->current($actor, 'certificate.superseded', 'certificate_review_event', $event->id,
+            after: ['certificate_revision_id' => $previous->id, 'superseded_by_revision_id' => $replacement->id], customerId: $previous->customer_id);
+    }
+
     private function assertPublishable(User $actor, CertificateRevision $revision): CertificateReviewEvent
     {
         Gate::forUser($actor)->authorize('publish', $revision->certificate);
-        if ($revision->status !== 'approved' || ! $revision->public_token || ! $revision->verification_url || $revision->template->renderer_key !== PressureGaugeTemplate::NUMBERED_RENDERER) {
+        if ($revision->status !== 'approved' || ! $revision->public_token || ! $revision->verification_url || ($revision->generation_mode === 'native' && ! PressureGaugeTemplate::isNumbered($revision->template))) {
             $this->invalid('Prepare a numeração e o QR do certificado e registre a aprovação do novo candidato.');
         }
         $this->readiness->assertReady($revision);
+        $currentId = $revision->certificate->current_published_revision_id;
+        $cancelledBase = ! $currentId && $revision->base_revision_id && $revision->certificate->revisions()->whereKey($revision->base_revision_id)->where('status', 'cancelled')->exists();
+        if (! $cancelledBase && ($revision->base_revision_id !== $currentId || ($currentId && $revision->certificate->publishedRevision?->status !== 'published'))) {
+            $this->invalid('A revisão de referência mudou. Confira a situação atual do certificado.');
+        }
         $number = $revision->certificate->number;
-        if (! $number || $number->document_type !== DocumentType::Certificate || $number->state !== DocumentNumberState::Assigned
+        if (! $number || $number->document_type !== DocumentType::from($revision->certificate->document_kind) || $number->state !== DocumentNumberState::Assigned
             || ($number->format_snapshot['certificate_id'] ?? null) !== $revision->certificate_id
             || ($number->format_snapshot['classification'] ?? null) !== $revision->classification) {
             $this->invalid('A numeração vinculada precisa ser conferida.');
@@ -188,6 +213,7 @@ final readonly class PublishCertificateRevision
             || $approved->candidate_file_id !== $candidate->id || $checked->candidate_file_id !== $candidate->id
             || ! hash_equals(CertificateContent::hash($revision), $approved->content_hash)
             || ! hash_equals($approved->content_hash, $checked->content_hash)
+            || ($revision->generation_mode === 'imported' && ! hash_equals($revision->source_pdf_sha256 ?? '', $candidate->sha256))
             || ! hash_equals($candidate->sha256, $approved->pdf_sha256) || ! hash_equals($approved->pdf_sha256, $checked->pdf_sha256)) {
             $this->invalid('A aprovação não corresponde ao conteúdo e ao PDF candidato atuais.');
         }
@@ -199,9 +225,10 @@ final readonly class PublishCertificateRevision
         if ($revision->issue_date->toDateString() > now($this->context->tenant()->timezone)->toDateString()) {
             $this->invalid('A data de emissão registrada ainda não ocorreu.');
         }
-        if (ExecutionDiscrepancy::query()->where('work_order_id', $item->work_order_id)->where('customer_id', $item->customer_id)
-            ->where(fn ($q) => $q->where('execution_item_id', $item->id)->orWhere('scope', 'whole_order'))
-            ->whereIn('blocking_status', ['unassessed', 'blocking'])->exists()) {
+        if (DocumentDisposition::query()->where('execution_item_id', $item->id)->active()->exists()) {
+            $this->invalid('Há uma destinação formal de não publicação para este documento.');
+        }
+        if (app(WorkOrderClosureReadiness::class)->publicationBlocked($item, false)) {
             $this->invalid('Há divergências deste item ou da OS que precisam de avaliação antes da publicação.');
         }
 

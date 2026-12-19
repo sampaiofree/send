@@ -4,6 +4,8 @@ namespace App\Services\Files;
 
 use App\Enums\FilePurpose;
 use App\Models\CertificateRevision;
+use App\Models\Proposal;
+use App\Models\ProposalRevision;
 use App\Models\ServiceExecutionItem;
 use App\Models\StoredFile;
 use App\Models\TenantSetting;
@@ -104,7 +106,36 @@ final class PrivateFiles
     /** Write private evidence and append the corresponding physical events in the same commit. */
     public function recordCustodyEvidence(User $actor, WorkOrder $order, UploadedFile $upload, Closure $record): Collection
     {
-        Gate::forUser($actor)->authorize('recordCustody', $order);
+        $events = collect();
+        $this->recordOrderEvidence($actor, $order, FilePurpose::CustodyEvidence, $upload, function (StoredFile $file) use ($record, &$events) {
+            $events = $record($file);
+        });
+
+        return $events;
+    }
+
+    public function recordDiscrepancyEvidence(User $actor, WorkOrder $order, UploadedFile $upload, Closure $record): void
+    {
+        $this->recordOrderEvidence($actor, $order, FilePurpose::DiscrepancyEvidence, $upload, $record);
+    }
+
+    private function recordOrderEvidence(User $actor, WorkOrder $order, FilePurpose $purpose, UploadedFile $upload, Closure $record): void
+    {
+        Gate::forUser($actor)->authorize($purpose === FilePurpose::CustodyEvidence ? 'recordCustody' : 'reconcile', $order);
+        [$name, $mime, $bytes] = $this->validatedEvidence($upload);
+        $this->persist($actor, $purpose, $name, $mime, $bytes, evidenceOrder: $order, recordEvidence: $record);
+    }
+
+    public function recordProposalDecisionEvidence(User $actor, ProposalRevision $revision, UploadedFile $upload, Closure $record): StoredFile
+    {
+        Gate::forUser($actor)->authorize('recordDecision', $revision->proposal);
+        [$name, $mime, $bytes] = $this->validatedEvidence($upload);
+
+        return $this->persist($actor, FilePurpose::ProposalDecisionEvidence, $name, $mime, $bytes, proposalRevision: $revision, recordProposal: $record);
+    }
+
+    private function validatedEvidence(UploadedFile $upload): array
+    {
         if (! $upload->isValid() || $upload->getSize() === 0 || $upload->getSize() > 10 * 1024 * 1024) {
             throw ValidationException::withMessages(['evidence' => 'Envie um arquivo válido de até 10 MB.']);
         }
@@ -121,13 +152,7 @@ final class PrivateFiles
             throw ValidationException::withMessages(['evidence' => 'Envie uma foto PNG ou JPEG, ou um PDF.']);
         }
 
-        $events = collect();
-        $this->persist($actor, FilePurpose::CustodyEvidence, Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes,
-            custodyOrder: $order, recordCustody: function (StoredFile $file) use ($record, &$events) {
-                $events = $record($file);
-            });
-
-        return $events;
+        return [Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes];
     }
 
     public function findDemoPdf(User $actor, string $requestId, string $requestHash): ?StoredFile
@@ -153,6 +178,14 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::DemoPdf, 'demonstracao.pdf', 'application/pdf', $bytes, $requestId, $requestHash);
     }
 
+    public function storeCertificateSource(User $actor, CertificateRevision $revision, string $name, string $bytes, Closure $record): StoredFile
+    {
+        Gate::forUser($actor)->authorize('submit', $revision->certificate);
+        app(PdfValidator::class)->inspect($bytes);
+
+        return $this->persist($actor, FilePurpose::CertificateSource, $name, 'application/pdf', $bytes, candidateRevision: $revision, recordCandidate: $record);
+    }
+
     /** Persist the generated candidate and its revision event in a single database commit. */
     public function storeCertificateCandidate(User $actor, CertificateRevision $revision, string $bytes, Closure $record): StoredFile
     {
@@ -171,7 +204,15 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::CertificateFinal, 'certificado-publicado.pdf', 'application/pdf', $bytes, candidateRevision: $revision, recordCandidate: $record);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, ?WorkOrder $custodyOrder = null, ?Closure $recordCustody = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null): StoredFile
+    public function storeProposalPdf(User $actor, ProposalRevision $revision, string $bytes, Closure $record): StoredFile
+    {
+        Gate::forUser($actor)->authorize('issue', $revision->proposal);
+        app(PdfValidator::class)->inspect($bytes);
+
+        return $this->persist($actor, FilePurpose::ProposalPdf, 'proposta-revisao-'.$revision->displayNumber().'.pdf', 'application/pdf', $bytes, proposalRevision: $revision, recordProposal: $record);
+    }
+
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, ?WorkOrder $evidenceOrder = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
@@ -186,7 +227,7 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $custodyOrder, $recordCustody, $candidateRevision, $recordCandidate) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceOrder, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal) {
                 if ($purpose === FilePurpose::DemoPdf) {
                     if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
                         return $existing;
@@ -198,18 +239,23 @@ final class PrivateFiles
                     if ($existing) {
                         return $existing->file;
                     }
-                } elseif ($custodyOrder) {
-                    $custodyOrder = WorkOrder::query()->lockForUpdate()->findOrFail($custodyOrder->id);
-                    Gate::forUser($actor)->authorize('recordCustody', $custodyOrder);
+                } elseif ($evidenceOrder) {
+                    $evidenceOrder = WorkOrder::query()->lockForUpdate()->findOrFail($evidenceOrder->id);
+                    Gate::forUser($actor)->authorize($purpose === FilePurpose::CustodyEvidence ? 'recordCustody' : 'reconcile', $evidenceOrder);
                 } elseif ($candidateRevision) {
                     $candidateRevision = CertificateRevision::query()->with('certificate')->lockForUpdate()->findOrFail($candidateRevision->id);
                     Gate::forUser($actor)->authorize($purpose === FilePurpose::CertificateFinal ? 'publish' : 'submit', $candidateRevision->certificate);
+                } elseif ($proposalRevision) {
+                    $proposal = Proposal::query()->lockForUpdate()->findOrFail($proposalRevision->proposal_id);
+                    Gate::forUser($actor)->authorize($purpose === FilePurpose::ProposalDecisionEvidence ? 'recordDecision' : 'issue', $proposal);
+                    $proposalRevision = $proposal->revisions()->lockForUpdate()->findOrFail($proposalRevision->id);
+                    $proposalRevision->setRelation('proposal', $proposal);
                 } else {
                     Gate::forUser($actor)->authorize('upload', [StoredFile::class, $purpose]);
                 }
 
                 $file = StoredFile::query()->create([
-                    'customer_id' => $item?->customer_id ?? $custodyOrder?->customer_id ?? $candidateRevision?->customer_id,
+                    'customer_id' => $item?->customer_id ?? $evidenceOrder?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,
@@ -223,7 +269,7 @@ final class PrivateFiles
                     'document_request_id' => $requestId,
                     'document_request_hash' => $requestHash,
                 ]);
-                $this->audit->current($actor, in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
+                $this->audit->current($actor, in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::ProposalPdf], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
                 if ($item) {
                     $attachment = $item->attachments()->create([
                         'customer_id' => $item->customer_id, 'service_execution_id' => $item->service_execution_id,
@@ -233,11 +279,14 @@ final class PrivateFiles
                     $this->audit->current($actor, 'execution_attachment.recorded', 'execution_attachment', $attachment->id,
                         after: ['execution_item_id' => $item->id, 'stored_file_id' => $file->id], customerId: $item->customer_id);
                 }
-                if ($recordCustody) {
-                    $recordCustody($file);
+                if ($recordEvidence) {
+                    $recordEvidence($file);
                 }
                 if ($recordCandidate) {
                     $recordCandidate($candidateRevision, $file);
+                }
+                if ($recordProposal) {
+                    $recordProposal($proposalRevision, $file);
                 }
                 if ($purpose === FilePurpose::CompanyLogo) {
                     $settings = TenantSetting::query()->firstOrNew([]);

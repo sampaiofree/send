@@ -10,6 +10,7 @@ enum WorkOrderStatus: string implements HasColor, HasLabel
     case Draft = 'draft';
     case Open = 'open';
     case InProgress = 'in_progress';
+    case Completed = 'completed';
 
     public function getLabel(): string
     {
@@ -17,6 +18,7 @@ enum WorkOrderStatus: string implements HasColor, HasLabel
             self::Draft => 'Rascunho',
             self::Open => 'Liberada',
             self::InProgress => 'Em execução',
+            self::Completed => 'Concluída',
         };
     }
 
@@ -26,6 +28,7 @@ enum WorkOrderStatus: string implements HasColor, HasLabel
             self::Draft => 'warning',
             self::Open => 'success',
             self::InProgress => 'info',
+            self::Completed => 'success',
         };
     }
 }

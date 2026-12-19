@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToProposal;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class ProposalItem extends Model
+{
+    use BelongsToProposal;
+
+    public const FIELDS = ['service_id', 'asset_type_id', 'asset_id', 'customer_location_id', 'planned_mode', 'description', 'quantity', 'unit_price', 'discount', 'notes'];
+
+    protected $fillable = [...self::FIELDS, 'customer_id', 'proposal_revision_id', 'line_no', 'line_total', 'classification_hint'];
+
+    protected function casts(): array
+    {
+        return ['quantity' => 'decimal:3', 'unit_price' => 'decimal:2', 'discount' => 'decimal:2', 'line_total' => 'decimal:2', 'service_snapshot' => 'array'];
+    }
+
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
+    }
+
+    public function assetType(): BelongsTo
+    {
+        return $this->belongsTo(AssetType::class);
+    }
+
+    public function asset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class);
+    }
+
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
+    }
+}

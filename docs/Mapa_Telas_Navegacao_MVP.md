@@ -180,12 +180,13 @@ Conteúdo da aba selecionada (paginação e ações contextuais)
 * Exemplo fictício; distinguir denominador planejado, executado, documento exigido e elegível; se indefinido, exibir quantidade sem percentual. Não misturar serviços sem documento com certificados pendentes. Estados dimensionais não substituem status de cada item.
 
 - Resumo: dados principais, próximas ações, contagem e pendências com link para a aba correspondente.
-- Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização; comparar revisões e criar nova quando permitido. Não editar revisão liberada.
+- Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização. A DEV-027 permite criar revisão justificada em painel lateral, continuar a edição em página dedicada e conferir diferenças antes da liberação. O rascunho é identificado na central enquanto a anterior segue vigente.
 - Recebimento: atalho para REC-01 e histórico dos eventos de custódia associados à OS.
 - Execuções: itens de serviço por equipamento com modalidade de campo/laboratório, data real, técnico, local e situação. A ação Registrar execução abre o registro individual e o resumo acumulado facilita a comparação.
-- Comparativo (DEV-025): previsão, identificação, quantidade executada correspondente, saldo aberto e divergências lado a lado com motivo, data, responsável e link para a execução. A conciliação prevista em DIV-01 será acrescentada na DEV-026.
+- Comparativo (DEV-025): previsão, identificação, quantidade executada correspondente, saldo aberto e divergências lado a lado com motivo, data, responsável e link para a execução. A DEV-026 permite Avaliar divergência e consultar seu Histórico por painel lateral. Impacto, necessidade de novo aceite comercial, necessidade de revisão da OS e alcance do impedimento são avaliados independentemente. Exibe a última decisão e a condição de publicação.
 - Certificados: documentos por ocorrência, status, classificação, aprovação/pendência e publicação individual; atalhos para CER-02/CER-03. Um documento apto não aguarda toda a OS.
-- Histórico: revisões, decisões e eventos pertinentes; dados sensíveis conforme permissão.
+- Revisões: lista de versões, estados, responsáveis, datas, motivo, diferenças, divergências vinculadas e autorizações. Ações Visualizar e Comparar; versões fechadas em somente leitura. Em rascunho, ações Continuar revisão, Comparar revisões, Liberar revisão e Abandonar revisão conforme as permissões. Comparativo permite iniciar a revisão a partir de diferença encaminhada ou associá-la ao rascunho.
+- Histórico: eventos auditáveis pertinentes conforme permissão.
 
 Encerrar OS apenas conforme RN-OS-013 e regras aplicáveis; mostrar pendências concretas e distinguir ações que podem ser resolvidas. Cancelamento motivado sem apagar execuções ou invalidar certificados automaticamente. Retomada depende PV-02.
 
@@ -421,3 +422,51 @@ POR-01 abre `/portal/{tenant}/login`; `/portal/{tenant}/activate` recebe convite
 ### DEV-024 — Jornada integrada e revisão de UX
 
 Na central da OS, cada execução registrada apresenta o número ou atalho do certificado associado e sua situação, quando o perfil possui autorização documental. A ação genérica Registrar execução permanece nas demais abas; na aba Execuções, usar o item planejado ou Adicionar equipamento ou serviço. No planejamento, os itens de laboratório exibem a modalidade; o endereço/instalação do cliente permanece no cabeçalho e o local efetivo na execução. Itens de campo apresentam o local planejado quando definido. O fluxo integrado demonstra recebimento, OS direta, execução, certificado, publicação, portal e devolução. Ver [evidências](evidencias/DEV-024/README.md).
+
+### DEV-028 — Encerramento da OS
+
+Na central da OS liberada, a aba Encerramento apresenta a situação geral e os impedimentos, seguida por Destinação dos itens planejados e Documentos obrigatórios. Cada saldo mostra quantidade prevista, executada, destinada e em aberto. O usuário autorizado pode registrar uma dispensa, não realização ou substituição conciliada em painel lateral, com dados da autorização efetivamente obtida. Documentos mostram publicação, impedimento, pendência ou destinação formal. A ação Reverter exige justificativa. Concluir OS fica disponível ao responsável com permissão quando todos os controles estão atendidos; a confirmação central exige o motivo da conclusão. A OS concluída exibe data, responsável e justificativa em leitura. Ver [evidências](evidencias/DEV-028/README.md).
+
+
+### Evolução de instalações e setores (19/12/2026)
+
+- Configurações → Instalações e setores: listagem de tipos com gestão contextual dos setores, quantidade de instalações vinculadas e ações de ativação/inativação e edição em painel lateral.
+- CLI-02: instalações permanecem no cliente; tipo, nome, código externo e campos opcionais, inclusive dados de embarcação. Endereço principal permanece no cadastro do cliente.
+- ATV-01/02: filtro de instalação e setor, seleção opcional dependente do cliente/instalação, cadastro rápido autorizado, histórico de movimentação no detalhe, ação em massa com seleção de equipamentos do mesmo cliente.
+- OS e EXE-02: local padrão, herança ou substituição explícita no item, local efetivo e justificativa de divergências. Manter os fluxos de revisão e conciliação.
+- CER-02: mostrar localização congelada da execução; ação de correção justificada no rascunho. Prévia de demonstração v3/v4 com Navio/Unidade, endereço e localização da instalação. Modelos reais serão desenvolvidos com as referências disponibilizadas no Google Drive da SEND e homologados antes do uso oficial.
+
+### DEV-029 — Propostas comerciais e técnico-comerciais
+
+PRO-01 disponibiliza a lista de propostas no grupo Comercial, com cliente, modelo, validade, valor e situação Rascunho. PRO-02 usa página dedicada para seleção de cliente, modelo, itens, resumo financeiro e escopo/condições. Quantidade genérica, equipamento identificado e serviço sem equipamento seguem a compatibilidade do catálogo; os preços sugeridos podem ser negociados. Desconto por item é expresso em reais e os totais são atualizados à medida que os campos são preenchidos. Responsabilidades aparecem no modelo técnico-comercial e condições adicionais são expansíveis. PRO-03 consulta os dados salvos e permite editar rascunho. PDF, formalização e decisões serão disponibilizados nas próximas etapas. Ver [evidências](evidencias/DEV-029/README.md).
+
+### DEV-030 — PDFs e histórico de propostas
+
+PRO-01 exibe número comercial, revisão em consulta, modelo, data, validade, valor e situação. PRO-03 permite Prévia PDF no rascunho e Formalizar proposta por confirmação central. A revisão formalizada apresenta Aguardando aprovação, Visualizar PDF, Baixar PDF e Nova revisão quando aplicável. A criação da revisão exige motivo e abre o editor de rascunho. O histórico permite consultar cada revisão e baixar seu PDF original, indicando a revisão corrente, anterior e em elaboração, com valor, autoria, data e motivo. O modelo comercial apresenta itens, escopo e condições; o técnico-comercial também apresenta as responsabilidades aplicáveis. Ver [evidências](evidencias/DEV-030/README.md).
+
+
+### DEV-031 — Aceite da proposta e vínculo com a OS
+
+Na consulta da proposta, Vincular OS em rascunho permite selecionar um atendimento do mesmo cliente antes do aceite. Registrar decisão abre formulário lateral com decisão, responsável externo, data real, meio e referência ou evidência. O histórico apresenta a situação, data, responsável, evidência e revisão comercial aprovada; o vínculo permite abrir a OS conforme autorização. A OS exibe o vínculo comercial e a situação do planejamento, com ação Aplicar planejamento comercial quando necessária. A liberação usa a confirmação operacional existente. Configurações → Empresa contém a opção de exigir proposta aprovada para liberar OS. A solicitação do cliente é opcional no rascunho operacional. Ver [evidências](evidencias/DEV-031/README.md).
+
+### DEV-032 — Modelos nativos acreditado e não acreditado
+
+O catálogo permite escolher separadamente o modelo de certificado para cada classificação. CER-01 identifica a classificação de cada documento. CER-02 seleciona automaticamente o modelo aplicável à execução realizada, mantém as abas existentes de edição, integra os campos manuais da referência SEND e permite prévia privada. A conferência e a aprovação seguem o fluxo já existente, com autorização técnica correspondente à classificação.
+
+### DEV-033 — Importação de PDF externo
+
+CER-01/02 também permitem elaborar a partir da execução cujo serviço espera PDF externo. A ação Preparar identificação reserva número e QR da revisão; Baixar QR Code entrega o PNG privado para inclusão no documento externo. Importar PDF abre painel lateral para anexação e confirmação da identidade. O detalhe apresenta o original preservado e a pendência de tratamento, quando aplicável. A conferência do PDF exato, aprovação e publicação seguem o fluxo documental; arquivos assinados incompatíveis aguardam tratamento homologado.
+
+### DEV-034 — Revisão e histórico de certificados
+
+CER-02/03 disponibilizam Nova revisão mediante permissão e justificativa, com detalhe da revisão e lista de versões. A revisão publicada continua indicada como Vigente durante a elaboração. Cada revisão pode ser consultada pelo caminho `/certificates/:id/revisions/:rev/edit` e tem PDF histórico autorizado. A consulta principal `/certificates/:id` abre a revisão mais recente. PUB-01 informa a situação substituída após a publicação da sucessora, preservando o QR anterior.
+
+### DEV-035 — Cancelamento documental
+
+CER-03 oferece Cancelar revisão somente no documento publicado vigente e para permissão específica, com motivo e confirmação central em cor de ação destrutiva. O detalhe permanece consultável com histórico, motivo e PDF preservado. PUB-01 informa Cancelado na consulta daquele QR; a revisão deixa a lista de documentos vigentes no portal.
+
+DEV-036/037: POR-03/05/06 dispõem de abas vigentes/histórico, detalhes, filtros e prazos por serviço. A seleção do ZIP é por página atual, com contador, preparação e entrega autenticada temporária. Histórico não habilita download. A falha orienta nova seleção.
+
+DEV-038/039: ATV-01 e POR-05 filtram os prazos atuais por serviço, situação e intervalo antes de paginar. APP-01 mostra as filas operacionais autorizadas com atalhos filtrados; AUD-01 apresenta eventos do tenant, filtros e detalhe somente leitura.
+
+DEV-040: CFG-04 concentra usuários, papéis, autorizações técnicas e convites em abas contextuais, com ações sob demanda. ACC-01 usa o perfil nativo adaptado em `/app/profile`; POR-07 permite mudança de senha por autenticação atual, sem retenção dos campos credenciais. Ativação interna é local de demonstração, com convite individual de curta validade. Recuperação global de senha depende da configuração segura de entrega.

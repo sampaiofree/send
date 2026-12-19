@@ -4,12 +4,18 @@ namespace Tests\Feature\WorkOrders;
 
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Actions\Registrations\RegisterFormOption;
+use App\Actions\WorkOrders\CompleteWorkOrder;
+use App\Actions\WorkOrders\ManageWorkOrderRevisions;
+use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
+use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Actions\WorkOrders\WorkOrderRegistration;
+use App\Enums\AssetCustodyEventType;
 use App\Enums\DocumentType;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
@@ -26,13 +32,17 @@ use App\Models\OperationalAuthorization;
 use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderItemDisposition;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
+use App\Services\Executions\WorkOrderRevisionDiff;
 use App\Services\Numbering\DocumentNumberAllocator;
+use App\Services\WorkOrders\WorkOrderClosureReadiness;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -80,6 +90,85 @@ class WorkOrderTest extends AuthorizationTestCase
         } catch (ValidationException $e) {
             $this->assertArrayHasKey($key, $e->errors());
         }
+    }
+
+    public function test_explicit_laboratory_overrides_customer_location_and_other_locations_are_frozen(): void
+    {
+        $actor = $this->member->user;
+        $this->service->update(['execution_modes' => 'both']);
+        $plan = $this->plan;
+        $plan['default_location_kind'] = 'customer_location';
+        $plan['items'][0]['planned_mode'] = 'laboratory';
+        $plan['items'][0]['location_kind'] = 'own_laboratory';
+        $plan['items'][1]['planned_mode'] = 'field';
+        $plan['items'][1]['location_kind'] = 'other';
+        $plan['items'][1]['location_name'] = 'Porto fictício';
+        $order = $this->save->execute($actor, $plan);
+        $order = $this->release->execute($actor, $order, $order->fingerprint(), $this->approval);
+        $lines = $order->releasedRevision->snapshot['items'];
+        $this->assertSame('own_laboratory', $lines[0]['location']['kind']);
+        $this->assertArrayNotHasKey('id', $lines[0]['location']);
+        $this->assertSame('Porto fictício', $lines[1]['location']['name']);
+        $this->assertSame('customer_location', $order->releasedRevision->snapshot['location']['kind']);
+        $this->assertNotEmpty(app(WorkOrderRevisionDiff::class)->compare(null, $order->releasedRevision->snapshot)['items']);
+    }
+
+    public function test_closure_requires_final_destinations_and_rechecks_permissions_and_balance(): void
+    {
+        $actor = $this->member->user;
+        $order = $this->save->execute($actor, $this->plan);
+        $order = $this->release->execute($actor, $order, $order->fingerprint(), $this->approval);
+        $revision = $order->releasedRevision;
+        $lines = $revision->items()->orderBy('line_no')->get();
+        $close = app(CompleteWorkOrder::class);
+        $dispose = app(RecordFinalDisposition::class);
+        $inspect = app(WorkOrderClosureReadiness::class);
+        $this->assertDenied(fn () => $close->execute($actor, $order, $revision->id, 'Sem autorização'));
+        $this->roleFor($this->member, PermissionKey::WorkOrdersClose, PermissionKey::WorkOrdersReconcile, PermissionKey::ExecutionsRecord, PermissionKey::WorkOrdersRevise, PermissionKey::CustodyRecord);
+        $this->invalid(fn () => $close->execute($actor, $order, $revision->id, 'Prematuro'), 'reason');
+        $authorization = $this->approval + ['reason' => 'Cliente dispensou a quantidade', 'disposition' => 'waived'];
+        $this->invalid(fn () => $dispose->execute($actor, $order, $revision->id, 'planning', $lines[0]->id, ['quantity' => 21, 'expected_remaining' => 20] + $authorization), 'quantity');
+        $dispose->execute($actor, $order, $revision->id, 'planning', $lines[0]->id, ['quantity' => 10, 'expected_remaining' => 20] + $authorization);
+        $this->invalid(fn () => $dispose->execute($actor, $order, $revision->id, 'planning', $lines[0]->id, ['quantity' => 10, 'expected_remaining' => 20] + $authorization), 'quantity');
+        $event = WorkOrderItemDisposition::query()->sole();
+        $this->assertDenied(fn () => $event->update(['reason' => 'Alteração retrospectiva']));
+        $this->assertDenied(fn () => $event->delete());
+        $dispose->reverse($actor, $order, 'planning', $event->id, 'Corrigir alcance da dispensa');
+        $this->assertSame(2, WorkOrderItemDisposition::query()->count());
+        $this->assertSame('20.000', $inspect->inspect($order)['planning'][$lines[0]->id]['remaining']);
+        $dispose->execute($actor, $order, $revision->id, 'planning', $lines[0]->id, ['quantity' => 20, 'expected_remaining' => 20] + $authorization);
+        $dispose->execute($actor, $order, $revision->id, 'planning', $lines[1]->id, ['quantity' => 1, 'expected_remaining' => 1, 'disposition' => 'not_performed'] + $authorization);
+        $this->assertSame([], $inspect->inspect($order)['blockers']);
+        $manage = app(ManageWorkOrderRevisions::class);
+        $revisionRelease = app(ReleaseWorkOrderRevision::class);
+        $next = $manage->create($actor, $order, (string) Str::uuid(), 'Atualizar observações do planejamento');
+        $this->invalid(fn () => $close->execute($actor, $order, $revision->id, 'Rascunho pendente'), 'reason');
+        $next = $revisionRelease->execute($actor, $order, $next->id, $next->fingerprint(), $this->approval);
+        $order->refresh();
+        $revision = $order->releasedRevision;
+        $this->assertSame([], $inspect->inspect($order)['blockers']);
+        $this->assertSame(2, collect($inspect->inspect($order)['planning'])->sum(fn ($row) => $row['destinations']->count()));
+        $custody = app(RecordAssetCustody::class);
+        $custodyData = ['asset_ids' => [$lines[1]->asset_id], 'occurred_at' => '2025-01-03 09:00:00'];
+        $custody->execute($actor, $order, (string) Str::uuid(), AssetCustodyEventType::Received, $custodyData);
+        $this->assertStringContainsString('devolução física pendente', implode(' ', $inspect->inspect($order)['blockers']));
+        $this->invalid(fn () => $close->execute($actor, $order, $revision->id, 'Devolução pendente'), 'reason');
+        $custody->execute($actor, $order, (string) Str::uuid(), AssetCustodyEventType::Returned, ['occurred_at' => '2025-01-03 10:00:00'] + $custodyData);
+        $this->assertSame([], $inspect->inspect($order)['blockers']);
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::WorkOrdersClose, PermissionKey::WorkOrdersReconcile);
+        $this->assertDenied(fn () => $close->execute($other->user, $order, $revision->id, 'Outra empresa'));
+        $this->activate($this->member);
+        $closed = $close->execute($actor, $order, $revision->id, 'Destinações conferidas');
+        $this->assertSame(WorkOrderStatus::Completed, $closed->operational_status);
+        $this->assertSame($this->member->id, $closed->completed_by_membership_id);
+        $this->assertSame('Destinações conferidas', $close->execute($actor, $order, $revision->id, 'Reenvio')->closure_reason);
+        $this->assertFalse($actor->can('recordExecution', $closed));
+        $this->assertFalse($actor->can('recordCustody', $closed));
+        $this->assertFalse($actor->can('revise', $closed));
+        $this->assertDenied(fn () => $dispose->reverse($actor, $closed, 'planning', $event->id, 'OS encerrada'));
+        $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $order->tenant_id)->where('action', 'work_order.completed')->count());
     }
 
     public function test_direct_release_freezes_generic_and_specific_items_and_authorization_once(): void

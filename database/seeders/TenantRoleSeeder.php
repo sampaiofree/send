@@ -21,7 +21,7 @@ class TenantRoleSeeder extends Seeder
         $templates = [
             'Administrador da empresa' => Key::cases(),
             'Comercial' => [Key::CustomersManage, Key::ProposalsManage, Key::ProposalsRecordDecision, Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersReconcile],
-            'Coordenador operacional' => [Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersRevise, Key::WorkOrdersAssign, Key::WorkOrdersReconcile, Key::CustodyRecord],
+            'Coordenador operacional' => [Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersRevise, Key::WorkOrdersAssign, Key::WorkOrdersReconcile, Key::WorkOrdersClose, Key::CustodyRecord],
             'Técnico' => [Key::AssetsManage, Key::ExecutionsRecord, Key::CustodyRecord, Key::CertificatesDraft],
             'Conferente' => [Key::CertificatesReview],
             'Signatário autorizado' => [Key::CertificatesApprove, Key::CertificatesPublish],

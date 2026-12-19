@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\AssetResource\Pages;
 
 use App\Filament\Resources\AssetResource;
+use App\Filament\Support\AuthorizedListRecords;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
 
-class ListAssets extends ListRecords
+class ListAssets extends AuthorizedListRecords
 {
     protected static string $resource = AssetResource::class;
 

@@ -13,7 +13,13 @@ final class CertificateContent
             'template_version_id', 'technical_record_id', 'issuer_snapshot', 'customer_snapshot', 'asset_snapshot', 'service_snapshot',
             'technical_snapshot', 'due_date_source', 'recurrence_value', 'recurrence_unit', 'due_date_notes',
         ]);
-        $content['renderer_checksum'] = $revision->template->renderer_checksum;
+        if ($revision->revision_no > 0) {
+            $content += $revision->only(['base_revision_id', 'change_reason']);
+        }
+        $content['renderer_checksum'] = $revision->template?->renderer_checksum;
+        if ($revision->generation_mode === 'imported') {
+            $content['import'] = $revision->only(['source_pdf_file_id', 'source_pdf_sha256', 'source_identity_hash', 'import_status']);
+        }
         if ($revision->public_token !== null) {
             $content['identification'] = [
                 'number_id' => $revision->certificate->number->id,
@@ -27,6 +33,14 @@ final class CertificateContent
         }
 
         return self::canonical($content);
+    }
+
+    public static function importIdentityHash(CertificateRevision $revision): string
+    {
+        $content = self::snapshot($revision);
+        unset($content['import']);
+
+        return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
     public static function hash(CertificateRevision $revision): string

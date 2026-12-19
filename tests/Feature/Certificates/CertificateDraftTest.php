@@ -5,22 +5,31 @@ namespace Tests\Feature\Certificates;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Authorization\ManageTechnicalAuthorization;
+use App\Actions\Certificates\CancelCertificateRevision;
+use App\Actions\Certificates\CreateCertificateRevision;
+use App\Actions\Certificates\ImportCertificatePdf;
 use App\Actions\Certificates\PrepareCertificateIdentification;
 use App\Actions\Certificates\PublishCertificateRevision;
 use App\Actions\Certificates\ReviewCertificate;
 use App\Actions\Certificates\SaveCertificateDraft;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Discrepancies\ReconcileDiscrepancy;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Actions\Portal\ManageCustomerPortal;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
+use App\Actions\WorkOrders\CompleteWorkOrder;
+use App\Actions\WorkOrders\ManageWorkOrderRevisions;
+use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
+use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
+use App\Filament\Pages\Overview;
 use App\Filament\Resources\CertificateResource\Pages\EditCertificateDraft;
 use App\Filament\Resources\CertificateResource\Pages\ListCertificates;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
@@ -32,21 +41,26 @@ use App\Models\CertificatePublicationRequest;
 use App\Models\CertificateRevision;
 use App\Models\CertificateTemplateVersion;
 use App\Models\Customer;
+use App\Models\DocumentDisposition;
 use App\Models\DocumentNumber;
+use App\Models\SectorCatalog;
 use App\Models\ServiceDueRecord;
 use App\Models\ServiceExecutionItem;
 use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Certificates\CertificateContent;
+use App\Services\Certificates\CertificateDraftEligibility;
 use App\Services\Certificates\CertificateReviewReadiness;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
+use App\Services\Documents\QrCode;
 use App\Services\Interventions\CurrentDueDateQuery;
 use App\Services\Numbering\NumberingDefaults;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -78,9 +92,10 @@ class CertificateDraftTest extends AuthorizationTestCase
         app(ConfigureDocumentNumbering::class)->execute($numbering->user, DocumentType::Certificate, ['default' => array_replace(NumberingDefaults::format(DocumentType::Certificate), ['prefix' => 'DEMO-CERT-'])]);
         $this->activate($member);
         $actor = $member->user;
-        $customer = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Laboratório cliente fictício', 'new_locations' => [['name' => 'Unidade demo', 'type' => 'site']]]);
+        $customer = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Laboratório cliente fictício', 'primary_address' => ['street' => 'Rua fictícia'], 'new_locations' => [['name' => 'Navio fictício', 'type' => 'vessel']]]);
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => [['label' => 'Faixa de medição', 'type' => 'decimal', 'required' => true]]]);
-        $this->asset = $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => 'MAN-DOC', 'serial_number' => 'SERIE-DEMO']);
+        $this->asset = $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => 'MAN-DOC', 'serial_number' => 'SERIE-DEMO',
+            'customer_location_id' => $customer->locations()->where('type', 'vessel')->sole()->id, 'sector_catalog_id' => SectorCatalog::query()->where('name', 'ROV')->sole()->id, 'location_detail' => 'Painel 02']);
         $category = app(SaveServiceCategory::class)->execute($actor, null, ['name' => 'Calibração demo', 'active' => true]);
         $service = app(SaveService::class)->execute($actor, null, [
             'name' => 'Calibração fictícia', 'service_category_id' => $category->id, 'execution_modes' => 'laboratory',
@@ -101,6 +116,481 @@ class CertificateDraftTest extends AuthorizationTestCase
             'technical' => ['procedure' => 'Procedimento de demonstração', 'results' => 'Valores manuais registrados'],
             'next_intervention' => ['next_due_date' => '2027-02-03', 'source' => 'customer'],
         ]);
+    }
+
+    public function test_cancelled_current_revision_preserves_history_and_requires_new_publication(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $tenant = $this->member->tenant;
+        $tenant->update(['slug' => 'ui-preview-'.Str::lower(Str::random(12))]);
+        $this->activate($this->member);
+        $certificate = $this->approveNumberedCertificate();
+        $original = $certificate->workingRevision()->sole();
+        $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
+        $this->activate($publisher);
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($publisher->user, $certificate, $original->workflowFingerprint());
+        $publish->process($publisher->user, $request->id, $request->request_key);
+        $original->refresh();
+        $certificate->refresh();
+        $originalFile = $original->finalPdf;
+        $originalBytes = Storage::disk('private')->get($originalFile->storage_key);
+        $originalHash = $original->content_hash;
+        $numberId = $certificate->document_number_id;
+        $cancel = app(CancelCertificateRevision::class);
+        $this->assertDenied(fn () => $cancel->execute($publisher->user, $certificate, $original->id, 'Motivo fictício'));
+        $this->activate($this->member);
+        $this->roleFor($this->member, PermissionKey::CertificatesRevise, PermissionKey::CertificatesCancel);
+        $actor = $this->member->user;
+        $create = app(CreateCertificateRevision::class);
+        $draft = $create->execute($actor, $certificate, $original->id, 'Correção em elaboração');
+        try {
+            $cancel->execute($actor, $certificate, $draft->id, 'Não é publicado');
+            $this->fail('Draft cancelled as published');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('reason', $failure->errors());
+        }
+        $number = $certificate->number->display_number;
+        $customer = $this->asset->customer;
+        $email = 'portal-historico-'.Str::random(8).'@example.test';
+        $password = 'SenhaFicticia#2026';
+        $invite = parse_url(app(ManageCustomerPortal::class)->issue($actor, $customer, 'Cliente fictício', $email), PHP_URL_FRAGMENT);
+        $this->post(route('portal.claim', ['tenant' => $tenant->slug]), ['token' => $invite, 'email' => $email, 'password' => $password, 'password_confirmation' => $password])->assertOk();
+        $this->post(route('portal.authenticate', ['tenant' => $tenant->slug]), ['email' => $email, 'password' => $password])->assertRedirect();
+        $this->post(route('portal.batch.prepare', ['tenant' => $tenant->slug]), ['revisions' => [$original->id]])->assertOk();
+        $batch = DB::table('portal_download_batches')->sole();
+        $batchUrl = route('portal.batch.download', ['tenant' => $tenant->slug, 'identifier' => $batch->identifier]);
+        $this->activate($this->member);
+        $cancelled = $cancel->execute($actor, $certificate, $original->id, 'Motivo fictício');
+        $this->assertSame('cancelled', $cancelled->status);
+        $this->assertNull($certificate->refresh()->current_published_revision_id);
+        $this->get($batchUrl)->assertNotFound()->assertSee('Lote indisponível');
+        $this->activate($this->member);
+        $this->assertSame('draft', $draft->refresh()->status);
+        $this->assertSame($originalHash, $cancelled->content_hash);
+        $this->assertSame($originalBytes, Storage::disk('private')->get($originalFile->storage_key));
+        $this->assertSame($numberId, $certificate->document_number_id);
+        $this->assertSame($cancelled->id, $cancel->execute($actor, $certificate, $original->id, 'Motivo fictício')->id);
+        $this->assertSame(1, $cancelled->reviewEvents()->where('event_type', 'cancelled')->count());
+        $this->assertNull($this->item->fresh()->confirmedDueRecord());
+        $this->assertTrue($actor->can('download', $originalFile));
+        $this->get($original->verification_url)->assertOk()->assertSee('Certificado cancelado')->assertDontSee('Motivo fictício')->assertDontSee('Certificado vigente');
+        $this->activate($this->member);
+        $this->assertSame($draft->id, $create->execute($actor, $certificate, $original->id, 'Correção em elaboração')->id);
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $draft->workflowFingerprint());
+        $this->assertNotSame($original->public_token, $revision->public_token);
+        $this->get($revision->verification_url)->assertNotFound();
+        $this->activate($this->member);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish);
+        app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $request = $publish->request($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish->process($signer->user, $request->id, $request->request_key);
+        $this->assertSame('published', $revision->refresh()->status);
+        $this->assertSame('cancelled', $original->refresh()->status);
+        $this->assertSame($revision->id, $certificate->refresh()->current_published_revision_id);
+        $this->assertSame($numberId, $certificate->document_number_id);
+        $this->assertNull($original->superseded_by_revision_id);
+        $this->get($original->verification_url)->assertOk()->assertSee('Certificado cancelado');
+        $this->get($revision->verification_url)->assertOk()->assertSee('Certificado vigente');
+        $this->activate($this->member);
+        $this->assertSame($revision->id, $this->item->fresh()->confirmedDueRecord()->certificate_revision_id);
+        $cancel->execute($actor, $certificate, $revision->id, 'Cancelamento independente da revisão nova');
+        $this->assertNull($certificate->refresh()->current_published_revision_id);
+        $this->assertSame(0, $certificate->revisions()->where('status', 'published')->count());
+        $new = $create->execute($actor, $certificate, $revision->id, 'Nova emissão após cancelamento');
+        $this->assertSame(2, $new->revision_no);
+        $this->assertSame('draft', $new->status);
+        $this->assertSame('cancelled', $original->refresh()->status);
+        $this->assertSame('cancelled', $revision->refresh()->status);
+
+        $this->get(route('portal.certificates', ['tenant' => $tenant->slug]))->assertOk()->assertDontSee($number);
+        $this->get(route('portal.certificates', ['tenant' => $tenant->slug, 'view' => 'history']))->assertOk()->assertSee('Cancelado')->assertSee($number)->assertDontSee('Baixar PDF');
+        $this->get(route('portal.certificate-detail', ['tenant' => $tenant->slug, 'revision' => $original->id]))->assertOk()->assertSee('Histórico de revisões')->assertSee('Cancelado')->assertDontSee('Motivo fictício')->assertDontSee('Baixar PDF');
+        $this->get(route('portal.certificate-detail', ['tenant' => $tenant->slug, 'revision' => $new->id]))->assertNotFound();
+        $this->get(route('portal.download', ['tenant' => $tenant->slug, 'revision' => $original->id]))->assertNotFound();
+        $this->get(route('portal.asset-detail', ['tenant' => $tenant->slug, 'asset' => $this->asset->id]))->assertOk()->assertSee('Pendente de confirmação')->assertSee('Cancelado')->assertDontSee('Baixar PDF');
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'due_state' => 'unconfirmed']))->assertOk()->assertSee('MAN-DOC')->assertSee('Pendente de confirmação');
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'due_from' => '2027-02-01', 'due_to' => '2027-02-04']))->assertOk()->assertDontSee('MAN-DOC');
+
+    }
+
+    public function test_revising_a_published_certificate_preserves_current_version_until_atomic_replacement(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $tenant = $this->member->tenant;
+        $tenant->update(['slug' => 'ui-preview-'.Str::lower(Str::random(12))]);
+        $this->activate($this->member);
+        $certificate = $this->approveNumberedCertificate();
+        $original = $certificate->workingRevision()->sole();
+        $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
+        $this->activate($publisher);
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($publisher->user, $certificate, $original->workflowFingerprint());
+        $publish->process($publisher->user, $request->id, $request->request_key);
+        $original->refresh();
+        $certificate->refresh();
+        $oldFile = $original->finalPdf;
+        $oldBytes = Storage::disk('private')->get($oldFile->storage_key);
+        $oldHash = $original->content_hash;
+        $numberId = $certificate->document_number_id;
+        $oldToken = $original->public_token;
+        $create = app(CreateCertificateRevision::class);
+        $this->assertDenied(fn () => $create->execute($publisher->user, $certificate, $original->id, 'Correção fictícia'));
+        $this->activate($this->member);
+        $latestItem = $this->item;
+        $actor = $this->member->user;
+        $lateOrder = app(SaveDirectWorkOrder::class)->execute($actor, ['customer_id' => $this->asset->customer_id, 'direct_reason' => 'Lançamento tardio fictício', 'scope' => 'Serviço anterior', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $latestItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
+        $lateOrder = app(ReleaseWorkOrder::class)->execute($actor, $lateOrder, $lateOrder->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'LATE-DEMO', 'occurred_at' => '2025-01-01 09:00:00']);
+        $this->item = app(RecordExecutionItem::class)->create($actor, $lateOrder, (string) Str::uuid(), ['planned_item_id' => $lateOrder->releasedRevision->items()->sole()->id, 'service_id' => $latestItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-02', 'technical' => ['procedure' => 'Procedimento fictício', 'results' => 'Valores anteriores'], 'next_intervention' => ['next_due_date' => '2028-02-03', 'source' => 'customer']]);
+        $lateCertificate = $this->approveNumberedCertificate('2028-02-03');
+        $lateRevision = $lateCertificate->workingRevision()->sole();
+        $this->activate($publisher);
+        $lateRequest = $publish->request($publisher->user, $lateCertificate, $lateRevision->workflowFingerprint());
+        $publish->process($publisher->user, $lateRequest->id, $lateRequest->request_key);
+        $this->assertSame('published', $lateRevision->refresh()->status);
+        $this->item = $latestItem;
+        $this->activate($this->member);
+        $currentDue = app(CurrentDueDateQuery::class)->forAsset($actor, $this->asset)->sole();
+        $this->assertSame($latestItem->id, $currentDue['item']->id);
+        $this->assertSame('2027-02-03', $currentDue['definition']['next_due_date']);
+
+        $this->roleFor($this->member, PermissionKey::CertificatesRevise);
+        $actor = $this->member->user;
+        $draft = $create->execute($actor, $certificate, $original->id, 'Correção fictícia');
+        $this->assertSame($draft->id, $create->execute($actor, $certificate, $original->id, 'Correção fictícia')->id);
+        $this->assertSame('draft', $draft->status);
+        $this->assertSame(1, $draft->revision_no);
+        $this->assertSame($original->id, $draft->base_revision_id);
+        $this->assertSame($original->id, $certificate->refresh()->current_published_revision_id);
+        $this->assertSame('published', $original->refresh()->status);
+        $this->assertNull($draft->public_token);
+        $this->assertSame($original->technical_snapshot, $draft->technical_snapshot);
+        $this->get($original->verification_url)->assertOk()->assertSee('Certificado vigente');
+        $this->activate($this->member);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($tenant);
+        Livewire::test(EditCertificateDraft::class, ['record' => $certificate->id, 'revision' => 0])->assertSee('Vigente')->assertActionHidden('createRevision')->assertActionVisible('download');
+        $technical = $draft->technical_snapshot;
+        $technical['observations'] = 'Correção fictícia de observações';
+        $draft = app(SaveCertificateDraft::class)->save($actor, $certificate, $draft->content_hash, ['issue_date' => $draft->issue_date->toDateString(), 'technical' => $technical, 'next_intervention' => ['next_due_date' => '2027-03-03', 'source' => 'customer']]);
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $draft->workflowFingerprint());
+        $this->assertNotSame($oldToken, $revision->public_token);
+        $this->assertSame($numberId, $certificate->refresh()->document_number_id);
+        $this->assertSame($original->id, $certificate->current_published_revision_id);
+        $this->get($revision->verification_url)->assertNotFound();
+        $this->activate($this->member);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish);
+        app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $candidate = $revision->candidate;
+        $bytes = Storage::disk('private')->get($candidate->storage_key);
+        $request = $publish->request($signer->user, $certificate, $revision->workflowFingerprint());
+        Storage::disk('private')->put($candidate->storage_key, 'invalido');
+        $publish->process($signer->user, $request->id, $request->request_key);
+        $this->assertSame('failed', $request->refresh()->status);
+        $this->assertSame('published', $original->refresh()->status);
+        $this->assertSame($original->id, $certificate->refresh()->current_published_revision_id);
+        Storage::disk('private')->put($candidate->storage_key, $bytes);
+        $retry = $publish->request($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish->process($signer->user, $retry->id, $retry->request_key);
+        $this->assertSame('published', $revision->refresh()->status);
+        $this->assertSame('superseded', $original->refresh()->status);
+        $this->assertSame($revision->id, $original->superseded_by_revision_id);
+        $this->assertSame($revision->id, $certificate->refresh()->current_published_revision_id);
+        $this->assertSame($oldHash, $original->content_hash);
+        $this->assertSame($oldBytes, Storage::disk('private')->get($oldFile->storage_key));
+        $this->assertSame($bytes, Storage::disk('private')->get($revision->finalPdf->storage_key));
+        $this->assertSame(1, $certificate->revisions()->where('status', 'published')->count());
+        $this->assertSame(1, $original->reviewEvents()->where('event_type', 'superseded')->count());
+        $this->assertTrue($signer->user->can('download', $oldFile));
+        $this->get($original->verification_url)->assertOk()->assertSee('Certificado substituído')->assertDontSee('Certificado vigente');
+        $this->get($revision->verification_url)->assertOk()->assertSee('Certificado vigente');
+        $this->activate($this->member);
+        $this->assertSame($revision->id, $this->item->fresh()->confirmedDueRecord()->certificate_revision_id);
+        $this->assertSame('2027-03-03', app(CurrentDueDateQuery::class)->forAsset($actor, $this->asset)->sole()['definition']['next_due_date']);
+        $this->activate($signer);
+        $previousRequest = $original->publicationRequests()->where('status', 'completed')->sole();
+        $this->assertSame($previousRequest->id, $publish->request($signer->user, $certificate, $original->workflowFingerprint(), $original->id)->id);
+    }
+
+    public function test_imported_pdf_identity_qr_and_exact_bytes_through_review_and_publication(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $actor = $this->member->user;
+        $service = $this->item->service;
+        app(SaveService::class)->execute($actor, $service, array_replace(SaveService::formData($service), ['native_template' => null]));
+        $certificate = app(SaveCertificateDraft::class)->create($actor, $this->item->id);
+        $draft = $certificate->draft()->sole();
+        $this->assertSame('imported', $draft->generation_mode);
+        $this->assertNull($draft->template_version_id);
+        $metadata = ['issue_date' => '2025-01-04', 'technical' => ['observations' => 'PDF fictício externo']];
+        $draft = app(SaveCertificateDraft::class)->save($actor, $certificate, $draft->content_hash, $metadata);
+        $draft = $this->completeSpecifications($certificate, $draft);
+        $draft = app(PrepareCertificateIdentification::class)->execute($actor, $certificate, $draft->workflowFingerprint());
+        $number = $certificate->refresh()->number->display_number;
+        $token = $draft->public_token;
+        $this->assertTrue(Str::isUuid($token));
+        $qr = app(QrCode::class)->encode($draft->verification_url);
+        $this->actingAs($actor)->get(route('certificates.draft-qr', ['tenant' => $this->member->tenant->slug, 'certificate' => $certificate->id]))->assertOk()->assertHeader('Content-Type', 'image/png')->assertContent($qr);
+        $this->activate($this->member);
+        $pdf = new \FPDF;
+        $pdf->AddPage();
+        $pdf->SetFont('Arial', '', 12);
+        $pdf->Cell(40, 10, $number.' REV 00 DEMONSTRACAO');
+        $qrPath = tempnam(sys_get_temp_dir(), 'send-qr-');
+        try {
+            file_put_contents($qrPath, $qr);
+            $pdf->Image($qrPath, 20, 30, 30, 30, 'PNG');
+            $bytes = $pdf->Output('S');
+        } finally {
+            unlink($qrPath);
+        }
+        $import = app(ImportCertificatePdf::class);
+        $file = fn (string $content) => UploadedFile::fake()->createWithContent('externo-demo.pdf', $content);
+        $marked = str_replace('%%EOF', "% /ByteRange [0 1 2 3]\n%%EOF", $bytes);
+        $pending = $import->execute($actor, $certificate, $draft->workflowFingerprint(), $file($marked), true);
+        $this->assertSame('requires_treatment', $pending->import_status);
+        $this->assertSame($marked, Storage::disk('private')->get($pending->sourcePdf->storage_key));
+        try {
+            app(ReviewCertificate::class)->submit($actor, $certificate, $pending->workflowFingerprint());
+            $this->fail('Incompatible PDF accepted for review');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('review', $failure->errors());
+        }
+        $source = $import->execute($actor, $certificate, $pending->workflowFingerprint(), $file($bytes), true);
+        $this->assertSame('ready', $source->import_status);
+        $this->assertSame($token, $source->public_token);
+        $this->assertSame($source->id, $import->execute($actor, $certificate, $source->workflowFingerprint(), $file($bytes), true)->id);
+        $this->assertSame(2, $source->files()->where('purpose', 'source_pdf')->count());
+        $metadata['technical']['observations'] = 'Metadados revistos';
+        $changed = app(SaveCertificateDraft::class)->save($actor, $certificate, $source->content_hash, $metadata);
+        try {
+            app(ReviewCertificate::class)->submit($actor, $certificate, $changed->workflowFingerprint());
+            $this->fail('Stale imported correspondence accepted');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('review', $failure->errors());
+        }
+        $source = $import->execute($actor, $certificate, $changed->workflowFingerprint(), $file($bytes), true);
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $source->workflowFingerprint());
+        $this->assertSame(hash('sha256', $bytes), $revision->candidate->sha256);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish);
+        app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish->process($signer->user, $request->id, $request->request_key);
+        $revision->refresh();
+        $this->assertSame('published', $revision->status);
+        $this->assertSame($bytes, Storage::disk('private')->get($revision->finalPdf->storage_key));
+        $this->assertSame(hash('sha256', $bytes), $revision->pdf_sha256);
+        $this->assertSame(3, $revision->files()->where('purpose', 'source_pdf')->count());
+        $sourceFile = $revision->sourcePdf;
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::CertificatesDraft);
+        $this->assertDenied(fn () => $import->execute($foreign->user, $certificate, $source->workflowFingerprint(), $file($bytes), true));
+        $this->assertFalse($foreign->user->can('download', $sourceFile));
+        $this->activate($this->member);
+        $this->roleFor($this->member, PermissionKey::CertificatesRevise);
+        $replacement = app(CreateCertificateRevision::class)->execute($actor, $certificate, $revision->id, 'Substituir PDF externo');
+        $this->assertSame('imported', $replacement->generation_mode);
+        $this->assertNull($replacement->source_pdf_file_id);
+        $this->assertNull($replacement->public_token);
+        $this->assertNull($replacement->template_version_id);
+        $replacement = app(PrepareCertificateIdentification::class)->execute($actor, $certificate, $replacement->workflowFingerprint());
+        $this->assertNotSame($revision->public_token, $replacement->public_token);
+        $this->assertSame($revision->id, $certificate->refresh()->current_published_revision_id);
+        $this->assertSame($bytes, Storage::disk('private')->get($sourceFile->storage_key));
+    }
+
+    public function test_imported_document_editor_prepares_identity_and_uploads_original(): void
+    {
+        Storage::fake('private');
+        $actor = $this->member->user;
+        $service = $this->item->service;
+        app(SaveService::class)->execute($actor, $service, array_replace(SaveService::formData($service), ['native_template' => null]));
+        $certificate = app(SaveCertificateDraft::class)->create($actor, $this->item->id);
+        $draft = app(SaveCertificateDraft::class)->save($actor, $certificate, $certificate->draft->content_hash, ['issue_date' => '2025-01-04', 'technical' => ['observations' => 'Demonstração']]);
+        $this->completeSpecifications($certificate, $draft);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $page = Livewire::test(EditCertificateDraft::class, ['record' => $certificate->id])
+            ->assertSee('PDF externo')->assertActionVisible('prepareIdentification')->assertActionHidden('importPdf')
+            ->callAction('prepareIdentification')->assertHasNoActionErrors()
+            ->assertActionVisible('downloadQr')->assertActionVisible('importPdf')->assertActionHidden('submit');
+        $draft = $certificate->draft()->sole();
+        $pdf = new \FPDF;
+        $pdf->AddPage();
+        $pdf->SetFont('Arial', '', 12);
+        $pdf->Cell(40, 10, 'PDF FICTICIO');
+        $bytes = $pdf->Output('S');
+        $page->callAction('importPdf', data: ['pdf' => UploadedFile::fake()->createWithContent('original.pdf', $bytes), 'identity_confirmed' => true])
+            ->assertHasNoActionErrors()->assertSee('PDF importado e identidade informada')->assertActionVisible('submit');
+        $this->assertSame($bytes, Storage::disk('private')->get($draft->refresh()->sourcePdf->storage_key));
+    }
+
+    public function test_imported_individual_report_without_asset_uses_its_own_number_and_no_equipment_due_record(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $actor = $this->member->user;
+        $numbering = $this->reviewer(PermissionKey::NumberingManage);
+        $this->activate($numbering);
+        app(ConfigureDocumentNumbering::class)->execute($numbering->user, DocumentType::Report, ['default' => array_replace(NumberingDefaults::format(DocumentType::Report), ['prefix' => 'DEMO-LAU-'])]);
+        $this->activate($this->member);
+        $service = app(SaveService::class)->execute($actor, null, [
+            'name' => 'Inspeção fictícia sem equipamento', 'service_category_id' => $this->item->service->service_category_id, 'execution_modes' => 'laboratory',
+            'compatibility_mode' => 'all', 'asset_type_ids' => [], 'billing_unit' => 'unidade', 'requires_asset' => false,
+            'requires_document' => true, 'requires_technical_approval' => true, 'active' => true,
+            'document_kinds' => array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'report'),
+        ]);
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+            'customer_id' => $this->asset->customer_id, 'direct_reason' => 'Laudo fictício', 'scope' => 'Inspeção individual', 'coordinator_membership_id' => $this->member->id,
+            'items' => [['service_id' => $service->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
+        ]);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Responsável fictício', 'method' => 'email', 'reference' => 'DEMO-LAU', 'occurred_at' => '2025-01-01 09:00:00']);
+        $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
+            'planned_item_id' => $order->releasedRevision->items()->sole()->id, 'service_id' => $service->id,
+            'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03',
+        ]);
+        $certificate = app(SaveCertificateDraft::class)->create($actor, $item->id);
+        $draft = app(SaveCertificateDraft::class)->save($actor, $certificate, $certificate->draft->content_hash, ['issue_date' => '2025-01-04', 'technical' => ['observations' => 'Laudo de demonstração']]);
+        $draft = app(PrepareCertificateIdentification::class)->execute($actor, $certificate, $draft->workflowFingerprint());
+        $this->assertSame('report', $certificate->document_kind);
+        $this->assertSame(DocumentType::Report, $certificate->refresh()->number->document_type);
+        $this->assertSame([], $draft->asset_snapshot);
+        $pdf = new \FPDF;
+        $pdf->AddPage();
+        $pdf->SetFont('Arial', '', 12);
+        $pdf->Cell(40, 10, $certificate->number->display_number.' REV 00 LAUDO DE DEMONSTRACAO');
+        $qrPath = tempnam(sys_get_temp_dir(), 'send-qr-');
+        try {
+            file_put_contents($qrPath, app(QrCode::class)->encode($draft->verification_url));
+            $pdf->Image($qrPath, 20, 30, 30, 30, 'PNG');
+            $bytes = $pdf->Output('S');
+        } finally {
+            unlink($qrPath);
+        }
+        $revision = app(ImportCertificatePdf::class)->execute($actor, $certificate, $draft->workflowFingerprint(), UploadedFile::fake()->createWithContent('laudo.pdf', $bytes), true);
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $revision->workflowFingerprint());
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish);
+        app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($signer->user, $certificate, $revision->workflowFingerprint());
+        $publish->process($signer->user, $request->id, $request->request_key);
+        $this->assertSame('published', $revision->refresh()->status);
+        $this->assertSame(0, ServiceDueRecord::query()->where('certificate_revision_id', $revision->id)->count());
+    }
+
+    public function test_reference_accredited_template_requires_matching_technical_authorization_and_preserves_manual_values(): void
+    {
+        Storage::fake('private');
+        $actor = $this->member->user;
+        $service = $this->item->service;
+        app(SaveService::class)->execute($actor, $service, array_replace(SaveService::formData($service), ['native_accredited_template' => PressureGaugeTemplate::ACCREDITED_KEY]));
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+            'customer_id' => $this->asset->customer_id, 'direct_reason' => 'Homologação acreditada fictícia', 'scope' => 'Calibração de manômetro', 'coordinator_membership_id' => $this->member->id,
+            'items' => [['service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
+        ]);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Responsável fictício', 'method' => 'email', 'reference' => 'DEMO-032', 'occurred_at' => '2025-01-01 09:00:00']);
+        $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
+            'planned_item_id' => $order->releasedRevision->items()->sole()->id,
+            'service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory',
+            'status' => 'performed', 'classification' => 'accredited', 'performed_on' => '2025-01-03',
+        ]);
+        $this->assertTrue(CertificateDraftEligibility::eligible($item));
+        $this->assertTrue(CertificateDraftEligibility::query()->whereKey($item->id)->exists());
+        $certificate = app(SaveCertificateDraft::class)->create($actor, $item->id);
+        $draft = $certificate->draft()->sole();
+        $this->assertSame(PressureGaugeTemplate::ACCREDITED_KEY, $draft->template->template_key);
+        $this->assertSame('accredited', $draft->classification);
+        $draft = app(SaveCertificateDraft::class)->save($actor, $certificate, $draft->content_hash, [
+            'issue_date' => '2025-01-04',
+            'technical' => [
+                'procedure_description' => 'Procedimento fictício acreditado', 'temperature' => '22,50', 'humidity' => '54,5', 'temperature_variation' => '0,1',
+                'calibrated_range' => '0 a 10 bar', 'si_unit' => 'MPa', 'indicated_unit' => 'bar', 'reference_unit' => 'bar', 'uncertainty_unit' => '%',
+                'standards' => [['instrument' => 'Manômetro digital fictício', 'identifier' => 'PAD-DEMO', 'certificate_number' => 'REF-DEMO', 'laboratory' => 'Laboratório fictício', 'traceability' => 'REF-RASTRO']],
+                'rows' => [['indicated_si' => '0,100', 'indicated' => '1,000', 'cycle_1_up' => '1,002', 'expanded_uncertainty' => '0,42', 'coverage_factor' => '2,05', 'effective_dof' => 'Infinito']],
+                'hysteresis' => '0,26', 'curve_intercept' => '-0,01234567', 'curve_slope' => '0,99876543',
+            ],
+        ]);
+        $draft = $this->completeSpecifications($certificate, $draft);
+        $html = view($draft->template->renderer_key, ['revision' => $draft])->render();
+        foreach (['Acreditado (classificação de demonstração)', '0,100', '0,42', '-0,01234567', '0,99876543', 'REF-RASTRO', 'Infinito'] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+        $this->assertStringNotContainsString('CAL 0771', $html);
+        $this->assertSame('0,100', $draft->technical_snapshot['rows'][0]['indicated_si']);
+        $review = app(ReviewCertificate::class);
+        $candidate = $review->submit($actor, $certificate, $draft->workflowFingerprint());
+        $this->assertSame(2, $candidate->template->version_no);
+        $this->assertSame(PressureGaugeTemplate::ACCREDITED_KEY, $candidate->template->template_key);
+        $this->assertSame('accredited', $certificate->refresh()->number->format_snapshot['classification']);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove);
+        app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($signer);
+        $candidate = $review->check($signer->user, $certificate, $candidate->workflowFingerprint());
+        $this->assertDenied(fn () => $review->approve($signer->user, $certificate, $candidate->workflowFingerprint()));
+        $this->actingAs($signer->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $overview = Livewire::test(Overview::class)->assertSee('Certificados para aprovar');
+        $this->assertSame(0, collect($overview->instance()->indicators())->firstWhere('label', 'Certificados para aprovar')['count']);
+        $this->activate($this->member);
+        $authorization = app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::Accredited, '2025-01-01');
+        $this->activate($signer);
+        $overview = Livewire::test(Overview::class);
+        $card = collect($overview->instance()->indicators())->firstWhere('label', 'Certificados para aprovar');
+        $this->assertSame(1, $card['count']);
+        Livewire::test(ListCertificates::class)->filterTable('workflow', 'my_approval')->assertCanSeeTableRecords([$certificate]);
+        $approved = $review->approve($signer->user, $certificate, $candidate->workflowFingerprint());
+        $this->assertSame($authorization->id, $approved->approvedEvent->technical_authorization_id);
+        $this->assertSame($approved->candidate->sha256, $approved->approvedEvent->pdf_sha256);
+        $this->assertSame('approved', $approved->status);
+    }
+
+    public function test_certificate_uses_execution_location_after_movement_and_allows_audited_correction(): void
+    {
+        $actor = $this->member->user;
+        $customer = $this->asset->customer;
+        $newLocation = app(ManageCustomers::class)->saveLocation($actor, $customer, null, ['name' => 'Outro navio', 'type' => 'vessel']);
+        app(SaveAsset::class)->move($actor, [$this->asset->id], ['customer_location_id' => $newLocation->id]);
+        $action = app(SaveCertificateDraft::class);
+        $certificate = $action->create($actor, $this->item->id);
+        $revision = $certificate->revisions()->sole();
+        $this->assertSame('Navio fictício', $revision->asset_snapshot['installation']['name']);
+        $this->assertSame('ROV', $revision->asset_snapshot['sector']['name']);
+        $this->assertSame('Painel 02', $revision->asset_snapshot['location_detail']);
+        $this->assertSame('Rua fictícia', $revision->customer_snapshot['address']['street']);
+        $html = view($revision->template->renderer_key, ['revision' => $revision])->render();
+        $this->assertStringContainsString('Navio fictício', $html);
+        $this->assertStringContainsString('ROV – Painel 02', $html);
+        $this->assertStringNotContainsString('Outro navio', $html);
+        $corrected = $action->correctLocation($actor, $certificate, $revision->content_hash, ['reason' => 'Conferência do registro', 'customer_location_id' => $newLocation->id]);
+        $this->assertNotSame($revision->content_hash, $corrected->content_hash);
+        $this->assertSame('Outro navio', $corrected->asset_snapshot['installation']['name']);
+        $this->assertSame('Navio fictício', $this->item->fresh()->asset_snapshot['installation']['name']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'certificate.location_corrected', 'subject_id' => $revision->id]);
+        $this->assertStringContainsString('-----', view($corrected->template->renderer_key, ['revision' => $corrected])->render());
     }
 
     public function test_draft_identity_snapshots_manual_data_and_idempotency(): void
@@ -197,26 +687,24 @@ class CertificateDraftTest extends AuthorizationTestCase
     {
         $actor = $this->member->user;
         app(RecordExecutionItem::class)->update($actor, $this->item, app(RecordExecutionItem::class)->fingerprint($this->item), ['status' => 'performed', 'performed_on' => '2025-01-03', 'classification' => 'accredited']);
-        try {
-            app(SaveCertificateDraft::class)->create($actor, $this->item->id);
-            $this->fail('Accredited item accepted on non-accredited template');
-        } catch (ValidationException $failure) {
-            $this->assertArrayHasKey('execution_item_id', $failure->errors());
-        }
-        $this->assertSame(0, Certificate::query()->count());
+        $certificate = app(SaveCertificateDraft::class)->create($actor, $this->item->id);
+        $this->assertSame('accredited', $certificate->draft->classification);
+        $this->assertSame('imported', $certificate->draft->generation_mode);
+        $this->assertNull($certificate->draft->template_version_id);
+        $this->assertSame(1, Certificate::query()->count());
         $member = TenantMembership::factory()->for($this->member->tenant)->create();
         $this->activate($member);
         $this->roleFor($member, PermissionKey::ExecutionsRecord);
         $this->assertDenied(fn () => app(SaveCertificateDraft::class)->create($member->user, $this->item->id));
     }
 
-    private function completeDraft(bool $completeSpecifications = true): Certificate
+    private function completeDraft(bool $completeSpecifications = true, string $dueDate = '2027-02-03'): Certificate
     {
         $drafts = app(SaveCertificateDraft::class);
         $certificate = $drafts->create($this->member->user, $this->item->id);
         $revision = $drafts->save($this->member->user, $certificate, $certificate->draft->content_hash, [
             'issue_date' => '2025-01-04',
-            'next_intervention' => ['next_due_date' => '2027-02-03', 'source' => 'customer'],
+            'next_intervention' => ['next_due_date' => $dueDate, 'source' => 'customer'],
             'technical' => [
                 'procedure_description' => 'Procedimento fictício', 'temperature' => '22,50', 'humidity' => '55,00',
                 'indicated_unit' => 'bar', 'reference_unit' => 'bar',
@@ -424,9 +912,9 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertNotNull($certificate->workingRevision()->sole()->checked_event_id);
     }
 
-    private function approveNumberedCertificate(): Certificate
+    private function approveNumberedCertificate(string $dueDate = '2027-02-03'): Certificate
     {
-        $certificate = $this->completeDraft();
+        $certificate = $this->completeDraft(dueDate: $dueDate);
         $draft = $certificate->workingRevision()->sole();
         $review = app(ReviewCertificate::class);
         $revision = $review->submit($this->member->user, $certificate, $draft->workflowFingerprint());
@@ -460,7 +948,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertStringStartsWith('DEMO-CERT-', $number);
         $this->assertTrue(Str::isUuid($token));
         $this->assertStringContainsString($token, $revision->verification_url);
-        $this->assertSame(2, $revision->template->version_no);
+        $this->assertSame(6, $revision->template->version_no);
         $candidate = $revision->candidate;
         $approvedHash = $revision->approvedEvent->pdf_sha256;
         $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
@@ -495,6 +983,25 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertDenied(fn () => app(ReviewCertificate::class)->reopen($publisher->user, $certificate, $revision->workflowFingerprint(), 'Correção'));
 
         $this->activate($this->member);
+        $this->roleFor($this->member, PermissionKey::WorkOrdersRevise);
+        $this->activate($this->member);
+        $order = $this->item->execution->workOrder;
+        $original = $order->releasedRevision;
+        $publishedData = $revision->getRawOriginal();
+        app(SaveAsset::class)->move($this->member->user, [$this->asset->id], ['location_detail' => 'Em trânsito']);
+        $this->assertSame($publishedData, $revision->fresh()->getRawOriginal());
+        $this->assertSame($approvedHash, hash('sha256', Storage::disk('private')->get($revision->finalPdf->storage_key)));
+        $manage = app(ManageWorkOrderRevisions::class);
+        $new = $manage->create($this->member->user, $order, (string) Str::uuid(), 'Incluir equipamento adicional no planejamento');
+        $plan = $new->planningData() + ['change_reason' => $new->change_reason];
+        $plan['items'][] = ['service_id' => $this->item->service_id, 'asset_id' => $otherAsset->id, 'quantity' => '1', 'planned_mode' => 'laboratory'];
+        $new = $manage->save($this->member->user, $order, $new->id, $new->fingerprint(), $plan, []);
+        $new = app(ReleaseWorkOrderRevision::class)->execute($this->member->user, $order, $new->id, $new->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'REV-DEMO', 'occurred_at' => '2025-01-04 10:00:00']);
+        $this->assertSame($new->id, $order->refresh()->current_released_revision_id);
+        $this->assertSame($original->id, $this->item->refresh()->reference_work_order_revision_id);
+        $this->assertSame($publishedData, $revision->refresh()->getRawOriginal());
+        $this->assertSame('pending', $otherItem->discrepancies()->sole()->status);
+        $this->assertSame($approvedHash, hash('sha256', Storage::disk('private')->get($revision->finalPdf->storage_key)));
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
@@ -682,15 +1189,66 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->post($login, ['email' => $email, 'password' => 'senha incorreta'])->assertStatus(422);
         $this->post($login, ['email' => $email, 'password' => $password])->assertRedirect($portalUrl);
         $this->get($portalUrl)->assertOk()->assertSee($number)->assertSee('MAN-DOC')->assertDontSee('Procedimento fictício');
+        $assetUrl = route('portal.asset-detail', ['tenant' => $tenant->slug, 'asset' => $this->asset->id]);
+        $detailUrl = route('portal.certificate-detail', ['tenant' => $tenant->slug, 'revision' => $revision->id]);
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'tag' => 'MAN-DOC']))->assertOk()->assertSee('MAN-DOC');
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'location' => 'Navio fictício']))->assertOk()->assertSee('MAN-DOC');
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'due_from' => '2027-02-01', 'due_to' => '2027-02-04']))->assertOk()->assertSee('MAN-DOC')->assertSee('03/02/2027');
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'due_from' => '2028-01-01']))->assertOk()->assertDontSee('MAN-DOC');
+
+        $this->get($assetUrl)->assertOk()->assertSee('MAN-DOC')->assertSee('Próximas intervenções')->assertSee('03/02/2027')->assertSee($number);
+        $this->get($detailUrl)->assertOk()->assertSee('Histórico de revisões')->assertSee('Navio fictício')->assertDontSee('Procedimento fictício');
+        $this->get(route('portal.account', ['tenant' => $tenant->slug]))->assertOk()->assertSee(Str::lower($email));
+        foreach (['tag' => 'MAN-DOC', 'serial' => 'SERIE-DEMO', 'location' => 'Navio fictício', 'os' => $revision->service_snapshot['work_order_number'], 'due_from' => '2027-02-01', 'due_to' => '2027-02-04'] as $filter => $value) {
+            $this->get(route('portal.certificates', ['tenant' => $tenant->slug, $filter => $value]))->assertOk()->assertSee($number);
+        }
+        $this->get(route('portal.certificates', ['tenant' => $tenant->slug, 'q' => 'equipamento-inexistente']))->assertOk()->assertDontSee($number);
+
         $response = $this->get($download)->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame($approvedHash, hash('sha256', $response->getContent()));
         $this->get($internalFile)->assertRedirect(route('filament.app.auth.login'));
         $this->assertSame($linkA->id, DB::table('activity_logs')->where('action', 'portal.certificate_downloaded')->where('subject_id', $revision->id)->sole()->actor_portal_link_id);
+        $prepareZip = route('portal.batch.prepare', ['tenant' => $tenant->slug]);
+        $this->post($prepareZip, ['revisions' => [$revision->id, PHP_INT_MAX]])->assertNotFound();
+        $this->post($prepareZip, ['revisions' => [$revision->id]])->assertOk()->assertSee('ZIP preparado');
+        $batch = DB::table('portal_download_batches')->sole();
+        $batchUrl = route('portal.batch.download', ['tenant' => $tenant->slug, 'identifier' => $batch->identifier]);
+        $zipResponse = $this->get($batchUrl)->assertOk()->assertHeader('Content-Type', 'application/zip');
+        $temporary = tempnam(sys_get_temp_dir(), 'test-zip-');
+        file_put_contents($temporary, $zipResponse->getContent());
+        $zip = new \ZipArchive;
+        try {
+            $this->assertTrue($zip->open($temporary));
+            $this->assertSame(1, $zip->numFiles);
+            $this->assertSame($approvedHash, hash('sha256', $zip->getFromIndex(0)));
+            $zip->close();
+        } finally {
+            unlink($temporary);
+        }
+        $this->assertSame($linkA->id, DB::table('activity_logs')->where('action', 'portal.zip_downloaded')->sole()->actor_portal_link_id);
 
         // A second client in the same tenant can use the same global identity,
         // but selecting that link grants access only to that client's documents.
         $this->activate($this->member);
         $other = app(ManageCustomers::class)->save($this->member->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente fictício']);
+        $originalItem = $this->item;
+        $originalAsset = $this->asset;
+        $actor = $this->member->user;
+        $this->asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $other->id, 'asset_type_id' => $originalAsset->asset_type_id, 'tag' => 'OUTRO-CLIENTE-DOC', 'status' => 'active']);
+        $otherOrder = app(SaveDirectWorkOrder::class)->execute($actor, ['customer_id' => $other->id, 'direct_reason' => 'Homologação fictícia', 'scope' => 'Documento de outro cliente', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $originalItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
+        $otherOrder = app(ReleaseWorkOrder::class)->execute($actor, $otherOrder, $otherOrder->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'OTHER-CUSTOMER', 'occurred_at' => '2025-01-01 09:00:00']);
+        $this->item = app(RecordExecutionItem::class)->create($actor, $otherOrder, (string) Str::uuid(), ['planned_item_id' => $otherOrder->releasedRevision->items()->sole()->id, 'service_id' => $originalItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03', 'technical' => ['procedure' => 'Procedimento fictício', 'results' => 'Valores manuais registrados']]);
+        $foreignCertificate = $this->approveNumberedCertificate();
+        $foreignRevision = $foreignCertificate->workingRevision()->sole();
+        $this->activate($publisher);
+        $foreignRequest = $publish->request($publisher->user, $foreignCertificate, $foreignRevision->workflowFingerprint());
+        $publish->process($publisher->user, $foreignRequest->id, $foreignRequest->request_key);
+        $this->assertSame('published', $foreignRevision->refresh()->status);
+        $this->asset = $originalAsset;
+        $this->item = $originalItem;
+        $this->post($prepareZip, ['revisions' => [$revision->id, $foreignRevision->id]])->assertNotFound();
+        $this->assertSame(1, DB::table('portal_download_batches')->count());
+        $this->activate($this->member);
         $otherToken = parse_url($manager->issue($this->member->user, $other, 'Cliente fictício', $email), PHP_URL_FRAGMENT);
         $this->post($claim, ['token' => $otherToken, 'email' => $email, 'password' => 'nova senha indevida', 'password_confirmation' => 'nova senha indevida'])->assertStatus(422);
         $this->post($claim, ['token' => $otherToken, 'email' => $email, 'password' => $password, 'password_confirmation' => $password])->assertOk();
@@ -699,6 +1257,13 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->post(route('portal.select-customer', ['tenant' => $tenant->slug]), ['link' => $linkB->id])->assertRedirect($portalUrl);
         $this->get($portalUrl)->assertOk()->assertSee('Outro cliente fictício')->assertDontSee($number);
         $this->get($download.'?customer_id='.$customer->id)->assertNotFound();
+        $this->get($batchUrl)->assertNotFound();
+        $this->post($prepareZip, ['revisions' => [$revision->id]])->assertNotFound();
+        $this->get($assetUrl.'?customer_id='.$customer->id)->assertNotFound();
+        $this->get($detailUrl)->assertNotFound();
+        $this->get(route('portal.assets', ['tenant' => $tenant->slug]))->assertOk()->assertDontSee('MAN-DOC');
+        $this->get(route('portal.certificates', ['tenant' => $tenant->slug, 'view' => 'history']))->assertOk()->assertDontSee($number);
+
         $this->post(route('portal.select-customer', ['tenant' => $tenant->slug]), ['link' => $linkA->id])->assertRedirect($portalUrl);
         $this->get($download)->assertOk();
 
@@ -709,6 +1274,10 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->activate($this->member);
         $manager->disable($this->member->user, $customer, $linkA->id, $linkA->access_version);
         $this->get($download)->assertNotFound();
+        $this->get($batchUrl)->assertNotFound();
+        DB::table('portal_download_batches')->where('id', $batch->id)->update(['expires_at' => now()->subMinute()]);
+        $this->artisan('portal:expire-downloads')->assertSuccessful();
+        Storage::disk('private')->assertMissing('tenants/'.$tenant->id.'/'.$batch->identifier);
         // Even if this same user is reactivated, the old session selection
         // cannot become valid again without authenticating anew.
         $this->activate($this->member);
@@ -717,6 +1286,17 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->get($download)->assertNotFound();
         $this->get($portalUrl)->assertRedirect(route('portal.login', ['tenant' => $tenant->slug]));
         $this->assertFalse(Auth::guard('portal')->check());
+        $this->post($login, ['email' => $email, 'password' => $password])->assertRedirect($portalUrl);
+        $this->post(route('portal.select-customer', ['tenant' => $tenant->slug]), ['link' => $linkA->id])->assertRedirect($portalUrl);
+        $changePassword = route('portal.account.password', ['tenant' => $tenant->slug]);
+        $newPassword = 'Nova-Senha-Ficticia#2026';
+        $this->post($changePassword, ['current_password' => 'incorreta', 'password' => $newPassword, 'password_confirmation' => $newPassword])->assertStatus(422)->assertSee('Confira sua senha atual')->assertDontSee($newPassword);
+        $this->post($changePassword, ['current_password' => $password, 'password' => $newPassword, 'password_confirmation' => $newPassword])->assertRedirect(route('portal.login', ['tenant' => $tenant->slug]));
+        $this->get($download)->assertRedirect(route('portal.login', ['tenant' => $tenant->slug]));
+        $this->post($login, ['email' => $email, 'password' => $password])->assertStatus(422);
+        $this->post($login, ['email' => $email, 'password' => $newPassword])->assertRedirect($portalUrl);
+        $this->assertTrue(Hash::check($newPassword, $portalUser->refresh()->password));
+        $this->assertStringNotContainsString($newPassword, DB::table('activity_logs')->where('action', 'portal.password_changed')->get()->toJson());
     }
 
     public function test_portal_invite_expiry_revocation_and_reissue_preserve_the_single_active_link(): void
@@ -764,6 +1344,30 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame('active', $reactivated->status);
     }
 
+    public function test_disabled_signer_loses_access_after_approval_and_history_remains(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $certificate = $this->approveNumberedCertificate();
+        $revision = $certificate->workingRevision()->sole();
+        $approval = $revision->approvedEvent;
+        $signer = TenantMembership::query()->where('tenant_id', $this->member->tenant_id)->findOrFail($approval->actor_membership_id);
+        $signer->update(['status' => 'inactive', 'disabled_at' => now()]);
+        $this->assertFalse($signer->user->canAccessTenant($this->member->tenant));
+        $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
+        $this->activate($publisher);
+        try {
+            app(PublishCertificateRevision::class)->request($publisher->user, $certificate, $revision->workflowFingerprint());
+            $this->fail('Publication by inactive signer accepted');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('publication', $failure->errors());
+        }
+        $this->assertSame($approval->id, $revision->refresh()->approved_event_id);
+        $this->assertSame('approved', $revision->status);
+        $this->assertSame($signer->id, $revision->approvedEvent->actor_membership_id);
+        $this->assertSame(0, CertificatePublicationRequest::query()->count());
+    }
+
     public function test_pending_discrepancy_and_revoked_signer_prevent_publication(): void
     {
         Storage::fake('private');
@@ -799,6 +1403,95 @@ class CertificateDraftTest extends AuthorizationTestCase
             $this->assertStringContainsString('autorização técnica', $failure->errors()['publication'][0]);
         }
         $this->assertSame(0, CertificatePublicationRequest::query()->count());
+    }
+
+    public function test_reconciliation_blocks_only_affected_publications_and_revalidates_queued_requests(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $certificateA = $this->approveNumberedCertificate();
+        $itemA = $this->item;
+        $order = $itemA->execution->workOrder;
+        $this->asset = app(SaveAsset::class)->execute($this->member->user, null, ['customer_id' => $this->asset->customer_id, 'asset_type_id' => $this->asset->asset_type_id, 'status' => 'active', 'tag' => 'ITEM-B']);
+        $this->item = app(RecordExecutionItem::class)->create($this->member->user, $order, (string) Str::uuid(), [
+            'service_id' => $itemA->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03', 'difference_reason' => 'Adicional de demonstração',
+        ]);
+        $difference = $this->item->discrepancies()->sole();
+        $certificateB = $this->approveNumberedCertificate();
+        $revisionA = $certificateA->workingRevision()->sole();
+        $revisionB = $certificateB->workingRevision()->sole();
+        $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
+        $reconciler = $this->reviewer(PermissionKey::WorkOrdersReconcile);
+        $publish = app(PublishCertificateRevision::class);
+        $reconcile = app(ReconcileDiscrepancy::class);
+        $this->activate($publisher);
+        $request = $publish->request($publisher->user, $certificateA, $revisionA->workflowFingerprint());
+        $this->assertSame('queued', $request->status);
+        try {
+            $publish->request($publisher->user, $certificateB, $revisionB->workflowFingerprint());
+            $this->fail('Pending additional certificate queued');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('publication', $failure->errors());
+        }
+        $this->activate($reconciler);
+        $assessment = ['decision' => 'assess', 'impact' => 'technical', 'scope' => 'items', 'requires_revision' => false, 'requires_commercial_acceptance' => false, 'reason' => 'Avaliação de impacto documentada.'];
+        $related = $reconcile->execute($reconciler->user, $order, $difference->id, 0, ['affected_item_ids' => [$itemA->id]] + $assessment);
+        $this->activate($publisher);
+        $publish->process($publisher->user, $request->id, $request->request_key);
+        $this->assertSame('failed', $request->refresh()->status);
+        $this->assertSame('approved', $revisionA->refresh()->status);
+        $this->activate($reconciler);
+        $global = $reconcile->execute($reconciler->user, $order, $difference->id, $related->id, ['scope' => 'whole_order', 'reason' => 'Motivo abrangente fictício.'] + $assessment);
+        $this->activate($publisher);
+        try {
+            $publish->request($publisher->user, $certificateA, $revisionA->workflowFingerprint());
+            $this->fail('Whole-order blockage ignored');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('publication', $failure->errors());
+        }
+        $this->activate($reconciler);
+        $resolution = $reconcile->execute($reconciler->user, $order, $difference->id, $global->id, ['decision' => 'not_publish', 'reason' => 'Após análise, impedimento restrito ao adicional.'] + $assessment);
+        $this->assertSame('not_publish', $resolution->disposition);
+        $this->activate($publisher);
+        try {
+            $publish->request($publisher->user, $certificateB, $revisionB->workflowFingerprint());
+            $this->fail('Resolved not_publish disposition ignored');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('publication', $failure->errors());
+        }
+        $retry = $publish->request($publisher->user, $certificateA, $revisionA->workflowFingerprint());
+        $publish->process($publisher->user, $retry->id, $retry->request_key);
+        $this->assertSame('published', $revisionA->refresh()->status);
+        $this->assertSame('approved', $revisionB->refresh()->status);
+        $this->assertSame('in_progress', $order->refresh()->operational_status->value);
+        $this->assertSame(3, $difference->events()->count());
+
+        // CT-25: the independent publication cannot close the order while B
+        // remains without a formal document destination.
+        $closer = $this->reviewer(PermissionKey::WorkOrdersClose, PermissionKey::WorkOrdersReconcile);
+        $this->activate($closer);
+        $close = app(CompleteWorkOrder::class);
+        $dispose = app(RecordFinalDisposition::class);
+        try {
+            $close->execute($closer->user, $order, $order->current_released_revision_id, 'Prematuro');
+            $this->fail('Required document ignored');
+        } catch (ValidationException $failure) {
+            $this->assertStringContainsString('documento obrigatório', $failure->errors()['reason'][0]);
+        }
+        $disposition = ['disposition' => 'not_publish', 'reason' => 'Destinação autorizada do adicional', 'authorized_by_name' => 'Responsável de demonstração', 'method' => 'email', 'reference' => 'DEMO-CT25', 'occurred_at' => '2025-01-04 09:00:00'];
+        $dispose->execute($closer->user, $order, $order->current_released_revision_id, 'document', $this->item->id, $disposition);
+        $this->assertTrue(DocumentDisposition::query()->active()->exists());
+        $closed = $close->execute($closer->user, $order, $order->current_released_revision_id, 'Conferidas publicações e exceções');
+        $this->assertSame('completed', $closed->operational_status->value);
+        $this->assertSame('published', $revisionA->refresh()->status);
+        $this->assertSame('approved', $revisionB->refresh()->status);
+        $this->activate($publisher);
+        try {
+            $publish->request($publisher->user, $certificateB, $revisionB->workflowFingerprint());
+            $this->fail('Formal document destination ignored');
+        } catch (ValidationException $failure) {
+            $this->assertStringContainsString('destinação formal', $failure->errors()['publication'][0]);
+        }
     }
 
     public function test_failed_numbered_candidate_render_preserves_reserved_identity_for_retry(): void

@@ -51,7 +51,7 @@
     {{ $plannedLines->links() }}
 </x-filament::section>
 
-<x-filament::section heading="Divergências registradas" description="Diferenças declaradas ou identificadas na execução, pendentes de avaliação.">
+<x-filament::section heading="Divergências registradas" description="Avalie o impacto, a autorização e as revisões necessárias para cada diferença.">
     <div class="divide-y divide-gray-200 dark:divide-white/10">
         @forelse($discrepancies as $difference)
             @php
@@ -62,13 +62,9 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
                         <h3 class="font-semibold text-gray-950 dark:text-white">{{ $difference->label() }}</h3>
-                        <x-filament::badge color="warning">Pendente de avaliação</x-filament::badge>
+                        <x-filament::badge :color="$difference->status === 'resolved' ? 'success' : 'warning'">{{ $difference->statusLabel() }}</x-filament::badge>
+                        <x-filament::badge :color="$difference->blocking_status === 'non_blocking' ? 'success' : 'warning'">{{ $difference->blockingLabel() }}</x-filament::badge>
                     </div>
-                    @if($item)
-                        @can('view', $item)
-                            <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'item' => $item->id])" icon="heroicon-o-arrow-top-right-on-square">Abrir execução</x-filament::link>
-                        @endcan
-                    @endif
                 </div>
                 <div class="grid gap-3 text-sm sm:grid-cols-2">
                     <div class="min-w-0 rounded-lg bg-gray-50 p-3 dark:bg-white/5">
@@ -90,6 +86,46 @@
                 </div>
                 <p class="text-sm whitespace-pre-line wrap-anywhere"><span class="font-medium">Motivo:</span> {{ $difference->description }}</p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">{{ $difference->detected_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ $difference->detectedBy?->user->name ?? 'Sistema' }}</p>
+                @if($event = $difference->latestEvent)
+                    <div class="rounded-lg border border-gray-200 dark:border-white/10 p-3 text-sm space-y-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="font-medium">{{ $event->label() }}</p>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $event->created_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ $event->actor->user->name }}</p>
+                        </div>
+                        <dl class="grid gap-2 grid-cols-2 sm:grid-cols-4">
+                            <div><dt class="text-xs text-gray-500">Impacto</dt><dd>{{ \App\Models\ExecutionDiscrepancy::impactOptions()[$event->impact] }}</dd></div>
+                            <div><dt class="text-xs text-gray-500">Novo aceite comercial</dt><dd>{{ $event->requires_commercial_acceptance ? 'Necessário' : 'Dispensado' }}</dd></div>
+                            <div><dt class="text-xs text-gray-500">Revisão da OS</dt><dd>{{ $event->requires_revision ? 'Necessária' : 'Dispensada' }}</dd></div>
+                            <div><dt class="text-xs text-gray-500">Alcance</dt><dd>{{ $event->scope === 'whole_order' ? 'Toda a OS' : $difference->affected_items_count.' execução(ões)' }}</dd></div>
+                        </dl>
+                        <p class="whitespace-pre-line wrap-anywhere">{{ $event->reason }}</p>
+                    </div>
+                @endif
+                @foreach($difference->revisionLinks as $link)
+                    <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $link->revision->id, 'tab' => 'comparison'])" icon="heroicon-o-document-magnifying-glass">Revisão {{ $link->revision->displayNumber() }} · {{ $link->revision->state()->getLabel() }}</x-filament::link>
+                @endforeach
+                <div class="flex flex-wrap justify-end items-center gap-3">
+                    @if($item)
+                        @can('view', $item)
+                            <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'item' => $item->id])" icon="heroicon-o-arrow-top-right-on-square">Abrir execução</x-filament::link>
+                        @endcan
+                    @endif
+                    @if($difference->latestEvent)
+                        <x-filament::button size="sm" color="gray" wire:click="mountAction('discrepancyHistory', { difference: {{ $difference->id }} })">Histórico</x-filament::button>
+                    @endif
+                    @can('reconcile', $this->record)
+                        <x-filament::button size="sm" wire:click="mountAction('reconcileDiscrepancy', { difference: {{ $difference->id }}, event: {{ $difference->latestEvent?->id ?? 0 }} })">{{ $difference->status === 'resolved' ? 'Reabrir avaliação' : 'Avaliar divergência' }}</x-filament::button>
+                        @if($difference->status === 'in_review' && $difference->latestEvent?->requires_revision && auth()->user()->can('revise', $this->record))
+                            @if($draftRevision)
+                                @unless($difference->revisionLinks->contains('work_order_revision_id', $draftRevision->id))
+                                    <x-filament::button tag="a" size="sm" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $draftRevision->id, 'difference' => $difference->id])">Vincular à revisão</x-filament::button>
+                                @endunless
+                            @else
+                                <x-filament::button size="sm" color="gray" wire:click="mountAction('createRevision', { difference: {{ $difference->id }} })">Criar revisão</x-filament::button>
+                            @endif
+                        @endif
+                    @endcan
+                </div>
             </article>
         @empty
             <div class="flex items-center gap-3 py-2 text-sm text-gray-500 dark:text-gray-400">

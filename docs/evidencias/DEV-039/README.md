@@ -1,0 +1,7 @@
+# DEV-039 — Visão geral e auditoria
+
+RF-15/16, RN-AUD-001–003/008, APP-01 e AUD-01. Indicadores conforme perfil com links para as próprias listagens filtradas (propostas aguardando aceite, OS abertas, divergências, filas de certificados e documentos vigentes recentes). Auditoria em Configurações exige `audit.view`, filtra por tenant, período, evento, responsável e entidade, e oferece detalhe somente leitura. A consulta seleciona metadados explícitos e alterações de estado permitidas, sem renderizar payloads brutos ou credenciais.
+
+[Visão geral](01-visao-geral.png), [atalho filtrado](02-lista-filtrada.png), [auditoria](03-auditoria.png), [detalhe](04-evento.png), [mobile](05-mobile.png). Testes de autorização, visibilidade de filas e isolamento do log executados; o teste do detalhe foi ajustado para inspecionar a ação montada (1 teste, 17 asserções, aprovado). Pint e build concluídos. A regressão integral compõe DEV-040/041.
+
+Na verificação final das contas DEV-043, foi identificada e corrigida a ausência do indicador de aprovação causado pela chamada do Gate técnico sem o serviço/classificação. O indicador passou a usar a permissão de fila e o filtro `my_approval`, que considera somente os documentos aguardando aprovação cobertos por autorização vigente do profissional, por serviço e classificação. A ação de aprovação mantém sua validação individual. O teste de modelo acreditado verificou fila vazia com autorização não acreditada e inclusão após concessão compatível.

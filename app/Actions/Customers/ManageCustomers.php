@@ -47,6 +47,7 @@ final readonly class ManageCustomers
                         $location = $customer->locations()->make([
                             'name' => 'Endereço principal',
                             'type' => CustomerLocationType::Site,
+                            'customer_location_type_id' => \App\Models\CustomerLocationType::query()->where('code', 'site')->sole()->id,
                         ]);
                         $location->code = $this->allocateLocationCode($customer);
                     }
@@ -146,7 +147,27 @@ final readonly class ManageCustomers
             throw ValidationException::withMessages(['address' => 'Edite o endereço principal no cadastro do cliente.']);
         }
         $creating = ! $location->exists;
-        $location->fill(CustomerData::location($data));
+        $validated = CustomerData::location($data);
+        $catalog = \App\Models\CustomerLocationType::query();
+        $legacyType = $validated['type'] ?? null;
+        $legacyType = $legacyType instanceof CustomerLocationType ? $legacyType->value : $legacyType;
+        $type = isset($validated['customer_location_type_id'])
+            ? $catalog->find($validated['customer_location_type_id'])
+            : ($location->exists && $location->type->value === $legacyType
+                ? $location->locationType
+                : $catalog->where('code', $legacyType)->first());
+        if (! $type || (! $type->active && $location->customer_location_type_id !== $type->id)) {
+            throw ValidationException::withMessages(['customer_location_type_id' => 'Selecione um tipo de instalação ativo.']);
+        }
+        if ($location->exists && $location->customer_location_type_id !== $type->id && $location->sectors()->exists()) {
+            throw ValidationException::withMessages(['customer_location_type_id' => 'Esta instalação possui setores vinculados. Preserve o tipo para manter o histórico.']);
+        }
+        $validated['customer_location_type_id'] = $type->id;
+        $validated['type'] = $type->type;
+        if ($type->type !== CustomerLocationType::Vessel) {
+            $validated['vessel_type'] = $validated['imo_number'] = null;
+        }
+        $location->fill($validated);
         if ($creating) {
             $location->code = $this->allocateLocationCode($customer);
         }

@@ -2,8 +2,8 @@
     @forelse($events as $event)
         <article class="rounded-xl border border-gray-200 p-4 dark:border-white/10">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <x-filament::badge :color="match($event->event_type) {'approved', 'published' => 'success', 'returned', 'approval_invalidated' => 'warning', default => 'info'}">
-                    {{ match($event->event_type) {'submitted' => 'Enviado para conferência', 'checked' => 'Conferido', 'returned' => 'Devolvido', 'approved' => 'Aprovado', 'approval_invalidated' => 'Aprovação invalidada', 'published' => 'Publicado'} }}
+                <x-filament::badge :color="match($event->event_type) {'approved', 'published' => 'success', 'returned', 'approval_invalidated', 'superseded' => 'warning', 'cancelled' => 'danger', default => 'info'}">
+                    {{ match($event->event_type) {'submitted' => 'Enviado para conferência', 'checked' => 'Conferido', 'returned' => 'Devolvido', 'approved' => 'Aprovado', 'approval_invalidated' => 'Aprovação invalidada', 'published' => 'Publicado', 'superseded' => 'Substituído', 'cancelled' => 'Cancelado'} }}
                 </x-filament::badge>
                 <span class="text-xs text-gray-500 dark:text-gray-400">{{ $event->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</span>
             </div>

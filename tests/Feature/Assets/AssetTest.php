@@ -5,8 +5,10 @@ namespace Tests\Feature\Assets;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Locations\ManageLocationCatalog;
 use App\Enums\AssetStatus;
 use App\Enums\PermissionKey;
+use App\Filament\Pages\LocationCatalog;
 use App\Filament\Resources\AssetResource\Pages\CreateAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
@@ -18,6 +20,8 @@ use App\Models\ActivityLog;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
+use App\Models\CustomerLocationType;
+use App\Models\SectorCatalog;
 use App\Models\TenantMembership;
 use App\Services\AssetTypes\SpecificationValidator;
 use DOMDocument;
@@ -85,6 +89,96 @@ class AssetTest extends AuthorizationTestCase
         } catch (ValidationException $failure) {
             $this->assertArrayHasKey($field, $failure->errors());
         }
+    }
+
+    public function test_installation_catalog_sectors_and_movements_preserve_existing_links(): void
+    {
+        $member = $this->manager();
+        $this->roleFor($member, PermissionKey::LocationCatalogManage, PermissionKey::SectorCreate);
+        $actor = $member->user;
+        $manage = app(ManageCustomers::class);
+        $catalog = app(ManageLocationCatalog::class);
+        $customer = $this->customer($member);
+        $vessel = CustomerLocationType::query()->where('code', 'vessel')->sole();
+        $custom = $catalog->saveType($actor, null, ['name' => 'Terminal marítimo']);
+        $this->assertSame('other', $custom->type->value);
+        $first = $manage->saveLocation($actor, $customer, null, ['name' => 'Esmeralda fictícia', 'customer_location_type_id' => $vessel->id, 'imo_number' => '1234567', 'external_code' => 'NAV-01']);
+        $second = $manage->saveLocation($actor, $customer, null, ['name' => 'Ônix fictício', 'customer_location_type_id' => $vessel->id]);
+        $this->assertNull($first->address);
+        $this->assertSame('NAV-01', $first->external_code);
+        $rov = $vessel->sectors()->where('name', 'ROV')->sole();
+        $this->invalid(fn () => $catalog->saveSector($actor, $vessel->id, null, ['name' => '  rov  ']), 'name');
+        $sector = $catalog->saveSector($actor, $vessel->id, null, ['name' => 'Setor fictício']);
+        $type = $this->type($member);
+        $data = $this->data($customer, $type);
+        $save = app(SaveAsset::class);
+        $this->invalid(fn () => $save->execute($actor, null, $data + ['sector_catalog_id' => $rov->id]), 'sector_catalog_id');
+        $asset = $save->execute($actor, null, $data + ['customer_location_id' => $first->id, 'sector_catalog_id' => $rov->id, 'location_detail' => 'Painel 01']);
+        $otherAsset = $save->execute($actor, null, $data + ['customer_location_id' => $second->id, 'sector_catalog_id' => $rov->id]);
+        $this->assertNotSame($asset->customer_location_sector_id, $otherAsset->customer_location_sector_id);
+        try {
+            DB::table('assets')->where('id', $asset->id)->update(['customer_location_sector_id' => $otherAsset->customer_location_sector_id]);
+            $this->fail('MySQL accepted an incompatible location sector.');
+        } catch (QueryException $failure) {
+            $this->assertSame('23000', $failure->getCode());
+        }
+
+        $this->invalid(fn () => $save->execute($actor, null, $data + ['customer_location_id' => $second->id, 'customer_location_sector_id' => $asset->customer_location_sector_id]), 'sector_catalog_id');
+
+        $catalog->saveSector($actor, $vessel->id, $rov, ['name' => 'ROV', 'active' => false]);
+        $catalog->saveType($actor, $vessel, ['name' => $vessel->name, 'active' => false]);
+        $asset = $save->execute($actor, $asset, $data + ['customer_location_id' => $first->id, 'sector_catalog_id' => $rov->id, 'location_detail' => 'Painel 01', 'name' => 'Editado']);
+        $this->assertSame('Editado', $asset->name);
+        $this->assertCount(0, $asset->locationMovements);
+        $this->invalid(fn () => $save->execute($actor, null, $data + ['customer_location_id' => $second->id]), 'customer_location_id');
+        $this->invalid(fn () => $manage->saveLocation($actor, $customer, null, ['name' => 'Terceiro navio', 'customer_location_type_id' => $vessel->id]), 'customer_location_type_id');
+        $catalog->saveType($actor, $vessel, ['name' => $vessel->name, 'active' => true]);
+        $catalog->saveSector($actor, $vessel->id, $rov, ['name' => 'ROV', 'active' => true]);
+        $save->move($actor, [$asset->id, $otherAsset->id], ['customer_location_id' => $second->id, 'sector_catalog_id' => $sector->id, 'location_detail' => 'Painel 02', 'movement_reason' => 'Transferência']);
+        $movement = $asset->locationMovements()->sole();
+        $this->assertSame('Esmeralda fictícia', $movement->previous_location['installation']['name']);
+        $this->assertSame('Ônix fictício', $movement->new_location['installation']['name']);
+        $this->assertSame('Setor fictício', $movement->new_location['sector']['name']);
+        $this->assertSame('Transferência', $movement->reason);
+        $this->assertCount(1, $otherAsset->locationMovements()->get());
+        $save->move($actor, [$asset->id], ['customer_location_id' => $second->id, 'sector_catalog_id' => $sector->id, 'location_detail' => 'Painel 02']);
+        $this->assertCount(1, $asset->locationMovements()->get());
+        $this->assertDenied(fn () => $movement->delete());
+        $another = $this->customer($member);
+        $this->invalid(fn () => $save->move($actor, [$asset->id], ['customer_location_id' => $another->locations()->sole()->id]), 'customer_location_id');
+
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        Livewire::test(LocationCatalog::class)->assertSee('Embarcação')
+            ->callAction(TestAction::make('create')->table(), data: ['name' => 'Instalação de teste pela interface'])
+            ->assertHasNoActionErrors()->assertSee('Instalação de teste pela interface')
+            ->callAction(TestAction::make('sectors')->table($vessel))->assertSee('Setor fictício')
+            ->callAction(TestAction::make('create')->table(), data: ['name' => 'Setor pela interface'])
+            ->assertHasNoActionErrors()->assertSee('Setor pela interface');
+        Livewire::test(ViewAsset::class, ['record' => $asset->id])->assertSee('Setor fictício');
+        Livewire::test(CreateAsset::class)->set('data.customer_id', $customer->id)->set('data.asset_type_id', $type->id)
+            ->set('data.customer_location_id', $first->id)
+            ->callAction(TestAction::make('createOption')->schemaComponent('sector_catalog_id'), data: ['name' => 'Sala demo'])
+            ->assertHasNoActionErrors()->assertSet('data.sector_catalog_id', fn ($value) => (int) $value === $vessel->sectors()->where('name', 'Sala demo')->sole()->id);
+        Livewire::test(ListAssets::class)->assertCanSeeTableRecords([$asset, $otherAsset])
+            ->selectTableRecords([$asset, $otherAsset])
+            ->callAction(TestAction::make('move')->table()->bulk(), data: ['customer_location_id' => $first->id, 'sector_catalog_id' => $rov->id])
+            ->assertHasNoActionErrors();
+        $this->assertSame($first->id, $asset->fresh()->customer_location_id);
+        $this->assertCount(2, $asset->locationMovements()->get());
+
+        $technician = TenantMembership::factory()->for($member->tenant)->create();
+        $this->roleFor($technician, PermissionKey::SectorCreate);
+        $this->activate($technician);
+        $newSector = $catalog->saveSector($technician->user, $vessel->id, null, ['name' => 'Setor técnico']);
+        $this->assertSame('Setor técnico', $newSector->name);
+        $this->assertDenied(fn () => $catalog->saveSector($technician->user, $vessel->id, $newSector, ['name' => 'Renomeado']));
+
+        $other = $this->manager();
+        $this->assertNull(SectorCatalog::query()->find($sector->id));
+        $this->assertNull(CustomerLocationType::query()->find($custom->id));
+        $this->assertDenied(fn () => $catalog->saveType($other->user, $custom, ['name' => 'Indevido']));
     }
 
     public function test_six_fields_no_tag_or_serial_and_immutable_schema(): void

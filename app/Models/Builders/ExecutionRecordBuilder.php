@@ -2,11 +2,19 @@
 
 namespace App\Models\Builders;
 
+use App\Models\ExecutionDiscrepancy;
 use App\Models\ServiceExecutionItem;
 use Illuminate\Auth\Access\AuthorizationException;
 
 class ExecutionRecordBuilder extends TenantBuilder
 {
+    public function projectDiscrepancy(array $values): int
+    {
+        throw_unless($this->model instanceof ExecutionDiscrepancy && array_diff(array_keys($values), ['impact', 'scope', 'blocking_status', 'status', 'current_resolution_id']) === [], AuthorizationException::class);
+
+        return $this->toBase()->update($values + ['updated_at' => now('UTC')]);
+    }
+
     protected function assertMutableColumns(array $columns): void
     {
         parent::assertMutableColumns($columns);

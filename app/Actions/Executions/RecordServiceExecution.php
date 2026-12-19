@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Locations\ExecutionLocation;
 use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
@@ -41,7 +42,7 @@ final readonly class RecordServiceExecution
                 'mode' => 'required|in:field,laboratory',
                 'responsible_membership_id' => 'required|integer|min:1',
                 'customer_location_id' => 'nullable|integer|min:1',
-                'location_name' => 'nullable|string|max:255',
+                'location_name' => 'nullable|string|max:255', 'location_kind' => 'nullable|in:own_laboratory,customer_location,other',
                 'started_at' => 'nullable|date_format:Y-m-d H:i:s',
                 'ended_at' => 'nullable|date_format:Y-m-d H:i:s',
                 'notes' => 'nullable|string|max:10000',
@@ -57,24 +58,19 @@ final readonly class RecordServiceExecution
 
             $revision = $order->releasedRevision()->where('status', 'released')->lockForUpdate()->firstOrFail();
             $location = null;
-            if (filled($data['customer_location_id'] ?? null)) {
+            $kind = $data['location_kind'] ?? (filled($data['customer_location_id'] ?? null) ? 'customer_location' : (filled($data['location_name'] ?? null) ? 'other' : 'own_laboratory'));
+            if ($kind === 'customer_location') {
                 $location = CustomerLocation::query()->where('customer_id', $order->customer_id)->where('active', true)
-                    ->lockForUpdate()->find($data['customer_location_id']);
+                    ->lockForUpdate()->find($data['customer_location_id'] ?? null);
                 if (! $location || $data['mode'] !== 'field') {
                     $this->invalid('customer_location_id', 'Selecione uma instalação ativa do cliente para atendimento em campo.');
                 }
             }
             $tenant = $this->context->tenant();
-            $snapshot = $location?->only('id', 'name', 'code', 'address') ?? [
-                'name' => trim($data['location_name'] ?? ''),
-                'address' => $data['mode'] === 'laboratory' && blank($data['location_name'] ?? null) ? $tenant->address : null,
-            ];
-            if (blank($snapshot['name'])) {
-                if ($data['mode'] === 'field') {
-                    $this->invalid('location_name', 'Informe o local efetivo da execução.');
-                }
-                $snapshot['name'] = $tenant->getFilamentName();
+            if ($kind === 'own_laboratory' && $data['mode'] === 'field') {
+                $this->invalid('location_name', 'Informe o local efetivo da execução.');
             }
+            $snapshot = ExecutionLocation::snapshot($kind, $location, $kind === 'other' ? ($data['location_name'] ?? null) : null, $tenant, 'location_name');
             $started = $this->actualDate($data['started_at'] ?? null, 'started_at');
             $ended = $this->actualDate($data['ended_at'] ?? null, 'ended_at');
             if ($ended && (! $started || $ended->lessThan($started))) {
