@@ -1,6 +1,6 @@
 # DEV-016 — Execução por equipamento e serviço
 
-Implementação local em revisão técnica e visual. RF-07/08, RN-ATV-006, RN-OS-007/008, RN-EXE-001–007/009/011, RN-DIV-001–005 e CT-06/07/09.
+Homologação aprovada em 18/12/2026. DEV-017 autorizada. RF-07/08, RN-ATV-006, RN-OS-007/008, RN-EXE-001–007/009/011, RN-DIV-001–005 e CT-06/07/09.
 
 ## Roteiro para homologação
 
@@ -31,6 +31,12 @@ Capturas reais do Chrome local em desktop (1440 × 1000) e celular (390 × 844),
 - `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" php -d memory_limit=512M vendor/bin/phpunit tests/Feature/Executions` — 11 testes, 111 asserções aprovadas.
 - `PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" PDF_TEST_REDIS=true php -d memory_limit=512M vendor/bin/phpunit` — 190 testes, 2.042 asserções aprovadas.
 - Pint, build Vite e verificação de whitespace aprovados.
+
+## Ajuste de homologação — execução única
+
+Aprovada a simplificação do fluxo. O comando **Registrar execução** permite selecionar equipamento e serviço, modalidade, técnico, local e datas reais. O registro manual de atendimento, seu seletor e sua listagem foram retirados da interface. A estrutura interna é preenchida automaticamente junto a cada ocorrência. A permissão de atribuição continua necessária para registrar trabalho em nome de outro técnico. Os contextos históricos e os vínculos de execução existentes permanecem preservados. O filtro Minhas OS considera o responsável da OS e os serviços atribuídos ao técnico.
+
+As capturas acima foram renovadas para refletir o fluxo simplificado e conferidas no Chrome em desktop e celular. Os testes específicos passaram com 11 testes e 123 asserções. A regressão completa com PHP 8.5, MySQL, Chrome e Redis passou com 190 testes e 2.052 asserções. Pint e build aprovados. Nenhuma migration adicional foi necessária.
 
 ## Limites
 

@@ -6,6 +6,8 @@ use App\Enums\PermissionKey;
 use App\Models\Customer;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
+use App\Services\Portal\PortalAccess;
+use App\Services\Tenancy\TenantContext;
 
 class CustomerPolicy
 {
@@ -36,5 +38,10 @@ class CustomerPolicy
     public function delete(User $actor, Customer $customer): bool
     {
         return false;
+    }
+
+    public function managePortal(User $actor, Customer $customer): bool
+    {
+        return $this->update($actor, $customer) && PortalAccess::available(app(TenantContext::class)->tenant());
     }
 }

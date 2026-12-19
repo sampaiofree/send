@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Actions\Certificates;
+
+use App\Models\AssetTypeVersion;
+use App\Models\Certificate;
+use App\Models\CertificateRevision;
+use App\Models\Customer;
+use App\Models\ServiceExecutionItem;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Services\Audit\ActivityRecorder;
+use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Certificates\CertificateContent;
+use App\Services\Certificates\CertificateDraftEligibility;
+use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Interventions\NextIntervention;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+final readonly class SaveCertificateDraft
+{
+    public function __construct(
+        private AuthorizationTransaction $transaction,
+        private TenantContext $context,
+        private ActivityRecorder $audit,
+        private NextIntervention $intervention,
+    ) {}
+
+    public function create(User $actor, int $itemId): Certificate
+    {
+        return $this->transaction->run(function () use ($actor, $itemId) {
+            Gate::forUser($actor)->authorize('create', Certificate::class);
+            $item = ServiceExecutionItem::query()->with(['service.assetTypeLinks', 'service.documentDefaults', 'execution.workOrder.number', 'currentTechnicalRecord', 'asset'])->lockForUpdate()->findOrFail($itemId);
+            if ($existing = $item->certificates()->where('document_kind', 'certificate')->first()) {
+                Gate::forUser($actor)->authorize('view', $existing);
+
+                return $existing;
+            }
+
+            if (! CertificateDraftEligibility::eligible($item)) {
+                throw ValidationException::withMessages(['execution_item_id' => 'Selecione uma calibração de manômetro executada, com classificação não acreditada e modelo nativo configurado.']);
+            }
+
+            $template = PressureGaugeTemplate::version();
+            PressureGaugeTemplate::assertRenderer($template);
+            $tenant = Tenant::query()->findOrFail($this->context->tenantId());
+            $customer = Customer::query()->findOrFail($item->customer_id);
+            $asset = $item->asset_snapshot;
+            if ($item->asset?->asset_type_version_id === ($asset['asset_type_version_id'] ?? null)) {
+                $asset['specifications'] = $item->asset->specifications;
+            }
+            $asset['specification_fields'] = AssetTypeVersion::query()->findOrFail($asset['asset_type_version_id'])->schema['fields'];
+            $source = $item->currentTechnicalRecord?->data ?? [];
+            $technical = array_filter([
+                'procedure_description' => $source['procedure'] ?? null,
+                'environment_notes' => $source['conditions'] ?? null,
+                'standards_notes' => $source['standards'] ?? null,
+                'results_notes' => $source['results'] ?? null,
+                'observations' => $source['notes'] ?? null,
+            ], fn ($value) => filled($value));
+
+            $certificate = $item->certificates()->create([
+                'customer_id' => $item->customer_id, 'document_kind' => 'certificate',
+                'created_by_membership_id' => $this->context->membership()->id,
+            ]);
+            $revision = $certificate->revisions()->make([
+                'customer_id' => $item->customer_id, 'execution_item_id' => $item->id,
+                'revision_no' => 0, 'status' => 'draft', 'generation_mode' => 'native', 'classification' => $item->classification,
+                'template_version_id' => $template->id, 'technical_record_id' => $item->current_technical_record_id,
+                'issuer_snapshot' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'address', 'timezone'),
+                'customer_snapshot' => $customer->only('id', 'internal_code', 'legal_name', 'trade_name', 'tax_id'),
+                'asset_snapshot' => $asset,
+                'service_snapshot' => $item->service_snapshot + ['work_order_id' => $item->work_order_id, 'work_order_number' => $item->execution->workOrder->number->display_number, 'location' => $item->location_snapshot],
+                'performed_on' => $item->performed_on,
+                'technical_snapshot' => $technical,
+                'created_by_membership_id' => $this->context->membership()->id,
+            ]);
+            $revision->fill($this->dueFields($revision, NextIntervention::fields($source['next_intervention'] ?? [])));
+            $revision->setRelation('template', $template);
+            $revision->content_hash = CertificateContent::hash($revision);
+            $certificate->revisions()->save($revision);
+            $this->audit->current($actor, 'certificate.draft_created', 'certificate', $certificate->id, after: [
+                'execution_item_id' => $item->id, 'revision_id' => $revision->id, 'content_hash' => $revision->content_hash,
+            ], customerId: $certificate->customer_id);
+
+            return $certificate;
+        });
+    }
+
+    public function save(User $actor, Certificate $record, string $fingerprint, array $input): CertificateRevision
+    {
+        return $this->transaction->run(function () use ($actor, $record, $fingerprint, $input) {
+            $certificate = Certificate::query()->lockForUpdate()->findOrFail($record->id);
+            Gate::forUser($actor)->authorize('update', $certificate);
+            $revision = $certificate->draft()->with('template')->lockForUpdate()->firstOrFail();
+            if (! hash_equals($revision->content_hash, $fingerprint)) {
+                throw ValidationException::withMessages(['revision' => 'O rascunho mudou. Reabra o certificado para conferir a versão atual.']);
+            }
+
+            $data = Validator::make($input, [
+                'issue_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$revision->performed_on->toDateString()],
+                'technical' => 'present|array',
+                'next_intervention' => 'nullable|array',
+                'tenant_id' => 'missing', 'customer_id' => 'missing', 'execution_item_id' => 'missing',
+                'classification' => 'missing', 'template_version_id' => 'missing', 'status' => 'missing',
+            ])->validate();
+            $previous = $revision->content_hash;
+            $revision->fill(['technical_snapshot' => PressureGaugeTemplate::validate($data['technical']), 'issue_date' => $data['issue_date'] ?? null]
+                + $this->dueFields($revision, $data['next_intervention'] ?? []));
+            $revision->content_hash = CertificateContent::hash($revision);
+            if ($revision->content_hash !== $previous) {
+                $revision->save();
+                $this->audit->current($actor, 'certificate.draft_saved', 'certificate_revision', $revision->id,
+                    ['content_hash' => $previous], ['content_hash' => $revision->content_hash], customerId: $certificate->customer_id);
+            }
+
+            return $revision;
+        });
+    }
+
+    public function refreshSpecifications(User $actor, Certificate $record, string $fingerprint): CertificateRevision
+    {
+        return $this->transaction->run(function () use ($actor, $record, $fingerprint) {
+            $certificate = Certificate::query()->lockForUpdate()->findOrFail($record->id);
+            Gate::forUser($actor)->authorize('update', $certificate);
+            $revision = $certificate->draft()->with('template')->lockForUpdate()->firstOrFail();
+            if (! hash_equals($revision->content_hash, $fingerprint)) {
+                throw ValidationException::withMessages(['revision' => 'O rascunho mudou. Reabra o certificado.']);
+            }
+            $asset = $certificate->item->asset;
+            if (! $asset || $asset->asset_type_version_id !== ($revision->asset_snapshot['asset_type_version_id'] ?? null)) {
+                throw ValidationException::withMessages(['revision' => 'A versão técnica do equipamento mudou. Confira as especificações vinculadas à ocorrência.']);
+            }
+            $before = $revision->content_hash;
+            $snapshot = $revision->asset_snapshot;
+            $snapshot['specifications'] = $asset->specifications;
+            $revision->asset_snapshot = $snapshot;
+            $revision->content_hash = CertificateContent::hash($revision);
+            if ($before !== $revision->content_hash) {
+                $revision->save();
+                $this->audit->current($actor, 'certificate.specifications_refreshed', 'certificate_revision', $revision->id,
+                    ['content_hash' => $before], ['content_hash' => $revision->content_hash], customerId: $certificate->customer_id);
+            }
+
+            return $revision;
+        });
+    }
+
+    private function dueFields(CertificateRevision $revision, array $input): array
+    {
+        $due = $this->intervention->validateForDate($revision->performed_on, $input);
+
+        return [
+            'next_due_date' => $due['next_due_date'] ?? null, 'due_date_source' => $due['source'] ?? null,
+            'recurrence_value' => $due['recurrence_value'] ?? null, 'recurrence_unit' => $due['recurrence_unit'] ?? null,
+            'due_date_notes' => $due['notes'] ?? null,
+        ];
+    }
+}

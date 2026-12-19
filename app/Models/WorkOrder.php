@@ -56,6 +56,16 @@ class WorkOrder extends Model
         return $this->hasMany(ServiceExecutionItem::class);
     }
 
+    public function executionDiscrepancies(): HasMany
+    {
+        return $this->hasMany(ExecutionDiscrepancy::class);
+    }
+
+    public function custodyEvents(): HasMany
+    {
+        return $this->hasMany(AssetCustodyEvent::class);
+    }
+
     public function planningData(): array
     {
         $revision = $this->initialRevision;

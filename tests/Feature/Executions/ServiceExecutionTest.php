@@ -3,14 +3,16 @@
 namespace Tests\Feature\Executions;
 
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Executions\RecordServiceExecution;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
+use App\Enums\ExecutionItemStatus;
 use App\Enums\PermissionKey;
 use App\Enums\ServiceExecutionStatus;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
-use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionPage;
+use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Models\Role;
 use App\Models\Service;
@@ -20,11 +22,9 @@ use App\Models\WorkOrder;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ServiceExecutionTest extends AuthorizationTestCase
@@ -151,35 +151,45 @@ class ServiceExecutionTest extends AuthorizationTestCase
         Filament::setTenant($this->technician->tenant);
         Livewire::test(ListWorkOrders::class)->assertCanSeeTableRecords([$this->order])->assertCanNotSeeTableRecords([$this->draft]);
         Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->assertSee('Execuções registradas')->assertActionVisible('registerExecution');
-        Livewire::test(ServiceExecutionPage::class, ['record' => $this->order->id])->fillForm($this->input + ['started_at' => '2025-01-03 09:00:00'])
+        $planned = $this->order->releasedRevision->items()->sole();
+        Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'planned' => $planned->id])
+            ->assertDontSee('Atendimento existente')
+            ->fillForm(['status' => 'in_progress', 'started_at' => '2025-01-03 09:00:00'])
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
-        $visit = $this->order->executions()->sole();
-        Livewire::test(ServiceExecutionPage::class, ['record' => $this->order->id, 'visit' => $visit->id])->assertSee('Detalhes do atendimento')
-            ->callAction('completed', ['ended_at' => '2025-01-03 11:00:00'])->assertHasNoActionErrors();
-        $this->assertSame(ServiceExecutionStatus::Completed, $visit->refresh()->status);
-        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'executions')->assertSee('Unidade demo')->assertSee('Concluída');
+        $item = $this->order->executionItems()->sole();
+        $this->assertSame($this->technician->id, $item->responsible_membership_id);
+        Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'item' => $item->id])->assertSee('Execução do serviço')
+            ->fillForm(['status' => 'performed', 'performed_on' => '2025-01-03', 'ended_at' => '2025-01-03 11:00:00'])
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame(ExecutionItemStatus::Performed, $item->refresh()->status);
+        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'executions')
+            ->assertSee('Unidade demo')->assertSee('Executado')->assertDontSee('Registrar atendimento')->assertDontSee('heading="Atendimentos"', false);
         Livewire::test(ListWorkOrders::class)->filterTable('mine')->assertCanSeeTableRecords([$this->order]);
         $this->roleFor($this->technician, PermissionKey::AuditView);
-        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'history')->assertSee('Atendimento registrado')->assertSee('Atendimento atualizado');
+        Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'history')->assertSee('Execução de serviço registrada')->assertSee('Execução de serviço atualizada')
+            ->assertDontSee('Atendimento registrado');
+        $this->get('/app/'.$this->technician->tenant->slug.'/work-orders/'.$this->order->id.'/execucoes')->assertNotFound();
     }
 
-    public function test_visit_form_discard_in_browser(): void
+    public function test_responsible_is_authorized_and_context_created_only_with_service(): void
     {
-        $this->actingAs($this->technician->user);
-        Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($this->technician->tenant);
-        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
-
-        $fixture = $this->get('/app/'.$this->technician->tenant->slug.'/work-orders/'.$this->order->id.'/execucoes')
-            ->assertOk()->assertSee('id="discard-changes"', false)->getContent();
-        $process = new Process(
-            ['node', base_path('tests/Browser/discard-changes.cjs')],
-            base_path(),
-            config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null,
-            json_encode(['visit' => $fixture], JSON_THROW_ON_ERROR),
-            60,
-        );
-        $process->run();
-        $this->assertTrue($process->isSuccessful(), $process->getOutput().$process->getErrorOutput());
+        $actor = $this->technician->user;
+        $action = app(RecordExecutionItem::class);
+        $planned = $this->order->releasedRevision->items()->sole();
+        $data = ['service_id' => $planned->service_id, 'quantity' => '1', 'status' => 'pending'] + $this->input;
+        $this->assertDenied(fn () => $action->create($actor, $this->order, (string) Str::uuid(), ['responsible_membership_id' => $this->manager->id] + $data));
+        $this->assertSame(0, $this->order->executions()->count());
+        $first = $action->create($actor, $this->order, (string) Str::uuid(), $data);
+        try {
+            $action->create($actor, $this->order, (string) Str::uuid(), ['service_execution_id' => $first->service_execution_id] + $data);
+            $this->fail('Manual context accepted');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('service_execution_id', $failure->errors());
+        }
+        $this->roleFor($this->technician, PermissionKey::WorkOrdersAssign);
+        $second = $action->create($actor, $this->order, (string) Str::uuid(), ['responsible_membership_id' => $this->manager->id] + $data);
+        $this->assertSame($this->manager->id, $second->responsible_membership_id);
+        $this->assertSame(2, $this->order->executions()->count());
+        $this->assertNotSame($first->service_execution_id, $second->service_execution_id);
     }
 }

@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Services\Portal;
+
+use App\Enums\TenantStatus;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use stdClass;
+
+final class PortalAccess
+{
+    public static function available(Tenant $tenant): bool
+    {
+        return app()->environment(['local', 'testing']) && config('ui.preview_enabled')
+            && $tenant->status === TenantStatus::Active && str_starts_with($tenant->slug, 'ui-preview-');
+    }
+
+    public function tenant(string $slug): Tenant
+    {
+        $tenant = Tenant::query()->where('slug', $slug)->firstOrFail();
+        abort_unless(self::available($tenant), 404);
+
+        return $tenant;
+    }
+
+    /** Identity boundary: every portal link is selected from its actual actor and tenant. */
+    public function links(User $actor, Tenant $tenant): Builder
+    {
+        abort_unless(self::available($tenant), 404);
+
+        return DB::table('customer_portal_users as link')
+            ->join('customers as customer', function (JoinClause $join) {
+                $join->on('link.tenant_id', '=', 'customer.tenant_id')->on('link.customer_id', '=', 'customer.id');
+            })
+            ->join('tenants as tenant', 'link.tenant_id', '=', 'tenant.id')
+            ->join('users as user', 'link.user_id', '=', 'user.id')
+            ->where('link.tenant_id', $tenant->id)->where('link.user_id', $actor->id)
+            ->where('tenant.status', 'active')->where('customer.active', true)->whereNull('user.disabled_at')
+            ->where('link.status', 'active')->whereNull('link.disabled_at')
+            ->select('link.id', 'link.tenant_id', 'link.customer_id', 'link.user_id', 'link.access_version', 'customer.legal_name as customer_name');
+    }
+
+    public function selected(Request $request, Tenant $tenant): ?stdClass
+    {
+        $actor = Auth::guard('portal')->user();
+        $selection = $request->session()->get('portal_selection');
+        if (! $actor || ! is_array($selection) || ($selection['tenant_id'] ?? null) !== $tenant->id) {
+            return null;
+        }
+
+        return $this->links($actor, $tenant)->where('link.id', $selection['id'])->where('link.access_version', $selection['version'])->first();
+    }
+
+    public function select(Request $request, stdClass $link): void
+    {
+        $request->session()->put('portal_selection', ['tenant_id' => $link->tenant_id, 'id' => $link->id, 'version' => $link->access_version]);
+    }
+}

@@ -2,9 +2,11 @@
 
 namespace App\Services\Authorization;
 
+use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
 use App\Models\Service;
 use App\Models\TechnicalAuthorization;
+use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,6 +27,20 @@ final class TechnicalAuthorizationResolver
             return null;
         }
 
+        return $this->validQuery($membership, $service, $classification)->orderByDesc('valid_from')->orderByDesc('id')->first();
+    }
+
+    public function recordedStillValid(TechnicalAuthorization $authorization, Service $service, TechnicalClassification $classification, TenantMembership $member): bool
+    {
+        if ($service->tenant_id !== $this->context->tenantId() || ! $this->permissions->allowsMembership($member, PermissionKey::CertificatesApprove)) {
+            return false;
+        }
+
+        return $this->validQuery($member, $service, $classification)->whereKey($authorization->id)->exists();
+    }
+
+    private function validQuery(TenantMembership $membership, Service $service, TechnicalClassification $classification): Builder
+    {
         $today = now($this->context->tenant()->timezone)->toDateString();
 
         return TechnicalAuthorization::query()
@@ -36,7 +52,6 @@ final class TechnicalAuthorizationResolver
             ->whereNull('revoked_at')
             // PV-03: additional free-text restrictions require a homologated
             // evaluation procedure. They cannot automatically authorize approval.
-            ->where(fn (Builder $query) => $query->whereNull('scope_notes')->orWhere('scope_notes', ''))
-            ->orderByDesc('valid_from')->orderByDesc('id')->first();
+            ->where(fn (Builder $query) => $query->whereNull('scope_notes')->orWhere('scope_notes', ''));
     }
 }

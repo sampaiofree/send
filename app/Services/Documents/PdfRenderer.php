@@ -2,6 +2,9 @@
 
 namespace App\Services\Documents;
 
+use App\Models\CertificateRevision;
+use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Tenancy\TenantContext;
 use Dom\HTMLDocument;
 use InvalidArgumentException;
 use Spatie\Browsershot\Browsershot;
@@ -18,7 +21,27 @@ class PdfRenderer
             'logo' => base64_encode(file_get_contents(resource_path('pdf/demo-logo.png'))),
         ];
 
-        $html = view($template, $data)->render();
+        return $this->renderHtml(view($template, $data)->render(), 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
+    }
+
+    public function renderCertificateDraft(CertificateRevision $revision): string
+    {
+        throw_unless($revision->tenant_id === app(TenantContext::class)->tenantId() && $revision->status === 'draft' && PressureGaugeTemplate::available(), InvalidArgumentException::class);
+        PressureGaugeTemplate::assertRenderer($revision->template);
+
+        if ($revision->template->renderer_key === PressureGaugeTemplate::NUMBERED_RENDERER) {
+            throw_unless($revision->public_token && $revision->verification_url && $revision->certificate->number, InvalidArgumentException::class);
+
+            return $this->renderHtml(view(PressureGaugeTemplate::NUMBERED_RENDERER, [
+                'revision' => $revision, 'qr' => base64_encode(app(QrCode::class)->encode($revision->verification_url)),
+            ])->render(), 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
+        }
+
+        return $this->renderHtml(view(PressureGaugeTemplate::RENDERER, ['revision' => $revision])->render(), 'RASCUNHO • SEM VALIDADE TÉCNICA');
+    }
+
+    private function renderHtml(string $html, string $header): string
+    {
         $this->assertEmbeddedAssets($html);
 
         $shot = Browsershot::html($html)
@@ -30,7 +53,7 @@ class PdfRenderer
             ->addChromiumArguments(['disable-background-networking', 'disable-sync', 'no-pings', 'host-resolver-rules' => 'MAP * ~NOTFOUND'])
             ->format('A4')->margins(16, 15, 18, 15)
             ->showBackground()->showBrowserHeaderAndFooter()
-            ->headerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA</div>')
+            ->headerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">'.e($header).'</div>')
             ->footerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">Demonstração | Página <span class="pageNumber"></span> / <span class="totalPages"></span></div>')
             ->timeout(60);
 

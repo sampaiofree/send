@@ -11,6 +11,7 @@ use App\Models\ServiceCategory;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Certificates\PressureGaugeTemplate;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -55,6 +56,7 @@ final readonly class SaveService
                 'requires_technical_approval' => ['required', 'boolean'],
                 'active' => ['required', 'boolean'],
                 'document_kinds' => ['required_if:requires_document,1', 'array:accredited,non_accredited,not_applicable'],
+                'native_template' => ['nullable', Rule::in([PressureGaugeTemplate::KEY])],
             ])->validate();
 
             $category = ServiceCategory::query()->find($validated['service_category_id']);
@@ -86,7 +88,15 @@ final readonly class SaveService
                 }
             }
 
-            $service->fill(collect($validated)->except(['asset_type_ids', 'document_kinds'])->all());
+            $nativeTemplate = array_key_exists('native_template', $data) ? ($validated['native_template'] ?? null) : ($before['native_template'] ?? null);
+            if (($kinds['non_accredited'] ?? null) !== 'certificate') {
+                $nativeTemplate = null;
+            }
+            if ($nativeTemplate && (! PressureGaugeTemplate::available() || ! $validated['requires_asset'] || count($ids) !== 1)) {
+                throw ValidationException::withMessages(['native_template' => 'O modelo de demonstração exige um serviço de certificado com um tipo de manômetro selecionado.']);
+            }
+
+            $service->fill(collect($validated)->except(['asset_type_ids', 'document_kinds', 'native_template'])->all());
             if ($record === null) {
                 $service->code = 'SVC-'.Str::uuid();
             }
@@ -97,8 +107,9 @@ final readonly class SaveService
             }
             $service->documentDefaults()->whereNotIn('classification', array_keys($kinds))->delete();
             foreach ($kinds as $classification => $kind) {
+                $template = $classification === 'non_accredited' ? $nativeTemplate : null;
                 $service->documentDefaults()->updateOrCreate(['classification' => $classification], [
-                    'document_kind' => $kind, 'generation_mode' => 'imported', 'template_key' => null,
+                    'document_kind' => $kind, 'generation_mode' => $template ? 'native' : 'imported', 'template_key' => $template,
                 ]);
             }
 
@@ -139,6 +150,7 @@ final readonly class SaveService
             'compatibility_mode' => $service->compatibility_mode->value,
             'default_classification' => $service->default_classification?->value,
             'asset_type_ids' => $service->assetTypeLinks()->orderBy('asset_type_id')->pluck('asset_type_id')->all(),
+            'native_template' => $service->documentDefaults()->where('classification', 'non_accredited')->value('template_key'),
             'document_kinds' => $service->documentDefaults()->orderBy('classification')->get()
                 ->mapWithKeys(fn ($default) => [$default->classification->value => $default->document_kind])->all(),
         ];

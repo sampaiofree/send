@@ -9,6 +9,7 @@ use App\Enums\DocumentType;
 use App\Enums\IssuanceScope;
 use App\Enums\TechnicalClassification;
 use App\Enums\WorkOrderStatus;
+use App\Models\Certificate;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
@@ -63,17 +64,7 @@ final readonly class DocumentNumberAllocator
             if (isset(NumberingDefaults::TYPES[$type->value]) && ! (clone $sequences)->lockForUpdate()->first()) {
                 $this->configure->execute($actor, $type, ['default' => NumberingDefaults::format($type)]);
             }
-            $configured = $sequences->whereNotNull('issuance_scope')->where('issuance_paused', false)->lockForUpdate()->get()
-                ->keyBy(fn ($sequence) => $sequence->issuance_scope->value);
-            $shared = $configured->get(IssuanceScope::Shared->value);
-            $sequence = match (true) {
-                $configured->count() === 1 && $shared !== null => $shared,
-                $configured->count() === 2 && ! $shared && $classification !== null => $configured->get($classification->value),
-                default => null,
-            };
-            if (! $sequence) {
-                throw ValidationException::withMessages(['sequence' => 'Confirme a configuração da sequência de numeração antes da emissão.']);
-            }
+            $sequence = $this->configuredSequence($type, $classification);
             Gate::forUser($actor)->authorize('update', $sequence);
 
             return $this->generate($actor, $sequence, $requestKey, [
@@ -81,6 +72,51 @@ final readonly class DocumentNumberAllocator
                 'classification' => $classification?->value,
             ]);
         });
+    }
+
+    public function assignToCertificate(User $actor, Certificate $record): DocumentNumber
+    {
+        throw_unless(DB::transactionLevel() > 0, AuthorizationException::class);
+        $certificate = Certificate::query()->lockForUpdate()->findOrFail($record->id);
+        Gate::forUser($actor)->authorize('submit', $certificate);
+        $revision = $certificate->draft()->firstOrFail();
+        throw_unless($certificate->item->classification === $revision->classification, AuthorizationException::class);
+        $classification = TechnicalClassification::from($revision->classification);
+        $key = "certificate.{$certificate->id}.issuance";
+        if ($certificate->document_number_id) {
+            $number = $certificate->number;
+            throw_unless($number->request_key === $key && $number->document_type === DocumentType::Certificate
+                && $number->state === DocumentNumberState::Assigned && ($number->format_snapshot['certificate_id'] ?? null) === $certificate->id
+                && ($number->format_snapshot['classification'] ?? null) === $classification->value, AuthorizationException::class);
+
+            return $number;
+        }
+        if (DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->exists()) {
+            throw ValidationException::withMessages(['sequence' => 'A numeração deste certificado já está vinculada. Confira o histórico.']);
+        }
+        $sequence = $this->configuredSequence(DocumentType::Certificate, $classification);
+        $number = $this->generate($actor, $sequence, $key, ['issuance_scope' => $sequence->issuance_scope->value, 'classification' => $classification->value, 'certificate_id' => $certificate->id]);
+        $number = $this->applyTransition($actor, $number, DocumentNumberState::Assigned, DocumentType::Certificate);
+        throw_unless(Certificate::query()->whereKey($certificate->id)->attachNumber($number->id) === 1, AuthorizationException::class);
+
+        return $number;
+    }
+
+    private function configuredSequence(DocumentType $type, ?TechnicalClassification $classification): DocumentSequence
+    {
+        $configured = DocumentSequence::query()->where('document_type', $type)->whereNotNull('issuance_scope')
+            ->where('issuance_paused', false)->lockForUpdate()->get()->keyBy(fn ($sequence) => $sequence->issuance_scope->value);
+        $shared = $configured->get(IssuanceScope::Shared->value);
+        $sequence = match (true) {
+            $configured->count() === 1 && $shared !== null => $shared,
+            $configured->count() === 2 && ! $shared && $classification !== null => $configured->get($classification->value),
+            default => null,
+        };
+        if (! $sequence) {
+            throw ValidationException::withMessages(['sequence' => 'Confirme a configuração da sequência de numeração antes da emissão.']);
+        }
+
+        return $sequence;
     }
 
     // A release can consume only its own fixed route, never edit settings or

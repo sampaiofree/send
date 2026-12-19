@@ -17,6 +17,13 @@ final class QrCode
         return rtrim($base, '/').'/demo-verification/'.$token;
     }
 
+    public function certificateUrl(string $token): string
+    {
+        $demo = $this->url($token);
+
+        return str_replace('/demo-verification/'.$token, '/certificate-verification/'.$token, $demo);
+    }
+
     public function png(string $token): string
     {
         return $this->encode($this->url($token));

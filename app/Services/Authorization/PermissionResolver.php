@@ -40,6 +40,24 @@ final class PermissionResolver
             return [];
         }
 
+        return $this->membershipKeys($membership);
+    }
+
+    public function allowsMembership(TenantMembership $membership, PermissionKey $permission): bool
+    {
+        return $membership->tenant_id === $this->context->tenantId()
+            && $this->hasCurrentGrant($membership, $permission);
+    }
+
+    /** Read the existing grant for an identified membership without activating it. */
+    public function hasCurrentGrant(TenantMembership $membership, PermissionKey $permission): bool
+    {
+        return TenantMembership::query()->authorizedFor($membership->user)->whereKey($membership->id)->where('tenant_id', $membership->tenant_id)->exists()
+            && in_array($permission->value, $this->membershipKeys($membership), true);
+    }
+
+    private function membershipKeys(TenantMembership $membership): array
+    {
         // Every join across tenant-owned tables includes the tenant column.
         // No cache: revoked permissions are reflected on the next check.
         return DB::table('tenant_user_role as assignment')

@@ -106,7 +106,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | OS-01 | `/work-orders` | Listar, filtrar, criar OS direta ou originada de proposta | RF-06 |
 | OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
 | OS-03 | `/work-orders/create` e editor de revisão | Editar planejamento em rascunho; liberar quando apto | RF-06,08 |
-| REC-01 | Recebimento de equipamentos (futuro) | Registrar custódia com OS existente ou em rascunho; cadastrar/selecionar ativos diretamente | RF-06,07 |
+| REC-01 | Recebimento de equipamentos | Registrar custódia com OS existente ou em rascunho; cadastrar/selecionar ativos diretamente | RF-06,07 |
 | EXE-01 | `/work-orders/:id/executions/:execution` | Registrar execução, itens e fatos de campo/laboratório | RF-07 |
 | EXE-02 | Item de execução (subpágina) | Identificar equipamento, serviço, resultado, registros técnicos, anexos, autorização | RF-07,08,12 |
 | DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
@@ -182,8 +182,8 @@ Conteúdo da aba selecionada (paginação e ações contextuais)
 - Resumo: dados principais, próximas ações, contagem e pendências com link para a aba correspondente.
 - Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização; comparar revisões e criar nova quando permitido. Não editar revisão liberada.
 - Recebimento: atalho para REC-01 e histórico dos eventos de custódia associados à OS.
-- Execuções: visitas de campo/laboratório com datas reais, técnico, local e status; ação Registrar execução. Itens detalhados na visita; resumo acumulado para facilitar comparação.
-- Divergências: fatos e conciliação (DIV-01). Ações disponíveis sem bloquear registro técnico.
+- Execuções: itens de serviço por equipamento com modalidade de campo/laboratório, data real, técnico, local e situação. A ação Registrar execução abre o registro individual e o resumo acumulado facilita a comparação.
+- Comparativo (DEV-025): previsão, identificação, quantidade executada correspondente, saldo aberto e divergências lado a lado com motivo, data, responsável e link para a execução. A conciliação prevista em DIV-01 será acrescentada na DEV-026.
 - Certificados: documentos por ocorrência, status, classificação, aprovação/pendência e publicação individual; atalhos para CER-02/CER-03. Um documento apto não aguarda toda a OS.
 - Histórico: revisões, decisões e eventos pertinentes; dados sensíveis conforme permissão.
 
@@ -191,7 +191,7 @@ Encerrar OS apenas conforme RN-OS-013 e regras aplicáveis; mostrar pendências 
 
 ## 8. Execução em campo e conciliação
 
-REC-01 (futuro): listagem e registro de recebimentos físicos vinculados à OS, inclusive em rascunho, sem exigir proposta. Permitir pesquisar/selecionar ou cadastrar o equipamento com dados básicos e registrar a identificação e integridade recebidas. O evento de custódia permanece vinculado à OS e ao ativo, sem liberar a execução. Em atendimento em campo, recebimento físico é opcional.
+REC-01: listagem e registro de recebimentos físicos vinculados à OS, inclusive em rascunho, sem exigir proposta. Permitir pesquisar/selecionar ou cadastrar o equipamento com dados básicos e registrar a identificação e integridade recebidas. O evento de custódia permanece vinculado à OS e ao ativo, sem liberar a execução. Em atendimento em campo, recebimento físico é opcional.
 
 EXE-01: página otimizada para celular. Cabeçalho OS/cliente, modalidade, local, data real, técnico, referência à revisão liberada. Em campo não mostrar recebimento/devolução obrigatório; laboratório exibe controle físico quando aplicável. Lista de itens planejados e efetivamente registrados, com estado explícito e ação “Registrar item”. Ações: identificar ativo para item genérico, registrar serviço previsto, adicionar item, substituir equipamento, registrar não localizado/não executado. Cada alteração grava origem quando conhecida, motivo e evidências aplicáveis. Identificação de equipamento para previsão genérica não é automaticamente divergência; não classificar saldo parcial como redução definitiva antes do fechamento.
 
@@ -245,7 +245,7 @@ CER-03: visão do certificado/revisão com prévia de PDF, metadados, responsáv
 | POR-05 | `/assets` | Equipamentos, filtros e prazos por serviço |
 | POR-06 | `/assets/:id` | Identificação, intervenções e documentos publicados |
 | POR-07 | `/account` | Dados da conta e credenciais |
-| PUB-01 | `/validar/{token}` (rota pública) | Consulta da situação da revisão exata |
+| PUB-01 | `/certificate-verification/{token}` (rota pública) | Consulta da situação da revisão exata |
 
 POR-03: default publicados vigentes; colunas certificado, equipamento/TAG quando disponível, serviço, data, próxima intervenção e download. Filtros número, TAG, série, unidade/instalação, OS, prazo. Seleção em lote indica quantidade e escopo (página atual por padrão; se selecionar mais, tornar explícito). ZIP em preparação mostra estado e entrega autenticada temporária; autorizar cada arquivo na preparação e entrega; se estado/acesso mudar, não entregar lote inválido, orientar nova seleção. Não incluir históricos no ZIP padrão. No celular, cards ou linhas responsivas com os mesmos dados essenciais e botão de download acessível. Histórico mostra substituído/cancelado com destaque; download de versões antigas depende PV-07 (desabilitado por padrão).
 
@@ -367,13 +367,57 @@ Após a liberação, a consulta apresenta Resumo, Planejamento e Execuções. Hi
 
 A nomenclatura **Registrar execução** foi aprovada para ambos os atendimentos, em campo e em laboratório. Registrar execução abre EXE-01 em página dedicada, com cliente e revisão de referência, modalidade, responsável, instalação do cliente ou local efetivo informado, horários reais opcionais e observações. Um atendimento iniciado ou concluído coloca a OS em execução. Execuções abertas admitem início e execuções em andamento admitem conclusão, por ações com confirmação e validação de horário. O usuário pode lançar atendimentos passados, preservando o horário e autor do registro. O filtro Minhas OS considera a responsabilidade pela OS ou por uma das execuções.
 
-A permissão `executions.record` permite consultar OS liberadas da empresa ativa e registrar execuções próprias. Atribuir outro responsável exige também `work_orders.assign`. O fluxo fica disponível nas demonstrações autorizadas. A tela aplica a confirmação compartilhada de descarte de alterações. Os itens reais e registros técnicos serão disponibilizados na DEV-016 e a custódia na DEV-017. Ver [evidências](evidencias/DEV-015/README.md).
+A permissão `executions.record` permite consultar OS liberadas da empresa ativa e registrar execuções próprias. Atribuir outro responsável exige também `work_orders.assign`. O fluxo fica disponível nas demonstrações autorizadas. A tela aplica a confirmação compartilhada de descarte de alterações. Os itens reais e registros técnicos são disponibilizados na DEV-016 e a custódia na DEV-017. O registro separado de atendimento desta etapa foi posteriormente retirado da interface pela homologação da DEV-016. Ver [evidências](evidencias/DEV-015/README.md).
 
 
 ### DEV-016 — Execução individual por equipamento e serviço
 
-A aba Execuções da central da OS abre os itens planejados, com identificação quando disponível, quantidade, situação e ação Registrar execução. Equipamentos já atendidos permitem abrir a ocorrência registrada diretamente. O técnico identifica os ativos de previsões genéricas e registra equipamentos ou serviços adicionais pela ação contextual. A lista das ocorrências mostra dados reais, técnico, modalidade, data e diferenças pendentes de avaliação. A seção recolhível Atendimentos mantém o contexto de local e modalidade.
+A aba Execuções da central da OS abre os itens planejados, com identificação quando disponível, quantidade, situação e ação Registrar execução. Equipamentos já atendidos permitem abrir a ocorrência registrada diretamente. O técnico identifica os ativos de previsões genéricas e registra equipamentos ou serviços adicionais pela ação contextual. A lista das ocorrências mostra dados reais, técnico, modalidade, data e diferenças pendentes de avaliação. Modalidade, local e responsável são apresentados diretamente nos serviços registrados.
 
 EXE-02 abre em página dedicada com serviço, equipamento, situação, datas reais, classificação e registro técnico manual. A opção Cadastrar novo equipamento reaproveita o painel lateral do cadastro básico, fixando o cliente da OS. As especificações permanentes têm edição própria autorizada. Fotos, planilhas e PDFs são anexados por ação contextual, com download privado. Cada alteração do registro técnico cria versão auditada quando o conteúdo muda. Repetir um serviço cria nova ocorrência. A divergência exige motivo e permanece sujeita à autorização aplicável.
 
-A interface usa **Registrar execução** para o trabalho individual, inclusive serviços de laboratório ou sem equipamento. A ação **Registrar atendimento** identifica os dados comuns de uma visita ou atendimento de laboratório. Ao registrar pelo item, o atendimento correspondente pode ser criado automaticamente. Ver [evidências](evidencias/DEV-016/README.md).
+A interface usa **Registrar execução** para o trabalho individual, inclusive serviços de laboratório ou sem equipamento. Na homologação, foi aprovada a retirada da ação separada de registro de atendimento. A execução individual contém modalidade, local, técnico e datas reais. A estrutura de contexto é preenchida automaticamente em cada registro, sem seleção de visita. Ver [evidências](evidencias/DEV-016/README.md).
+
+### DEV-017 — Recebimento de equipamentos
+
+No grupo Operacional, REC-01 lista a última situação de custódia de cada combinação de OS e equipamento. A pesquisa e os filtros permitem localizar cliente, OS, equipamento e situação. O atalho Recebimento da OS abre a mesma lista filtrada. Registrar recebimento abre um painel lateral para selecionar a OS, inclusive rascunho, e um ou mais equipamentos do cliente. O cadastro básico rápido permite adicionar equipamento ainda desconhecido. Data real, contato, observações de integridade e evidência privada ficam no evento. A confirmação de descarte protege o preenchimento pendente.
+
+As ações contextuais apresentam conferência, liberação para devolução, devolução e histórico conforme a situação e as permissões. A execução individual de laboratório apresenta a situação de custódia e o atalho para REC-01. A permissão de registro é `asset_custody.record`. A custódia é opcional em campo. Ver [evidências](evidencias/DEV-017/README.md).
+
+### DEV-018 — Próxima intervenção por equipamento e serviço
+
+EXE-02 apresenta Próxima intervenção para o serviço executado com equipamento identificado. Os campos incluem data prevista opcional, origem, periodicidade opcional e observações ou justificativa. A alteração de uma definição já registrada utiliza o mesmo controle de versões do registro técnico, com motivo obrigatório. A seção de versões exibe o histórico das definições e das datas de referência.
+
+No detalhe do equipamento, a seção Próximas intervenções apresenta uma linha por serviço, com última ocorrência por data real, próxima intervenção em destaque, situação relativa à data civil da empresa e ação Histórico. O filtro de prazo atua nos serviços do equipamento. O painel lateral Histórico apresenta as ocorrências do serviço selecionado, com data, condição, origem, periodicidade, observações e atalho autorizado para a execução. No celular, cada linha se adapta em um bloco com os mesmos dados essenciais. A indicação de confirmação técnica pendente aparece uma vez na seção. A ausência de data e as ocorrências ambíguas recebem indicação própria. A origem confirmada será integrada ao fluxo documental e de aprovação. Ver [evidências](evidencias/DEV-018/README.md) e [ajuste visual](evidencias/DEV-018-Ajustes/README.md).
+
+### DEV-019 — Certificado de manômetro não acreditado
+
+CER-01 apresenta os rascunhos na navegação Operacional > Certificados, com busca por cliente, equipamento e OS. Elaborar certificado abre a seleção breve de uma execução realizada com equipamento identificado, classificação não acreditada e modelo nativo definido no serviço. O atalho da execução individual abre a elaboração contextual ou o rascunho existente. O serviço de demonstração pode configurar o modelo nativo não acreditado no catálogo.
+
+CER-02 abre a revisão 00 em página dedicada, com identificação da OS, cliente, equipamento, serviço e data real. O editor mantém abas Procedimento, Padrões e rastreabilidade, Resultados de calibração e Observações e datas. As linhas de resultados e padrões são manuais e os dados já registrados na execução e previsão de intervenção são aproveitados ao criar o rascunho. O botão Salvar rascunho grava o conteúdo versionado; Prévia PDF abre a versão salva em rota autenticada, identificada como rascunho de demonstração sem validade técnica. A conferência, assinatura, numeração final e publicação pertencem às próximas etapas. Ver [evidências](evidencias/DEV-019/README.md).
+
+### DEV-020 — Conferência e aprovação
+
+CER-01 apresenta as situações Rascunho, Para conferir, Para aprovar, Devolvido e Aprovado, com filtro de situação. Para conferir e Para aprovar são projeções do estado aguardando aprovação conforme o evento de conferência.
+
+No editor, Enviar para conferência salva o conteúdo, verifica as pendências e registra o PDF candidato. A página mostra as ações disponíveis de acordo com a situação e as permissões efetivas. A conferência e a aprovação consultam o PDF candidato persistido e os dados em leitura. Devolver exige uma descrição das correções necessárias. A reabertura após aprovação pede motivo e registra a invalidação. Histórico abre painel lateral com eventos, autoria, data, motivo, autorização técnica e arquivos candidatos. O rascunho pode atualizar as especificações permanentes vinculadas quando complementadas no equipamento. Ao aprovar, a interface apresenta o responsável pela conferência e aprovação. Ver [evidências](evidencias/DEV-020/README.md).
+
+### DEV-021 — Geração e publicação segura
+
+CER-01 acrescenta a situação Publicado e apresenta a numeração atribuída ao certificado. CER-03 permite Publicar certificado após aprovação do candidato numerado. A confirmação nativa explica a publicação de demonstração; durante o processamento, a página atualiza o estado da solicitação. Falha apresenta a mensagem e permite tentar novamente. O certificado publicado permanece em leitura, com data de publicação, integridade registrada, Visualizar PDF, Baixar PDF e histórico. A próxima intervenção do equipamento passa a apresentar a confirmação proveniente do certificado vigente publicado. A página pública de consulta pelo QR pertence à DEV-022. Ver [evidências](evidencias/DEV-021/README.md).
+
+### DEV-022 — Verificação de certificado
+
+PUB-01 abre a URL do QR sem login. A página responsiva apresenta o resultado do registro, situação vigente, número, revisão, emissor e data de emissão do snapshot. A mensagem de demonstração sem validade técnica permanece visível. A resposta para token desconhecido, reservado ou indisponível informa que não foi localizada uma revisão publicada; limite excedido informa aguardar nova consulta. O prazo e os dados privados permanecem no acesso autorizado. Não há link para PDF na página pública. Ver [evidências](evidencias/DEV-022/README.md).
+
+**Ajuste aprovado para DEV-033:** a modalidade PDF externo disponibilizará a ação Baixar QR Code (PNG) da revisão preparada, antes de importar o PDF final para conferência e aprovação. A inserção externa deve respeitar o procedimento de assinatura homologado.
+
+### DEV-023 — Conta e portal inicial
+
+CLI-02 apresenta a seção Acesso ao portal com situação, nome e e-mail do usuário vinculado, ou o convite pendente. Gerar convite abre painel lateral com nome e e-mail; após gerar, o link é apresentado uma vez para compartilhamento manual com o destinatário. O operador pode cancelar o convite pendente ou desativar o acesso em confirmação central. Um novo convite permite reativar ou substituir a conta vinculada, mantendo o histórico.
+
+POR-01 abre `/portal/{tenant}/login`; `/portal/{tenant}/activate` recebe convite de uso único para definição/confirmação de senha. POR-02/03 na DEV-023 utilizam a página `/portal/{tenant}` com lista responsiva dos certificados publicados vigentes, número, revisão, equipamento, serviço, emissão e Baixar PDF. Quando a identidade possui mais de um vínculo no tenant, Selecionar cliente exige uma escolha explícita; Trocar cliente permite voltar à seleção. A ação Sair encerra o guard do portal. A página vazia informa que os certificados serão disponibilizados após publicação. O funcionário e o cliente têm autenticações e escopos próprios. Ver [evidências](evidencias/DEV-023/README.md).
+
+### DEV-024 — Jornada integrada e revisão de UX
+
+Na central da OS, cada execução registrada apresenta o número ou atalho do certificado associado e sua situação, quando o perfil possui autorização documental. A ação genérica Registrar execução permanece nas demais abas; na aba Execuções, usar o item planejado ou Adicionar equipamento ou serviço. No planejamento, os itens de laboratório exibem a modalidade; o endereço/instalação do cliente permanece no cabeçalho e o local efetivo na execução. Itens de campo apresentam o local planejado quando definido. O fluxo integrado demonstra recebimento, OS direta, execução, certificado, publicação, portal e devolução. Ver [evidências](evidencias/DEV-024/README.md).

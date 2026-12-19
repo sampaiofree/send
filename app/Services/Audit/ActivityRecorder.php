@@ -38,9 +38,16 @@ final class ActivityRecorder
         $this->record($actor, null, null, 'system', 'platform.admin_bootstrapped', 'user', $actor->id, [], [], []);
     }
 
-    private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context, ?int $customerId = null): void
+    public function portal(User $actor, Tenant $tenant, int $customerId, int $linkId, string $action, string $subject, int $subjectId, array $context = []): void
     {
-        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file', 'customer', 'customer_contact', 'customer_location', 'asset_type', 'asset', 'service', 'service_category', 'document_sequence', 'document_number', 'work_order', 'work_order_revision', 'operational_authorization', 'service_execution', 'service_execution_item', 'technical_record', 'execution_attachment', 'execution_discrepancy'], true), \InvalidArgumentException::class);
+        throw_unless(DB::table('customer_portal_users')->where('tenant_id', $tenant->id)->where('customer_id', $customerId)
+            ->where('id', $linkId)->where('user_id', $actor->id)->exists(), AuthorizationException::class);
+        $this->record($actor, $tenant, null, 'portal', $action, $subject, $subjectId, [], [], $context, $customerId, $linkId);
+    }
+
+    private function record(?User $actor, ?Tenant $tenant, ?TenantMembership $membership, string $actorType, string $action, string $subject, ?int $subjectId, array $before, array $after, array $context, ?int $customerId = null, ?int $portalLinkId = null): void
+    {
+        throw_unless(in_array($subject, ['tenant', 'tenant_settings', 'administrator_invite', 'user', 'role', 'tenant_user', 'technical_authorization', 'stored_file', 'customer', 'customer_contact', 'customer_location', 'asset_type', 'asset', 'service', 'service_category', 'document_sequence', 'document_number', 'work_order', 'work_order_revision', 'operational_authorization', 'service_execution', 'service_execution_item', 'technical_record', 'execution_attachment', 'execution_discrepancy', 'asset_custody_event', 'certificate', 'certificate_revision', 'certificate_review_event', 'certificate_publication_request', 'service_due_record', 'customer_portal_user', 'customer_portal_invite'], true), \InvalidArgumentException::class);
         if ($membership !== null) {
             throw_unless($tenant?->id === $membership->tenant_id && $actor?->id === $membership->user_id, AuthorizationException::class);
         }
@@ -49,6 +56,7 @@ final class ActivityRecorder
             'tenant_id' => $tenant?->id,
             'actor_user_id' => $actor?->id,
             'actor_membership_id' => $membership?->id,
+            'actor_portal_link_id' => $portalLinkId,
             'actor_type' => $actorType,
             'action' => $action,
             'subject_type' => $subject,

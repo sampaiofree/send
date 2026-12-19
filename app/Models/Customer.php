@@ -38,6 +38,16 @@ class Customer extends Model
         return $this->hasMany(CustomerLocation::class);
     }
 
+    public function portalUsers(): HasMany
+    {
+        return $this->hasMany(CustomerPortalUser::class);
+    }
+
+    public function portalInvites(): HasMany
+    {
+        return $this->hasMany(CustomerPortalInvite::class);
+    }
+
     public function primaryLocation(): BelongsTo
     {
         return $this->belongsTo(CustomerLocation::class, 'primary_location_id');

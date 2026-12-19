@@ -45,6 +45,29 @@ class ServiceExecutionItem extends Model
         return $this->belongsTo(TenantMembership::class, 'created_by_membership_id');
     }
 
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
+    }
+
+    public function dueRecords(): HasMany
+    {
+        return $this->hasMany(ServiceDueRecord::class, 'execution_item_id');
+    }
+
+    public function confirmedDueRecord(): ?ServiceDueRecord
+    {
+        $records = $this->dueRecords->filter(fn (ServiceDueRecord $record) => $record->revision->status === 'published'
+            && $record->revision->certificate->current_published_revision_id === $record->certificate_revision_id);
+
+        return $records->count() === 1 ? $records->first() : null;
+    }
+
+    public function certificates(): HasMany
+    {
+        return $this->hasMany(Certificate::class, 'execution_item_id');
+    }
+
     public function asset(): BelongsTo
     {
         return $this->belongsTo(Asset::class);

@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->redirectGuestsTo(fn (Request $request) => route('filament.app.auth.login'));
         $middleware->prepend(ResetTenantContext::class);
         $middleware->alias(['tenant.context' => ResolveTenantContext::class]);
         $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenantContext::class);
@@ -30,6 +31,15 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->hasHeader('X-Livewire') && $status >= 400) {
                 $response->setContent(json_encode(['message' => 'Não foi possível concluir a operação.'], JSON_THROW_ON_ERROR));
                 $response->headers->set('Content-Type', 'application/json');
+                $response->headers->remove('Content-Length');
+
+                return $response;
+            }
+
+            if ($status >= 400 && $request->is('portal/*')) {
+                $response->setContent(view('portal.error', ['status' => $status, 'tenantSlug' => $request->route('tenant')])->render());
+                $response->headers->set('Content-Type', 'text/html; charset=UTF-8');
+                $response->headers->set('Cache-Control', 'no-store, private');
                 $response->headers->remove('Content-Length');
 
                 return $response;

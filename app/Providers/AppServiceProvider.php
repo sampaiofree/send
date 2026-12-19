@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
+use App\Http\Controllers\PublicCertificateVerificationController;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Customer;
 use App\Models\Role;
@@ -33,10 +34,13 @@ use Illuminate\Auth\EloquentUserProvider;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 
@@ -49,6 +53,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('certificate-verification', fn (Request $request) => Limit::perMinute(30)->by($request->ip())
+            ->response(fn (Request $request, array $headers) => PublicCertificateVerificationController::render(null, 429, $headers)));
+
         Notification::configureUsing(function (Notification $notification): void {
             $notification
                 ->info()

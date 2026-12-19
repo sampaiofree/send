@@ -8,8 +8,10 @@ use App\Filament\Pages\Overview;
 use App\Filament\Pages\Preview\ComponentList;
 use App\Filament\Pages\Preview\FormExample;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\AssetTypeResource;
+use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
@@ -42,8 +44,18 @@ class AppPanelProvider extends PanelProvider
             ->tenant(Tenant::class, slugAttribute: 'slug')
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
                 $builder->items(Overview::getNavigationItems());
+                $operations = [];
                 if (WorkOrderResource::canViewAny()) {
-                    $builder->group('Operacional', WorkOrderResource::getNavigationItems());
+                    $operations = WorkOrderResource::getNavigationItems();
+                }
+                if (AssetCustodyEventResource::canViewAny()) {
+                    $operations = [...$operations, ...AssetCustodyEventResource::getNavigationItems()];
+                }
+                if (CertificateResource::canViewAny()) {
+                    $operations = [...$operations, ...CertificateResource::getNavigationItems()];
+                }
+                if ($operations !== []) {
+                    $builder->group('Operacional', $operations);
                 }
                 $registries = [];
                 if (CustomerResource::canViewAny()) {
@@ -82,7 +94,7 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder->group('Homologação visual', $previewItems);
             })
-            ->resources([WorkOrderResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
+            ->resources([WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
             ->pages([Overview::class, CompanySettings::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))

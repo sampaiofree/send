@@ -180,7 +180,7 @@ class WorkOrderResource extends Resource
                 SelectFilter::make('coordinator_membership_id')->label('Responsável')->searchable()->options(fn () => self::coordinators()),
                 Filter::make('mine')->label('Minhas OS')->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q
                     ->where('coordinator_membership_id', app(TenantContext::class)->membership()->id)
-                    ->orWhereHas('executions', fn (Builder $visits) => $visits->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
+                    ->orWhereHas('executionItems', fn (Builder $items) => $items->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
                 Filter::make('delivery')->schema([DatePicker::make('from')->label('Entrega a partir de'), DatePicker::make('until')->label('Entrega até')])
                     ->query(fn (Builder $query, array $data) => $query->whereHas('initialRevision', fn ($q) => $q->when($data['from'], fn ($q, $date) => $q->where('expected_delivery_date', '>=', $date))->when($data['until'], fn ($q, $date) => $q->where('expected_delivery_date', '<=', $date)))),
             ])->searchPlaceholder('Número, cliente ou pedido')->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()
@@ -191,6 +191,6 @@ class WorkOrderResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution' => Pages\ServiceExecutionPage::route('/{record}/execucoes/{visit?}'), 'execution-item' => Pages\ServiceExecutionItemPage::route('/{record}/itens-execucao/{item?}')];
+        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution-item' => Pages\ServiceExecutionItemPage::route('/{record}/itens-execucao/{item?}')];
     }
 }

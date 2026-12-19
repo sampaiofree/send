@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>@yield('title', 'Portal do cliente') — SEND</title>
+    @vite(['resources/css/app.css'])
+    <link rel="stylesheet" href="{{ asset('fonts/filament/filament/inter/index.css') }}">
+    <style>body { font-family: "Inter Variable", ui-sans-serif, sans-serif; }</style>
+</head>
+<body class="min-h-screen bg-[#F5F7FA] text-[#172B3A] antialiased">
+    <header class="border-b border-slate-200 bg-white">
+        <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span><span class="text-sm text-slate-600">Portal do cliente</span></div>
+                @isset($company)<p class="mt-1 break-words text-xs text-slate-500">{{ $company->getFilamentName() }}</p>@endisset
+            </div>
+            @isset($actor)
+                <form method="post" action="{{ route('portal.logout', ['tenant' => $company->slug]) }}">
+                    @csrf
+                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#203B56] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56]">
+                        <x-filament::icon icon="heroicon-o-arrow-right-start-on-rectangle" class="size-4"/> Sair
+                    </button>
+                </form>
+            @endisset
+        </div>
+    </header>
+    @yield('content')
+    <script>
+        document.querySelectorAll('form[data-submit-label]').forEach(form => {
+            form.addEventListener('submit', () => {
+                const button = form.querySelector('button[type="submit"]');
+                if (!button) return;
+                button.disabled = true;
+                button.textContent = form.dataset.submitLabel;
+            });
+        });
+    </script>
+</body>
+</html>

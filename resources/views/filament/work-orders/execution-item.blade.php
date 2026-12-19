@@ -10,8 +10,18 @@
                 <div><dt class="text-gray-500">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
                 <div><dt class="text-gray-500">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
             </dl>
+            @if ($custody || ($executionItem->asset_id && $executionItem->execution->mode === \App\Enums\ServiceExecutionMode::Laboratory))
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span class="text-gray-500">Custódia</span>
+                    <x-filament::badge :color="$custody?->event_type->getColor() ?? 'gray'">{{ $custody?->event_type->getLabel() ?? 'Sem registro físico' }}</x-filament::badge>
+                    <a class="font-medium text-primary-600 hover:underline" href="{{ $custodyUrl }}">Consultar recebimento</a>
+                </div>
+            @endif
             @foreach($executionItem->discrepancies as $difference)
-                <div class="mt-3 rounded-lg bg-warning-50 p-3 text-sm">Diferença pendente de avaliação · {{ $difference->description }}</div>
+                <div class="mt-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900 dark:border-warning-500/20 dark:bg-warning-500/10 dark:text-warning-200">
+                    <p class="font-medium">{{ $difference->label() }} · Pendente de avaliação</p>
+                    <p class="mt-1 whitespace-pre-line">{{ $difference->description }}</p>
+                </div>
             @endforeach
         </x-filament::section>
         @if($technicalHistory->isNotEmpty())
@@ -19,8 +29,16 @@
                 @foreach($technicalHistory as $version)
                     <details class="py-2 text-sm"><summary class="font-medium cursor-pointer">Versão {{ $version->version_no }} · {{ $version->created_at->format('d/m/Y H:i') }}</summary>
                         @if($version->change_reason)<p class="text-gray-500 mt-2">{{ $version->change_reason }}</p>@endif
+                        @if($executionItem->asset_id && ! isset($version->data['next_intervention']))
+                            <p class="mt-2 text-gray-500">Próxima intervenção não definida.</p>
+                        @endif
                         @foreach($version->data as $field => $value)
-                            <p class="mt-2"><strong>{{ \App\Actions\Executions\RecordExecutionItem::TECHNICAL_FIELDS[$field] ?? $field }}</strong></p><p class="whitespace-pre-line">{{ $value }}</p>
+                            @if($field === 'next_intervention')
+                                <p class="mt-2 font-medium">Próxima intervenção</p>
+                                @include('filament.assets.intervention-definition', ['definition' => $value])
+                            @else
+                                <p class="mt-2"><strong>{{ \App\Actions\Executions\RecordExecutionItem::TECHNICAL_FIELDS[$field] ?? $field }}</strong></p><p class="whitespace-pre-line">{{ $value }}</p>
+                            @endif
                         @endforeach
                     </details>
                 @endforeach

@@ -8,6 +8,9 @@ enum FilePurpose: string
     case DemoPdf = 'demo_pdf';
     case TechnicalEvidence = 'technical_evidence';
     case ExecutionAttachment = 'execution_attachment';
+    case CustodyEvidence = 'custody_evidence';
+    case CertificateCandidate = 'certificate_candidate';
+    case CertificateFinal = 'certificate_final';
 
     public function permission(): PermissionKey
     {
@@ -16,6 +19,9 @@ enum FilePurpose: string
             self::CompanyLogo => PermissionKey::CompanyManage,
             self::TechnicalEvidence => PermissionKey::TechnicalAuthorizationsManage,
             self::ExecutionAttachment => PermissionKey::ExecutionsRecord,
+            self::CustodyEvidence => PermissionKey::CustodyRecord,
+            self::CertificateCandidate => PermissionKey::CertificatesDraft,
+            self::CertificateFinal => PermissionKey::CertificatesPublish,
         };
     }
 }

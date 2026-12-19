@@ -26,8 +26,10 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class CustomerResource extends Resource
@@ -158,6 +160,18 @@ class CustomerResource extends Resource
                 TextEntry::make('primary_address')->label('Endereço principal')->hiddenLabel()
                     ->state(fn (Customer $record): string => self::addressSummary($record->primaryLocation?->address))
                     ->placeholder('Endereço principal não informado.')->columnSpanFull(),
+            ])->columnSpanFull(),
+            Section::make('Acesso ao portal')->visible(fn (Customer $record) => Gate::allows('managePortal', $record))->schema([
+                View::make('filament.customers.portal-access')->viewData(function (Customer $record): array {
+                    Gate::authorize('managePortal', $record);
+
+                    return [
+                        'customer' => $record,
+                        'activeLink' => $record->portalUsers()->where('status', 'active')->with('user')->first(),
+                        'pendingInvite' => $record->portalInvites()->whereNull('claimed_at')->whereNull('revoked_at')->where('expires_at', '>', now())->latest('id')->first(),
+                        'hasHistory' => $record->portalUsers()->exists(),
+                    ];
+                }),
             ])->columnSpanFull(),
         ]);
     }

@@ -5,14 +5,17 @@ namespace App\Filament\Resources\WorkOrderResource\Pages;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
+use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
 use App\Models\ActivityLog;
 use App\Models\Asset;
 use App\Models\AssetType;
+use App\Models\Certificate;
 use App\Models\CustomerContact;
 use App\Models\CustomerLocation;
 use App\Models\Service;
+use App\Services\Executions\PlannedItemProgress;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -61,23 +64,32 @@ class ViewWorkOrder extends ViewRecord
         $revision = $order->releasedRevision ?? $order->initialRevision;
         if ($revision->snapshot) {
             $canAudit = Gate::allows(PermissionKey::AuditView->value);
-            $tab = in_array($this->tab, ['summary', 'planning', 'executions', ...($canAudit ? ['history'] : [])], true) ? $this->tab : 'summary';
-            $counts = $order->executions()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+            $tab = in_array($this->tab, ['summary', 'planning', 'executions', 'comparison', ...($canAudit ? ['history'] : [])], true) ? $this->tab : 'summary';
+            $canCertificates = $tab === 'executions' && Gate::allows('viewAny', Certificate::class);
             $history = $tab === 'history' ? ActivityLog::query()->select('activity_logs.*', 'users.name as actor_name')->leftJoin('users', 'users.id', '=', 'activity_logs.actor_user_id')->where('activity_logs.tenant_id', $order->tenant_id)->where('activity_logs.customer_id', $order->customer_id)
                 ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', 'work_order')->where('subject_id', $order->id))
                     ->orWhere(fn ($q) => $q->where('subject_type', 'work_order_revision')->whereIn('subject_id', $order->releasedRevision()->select('id')))
-                    ->orWhere(fn ($q) => $q->where('subject_type', 'service_execution')->whereIn('subject_id', $order->executions()->select('id')))
-                    ->orWhere(fn ($q) => $q->where('subject_type', 'service_execution_item')->whereIn('subject_id', $order->executionItems()->select('id'))))
+                    ->orWhere(fn ($q) => $q->where('subject_type', 'service_execution_item')->whereIn('subject_id', $order->executionItems()->select('id')))
+                    ->orWhere(fn ($q) => $q->where('subject_type', 'execution_discrepancy')->whereIn('subject_id', $order->executionDiscrepancies()->select('id')))
+                    ->orWhere(fn ($q) => $q->where('subject_type', 'asset_custody_event')->whereIn('subject_id', $order->custodyEvents()->select('id'))))
                 ->latest('activity_logs.id')->paginate(10, pageName: 'historyPage') : null;
             $planned = collect($revision->snapshot['items'])->groupBy(fn ($line) => $line['service']['id'].'|'.($line['type']['name'] ?? $line['service']['billing_unit']))
                 ->map(fn ($lines) => ['service' => $lines->first()['service']['name'], 'unit' => $lines->first()['type']['name'] ?? $lines->first()['service']['billing_unit'],
                     'quantity' => $lines->reduce(fn ($total, $line) => bcadd($total, $line['quantity'], 3), '0')]);
+            $plannedLines = in_array($tab, ['executions', 'comparison'], true)
+                ? $revision->items()->with('executionItems:id,tenant_id,customer_id,work_order_id,planned_item_id,service_id,asset_id,asset_snapshot,repeated_from_item_id,status,quantity')
+                    ->orderBy('line_no')->paginate(10, pageName: $tab === 'comparison' ? 'comparisonPage' : 'plannedPage') : null;
+            $progress = app(PlannedItemProgress::class);
+            $lineProgress = $plannedLines?->getCollection()->mapWithKeys(fn ($line) => [$line->id => $progress->calculate($line, $line->executionItems)]);
+            $discrepancies = $tab === 'comparison' ? $order->executionDiscrepancies()->with(['plannedItem', 'executionItem.execution.workOrder', 'detectedBy.user'])->latest('id')->paginate(10, pageName: 'differencesPage') : null;
 
-            return ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'counts' => $counts, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
-                'executionItems' => $tab === 'executions' ? $order->executionItems()->with(['responsible.user', 'execution'])->withCount('discrepancies')->latest('id')->paginate(10, pageName: 'itemsPage') : null,
+            return ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'canCertificates' => $canCertificates, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
+                'executionItems' => $tab === 'executions' ? $order->executionItems()->with(['responsible.user', 'execution', 'discrepancies'])
+                    ->when($canCertificates, fn ($query) => $query->with(['certificates.workingRevision', 'certificates.number']))
+                    ->latest('id')->paginate(10, pageName: 'itemsPage') : null,
                 'itemCounts' => $order->executionItems()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status'),
-                'plannedLines' => $tab === 'executions' ? $revision->items()->with('latestExecutionItem')->withCount('executionItems')->paginate(10, pageName: 'plannedPage') : null,
-                'visits' => $tab === 'executions' ? $order->executions()->with(['responsible.user', 'revision'])->latest('id')->paginate(10, pageName: 'visitsPage') : null, 'history' => $history];
+                'plannedLines' => $plannedLines, 'lineProgress' => $lineProgress, 'discrepancies' => $discrepancies,
+                'history' => $history];
         }
         $plan = $order->planningData();
         $items = collect($plan['items']);
@@ -102,9 +114,11 @@ class ViewWorkOrder extends ViewRecord
     {
         return [
             Action::make('registerExecution')->label('Registrar execução')->icon('heroicon-m-plus')
-                ->visible(fn () => Gate::allows('recordExecution', $this->record))
+                ->visible(fn () => $this->tab !== 'executions' && Gate::allows('recordExecution', $this->record))
                 ->url(fn () => WorkOrderResource::getUrl('execution-item', ['record' => $this->record])),
-            Action::make('registerAttendance')->label('Registrar atendimento')->color('gray')->visible(fn () => Gate::allows('recordExecution', $this->record))->url(fn () => WorkOrderResource::getUrl('execution', ['record' => $this->record])),
+            Action::make('equipmentReceipts')->label('Recebimento')->icon('heroicon-o-inbox-arrow-down')->color('gray')
+                ->visible(fn () => AssetCustodyEventResource::canViewAny())
+                ->url(fn () => AssetCustodyEventResource::getUrl('index', ['filters' => ['work_order_id' => ['value' => $this->record->id]]])),
             EditAction::make()->label('Editar rascunho')->color('gray'),
             Action::make('release')->label('Liberar OS')->icon('heroicon-m-check-circle')
                 ->visible(fn () => $this->record->operational_status === WorkOrderStatus::Draft)

@@ -14,6 +14,7 @@ use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
+use App\Services\Interventions\CurrentDueDateQuery;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -32,6 +33,7 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -179,6 +181,11 @@ class AssetResource extends Resource
                     return TextEntry::make('specifications.'.$field['key'])->label($field['label'])
                         ->state($value)->suffix(isset($field['unit']) ? ' '.$field['unit'] : null)->placeholder('—');
                 }, $record->schemaVersion->schema['fields']))->columns(3)->columnSpanFull(),
+            Section::make('Próximas intervenções')->schema([
+                View::make('filament.assets.next-interventions')->viewData(fn (Asset $record) => [
+                    'interventions' => app(CurrentDueDateQuery::class)->forAsset(Filament::auth()->user(), $record),
+                ]),
+            ])->columnSpanFull(),
             Section::make('Observações')->schema([
                 TextEntry::make('notes')->hiddenLabel()->placeholder('—'),
             ])->columnSpanFull(),

@@ -23,6 +23,7 @@ enum PermissionKey: string
     case WorkOrdersRevise = 'work_orders.revise';
     case WorkOrdersReconcile = 'work_orders.reconcile';
     case WorkOrdersAssign = 'work_orders.assign';
+    case CustodyRecord = 'asset_custody.record';
     case ExecutionsRecord = 'executions.record';
     case CertificatesDraft = 'certificates.draft';
     case CertificatesReview = 'certificates.review';

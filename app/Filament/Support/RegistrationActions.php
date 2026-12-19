@@ -162,27 +162,13 @@ final class RegistrationActions
 
     private function drawer(string $name, string $label, Width $width, string $success, Closure $save): Action
     {
-        return Action::make($name)->label($label)->link()->icon('heroicon-m-plus')
-            ->slideOver()->modalWidth($width)->modalHeading($label)
-            ->modalSubmitActionLabel('Salvar e selecionar')->closeModalByClickingAway(false)->unsavedChangesAlert()
-            // Cancel, Escape and the close button must protect the drawer independently of the host form.
-            ->modalCancelAction(fn (Action $action) => $action->alpineClickHandler("\$dispatch('close-modal')"))
-            ->extraModalWindowAttributes(fn (Action $action) => [
-                'x-data' => '{ registrationIndex: '.(int) $action->getNestingIndex().', initialRegistration: null }',
-                'x-init' => 'initialRegistration = JSON.stringify($wire.mountedActions[registrationIndex]?.data)',
-                'x-on:close-modal.stop' => <<<'JS'
-                    initialRegistration === JSON.stringify($wire.mountedActions[registrationIndex]?.data)
-                        ? close()
-                        : $wire.mountAction('discardRegistration')
-                    JS,
-            ], merge: true)
-            ->registerModalActions([
-                Action::make('discardRegistration')->requiresConfirmation()->color('danger')
-                    ->modalHeading('Descartar este cadastro?')
-                    ->modalDescription('Os dados deste painel serão perdidos. Os demais campos do formulário serão mantidos.')
-                    ->modalSubmitActionLabel('Descartar cadastro')->modalCancelActionLabel('Continuar editando')
-                    ->cancelParentActions($name)->action(fn () => null),
-            ])
+        return DrawerDiscard::protect(
+            Action::make($name)->label($label)->link()->icon('heroicon-m-plus')->slideOver()->modalWidth($width)
+                ->modalHeading($label)->modalSubmitActionLabel('Salvar e selecionar'),
+            'Descartar este cadastro?',
+            'Os dados deste painel serão perdidos. Os demais campos do formulário serão mantidos.',
+            'Descartar cadastro',
+        )
             ->action(function (Action $action, Select $component, Get $get, Set $set, Schema $schema, array $data, RegisterFormOption $register) use ($save, $success) {
                 try {
                     $record = $save($register, Filament::auth()->user(), $data, $get);

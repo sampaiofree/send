@@ -11,6 +11,7 @@ use App\Filament\Support\FormErrors;
 use App\Models\AssetType;
 use App\Models\Service;
 use App\Models\ServiceCategory;
+use App\Services\Certificates\PressureGaugeTemplate;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -55,7 +56,7 @@ class ServiceResource extends Resource
             $documentFields[] = Select::make('document_kinds.'.$classification->value)
                 ->label($classification->getLabel())
                 ->options(['certificate' => 'Certificado', 'report' => 'Laudo'])
-                ->default('certificate')->required()->selectablePlaceholder(false);
+                ->default('certificate')->required()->selectablePlaceholder(false)->live();
         }
 
         return $schema->components([
@@ -90,8 +91,13 @@ class ServiceResource extends Resource
                 Toggle::make('requires_document')->label('Exige documento')->default(true)->live(),
                 Toggle::make('requires_technical_approval')->label('Exige aprovação técnica')->default(true),
                 Section::make('Documento esperado por classificação')
-                    ->description('Geração por importação de PDF. Modelos nativos serão disponibilizados após homologação.')
-                    ->schema($documentFields)->visible(fn (Get $get) => (bool) $get('requires_document'))->columns(2)->columnSpanFull(),
+                    ->schema([
+                        ...$documentFields,
+                        Select::make('native_template')->label('Modelo nativo para certificado não acreditado')
+                            ->options([PressureGaugeTemplate::KEY => PressureGaugeTemplate::NAME.' (Demo)'])
+                            ->placeholder('Importação de PDF')->columnSpanFull()
+                            ->visible(fn (Get $get) => PressureGaugeTemplate::available() && $get('document_kinds.non_accredited') === 'certificate'),
+                    ])->visible(fn (Get $get) => (bool) $get('requires_document'))->columns(2)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
         ]);
     }

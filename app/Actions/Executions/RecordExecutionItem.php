@@ -2,6 +2,7 @@
 
 namespace App\Actions\Executions;
 
+use App\Enums\ExecutionDiscrepancyKind;
 use App\Enums\ExecutionItemStatus;
 use App\Enums\ServiceExecutionMode;
 use App\Enums\ServiceExecutionStatus;
@@ -10,9 +11,10 @@ use App\Models\Service;
 use App\Models\ServiceExecutionItem;
 use App\Models\User;
 use App\Models\WorkOrder;
-use App\Models\WorkOrderRevisionItem;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Executions\PlannedItemProgress;
+use App\Services\Interventions\NextIntervention;
 use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -36,6 +38,8 @@ final readonly class RecordExecutionItem
         private TenantContext $context,
         private ActivityRecorder $audit,
         private RecordServiceExecution $attendances,
+        private NextIntervention $nextIntervention,
+        private PlannedItemProgress $progress,
     ) {}
 
     public function create(User $actor, WorkOrder $record, string $key, array $input): ServiceExecutionItem
@@ -54,7 +58,8 @@ final readonly class RecordExecutionItem
             $data = Validator::make($input, [
                 'tenant_id' => 'missing', 'customer_id' => 'missing', 'work_order_id' => 'missing',
                 'reference_work_order_revision_id' => 'missing',
-                'service_execution_id' => 'nullable|integer|min:1',
+                'service_execution_id' => 'missing',
+                'responsible_membership_id' => 'nullable|integer|min:1',
                 'planned_item_id' => 'nullable|integer|min:1',
                 'service_id' => 'required|integer|min:1',
                 'asset_id' => 'nullable|integer|min:1',
@@ -67,7 +72,7 @@ final readonly class RecordExecutionItem
             ])->validate();
             $state = $this->state($input);
             $revision = $order->releasedRevision()->where('status', 'released')->lockForUpdate()->firstOrFail();
-            $planned = filled($data['planned_item_id'] ?? null) ? $revision->items()->find($data['planned_item_id']) : null;
+            $planned = filled($data['planned_item_id'] ?? null) ? $revision->items()->with('executionItems')->find($data['planned_item_id']) : null;
             if (filled($data['planned_item_id'] ?? null) && ! $planned) {
                 $this->invalid('planned_item_id', 'Selecione um item da revisão liberada desta OS.');
             }
@@ -98,7 +103,9 @@ final readonly class RecordExecutionItem
 
             // A generic forecast can be consumed by multiple identified assets.
             if (! $planned && ! $repeat) {
-                $candidates = $revision->items()->where('service_id', $service->id)->get()->filter(fn ($line) => $this->matches($line, $service, $asset) && bccomp($this->remaining($order, $line), $data['quantity'], 3) >= 0);
+                $candidates = $revision->items()->where('service_id', $service->id)->with('executionItems')->get()
+                    ->filter(fn ($line) => $this->progress->matches($line, $service->id, $asset?->id, $asset?->asset_type_id)
+                        && bccomp($this->progress->calculate($line, $line->executionItems)['available'], $data['quantity'], 3) >= 0);
                 if ($candidates->count() > 1) {
                     $this->invalid('planned_item_id', 'Há mais de uma previsão correspondente. Selecione sua origem.');
                 }
@@ -117,35 +124,41 @@ final readonly class RecordExecutionItem
             if ($planned && $asset && (($planned->asset_id && $planned->asset_id !== $asset->id) || ($planned->asset_type_id && $planned->asset_type_id !== $asset->asset_type_id))) {
                 $differences[] = 'substitution';
             }
-            if ($planned && ! $repeat && bccomp($data['quantity'], $this->remaining($order, $planned), 3) > 0) {
-                $differences[] = 'quantity_change';
+            $quantityDifference = null;
+            if ($planned) {
+                $prospective = new ServiceExecutionItem($state + [
+                    'service_id' => $service->id, 'asset_id' => $asset?->id, 'asset_snapshot' => $asset?->only('asset_type_id'),
+                    'repeated_from_item_id' => $repeat?->id, 'quantity' => $data['quantity'],
+                ]);
+                $before = $this->progress->calculate($planned, $planned->executionItems);
+                $after = $this->progress->calculate($planned, $planned->executionItems, $prospective);
+                if (bccomp($after['allocated'], $before['allocated'], 3) > 0 && bccomp($after['allocated'], $planned->quantity, 3) > 0) {
+                    $differences[] = 'quantity_change';
+                    $quantityDifference = ['expected' => $planned->quantity, 'actual' => $after['allocated']];
+                }
             }
             if (($asset && ! $service->acceptsAssetType($asset->asset_type_id)) || ($service->execution_modes !== ServiceExecutionMode::Both && $service->execution_modes->value !== $data['mode'])
                 || ($planned && $planned->planned_mode !== $data['mode'])) {
                 $differences[] = 'other';
             }
             if ($repeat) {
-                $differences = [...$differences, ...$repeat->discrepancies()->where('kind', '<>', 'not_performed')->pluck('kind')->all()];
+                $inherited = $repeat->discrepancies()->whereNotIn('kind', ['not_performed', 'not_found'])->get()->keyBy('kind');
+                $differences = [...$differences, ...$inherited->keys()->all()];
+                if (! $quantityDifference && ($previousQuantity = $inherited->get('quantity_change'))) {
+                    $quantityDifference = ['expected' => $previousQuantity->expected_quantity, 'actual' => $previousQuantity->actual_quantity];
+                }
             }
             if ($differences && blank($data['difference_reason'] ?? null)) {
                 $this->invalid('difference_reason', 'Informe o motivo da diferença em relação ao planejamento ou catálogo.');
             }
 
-            $attendance = null;
-            if (filled($data['service_execution_id'] ?? null)) {
-                $attendance = $order->executions()->where('reference_work_order_revision_id', $revision->id)->find($data['service_execution_id']);
-                if (! $attendance || $attendance->mode->value !== $data['mode']) {
-                    $this->invalid('service_execution_id', 'Selecione um atendimento desta OS na modalidade informada.');
-                }
-                Gate::forUser($actor)->authorize('record', $attendance);
-            } else {
-                // Reuse the same authorized context creation as DEV-015. Both records commit together.
-                $attendance = $this->attendances->create($actor, $order, $key, [
-                    'mode' => $data['mode'], 'responsible_membership_id' => $member,
-                    'customer_location_id' => $data['customer_location_id'] ?? null, 'location_name' => $data['location_name'] ?? null,
-                    'started_at' => $input['started_at'] ?? null,
-                ]);
-            }
+            // Context is persisted with each service occurrence. No explicit grouping is required.
+            $attendance = $this->attendances->create($actor, $order, $key, [
+                'mode' => $data['mode'], 'responsible_membership_id' => $data['responsible_membership_id'] ?? $member,
+                'customer_location_id' => $data['customer_location_id'] ?? null, 'location_name' => $data['location_name'] ?? null,
+                'started_at' => $input['started_at'] ?? null,
+                'ended_at' => $state['status']->final() ? ($input['ended_at'] ?? null) : null,
+            ]);
 
             $item = ServiceExecutionItem::query()->create($state + [
                 'customer_id' => $order->customer_id, 'work_order_id' => $order->id, 'service_execution_id' => $attendance->id,
@@ -157,7 +170,7 @@ final readonly class RecordExecutionItem
                 'location_snapshot' => $attendance->location_snapshot, 'created_by_membership_id' => $member, 'registration_key' => $key,
             ]);
             foreach (array_unique($differences) as $kind) {
-                $this->flag($actor, $item, $kind, $data['difference_reason']);
+                $this->flag($actor, $item, $kind, $data['difference_reason'], $kind === 'quantity_change' ? $quantityDifference : null);
             }
             $this->finishSave($actor, $order, $item, $input);
 
@@ -208,6 +221,7 @@ final readonly class RecordExecutionItem
             'started_at' => 'nullable|date_format:Y-m-d H:i:s',
             'ended_at' => 'nullable|date_format:Y-m-d H:i:s',
             'non_execution_reason' => 'nullable|string|max:10000', 'notes' => 'nullable|string|max:10000',
+            'non_execution_kind' => 'nullable|in:not_found,not_performed',
         ])->validate();
         $status = $data['status'] instanceof ExecutionItemStatus ? $data['status'] : ExecutionItemStatus::from($data['status']);
         $started = $this->date($data['started_at'] ?? null, 'started_at');
@@ -231,6 +245,9 @@ final readonly class RecordExecutionItem
         if (in_array($status, [ExecutionItemStatus::NotPerformed, ExecutionItemStatus::Interrupted], true) && blank($data['non_execution_reason'] ?? null)) {
             $this->invalid('non_execution_reason', 'Informe o motivo da não execução ou interrupção.');
         }
+        if (($data['non_execution_kind'] ?? null) === 'not_found' && $status !== ExecutionItemStatus::NotPerformed) {
+            $this->invalid('non_execution_kind', 'Registre a ausência do equipamento na situação Não realizado.');
+        }
 
         return [
             'status' => $status, 'classification' => $data['classification'] ?? null, 'performed_on' => $performed,
@@ -251,31 +268,19 @@ final readonly class RecordExecutionItem
         return $date->utc();
     }
 
-    private function matches(WorkOrderRevisionItem $line, Service $service, ?Asset $asset): bool
-    {
-        return $line->service_id === $service->id && ($line->asset_id ? $line->asset_id === $asset?->id : ($line->asset_type_id ? $line->asset_type_id === $asset?->asset_type_id : ! $asset));
-    }
-
-    private function remaining(WorkOrder $order, WorkOrderRevisionItem $line): string
-    {
-        $used = $order->executionItems()->where('planned_item_id', $line->id)->whereNull('repeated_from_item_id')
-            ->where('service_id', $line->service_id)->whereNotIn('status', ['not_performed', 'interrupted'])
-            ->when($line->asset_id, fn ($q) => $q->where('asset_id', $line->asset_id))
-            ->when(! $line->asset_id && $line->asset_type_id, fn ($q) => $q->where('asset_snapshot->asset_type_id', $line->asset_type_id))
-            ->when(! $line->asset_id && ! $line->asset_type_id, fn ($q) => $q->whereNull('asset_id'))
-            ->sum('quantity');
-
-        return bcsub($line->quantity, (string) $used, 3);
-    }
-
-    private function flag(User $actor, ServiceExecutionItem $item, string $kind, string $reason): void
+    private function flag(User $actor, ServiceExecutionItem $item, string $kind, string $reason, ?array $quantityDifference = null): void
     {
         $key = hash('sha256', $item->id.':'.$kind);
-        $item->discrepancies()->firstOrCreate(['dedupe_key' => $key], [
+        $discrepancy = $item->discrepancies()->firstOrCreate(['dedupe_key' => $key], [
             'customer_id' => $item->customer_id, 'work_order_id' => $item->work_order_id, 'reference_revision_id' => $item->reference_work_order_revision_id,
             'planned_item_id' => $item->planned_item_id, 'kind' => $kind, 'description' => $reason, 'detected_at' => now('UTC'),
-            'detected_by_membership_id' => $this->context->membership()->id, 'actual_quantity' => $item->quantity,
+            'detected_by_membership_id' => $this->context->membership()->id,
+            'expected_quantity' => $quantityDifference['expected'] ?? null, 'actual_quantity' => $quantityDifference['actual'] ?? $item->quantity,
         ]);
+        if ($discrepancy->wasRecentlyCreated) {
+            $this->audit->current($actor, 'execution_discrepancy.detected', 'execution_discrepancy', $discrepancy->id,
+                after: $discrepancy->only('kind', 'work_order_id', 'planned_item_id', 'execution_item_id', 'expected_quantity', 'actual_quantity'), customerId: $item->customer_id);
+        }
     }
 
     private function finishSave(User $actor, WorkOrder $order, ServiceExecutionItem $item, array $input): void
@@ -285,7 +290,12 @@ final readonly class RecordExecutionItem
                 after: $item->only('work_order_id', 'service_execution_id', 'planned_item_id', 'asset_id', 'service_id', 'status'), customerId: $item->customer_id);
         }
         if (in_array($item->status, [ExecutionItemStatus::NotPerformed, ExecutionItemStatus::Interrupted], true)) {
-            $this->flag($actor, $item, 'not_performed', $item->non_execution_reason);
+            $existing = $item->discrepancies()->whereIn('kind', ['not_found', 'not_performed'])->first();
+            $kind = filled($input['non_execution_kind'] ?? null) ? $input['non_execution_kind'] : ($existing?->kind ?? ExecutionDiscrepancyKind::NotPerformed->value);
+            if ($existing && $existing->kind !== $kind) {
+                $this->invalid('non_execution_kind', 'A natureza da ocorrência já registrada deve ser preservada.');
+            }
+            $this->flag($actor, $item, $kind, $item->non_execution_reason);
         }
         if ($item->started_at && $item->execution->status === ServiceExecutionStatus::Open) {
             $this->attendances->transition($actor, $item->execution, ServiceExecutionStatus::InProgress, $item->started_at->setTimezone($this->context->tenant()->timezone)->format('Y-m-d H:i:s'));
@@ -298,16 +308,24 @@ final readonly class RecordExecutionItem
 
     private function saveTechnical(User $actor, ServiceExecutionItem $item, array $input): void
     {
-        if (! array_key_exists('technical', $input)) {
+        $previous = $item->currentTechnicalRecord;
+        $previousDue = $previous?->data['next_intervention'] ?? [];
+        if (! array_key_exists('technical', $input) && ! array_key_exists('next_intervention', $input) && $previousDue === []) {
             return;
         }
         $fields = array_keys(self::TECHNICAL_FIELDS);
         $rules = array_fill_keys(array_map(fn ($field) => 'technical.'.$field, $fields), 'nullable|string|max:20000');
         $data = Validator::make($input, ['technical' => ['array:'.implode(',', $fields)], 'change_reason' => 'nullable|string|max:10000'] + $rules)->validate();
-        $content = array_filter(Arr::only($data['technical'] ?? [], $fields), fn ($value) => filled($value));
+        $technical = $data['technical'] ?? $previous?->data ?? [];
+        $content = array_filter(Arr::only($technical, $fields), fn ($value) => filled($value));
+        $due = $this->nextIntervention->validate($item, array_key_exists('next_intervention', $input)
+            ? $input['next_intervention']
+            : NextIntervention::fields($previousDue));
+        if ($due !== []) {
+            $content['next_intervention'] = $due;
+        }
         ksort($content);
         $hash = hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
-        $previous = $item->currentTechnicalRecord;
         if ((! $previous && $content === []) || $previous?->content_hash === $hash) {
             return;
         }
