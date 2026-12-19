@@ -230,6 +230,19 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 `proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
 
+### Implementação DEV-029A — Solicitações do cliente
+
+A migration incremental `2026_12_19_000050_create_customer_requests` cria quatro tabelas. As referências aos cadastros da empresa incluem `tenant_id`. Vínculos com contatos, instalações, ativos, solicitações, arquivos e propostas incluem também `customer_id`.
+
+| Tabela | Responsabilidade |
+|---|---|
+| `customer_requests` | Identificação, atendente, datas, versão, observações e situação. Cancelamento exige justificativa. O ID é interno e não consome sequência documental. |
+| `customer_request_items` | Serviço opcional, equipamento ou tipo, quantidade positiva e detalhes informados. Sem serviço, o relato é obrigatório. Equipamento individual exige quantidade 1. |
+| `customer_request_files` | Vínculo exclusivo do arquivo privado com a solicitação. A finalidade `customer_request_attachment` admite JPEG, PNG e PDF até 10 MiB por arquivo. |
+| `customer_request_conversions` | Unicidade por empresa e solicitação e por empresa e proposta. As propostas diretas não precisam de linha nessa tabela. |
+
+A trilha de alterações usa `activity_logs`. Os estados são `draft`, `awaiting_proposal`, `converted` e `cancelled`. Os dados financeiros permanecem na proposta. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
+
 ### Implementação DEV-029 — rascunhos
 
 As tabelas `proposals`, `proposal_revisions` e `proposal_items` são disponibilizadas com cliente fixo, FKs compostas, revisão 00 e estado `draft`. `registration_key` (UUID único por tenant) identifica a solicitação de criação. O item inclui `planned_mode` e `customer_location_id` opcional para reaproveitamento operacional. Quantidades genéricas de equipamento são inteiras e ativos específicos têm quantidade 1. Para serviços fracionáveis sem equipamento, admitir três casas decimais. O valor bruto por item é arredondado para centavos (metade para cima); `discount` é monetário, `line_total = bruto − discount`, e os totais da revisão somam as respectivas linhas. Constraints verificam valores, tipo de modelo, validade e estado inicial. O número, o ponteiro comercial corrente e o snapshot serão preenchidos na formalização DEV-030, após a extensão das constraints para os estados correspondentes. As decisões comerciais seguem DEV-031.

@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Policies;
+
+use App\Enums\CustomerRequestStatus as Status;
+use App\Enums\PermissionKey as Key;
+use App\Models\CustomerRequest;
+use App\Models\Proposal;
+use App\Models\User;
+use App\Services\Authorization\PermissionResolver;
+use App\Services\Tenancy\TenantContext;
+
+final readonly class CustomerRequestPolicy
+{
+    public function __construct(private PermissionResolver $permissions, private TenantContext $context) {}
+
+    public function viewAny(User $actor): bool
+    {
+        return $this->permissions->activeMembership($actor) !== null
+            && (app()->runningUnitTests() || (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($this->context->tenant()->slug, 'ui-preview-')))
+            && $this->permissions->allows($actor, Key::CustomerRequestsView);
+    }
+
+    public function view(User $actor, CustomerRequest $request): bool
+    {
+        return $this->viewAny($actor) && $request->tenant_id === $this->context->tenantId();
+    }
+
+    public function create(User $actor): bool
+    {
+        return $this->viewAny($actor) && $this->permissions->allows($actor, Key::CustomerRequestsManage);
+    }
+
+    public function update(User $actor, CustomerRequest $request): bool
+    {
+        return $this->view($actor, $request) && $request->status === Status::Draft && $this->permissions->allows($actor, Key::CustomerRequestsManage);
+    }
+
+    public function cancel(User $actor, CustomerRequest $request): bool
+    {
+        return $this->view($actor, $request) && in_array($request->status, [Status::Draft, Status::AwaitingProposal], true) && $this->permissions->allows($actor, Key::CustomerRequestsManage);
+    }
+
+    public function convert(User $actor, CustomerRequest $request): bool
+    {
+        return $this->view($actor, $request) && $request->status === Status::AwaitingProposal && $this->permissions->allows($actor, Key::CustomerRequestsConvert) && $actor->can('create', Proposal::class);
+    }
+
+    public function delete(User $actor, CustomerRequest $request): bool
+    {
+        return false;
+    }
+}

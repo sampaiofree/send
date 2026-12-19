@@ -51,6 +51,7 @@ As capturas reais de homologação estão em [Evidências DEV-005](evidencias/DE
 ```text
 Visão geral
 Comercial
+  Solicitações
   Propostas
 Operacional
   Ordens de serviço
@@ -435,6 +436,12 @@ Na central da OS liberada, a aba Encerramento apresenta a situação geral e os 
 - ATV-01/02: filtro de instalação e setor, seleção opcional dependente do cliente/instalação, cadastro rápido autorizado, histórico de movimentação no detalhe, ação em massa com seleção de equipamentos do mesmo cliente.
 - OS e EXE-02: local padrão, herança ou substituição explícita no item, local efetivo e justificativa de divergências. Manter os fluxos de revisão e conciliação.
 - CER-02: mostrar localização congelada da execução; ação de correção justificada no rascunho. Prévia de demonstração v3/v4 com Navio/Unidade, endereço e localização da instalação. Modelos reais serão desenvolvidos com as referências disponibilizadas no Google Drive da SEND e homologados antes do uso oficial.
+
+### DEV-029A — Solicitação do Cliente
+
+Em Comercial → Solicitações, a lista abre em Todas e indica quantas estão pendentes e em rascunho. A busca por cliente e os filtros de situação, cliente, responsável e período ajudam a localizar o atendimento. A página Nova solicitação mostra atendente e data automáticos, cliente, contato, unidade, prazo, observações e itens. Quando o serviço for desconhecido, basta descrever o pedido e indicar a quantidade. A seleção de equipamento ou tipo funciona mesmo sem serviço. Os demais detalhes ficam recolhidos até o usuário precisar deles.
+
+Após salvar, o detalhe reúne itens, anexos e histórico. No rascunho, editar, anexar arquivos individualmente ou confirmar o encaminhamento ao comercial. O menu de contexto permite cancelar com justificativa enquanto a solicitação estiver em rascunho ou aguardando proposta. Gerar proposta abre PRO-02 com os dados recebidos e acesso à origem em nova aba. Só a gravação bem-sucedida da proposta encerra a conversão. Consultar os [cenários de homologação](evidencias/DEV-029A/README.md).
 
 ### DEV-029 — Propostas comerciais e técnico-comerciais
 

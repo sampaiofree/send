@@ -4,6 +4,7 @@ namespace App\Services\Files;
 
 use App\Enums\FilePurpose;
 use App\Models\CertificateRevision;
+use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ProposalRevision;
 use App\Models\ServiceExecutionItem;
@@ -126,6 +127,14 @@ final class PrivateFiles
         $this->persist($actor, $purpose, $name, $mime, $bytes, evidenceOrder: $order, recordEvidence: $record);
     }
 
+    public function attachRequestFile(User $actor, CustomerRequest $request, UploadedFile $upload): StoredFile
+    {
+        Gate::forUser($actor)->authorize('update', $request);
+        [$name, $mime, $bytes] = $this->validatedEvidence($upload);
+
+        return $this->persist($actor, FilePurpose::CustomerRequestAttachment, $name, $mime, $bytes, customerRequest: $request);
+    }
+
     public function recordProposalDecisionEvidence(User $actor, ProposalRevision $revision, UploadedFile $upload, Closure $record): StoredFile
     {
         Gate::forUser($actor)->authorize('recordDecision', $revision->proposal);
@@ -212,7 +221,7 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::ProposalPdf, 'proposta-revisao-'.$revision->displayNumber().'.pdf', 'application/pdf', $bytes, proposalRevision: $revision, recordProposal: $record);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, ?WorkOrder $evidenceOrder = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null): StoredFile
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, ?WorkOrder $evidenceOrder = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
@@ -227,7 +236,7 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceOrder, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceOrder, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest) {
                 if ($purpose === FilePurpose::DemoPdf) {
                     if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
                         return $existing;
@@ -238,6 +247,12 @@ final class PrivateFiles
                     $existing = $item->attachments()->where('description', $description)->whereHas('file', fn ($q) => $q->where('sha256', $hash)->where('original_name', $name))->with('file')->first();
                     if ($existing) {
                         return $existing->file;
+                    }
+                } elseif ($customerRequest) {
+                    $customerRequest = CustomerRequest::query()->lockForUpdate()->findOrFail($customerRequest->id);
+                    Gate::forUser($actor)->authorize('update', $customerRequest);
+                    if ($existing = $customerRequest->files()->where('sha256', $hash)->where('original_name', $name)->first()) {
+                        return $existing;
                     }
                 } elseif ($evidenceOrder) {
                     $evidenceOrder = WorkOrder::query()->lockForUpdate()->findOrFail($evidenceOrder->id);
@@ -255,7 +270,7 @@ final class PrivateFiles
                 }
 
                 $file = StoredFile::query()->create([
-                    'customer_id' => $item?->customer_id ?? $evidenceOrder?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id,
+                    'customer_id' => $item?->customer_id ?? $evidenceOrder?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,
@@ -278,6 +293,12 @@ final class PrivateFiles
                     ]);
                     $this->audit->current($actor, 'execution_attachment.recorded', 'execution_attachment', $attachment->id,
                         after: ['execution_item_id' => $item->id, 'stored_file_id' => $file->id], customerId: $item->customer_id);
+                }
+                if ($customerRequest) {
+                    $customerRequest->files()->attach($file->id, $customerRequest->only('tenant_id', 'customer_id'));
+                    $customerRequest->version++;
+                    $customerRequest->save();
+                    $this->audit->current($actor, 'customer_request.attached', 'customer_request', $customerRequest->id, after: ['stored_file_id' => $file->id], customerId: $customerRequest->customer_id);
                 }
                 if ($recordEvidence) {
                     $recordEvidence($file);

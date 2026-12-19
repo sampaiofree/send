@@ -18,6 +18,9 @@ enum PermissionKey: string
     case AssetsManage = 'assets.manage';
     case LocationCatalogManage = 'location_catalog.manage';
     case SectorCreate = 'sectors.create';
+    case CustomerRequestsView = 'customer_requests.view';
+    case CustomerRequestsManage = 'customer_requests.manage';
+    case CustomerRequestsConvert = 'customer_requests.convert';
     case ProposalsManage = 'proposals.manage';
     case ProposalsRecordDecision = 'proposals.record_decision';
     case WorkOrdersManage = 'work_orders.manage';
@@ -52,6 +55,9 @@ enum PermissionKey: string
             self::AssetsManage => 'Gerenciar equipamentos',
             self::LocationCatalogManage => 'Gerenciar instalações e setores',
             self::SectorCreate => 'Cadastrar setor',
+            self::CustomerRequestsView => 'Consultar solicitações',
+            self::CustomerRequestsManage => 'Registrar, encaminhar e cancelar solicitações',
+            self::CustomerRequestsConvert => 'Converter solicitações em propostas',
             self::ProposalsManage => 'Gerenciar propostas',
             self::ProposalsRecordDecision => 'Registrar decisão comercial',
             self::WorkOrdersManage => 'Gerenciar OS',

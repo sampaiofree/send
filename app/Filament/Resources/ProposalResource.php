@@ -57,8 +57,8 @@ class ProposalResource extends Resource
             Hidden::make('registration_key')->default(fn () => (string) Str::uuid())->dehydrated(fn (?Proposal $record) => $record === null),
             Section::make('Dados da proposta')->columns(2)->columnSpanFull()->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
-                    ->disabled(fn (?Proposal $record) => $record !== null)->dehydrated()
-                    ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord()))
+                    ->disabled(fn (?Proposal $record) => $record !== null || filled($schema->getLivewire()->sourceRequestId ?? null))->dehydrated()
+                    ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord() && blank($schema->getLivewire()->sourceRequestId ?? null)))
                     ->afterStateUpdated(function (Set $set, Get $get) {
                         $set('customer_contact_id', null);
                         $set('customer_location_id', null);
@@ -110,12 +110,14 @@ class ProposalResource extends Resource
                     Hidden::make('id'),
                     Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->searchable()->live()->columnSpan(2)
                         ->belowContent($registrations->service())
-                        ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services, $types) {
+                        ->afterStateUpdated(function (Set $set, Get $get, $state, $livewire) use ($services, $types) {
                             $service = $services->get($state);
                             $compatible = $types($get);
-                            $set('asset_id', null);
-                            $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
-                            $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
+                            if (blank($livewire->sourceRequestId ?? null) || (! $get('asset_id') && ! $get('asset_type_id'))) {
+                                $set('asset_id', null);
+                                $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
+                                $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
+                            }
                             $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
                             if (blank($get('description'))) {
                                 $set('description', $service?->commercial_description ?: $service?->name);

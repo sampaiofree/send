@@ -16,6 +16,7 @@ use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CertificateResource;
+use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCategoryResource;
@@ -50,8 +51,14 @@ class AppPanelProvider extends PanelProvider
             ->tenant(Tenant::class, slugAttribute: 'slug')
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
                 $builder->items(Overview::getNavigationItems());
-                if (ProposalResource::canViewAny()) {
-                    $builder->group('Comercial', ProposalResource::getNavigationItems());
+                $commercial = [];
+                foreach ([CustomerRequestResource::class, ProposalResource::class] as $resource) {
+                    if ($resource::canViewAny()) {
+                        $commercial = [...$commercial, ...$resource::getNavigationItems()];
+                    }
+                }
+                if ($commercial !== []) {
+                    $builder->group('Comercial', $commercial);
                 }
                 $operations = [];
                 if (WorkOrderResource::canViewAny()) {
@@ -112,7 +119,7 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder->group('Homologação visual', $previewItems);
             })
-            ->resources([ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
+            ->resources([CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
             ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))

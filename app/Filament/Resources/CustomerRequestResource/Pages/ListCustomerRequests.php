@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Filament\Resources\CustomerRequestResource\Pages;
+
+use App\Enums\CustomerRequestStatus;
+use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Support\AuthorizedListRecords;
+use App\Models\CustomerRequest;
+use Filament\Actions\CreateAction;
+use Filament\Schemas\Components\Tabs\Tab;
+use Illuminate\Database\Eloquent\Builder;
+
+class ListCustomerRequests extends AuthorizedListRecords
+{
+    protected static string $resource = CustomerRequestResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [CreateAction::make()->label('Nova solicitação')->icon('heroicon-m-plus')];
+    }
+
+    public function getTabs(): array
+    {
+        $counts = CustomerRequest::query()->selectRaw('status, COUNT(*) AS total')->groupBy('status')->toBase()->pluck('total', 'status');
+        $tabs = ['all' => Tab::make('Todas')->badge($counts->sum())];
+        foreach ([CustomerRequestStatus::AwaitingProposal, CustomerRequestStatus::Draft] as $status) {
+            $tabs[$status->value] = Tab::make($status === CustomerRequestStatus::Draft ? 'Rascunhos' : 'Pendentes')->badge($counts->get($status->value, 0))->badgeColor($status->getColor())
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('status', $status->value));
+        }
+
+        return $tabs;
+    }
+}

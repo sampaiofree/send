@@ -13,6 +13,7 @@ enum FilePurpose: string
     case CertificateCandidate = 'certificate_candidate';
     case CertificateFinal = 'certificate_final';
     case DiscrepancyEvidence = 'discrepancy_evidence';
+    case CustomerRequestAttachment = 'customer_request_attachment';
     case ProposalPdf = 'proposal_pdf';
     case ProposalDecisionEvidence = 'proposal_decision_evidence';
 
@@ -27,6 +28,7 @@ enum FilePurpose: string
             self::CertificateSource, self::CertificateCandidate => PermissionKey::CertificatesDraft,
             self::CertificateFinal => PermissionKey::CertificatesPublish,
             self::DiscrepancyEvidence => PermissionKey::WorkOrdersReconcile,
+            self::CustomerRequestAttachment => PermissionKey::CustomerRequestsManage,
             self::ProposalPdf => PermissionKey::ProposalsManage,
             self::ProposalDecisionEvidence => PermissionKey::ProposalsRecordDecision,
         };

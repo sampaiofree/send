@@ -1,0 +1,226 @@
+<?php
+
+namespace Tests\Feature\CustomerRequests;
+
+use App\Actions\Assets\SaveAsset;
+use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\Customers\ManageCustomers;
+use App\Enums\CustomerRequestStatus as Status;
+use App\Enums\PermissionKey as Key;
+use App\Filament\Resources\CustomerRequestResource\Pages\CreateCustomerRequest;
+use App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest;
+use App\Filament\Resources\CustomerRequestResource\Pages\ListCustomerRequests;
+use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
+use App\Filament\Resources\ProposalResource\Pages\CreateProposal;
+use App\Models\Customer;
+use App\Models\CustomerRequest;
+use App\Models\DocumentNumber;
+use App\Models\Proposal;
+use App\Models\Service;
+use App\Models\TenantMembership;
+use App\Models\WorkOrder;
+use App\Services\Files\PrivateFiles;
+use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Tests\Feature\Authorization\AuthorizationTestCase;
+
+class CustomerRequestTest extends AuthorizationTestCase
+{
+    private TenantMembership $staff;
+
+    private Customer $customer;
+
+    private Service $service;
+
+    private ManageCustomerRequests $requests;
+
+    private ConvertCustomerRequest $convert;
+
+    private array $data;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->staff = $member = TenantMembership::factory()->create();
+        $this->activate($member);
+        $this->roleFor($member, Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomersManage);
+        $this->customer = $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Indústria fictícia', 'new_locations' => [['name' => 'Unidade Alfa', 'type' => 'site']]]);
+        $this->service = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'field', 'compatibility_mode' => 'all', 'suggested_price' => '98765.43', 'commercial_description' => 'Descrição exclusiva do comercial']);
+        $this->requests = app(ManageCustomerRequests::class);
+        $this->convert = app(ConvertCustomerRequest::class);
+        $this->data = ['customer_id' => $customer->id, 'customer_location_id' => $customer->locations()->sole()->id, 'desired_date' => '2027-01-10', 'notes' => 'Cliente aguarda retorno', 'items' => [
+            ['description' => 'O aparelho de medir pressão está com defeito', 'quantity' => '1', 'tag' => 'MAN-10', 'calibration_points' => '2 e 4', 'measurement_range' => '0 a 10 bar', 'execution_location' => 'Oficina'],
+            ['service_id' => $this->service->id, 'quantity' => '2'],
+        ]];
+    }
+
+    private function invalid(callable $call, string $key): void
+    {
+        try {
+            $call();
+            $this->fail('Operação inválida aceita');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey($key, $error->errors());
+        }
+    }
+
+    public function test_text_only_draft_validation_version_submission_and_cancellation(): void
+    {
+        $actor = $this->staff->user;
+        $save = fn ($items) => $this->requests->save($actor, ['customer_id' => $this->customer->id, 'items' => $items]);
+        $this->invalid(fn () => $save([['quantity' => 1, 'description' => '  ']]), 'items.0.description');
+        $this->invalid(fn () => $save([['quantity' => 0, 'description' => 'Algo']]), 'items.0.quantity');
+        $this->invalid(fn () => $save([['quantity' => 1, 'description' => 'Algo', 'unit_price' => 5]]), 'items.0');
+        $r = $save([]);
+        $this->invalid(fn () => $this->requests->submit($actor, $r, 1), 'items');
+        $r = $this->requests->save($actor, ['customer_id' => $this->customer->id, 'items' => [['quantity' => 1, 'description' => 'Aparelho com defeito']]], $r, 1);
+        $this->invalid(fn () => $this->requests->save($actor, $this->data, $r, 1), 'version');
+        $this->assertSame($this->staff->id, $r->created_by_membership_id);
+        $r = $this->requests->submit($actor, $r, 2);
+        $this->assertSame(Status::AwaitingProposal, $r->status);
+        $this->assertDenied(fn () => $this->requests->save($actor, $this->data, $r, 3));
+        $this->assertDenied(fn () => $this->convert->prepare($actor, $r->id));
+        $this->invalid(fn () => $this->requests->cancel($actor, $r, 3, '  '), 'reason');
+        $r = $this->requests->cancel($actor, $r, 3, 'Pedido retirado pelo cliente');
+        $this->assertSame(Status::Cancelled, $r->status);
+        $this->assertDenied(fn () => $this->requests->submit($actor, $r, 4));
+        $this->assertSame(4, DB::table('activity_logs')->where('tenant_id', $r->tenant_id)->where('subject_type', 'customer_request')->where('subject_id', $r->id)->count());
+        $this->assertSame(0, DocumentNumber::count() + WorkOrder::count() + Proposal::count());
+    }
+
+    public function test_equipment_and_type_are_independent_of_service_and_must_match_the_customer(): void
+    {
+        $this->roleFor($this->staff, Key::AssetTypesManage, Key::AssetsManage);
+        $actor = $this->staff->user;
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Pressão (Demo)', 'active' => true, 'fields' => []]);
+        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+        $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Cliente B']);
+        $input = ['customer_id' => $this->customer->id, 'items' => [
+            ['description' => 'Conferir instrumento', 'asset_id' => $asset->id, 'quantity' => 1],
+            ['description' => 'Avaliar lote', 'asset_type_id' => $type->id, 'quantity' => 3],
+        ]];
+        $this->invalid(fn () => $this->requests->save($actor, ['customer_id' => $other->id] + $input), 'items.0.asset_id');
+        $request = $this->requests->save($actor, $input);
+        $this->assertSame($asset->id, $request->items[0]->asset_id);
+        $this->assertSame($type->id, $request->items[1]->asset_type_id);
+        $this->requests->submit($actor, $request, 1);
+        $this->assertSame(0, $request->items()->update(['quantity' => 2]));
+        $this->assertSame(0, $request->items()->delete());
+        $this->assertDenied(fn () => $request->items()->create(['customer_id' => $request->customer_id, 'quantity' => 1, 'description' => 'Item posterior']));
+        $this->assertSame(2, $request->items()->count());
+    }
+
+    public function test_editing_draft_preserves_history_and_removes_only_its_own_omitted_rows(): void
+    {
+        $actor = $this->staff->user;
+        $first = $this->requests->save($actor, $this->data);
+        $second = $this->requests->save($actor, $this->data);
+        $this->requests->save($actor, ['items' => [$this->data['items'][1]]] + $this->data, $first, 1);
+        $this->assertNull($first->refresh()->items->sole()->description);
+        $this->assertSame(2, $second->refresh()->items->count());
+        $entry = DB::table('activity_logs')->where('tenant_id', $first->tenant_id)->where('subject_id', $first->id)->where('action', 'customer_request.updated')->sole();
+        $this->assertSame('MAN-10', json_decode($entry->before_data, true)['items'][0]['tag']);
+        $this->assertCount(1, json_decode($entry->after_data, true)['items']);
+    }
+
+    public function test_customer_tenant_and_attachment_boundaries(): void
+    {
+        Storage::fake(config('filesystems.private_disk'));
+        $actor = $this->staff->user;
+        $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outra empresa']);
+        $this->invalid(fn () => $this->requests->save($actor, ['customer_id' => $other->id] + $this->data), 'customer_location_id');
+        $this->invalid(fn () => $this->requests->save($actor, ['tenant_id' => 999] + $this->data), 'tenant_id');
+        $request = $this->requests->save($actor, $this->data);
+        $files = app(PrivateFiles::class);
+        $this->invalid(fn () => $files->attachRequestFile($actor, $request, UploadedFile::fake()->createWithContent('fraude.pdf', 'texto')), 'evidence');
+        $upload = UploadedFile::fake()->image('foto.png', 60, 40);
+        $file = $files->attachRequestFile($actor, $request, $upload);
+        $this->assertSame($file->id, $files->attachRequestFile($actor, $request, $upload)->id);
+        $this->assertSame($upload->get(), $files->read($actor, $file->identifier)[1]);
+        $this->assertSame(1, $request->files()->count());
+        $otherStaff = TenantMembership::factory()->for($this->staff->tenant)->create();
+        $this->activate($otherStaff);
+        $this->assertDenied(fn () => $files->read($otherStaff->user, $file->identifier));
+        $this->assertDenied(fn () => $this->requests->save($otherStaff->user, $this->data));
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomerRequestsConvert, Key::ProposalsManage);
+        $this->assertSame(0, CustomerRequest::count());
+        $this->assertDenied(fn () => $this->requests->submit($foreign->user, $request, 2));
+        $this->assertDenied(fn () => $this->convert->prepare($foreign->user, $request->id));
+        $this->assertDenied(fn () => $files->read($foreign->user, $file->identifier));
+        $this->invalid(fn () => $this->requests->save($foreign->user, $this->data), 'customer_id');
+        $this->expectException(QueryException::class);
+        DB::table('customer_request_items')->insert(['tenant_id' => $foreign->tenant_id, 'customer_id' => $request->customer_id, 'customer_request_id' => $request->id, 'quantity' => 1, 'description' => 'Tentativa cruzada']);
+    }
+
+    public function test_conversion_requires_both_grants_and_valid_commercial_items_and_preserves_source(): void
+    {
+        $actor = $this->staff->user;
+        $r = $this->requests->save($actor, $this->data);
+        $r = $this->requests->submit($actor, $r, 1);
+        $before = $r->draftData();
+        $this->roleFor($this->staff, Key::CustomerRequestsConvert);
+        $this->assertDenied(fn () => $this->convert->prepare($actor, $r->id));
+        $this->roleFor($this->staff, Key::ProposalsManage);
+        $data = $this->convert->prepare($actor, $r->id) + ['model_type' => 'commercial'];
+        $this->assertSame('98765.43', $data['items'][1]['unit_price']);
+        $this->assertStringContainsString('MAN-10', $data['items'][0]['notes']);
+        $this->invalid(fn () => $this->convert->execute($actor, $r->id, $data), 'items.0.service_id');
+        $this->invalid(fn () => $this->convert->execute($actor, $r->id, ['customer_id' => 99999] + $data), 'customer_id');
+        $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);
+        $this->assertSame(0, Proposal::count());
+        $data['items'][0]['service_id'] = $this->service->id;
+        $data['items'][0]['unit_price'] = '12.00';
+        $data['items'][0]['description'] = 'Identificação comercial';
+        $proposal = $this->convert->execute($actor, $r->id, $data);
+        $this->assertSame($r->id, $proposal->customerRequests()->sole()->id);
+        $this->assertSame(Status::Converted, $r->refresh()->status);
+        $this->assertSame(0, CustomerRequest::query()->whereKey($r->id)->update(['notes' => 'sobrescrever']));
+        $this->assertSame(0, $r->items()->update(['notes' => 'sobrescrever']));
+        $this->assertSame($before, $r->refresh()->draftData());
+        $this->assertSame('197542.86', $proposal->draftRevision->grand_total);
+        $this->invalid(fn () => $this->convert->execute($actor, $r->id, $data), 'source');
+        $this->assertDenied(fn () => $this->requests->cancel($actor, $r, 3, 'Não permitido'));
+        $this->assertSame(0, DocumentNumber::count() + WorkOrder::count());
+        $this->expectException(QueryException::class);
+        $r->proposals()->attach($proposal->id, $r->only('customer_id', 'tenant_id'));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_filament_request_without_prices_and_commercial_form_conversion(): void
+    {
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->fillForm($this->data);
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $form->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $r = CustomerRequest::sole();
+        Livewire::test(EditCustomerRequest::class, ['record' => $r->id])->assertSee('Editar solicitação')->set('data.notes', 'Revisado')->call('save')->assertHasNoFormErrors()->assertRedirect();
+        Livewire::test(ListCustomerRequests::class)->assertCanSeeTableRecords([$r])->assertSee('Pendentes')->assertDontSee('98765')
+            ->filterTable('status', 'awaiting_proposal')->assertCanNotSeeTableRecords([$r])
+            ->removeTableFilter('status')->searchTable('Indústria')->assertCanSeeTableRecords([$r]);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Revisado')->assertSee('MAN-10')->assertDontSee('98765')->callAction('submitRequest')->assertRedirect();
+        $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionHidden('convert');
+        $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        $viewer = Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionVisible('convert');
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido/', $viewer->html(false).json_encode([$viewer->snapshot, $viewer->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $proposal = Livewire::withQueryParams(['source_request' => $r->id])->test(CreateProposal::class)->assertSet('sourceRequestId', $r->id)->assertSet('data.notes', 'Revisado');
+        $first = array_key_first($proposal->get('data.items'));
+        $proposal->set("data.items.$first.service_id", $this->service->id)->assertSet("data.items.$first.unit_price", '98765.43')->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame(Status::Converted, $r->refresh()->status);
+        $this->assertSame(2, Proposal::sole()->draftRevision->items()->count());
+    }
+}

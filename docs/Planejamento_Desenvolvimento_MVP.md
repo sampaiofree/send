@@ -122,14 +122,14 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Pendente.** Registrar itens sem serviço identificado e sem preços, consultar pendências e converter uma única vez em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
+| DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento sem preços, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
 | DEV-029 | Proposta e itens | 009/012/013 | Modelo comercial e técnico, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
 | DEV-030 | PDFs comerciais e revisões | 029/008 | PDF por modelo, snapshot, preços originais e histórico preservados; CT-05 |
 | DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS por proposta, reaproveitamento de rascunho vinculado, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
 
 #### DEV-029A — Solicitação do Cliente
 
-**Pendente de início.** Antes de implementar, confirmar a conclusão e a homologação de todas as etapas até a DEV-028, em especial o aceite da [DEV-026](evidencias/DEV-026/README.md). A inclusão no planejamento não autoriza o início automático. A posição da tarefa representa a ordem do atendimento. Preservar as homologações da DEV-029 e da DEV-030 e o histórico da DEV-031, em homologação.
+**Implementada localmente em 19/12/2026, aguardando homologação do desenvolvedor.** A autorização expressa de início da DEV-029A permitiu integrar as entregas existentes da DEV-029, DEV-030 e DEV-031. A ordem do backlog representa a jornada do atendimento. As evidências e decisões de homologação anteriores permanecem inalteradas. Ver [roteiro e evidências da DEV-029A](evidencias/DEV-029A/README.md).
 
 O atendimento registra o que o cliente precisa, mesmo quando ainda não sabe qual serviço oferecer. **Cliente, quantidade 1 e o relato “O aparelho de medir pressão está com defeito” bastam para encaminhar a solicitação ao comercial.** O serviço, o tipo de equipamento e a TAG podem ser identificados depois.
 
@@ -173,7 +173,7 @@ Permitir anexar fotos, documentos e solicitações recebidas do cliente. Reutili
 
 A criação direta de propostas continua independente. A análise crítica permanece externa. A solicitação não autoriza execução, não gera OS e não reserva numeração oficial de propostas, OS ou certificados. Preservar o texto opcional `work_orders.customer_request` e os registros existentes, sem migração automática.
 
-**Diretrizes para a implementação futura**
+**Diretrizes da implementação**
 
 - Modelar `CustomerRequest` e `CustomerRequestItem` com isolamento por empresa e vínculos compostos que preservem o cliente. Usar o RBAC existente e Policies específicas para solicitações, com autorização no servidor em cada ação. Manter o fluxo interno, fora do portal.
 - Reaproveitar os seletores, repetidores e cadastros rápidos autorizados da OS por meio de `RegistrationActions` quando compatíveis. Permitir selecionar equipamento ou tipo sem serviço. Usar `PrivateFiles` para anexos e `ActivityRecorder` para registrar alterações, transições, responsáveis, datas e justificativas.
@@ -369,6 +369,8 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 
 
 **DEV-046–050 — implementadas localmente, em homologação.** Tipos de instalação e catálogo setorial por tenant, vínculo de setor com equipamento, movimentação e auditoria, origem explícita dos locais da OS, conciliação de diferenças de local real e snapshots documentais. Modelos de demonstração v3/v4 com localização, mantendo v1/v2 e seus checksums. Migrações incrementais aplicadas ao send_dev. Ver [relatório de validação](evidencias/DEV-046-050/README.md). A validação oficial dos modelos permanece em PV-04/G04 e o portal multiusuário permanece futuro.
+
+**DEV-029A — implementada localmente em 19/12/2026, em homologação.** Comercial → Solicitações permite registrar necessidades em texto livre, itens e anexos privados, encaminhar ao comercial, cancelar com justificativa e gerar uma proposta pelo formulário existente. A solicitação fica preservada após a conversão. A aprovação comercial continua responsável pela geração de OS. A decisão sobre permissões financeiras globais permanece pendente. [Roteiro e evidências](evidencias/DEV-029A/README.md).
 
 **DEV-029 — homologação aprovada em 19/12/2026.** O menu Comercial → Propostas disponibiliza criação, consulta e edição de rascunho da revisão 00, com modelo comercial ou técnico-comercial, cliente, contato, instalação, validade, escopo, responsabilidades, prazos e condições. Cada item admite quantidade genérica por tipo, equipamento identificado ou serviço sem equipamento quando o catálogo permite, modalidade planejada e preços negociados. O cálculo decimal arredonda o bruto de cada linha a duas casas e aplica desconto monetário por item; o total é recalculado no servidor. Autorização `proposals.manage`, isolamento por tenant e cliente, auditoria, chave idempotente de criação e verificação de versão de edição. RN-PRO-001–004, RN-SRV-004, RN-NUM-006, CT-03. Ver [relatório e evidências](evidencias/DEV-029/README.md). DEV-030 autorizada em 19/12/2026.
 

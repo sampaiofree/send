@@ -6,6 +6,8 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Custody\RecordAssetCustody;
+use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
@@ -102,6 +104,30 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $input['items'][0] = array_replace($input['items'][0], $changes);
 
         return $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $input, $proposal, $proposal->fingerprint()));
+    }
+
+    public function test_only_commercial_acceptance_generates_the_order_for_a_converted_request(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
+        $requests = app(ManageCustomerRequests::class);
+        $request = $requests->save($actor, [
+            'customer_id' => $this->data['customer_id'],
+            'items' => [['quantity' => 20, 'description' => 'Lote com indicação instável']],
+        ]);
+        $requests->submit($actor, $request, 1);
+        $proposal = app(ConvertCustomerRequest::class)->execute($actor, $request->id, $this->data);
+        $this->assertNull($proposal->document_number_id);
+        $proposal = $this->issue($proposal);
+        $this->assertSame(0, WorkOrder::count());
+        $data = $this->decisionData();
+        $decision = $this->approve($proposal, $data);
+        $this->assertSame($decision->id, $this->approve($proposal, $data)->id);
+        $order = WorkOrder::sole();
+        $this->assertSame($proposal->id, $order->source_proposal_id);
+        $this->assertNull($order->customer_request);
+        $this->assertNull($order->document_number_id);
+        $this->assertSame('Lote com indicação instável', $request->refresh()->items->sole()->description);
     }
 
     public function test_policy_receipt_before_approval_draft_reuse_price_only_and_operational_revision(): void

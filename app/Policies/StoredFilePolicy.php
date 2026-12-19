@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\FilePurpose;
 use App\Models\AssetCustodyEvent;
 use App\Models\CertificateRevisionFile;
+use App\Models\CustomerRequest;
 use App\Models\DiscrepancyEvent;
 use App\Models\ExecutionAttachment;
 use App\Models\ProposalDecision;
@@ -19,7 +20,7 @@ class StoredFilePolicy
 
     public function upload(User $actor, FilePurpose $purpose): bool
     {
-        return ! in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
+        return ! in_array($purpose, [FilePurpose::CustomerRequestAttachment, FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
     }
 
     public function generateDemoPdf(User $actor): bool
@@ -31,6 +32,13 @@ class StoredFilePolicy
     public function download(User $actor, StoredFile $file): bool
     {
         $membership = $this->permissions->activeMembership($actor);
+
+        if ($membership && $file->tenant_id === $membership->tenant_id && $file->status === 'ready' && $file->purpose === FilePurpose::CustomerRequestAttachment) {
+            $request = CustomerRequest::query()->where('customer_id', $file->customer_id)
+                ->whereHas('files', fn ($files) => $files->whereKey($file->id))->first();
+
+            return $request && $actor->can('view', $request);
+        }
 
         if ($membership && $file->tenant_id === $membership->tenant_id && $file->status === 'ready' && $file->purpose === FilePurpose::DiscrepancyEvidence) {
             $event = DiscrepancyEvent::query()->where('customer_id', $file->customer_id)->where('evidence_file_id', $file->id)->with('discrepancy.workOrder')->first();
