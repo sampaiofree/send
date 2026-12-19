@@ -174,7 +174,8 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::ProposalsManage);
         $data = $this->convert->prepare($actor, $r->id) + ['model_type' => 'commercial'];
         $this->assertSame('98765.43', $data['items'][1]['unit_price']);
-        $this->assertStringContainsString('MAN-10', $data['items'][0]['notes']);
+        $this->assertNull($data['items'][0]['notes']);
+        $this->assertStringContainsString('MAN-10', $data['items'][0]['technical_instructions']);
         $this->invalid(fn () => $this->convert->execute($actor, $r->id, $data), 'items.0.service_id');
         $this->invalid(fn () => $this->convert->execute($actor, $r->id, ['customer_id' => 99999] + $data), 'customer_id');
         $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);

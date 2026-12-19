@@ -123,6 +123,7 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
 | DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento sem preços, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
+| DEV-029A.1 | Instruções técnicas por item | 029A/029/030/031 | **Implementada localmente, em homologação.** [Roteiro e evidências](evidencias/DEV-029A.1/README.md) do pedido à execução, incluindo revisões e sigilo comercial. |
 | DEV-029 | Proposta e itens | 009/012/013 | Modelo comercial e técnico, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
 | DEV-030 | PDFs comerciais e revisões | 029/008 | PDF por modelo, snapshot, preços originais e histórico preservados; CT-05 |
 | DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS por proposta, reaproveitamento de rascunho vinculado, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
@@ -188,6 +189,14 @@ A criação direta de propostas continua independente. A análise crítica perma
 - Executar testes automatizados, Pint e build. Homologar em desktop e celular com teclado, carregamento visível, validação por campo e descarte de alterações sem aviso duplicado, inclusive com navegação lenta (UX-16).
 
 Referências aplicáveis à solicitação e à integração comercial incluem RN-TEN-002/003, RN-ACL-001/006, RN-CLI-001–004, RN-SRV-002/004/006, RN-PRO-001–005, RN-NUM-006, RN-AUD-001–005, CA-01/03 e CT-01/03.
+
+#### DEV-029A.1 — Preservação das instruções técnicas por item
+
+**Implementada em 19/12/2026, aguardando homologação do desenvolvedor.** O comercial confere e pode corrigir no rascunho a faixa, TAG, pontos, local informado e observações técnicas copiadas da solicitação. O mesmo campo está disponível em propostas diretas. A formalização preserva os dois textos destinados ao cliente, com identificação separada no PDF.
+
+O aceite transfere as instruções para o planejamento. Mudanças técnicas seguem o processo de revisão e liberação da OS. Valores, descontos, pagamento, faturamento e observações comerciais ficam fora da execução. O técnico consulta a instrução da linha liberada. A observação operacional manual é independente. Se não for possível identificar seu destino com segurança, a aplicação do aceite aguarda conferência.
+
+Ver [cenário MAN-001 e testes](evidencias/DEV-029A.1/README.md). Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-PRO-005/009, RN-OS-007, RN-EXE-002 e UX-16. A decisão sobre permissões financeiras globais continua pendente.
 
 ### F07 — Complementação documental
 

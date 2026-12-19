@@ -52,7 +52,7 @@ final class WorkOrderRevisionDiff
             'Modalidade' => match ($line['planned_mode'] ?? null) {
                 'field' => 'Campo', 'laboratory' => 'Laboratório', default => null
             },
-            'Local' => $this->location($line['location'] ?? null), 'Descrição' => $line['description'] ?? null, 'Observações' => $line['notes'] ?? null];
+            'Local' => $this->location($line['location'] ?? null), 'Descrição' => $line['description'] ?? null, 'Instruções técnicas' => $line['technical_instructions'] ?? null, 'Observações' => $line['notes'] ?? null];
     }
 
     private function location(?array $location): ?string

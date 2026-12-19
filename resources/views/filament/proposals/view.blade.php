@@ -75,7 +75,8 @@
                     <div class="min-w-0 md:col-span-2">
                         <p class="font-semibold break-words">{{ $item['description'] }}</p>
                         <p class="text-sm text-gray-500">{{ implode(' · ', array_filter([$item['service']['name'], $item['asset']['tag'] ?? $item['asset']['internal_code'] ?? $item['type']['name'] ?? 'Sem equipamento', \App\Enums\ServiceExecutionMode::from($item['planned_mode'])->getLabel(), $item['location']['name'] ?? null])) }}</p>
-                        @if($item['notes'])<p class="mt-1 text-sm">{{ $item['notes'] }}</p>@endif
+                        @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 text-sm whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif
+                        @if(filled($item['notes']))<p class="mt-2 text-sm whitespace-pre-line wrap-anywhere"><strong>{{ array_key_exists('technical_instructions', $item) ? 'Observações comerciais' : 'Observações do item' }}</strong><br>{{ $item['notes'] }}</p>@endif
                     </div>
                     <div class="text-sm"><span class="text-gray-500">Quantidade</span><p class="font-medium">{{ $quantity($item['quantity']) }} · {{ $item['service']['billing_unit'] }}</p></div>
                     <div class="text-sm"><span class="text-gray-500">Preço unitário</span><p class="font-medium">{{ $money($item['unit_price']) }}</p>@if(bccomp($item['discount'],'0',2)>0)<p class="text-gray-500">Desconto {{ $money($item['discount']) }}</p>@endif</div>

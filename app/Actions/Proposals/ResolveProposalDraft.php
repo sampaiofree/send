@@ -40,6 +40,7 @@ final class ResolveProposalDraft
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
             'items.*.description' => 'nullable|string|max:10000',
             'items.*.notes' => 'nullable|string|max:10000',
+            'items.*.technical_instructions' => 'nullable|string|max:10000',
             'items.*.quantity' => ['required', 'regex:'.ProposalTotals::QUANTITY_PATTERN, 'numeric', 'gt:0'],
             'items.*.unit_price' => ['required', 'regex:'.ProposalTotals::MONEY_PATTERN],
             'items.*.discount' => ['nullable', 'regex:'.ProposalTotals::MONEY_PATTERN],
@@ -113,6 +114,7 @@ final class ResolveProposalDraft
             $items[] = array_replace($line, [
                 'service_id' => $service->id, 'asset_id' => $asset?->id, 'asset_type_id' => $type?->id, 'customer_location_id' => $location?->id,
                 'quantity' => $quantity, 'unit_price' => $price, 'discount' => $discount, 'line_total' => $amount['line_total'],
+                'technical_instructions' => filled($line['technical_instructions']) ? $line['technical_instructions'] : null,
                 'description' => filled($line['description']) ? trim($line['description']) : ($service->commercial_description ?: $service->name),
                 'classification_hint' => $service->default_classification?->value,
             ]);

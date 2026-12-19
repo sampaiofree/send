@@ -55,7 +55,7 @@ final readonly class ReleaseWorkOrder
             $number = $this->allocator->assignToWorkOrder($actor, $order);
             $now = now('UTC');
             foreach ($revision->items as $i => $item) {
-                $plan['items'][$i] += $item->only('line_no', 'lineage_key', 'source_proposal_item_id');
+                $plan['items'][$i] += $item->planningData() + $item->only('line_no', 'lineage_key', 'source_proposal_item_id');
                 $item->planning_snapshot = $plan['items'][$i];
                 $item->classification_hint = $plan['items'][$i]['classification_hint'];
                 $item->save();

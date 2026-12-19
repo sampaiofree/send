@@ -108,7 +108,7 @@ class WorkOrder extends Model
         $revision = $this->initialRevision;
 
         return $this->only('customer_id', 'direct_reason', 'customer_request', 'coordinator_membership_id') + $revision->only(WorkOrderRevision::FIELDS) + [
-            'items' => $revision->items->map(fn ($item) => $item->only(WorkOrderRevisionItem::FIELDS) + ['id' => $item->id])->all(),
+            'items' => $revision->items->map(fn ($item) => $item->planningData())->all(),
         ];
     }
 

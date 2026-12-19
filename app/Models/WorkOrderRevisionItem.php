@@ -16,7 +16,18 @@ class WorkOrderRevisionItem extends Model
 
     public const FIELDS = ['service_id', 'asset_type_id', 'asset_id', 'customer_location_id', 'location_kind', 'location_name', 'quantity', 'planned_mode', 'description', 'notes'];
 
-    protected $fillable = [...self::FIELDS, 'customer_id', 'work_order_id', 'work_order_revision_id', 'line_no', 'classification_hint', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'];
+    // The commercial acceptance supplies instructions. ResolvePlanning only accepts FIELDS from the form.
+    public const PLANNING_FIELDS = [...self::FIELDS, 'technical_instructions'];
+
+    protected $fillable = [...self::PLANNING_FIELDS, 'customer_id', 'work_order_id', 'work_order_revision_id', 'line_no', 'classification_hint', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'];
+
+    public function planningData(): array
+    {
+        // Keep the original shape for drafts and previews without instructions.
+        $fields = $this->technical_instructions === null ? self::FIELDS : self::PLANNING_FIELDS;
+
+        return $this->only([...$fields, 'id']);
+    }
 
     public function executionItems(): HasMany
     {

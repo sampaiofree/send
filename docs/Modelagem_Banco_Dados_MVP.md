@@ -228,7 +228,7 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 ### 7.3 `proposal_items`
 
-`proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
+`proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `technical_instructions? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
 
 ### Implementação DEV-029A — Solicitações do cliente
 
@@ -242,6 +242,10 @@ A migration incremental `2026_12_19_000050_create_customer_requests` cria quatro
 | `customer_request_conversions` | Unicidade por empresa e solicitação e por empresa e proposta. As propostas diretas não precisam de linha nessa tabela. |
 
 A trilha de alterações usa `activity_logs`. Os estados são `draft`, `awaiting_proposal`, `converted` e `cancelled`. Os dados financeiros permanecem na proposta. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
+
+### Implementação DEV-029A.1 — Instruções por item
+
+A migration incremental `2026_12_19_000051_add_technical_instructions_to_planned_items` acrescenta `technical_instructions` do tipo `TEXT` opcional em `proposal_items` e `work_order_revision_items`. O rascunho comercial aceita até 10.000 caracteres. `proposal_items.notes` continua destinado ao cliente no PDF. `work_order_revision_items.notes` permanece reservado às observações manuais do planejamento. Os campos estruturados da solicitação permanecem na origem. Não há reclassificação de texto antigo nem atualização de snapshots anteriores.
 
 ### Implementação DEV-029 — rascunhos
 
@@ -284,7 +288,7 @@ A revisão passa de `draft` a `awaiting_approval` na confirmação da formaliza�
 
 ### 8.3 `work_order_revision_items`
 
-`work_order_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `lineage_key! CHAR(36)` (UUID estável do item lógico dentro da OS), `source_proposal_item_id? FK`, `previous_item_id? FK work_order_revision_items`, `service_id! FK`, `asset_type_id? FK`, `asset_id? FK`, `customer_location_id? FK`, `quantity! qty`, `classification_hint? str(32)`, `planned_mode? str(16)`, `description! text`, `notes? text`, `planning_snapshot? json`.
+`work_order_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `lineage_key! CHAR(36)` (UUID estável do item lógico dentro da OS), `source_proposal_item_id? FK`, `previous_item_id? FK work_order_revision_items`, `service_id! FK`, `asset_type_id? FK`, `asset_id? FK`, `customer_location_id? FK`, `quantity! qty`, `classification_hint? str(32)`, `planned_mode? str(16)`, `description! text`, `notes? text`, `technical_instructions? text`, `planning_snapshot? json`.
 
 `UQ(tenant_id,work_order_revision_id,line_no)`, `UQ(tenant_id,work_order_revision_id,lineage_key)`. `IDX(tenant_id,lineage_key)` para comparar versões. Ativo específico exige quantidade 1. Tipo pode ser genérico; serviço sem ativo admite ambos nulos. `previous_item_id` só pode apontar para item da mesma OS em revisão anterior; linha mantida ou alterada retém `lineage_key`, nova linha recebe chave nova. Remoção de item não exclui linha histórica. Split/merge não é automatizado: criar novas linhas e justificar a correspondência na conciliação. Snapshot do serviço, identificação disponível e local ao liberar.
 

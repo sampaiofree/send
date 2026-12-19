@@ -60,9 +60,8 @@ final readonly class CreateWorkOrderFromProposal
             if (! $changed && $previousApplication && $previousApplication->revision->status !== 'abandoned') {
                 $target = $previousApplication->revision->status === 'draft' ? $previousApplication->revision : $order->releasedRevision;
                 $this->application->recordApplication($actor, $order, $acceptance, $target);
-            } elseif ($order->operational_status === WorkOrderStatus::Draft) {
-                $this->application->prepare($actor, $order, $acceptance);
-            } elseif (Gate::forUser($actor)->allows('revise', $order) && ! $order->draftRevision()->exists()) {
+            } elseif ($order->operational_status === WorkOrderStatus::Draft
+                || (Gate::forUser($actor)->allows('revise', $order) && ! $order->draftRevision()->exists())) {
                 try {
                     // A commercial acceptance remains recorded even if current operational
                     // references require attention or a separate draft already exists.

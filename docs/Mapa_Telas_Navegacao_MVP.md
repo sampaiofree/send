@@ -443,6 +443,12 @@ Em Comercial → Solicitações, a lista abre em Todas e indica quantas estão p
 
 Após salvar, o detalhe reúne itens, anexos e histórico. No rascunho, editar, anexar arquivos individualmente ou confirmar o encaminhamento ao comercial. O menu de contexto permite cancelar com justificativa enquanto a solicitação estiver em rascunho ou aguardando proposta. Gerar proposta abre PRO-02 com os dados recebidos e acesso à origem em nova aba. Só a gravação bem-sucedida da proposta encerra a conversão. Consultar os [cenários de homologação](evidencias/DEV-029A/README.md).
 
+### DEV-029A.1 — Instruções técnicas por item
+
+Em PRO-02, **Instruções técnicas** e **Observações comerciais** informam onde cada texto será publicado. Ambos aparecem no PDF do cliente. A OS recebe as instruções e mantém um espaço independente para a observação operacional. O detalhe da OS e o comparativo entre revisões identificam o novo campo.
+
+Em **Registrar execução**, a seção **Instruções técnicas** aparece antes do formulário quando o item previsto contém orientações. Trocar o item atualiza o texto. Selecionar serviço adicional sem vínculo remove a seção. Execuções registradas preservam a referência original. Ver [telas em desktop e celular](evidencias/DEV-029A.1/README.md).
+
 ### DEV-029 — Propostas comerciais e técnico-comerciais
 
 PRO-01 disponibiliza a lista de propostas no grupo Comercial, com cliente, modelo, validade, valor e situação Rascunho. PRO-02 usa página dedicada para seleção de cliente, modelo, itens, resumo financeiro e escopo/condições. Quantidade genérica, equipamento identificado e serviço sem equipamento seguem a compatibilidade do catálogo; os preços sugeridos podem ser negociados. Desconto por item é expresso em reais e os totais são atualizados à medida que os campos são preenchidos. Responsabilidades aparecem no modelo técnico-comercial e condições adicionais são expansíveis. PRO-03 consulta os dados salvos e permite editar rascunho. PDF, formalização e decisões serão disponibilizados nas próximas etapas. Ver [evidências](evidencias/DEV-029/README.md).

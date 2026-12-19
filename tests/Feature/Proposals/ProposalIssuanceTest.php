@@ -75,6 +75,7 @@ class ProposalIssuanceTest extends AuthorizationTestCase
     public function test_preview_issue_and_new_revision_preserve_exact_pdf_price_number_and_snapshot(): void
     {
         $actor = $this->member->user;
+        $this->data['items'][0] += ['technical_instructions' => "Faixa de 0 a 100 bar\nTAG: MAN-001", 'notes' => 'Condição para o cliente'];
         $proposal = $this->save();
         $draft = $proposal->draftRevision;
         $issue = app(IssueProposalRevision::class);
@@ -94,7 +95,11 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $firstBytes = Storage::disk('private')->get($first->pdfFile->storage_key);
         $this->assertSame(hash('sha256', $firstBytes), $first->pdfFile->sha256);
         $this->assertSame(ProposalSnapshot::hash($first->snapshot), $first->content_hash);
-        $this->assertSame('pdf.proposal-technical-v1', $first->snapshot['template']);
+        $this->assertSame('pdf.proposal-v2', $first->snapshot['template']);
+        $this->assertSame($this->data['items'][0]['technical_instructions'], $first->snapshot['items'][0]['technical_instructions']);
+        $this->view('pdf.proposal-v2', ['snapshot' => $first->snapshot, 'draft' => false, 'logo' => null])
+            ->assertSee('Proposta técnico-comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
+            ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame('2200.00', $first->snapshot['totals']['grand_total']);
         $this->assertSame('110.25', $first->snapshot['items'][0]['unit_price']);
         $this->assertSame($first->snapshot['items'][0], $first->items->sole()->service_snapshot);
@@ -122,7 +127,11 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $new = $issue->execute($actor, $proposal, $next->id, $proposal->fingerprint());
         $this->assertSame($new->id, $proposal->refresh()->current_revision_id);
         $this->assertSame(1, DocumentNumber::count());
-        $this->assertSame('pdf.proposal-commercial-v1', $new->snapshot['template']);
+        $this->assertSame('pdf.proposal-v2', $new->snapshot['template']);
+        $this->assertSame($this->data['items'][0]['technical_instructions'], $new->snapshot['items'][0]['technical_instructions']);
+        $this->view('pdf.proposal-v2', ['snapshot' => $new->snapshot, 'draft' => false, 'logo' => null])
+            ->assertSee('Proposta comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
+            ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame($first->snapshot['number'], $new->snapshot['number']);
         $this->assertSame('2495.00', $new->snapshot['totals']['grand_total']);
         $this->assertSame('Cliente atualizado fictício', $new->snapshot['customer']['legal_name']);

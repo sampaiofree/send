@@ -84,7 +84,7 @@ class WorkOrderRevision extends Model
     public function planningData(): array
     {
         return $this->workOrder->only('customer_id', 'direct_reason') + $this->only('coordinator_membership_id', ...self::FIELDS) + [
-            'items' => $this->items->map(fn ($item) => $item->only(WorkOrderRevisionItem::FIELDS) + ['id' => $item->id])->all(),
+            'items' => $this->items->map(fn ($item) => $item->planningData())->all(),
         ];
     }
 

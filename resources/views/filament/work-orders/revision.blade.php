@@ -45,6 +45,7 @@
                             <p class="text-gray-500">{{ $item['planned_mode'] === 'field' ? 'Campo' : 'Laboratório' }} · {{ $item['location']['name'] ?? '—' }}</p>
                             <p class="whitespace-pre-line wrap-anywhere">{{ $item['description'] }}</p>
                             @if($item['notes'])<p class="text-gray-500 whitespace-pre-line wrap-anywhere">{{ $item['notes'] }}</p>@endif
+                            @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif
                         </div>
                     @endforeach
                 </div>

@@ -40,7 +40,7 @@ final readonly class ManageWorkOrderRevisions
             ]);
             $revision->refresh();
             foreach ($base->items as $line) {
-                $revision->items()->create($line->only([...WorkOrderRevisionItem::FIELDS, 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
+                $revision->items()->create($line->only([...WorkOrderRevisionItem::PLANNING_FIELDS, 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
                     'customer_id' => $order->customer_id, 'work_order_id' => $order->id, 'previous_item_id' => $line->id,
                 ]);
             }
@@ -120,7 +120,7 @@ final readonly class ManageWorkOrderRevisions
     public function snapshot(WorkOrderRevision $revision, array $plan): array
     {
         foreach ($revision->items as $index => $item) {
-            $plan['items'][$index] = array_replace($plan['items'][$index], $item->only([...WorkOrderRevisionItem::FIELDS, 'classification_hint', 'id', 'line_no', 'lineage_key', 'previous_item_id', 'source_proposal_item_id']));
+            $plan['items'][$index] = array_replace($plan['items'][$index], $item->planningData(), $item->only('classification_hint', 'line_no', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'));
         }
 
         return json_decode(json_encode($plan, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);

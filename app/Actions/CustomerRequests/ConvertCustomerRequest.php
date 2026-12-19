@@ -47,7 +47,8 @@ final readonly class ConvertCustomerRequest
                     'service_id' => $service?->id,
                     'quantity' => rtrim(rtrim($item->quantity, '0'), '.'),
                     'description' => filled($item->description) ? $item->description : ($service?->commercial_description ?: $original?->name),
-                    'notes' => implode("\n", $notes),
+                    'notes' => null,
+                    'technical_instructions' => $notes ? implode("\n", $notes) : null,
                     'planned_mode' => $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value,
                     'unit_price' => $service?->suggested_price, 'discount' => '0.00',
                 ];

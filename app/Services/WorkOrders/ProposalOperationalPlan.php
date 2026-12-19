@@ -23,6 +23,7 @@ final class ProposalOperationalPlan
                 'location_kind' => $field ? ($location ? 'customer_location' : null) : 'own_laboratory',
                 'location_name' => null,
                 'notes' => null,
+                'technical_instructions' => $item['technical_instructions'] ?? null,
                 'source_proposal_item_id' => $item['id'],
             ];
         }
@@ -39,7 +40,14 @@ final class ProposalOperationalPlan
     {
         $plan = self::from($revision);
         unset($plan['purchase_order_reference']);
-        $plan['items'] = collect($plan['items'])->map(fn ($line) => Arr::except($line, ['source_proposal_item_id', 'classification_hint']))->all();
+        $plan['items'] = collect($plan['items'])->map(function ($line) {
+            // A missing instruction must produce the original, pre-instructions hash.
+            if (blank($line['technical_instructions'])) {
+                unset($line['technical_instructions']);
+            }
+
+            return Arr::except($line, ['source_proposal_item_id', 'classification_hint']);
+        })->all();
 
         return ProposalSnapshot::hash($plan);
     }
@@ -47,7 +55,7 @@ final class ProposalOperationalPlan
     public static function matches(WorkOrderRevision $operational, ProposalRevision $commercial): bool
     {
         $plan = self::from($commercial);
-        $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description'];
+        $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'technical_instructions'];
         $signature = fn ($line) => ProposalSnapshot::hash(Arr::only($line, $fields));
         $expected = collect($plan['items'])->map($signature)->sort()->values()->all();
         $actual = $operational->items()->get()->map(fn ($line) => $signature($line->only($fields)))->sort()->values()->all();

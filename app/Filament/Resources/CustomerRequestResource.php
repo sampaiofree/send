@@ -93,7 +93,7 @@ class CustomerRequestResource extends Resource
                             TextInput::make('tag')->label('Identificação / TAG')->maxLength(255),
                             TextInput::make('execution_location')->label('Local de execução')->maxLength(255),
                             Textarea::make('calibration_points')->label('Pontos de calibração')->maxLength(2000)->rows(2),
-                            Textarea::make('notes')->label('Observações do item')->maxLength(5000)->rows(2)->columnSpan(2),
+                            Textarea::make('notes')->label('Observações técnicas do item')->maxLength(5000)->rows(2)->columnSpan(2),
                         ]),
                     ])->columns(3),
             ]),

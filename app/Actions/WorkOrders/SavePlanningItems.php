@@ -36,7 +36,7 @@ final class SavePlanningItems
                 'customer_id' => $revision->customer_id, 'work_order_id' => $revision->work_order_id,
                 'work_order_revision_id' => $revision->id, 'lineage_key' => (string) Str::uuid(),
             ]);
-            $item->fill(Arr::only($line, [...WorkOrderRevisionItem::FIELDS, 'classification_hint', 'source_proposal_item_id']) + ['line_no' => $index + 1])->save();
+            $item->fill(Arr::only($line, [...WorkOrderRevisionItem::PLANNING_FIELDS, 'classification_hint', 'source_proposal_item_id']) + ['line_no' => $index + 1])->save();
         }
         $revision->load('items');
     }

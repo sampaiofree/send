@@ -221,6 +221,7 @@
                         <p class="mt-1 text-gray-500">{{ $item['asset'] ? implode(' · ', array_filter([$item['asset']['internal_code'], $item['asset']['name'], $item['asset']['tag'], $item['asset']['serial_number']])) : ($item['type'] ? 'Quantidade por tipo' : 'Sem equipamento') }}</p>
                     </div>
                     <div class="whitespace-pre-line wrap-anywhere">{{ $item['description'] !== $item['service']['name'] ? $item['description'] : '' }} {{ $item['notes'] }}</div>
+                    @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif
                 </div>
             @empty
                 <p class="text-gray-500">Nenhum item planejado.</p>

@@ -26,7 +26,7 @@ final readonly class ProposalSnapshot
             throw ValidationException::withMessages(['pdf' => 'Confira o logotipo da empresa nas configurações.']);
         }
 
-        $template = $revision->model_type->value === 'technical' ? 'pdf.proposal-technical-v1' : 'pdf.proposal-commercial-v1';
+        $template = 'pdf.proposal-v2';
 
         return [
             'template' => $template, 'template_checksum' => self::templateChecksum($template),
@@ -49,7 +49,7 @@ final readonly class ProposalSnapshot
 
     public static function templateChecksum(string $template): string
     {
-        throw_unless(in_array($template, ['pdf.proposal-commercial-v1', 'pdf.proposal-technical-v1'], true), InvalidArgumentException::class);
+        throw_unless(in_array($template, ['pdf.proposal-commercial-v1', 'pdf.proposal-technical-v1', 'pdf.proposal-v2'], true), InvalidArgumentException::class);
 
         return hash('sha256', hash_file('sha256', resource_path('views/'.str_replace('.', '/', $template).'.blade.php'))
             .hash_file('sha256', resource_path('views/pdf/proposal-v1.blade.php')));

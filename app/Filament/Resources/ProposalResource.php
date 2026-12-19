@@ -155,7 +155,10 @@ class ProposalResource extends Resource
                         ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
                     TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
                         ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
-                    Textarea::make('notes')->label('Observações do item')->rows(1)->maxLength(10000)->columnSpan(2),
+                    Textarea::make('technical_instructions')->label('Instruções técnicas')->rows(3)->maxLength(10000)->columnSpanFull()
+                        ->helperText('Visíveis no PDF do cliente e na execução da OS. Não inclua valores ou condições comerciais.'),
+                    Textarea::make('notes')->label('Observações comerciais')->rows(2)->maxLength(10000)->columnSpanFull()
+                        ->helperText('Visíveis no PDF do cliente. Não serão enviadas à OS.'),
                     Placeholder::make('line_amount')->label('Total do item')->content(function (Get $get): string {
                         $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $get('unit_price'), 'discount' => $get('discount')]);
 

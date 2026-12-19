@@ -1,4 +1,9 @@
 <x-filament-panels::page>
+    @if (filled($technicalInstructions))
+        <x-filament::section heading="Instruções técnicas" icon="heroicon-o-clipboard-document-list" icon-color="primary" compact>
+            <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $technicalInstructions }}</p>
+        </x-filament::section>
+    @endif
     @if ($executionItem)
         <x-filament::section>
             <x-slot name="heading">{{ $executionItem->service_snapshot['name'] }}</x-slot>

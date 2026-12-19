@@ -3,6 +3,7 @@
 namespace App\Actions\WorkOrders;
 
 use App\Enums\WorkOrderStatus;
+use App\Models\ProposalItem;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderCommercialAcceptance;
@@ -55,17 +56,31 @@ final readonly class ApplyCommercialAcceptance
 
         $before = $revision->planningData();
         $available = $revision->items()->lockForUpdate()->get();
+        $previousNumbers = ProposalItem::query()->where('customer_id', $order->customer_id)
+            ->whereKey($available->pluck('source_proposal_item_id')->filter()->all())->pluck('line_no', 'id');
+        $numbers = collect($commercial->snapshot['items'])->pluck('line_no', 'id');
+        $identity = fn ($item) => implode(':', [$item['service_id'], $item['asset_type_id'], $item['asset_id'], $item['planned_mode']]);
+        $targets = collect($plan['items'])->countBy($identity);
         $lines = [];
         foreach ($plan['items'] as $line) {
-            // Retain an unambiguous lineage for the same planned equipment and service.
-            $identity = ['service_id', 'asset_type_id', 'asset_id', 'planned_mode'];
-            $matches = $available->filter(fn ($item) => $item->only($identity) == Arr::only($line, $identity));
-            if ($matches->count() === 1) {
-                $matched = $matches->first();
+            $key = $identity($line);
+            $matches = $available->filter(fn ($item) => $identity($item) === $key);
+            // Proposal revisions retain line numbers, even for identical equipment types.
+            $number = $numbers->get($line['source_proposal_item_id']);
+            $sameLine = $matches->filter(fn ($item) => $number && $previousNumbers->get($item->source_proposal_item_id) === $number);
+            $matched = $sameLine->count() === 1 ? $sameLine->sole() : null;
+            if (! $matched && $targets[$key] === 1 && $matches->count() === 1) {
+                $matched = $matches->sole();
+            }
+            if ($matched) {
                 $line['id'] = $matched->id;
+                $line['notes'] = $matched->notes;
                 $available = $available->reject(fn ($item) => $item->id === $matched->id);
             }
             $lines[] = $line;
+        }
+        if ($available->contains(fn ($item) => filled($item->notes))) {
+            throw ValidationException::withMessages(['acceptance' => 'Há observações operacionais em itens sem correspondência segura. Revise essas observações no planejamento antes de aplicar o aceite.']);
         }
         $revision->fill(Arr::except($plan, ['items']))->save();
         $this->items->execute($revision, $lines);
