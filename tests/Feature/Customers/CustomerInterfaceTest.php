@@ -36,6 +36,7 @@ class CustomerInterfaceTest extends AuthorizationTestCase
 
         Livewire::test(CreateCustomer::class)
             ->assertDontSee('Código da localização')
+            ->assertSee('Razão social')->set('data.person_type', 'individual')->assertSee('Nome completo')
             ->fillForm([
                 'person_type' => 'company',
                 'legal_name' => 'Cliente Demo UX',
@@ -80,6 +81,61 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         $this->assertTrue($customer->fresh()->active);
         $this->get('/app/'.$member->tenant->slug.'/customers')->assertOk();
         $this->get('/app/'.$member->tenant->slug.'/customers/'.$customer->id)->assertOk()->assertSee('Dados cadastrais');
+    }
+
+    public function test_location_drawer_separates_the_name_from_the_contact_and_preserves_optional_data(): void
+    {
+        $member = TenantMembership::factory()->create();
+        $this->signIn($member);
+        $this->roleFor($member, PermissionKey::CustomersManage);
+        $customer = app(ManageCustomers::class)->save($member->user, null, [
+            'person_type' => 'company', 'legal_name' => 'Cliente das instalações',
+        ]);
+        $vessel = CustomerLocationType::query()->where('code', 'vessel')->sole();
+        $page = Livewire::test(LocationsRelationManager::class, ['ownerRecord' => $customer, 'pageClass' => ViewCustomer::class])
+            ->mountAction(TestAction::make('addLocation')->table())
+            ->assertMountedActionModalSee(['Tipo de instalação', 'Nome da unidade ou instalação',
+                'Ex.: Matriz, Filial Vitória, Unidade Industrial ou nome da embarcação.', 'Endereço da instalação (opcional)',
+                'Rua, avenida ou outro logradouro', 'Contato no local (opcional)', 'Nome do responsável no local',
+                'Informações complementares', 'Código da instalação no cliente (opcional)',
+                'Informe apenas se o cliente possuir uma identificação interna para esta unidade.',
+                'Observações sobre o local', 'Cancelar'])
+            ->assertMountedActionModalDontSee('Número IMO da embarcação');
+        $manager = $page->instance();
+        $fields = $manager->getSchema($manager->getMountedActionSchemaName())->getFlatFields();
+        $this->assertSame(['customer_location_type_id', 'name'], array_slice(array_keys($fields), 0, 2));
+        $this->assertSame(['external_code', 'notes'], array_slice(array_keys($fields), -2));
+        $this->assertFalse($fields['external_code']->isRequired());
+        $section = $fields['external_code']->getContainer()->getParentComponent();
+        $this->assertSame('Informações complementares', $section->getHeading());
+        $this->assertTrue($section->isCollapsible());
+        $this->assertTrue($section->isCollapsed());
+
+        $page->fillForm(['customer_location_type_id' => $vessel->id])
+            ->assertMountedActionModalSee(['Nome da embarcação', 'Ex.: Navio Esmeralda.', 'Dados da embarcação', 'Tipo de embarcação', 'Número IMO da embarcação'])
+            ->assertMountedActionModalDontSee(['Nome da unidade ou instalação', 'Filial Vitória'])
+            ->fillForm(['external_code' => 'UBU-001', 'email' => 'inválido'])
+            ->callMountedAction()->assertHasActionErrors(['name' => 'required', 'email' => 'email'])
+            ->assertSchemaStateSet(['external_code' => 'UBU-001']);
+        $this->assertFalse($customer->locations()->exists());
+
+        $page->fillForm(['name' => 'Navio Esmeralda', 'email' => null, 'imo_number' => '1234567', 'notes' => 'Portaria 2'])
+            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Instalação salva');
+        $location = $customer->locations()->sole();
+        $this->assertNull($location->address);
+        $this->assertSame('LOC-001', $location->code);
+        $page->mountAction(TestAction::make('editLocation')->table($location))
+            ->assertMountedActionModalSee('Nome da embarcação')->assertMountedActionModalSee('Salvar instalação')
+            ->assertSchemaStateSet(['external_code' => 'UBU-001', 'notes' => 'Portaria 2']);
+        $manager = $page->instance();
+        $fields = $manager->getSchema($manager->getMountedActionSchemaName())->getFlatFields();
+        $this->assertFalse($fields['external_code']->getContainer()->getParentComponent()->isCollapsed());
+        $page->fillForm(['responsible_name' => 'Ana Fictícia'])->callMountedAction()->assertHasNoActionErrors();
+        $location->refresh();
+        $this->assertSame('UBU-001', $location->external_code);
+        $this->assertSame('Portaria 2', $location->notes);
+        $this->assertSame('1234567', $location->imo_number);
+        $this->assertSame('Ana Fictícia', $location->responsible_name);
     }
 
     public function test_form_displays_invalid_document_and_location_errors(): void

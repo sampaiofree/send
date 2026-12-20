@@ -5,7 +5,9 @@ namespace App\Providers\Filament;
 use App\Filament\Pages\AccountProfile;
 use App\Filament\Pages\AuditHistory;
 use App\Filament\Pages\CompanySettings;
+use App\Filament\Pages\IntegrationSettings;
 use App\Filament\Pages\LocationCatalog;
+use App\Filament\Pages\MessageTemplates;
 use App\Filament\Pages\NumberingSettings;
 use App\Filament\Pages\Overview;
 use App\Filament\Pages\Preview\ComponentList;
@@ -88,6 +90,12 @@ class AppPanelProvider extends PanelProvider
                 if (CompanySettings::canAccess()) {
                     $settings = CompanySettings::getNavigationItems();
                 }
+                if (IntegrationSettings::canAccess()) {
+                    $settings = [...$settings, ...IntegrationSettings::getNavigationItems()];
+                }
+                if (MessageTemplates::canAccess()) {
+                    $settings = [...$settings, ...MessageTemplates::getNavigationItems()];
+                }
                 if (LocationCatalog::canAccess()) {
                     $settings = [...$settings, ...LocationCatalog::getNavigationItems()];
                 }
@@ -120,7 +128,7 @@ class AppPanelProvider extends PanelProvider
                 return $builder->group('Homologação visual', $previewItems);
             })
             ->resources([CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
-            ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
+            ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))
             ->tenantMiddleware([ResolveTenantContext::class], isPersistent: true)

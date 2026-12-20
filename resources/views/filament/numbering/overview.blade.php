@@ -20,7 +20,7 @@
                                 @endif
                                 <p class="font-medium break-all tabular-nums">{{ $this->previewNumber($sequence) }}</p>
                                 @if ($sequence->active)
-                                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ $sequence->reset_annually ? 'Reinício anual' : 'Contínua' }}</p>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ $sequence->reset_annually ? 'A numeração reinicia a cada ano' : 'Numeração contínua' }}</p>
                                 @else
                                     <x-filament::badge color="warning">Inativa</x-filament::badge>
                                 @endif

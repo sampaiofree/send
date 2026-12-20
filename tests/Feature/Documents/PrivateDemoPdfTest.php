@@ -79,6 +79,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
 
     public function test_renderer_failure_creates_no_artifact_and_retry_can_succeed(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -95,7 +96,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         } catch (\RuntimeException $failure) {
             $this->assertSame('render failure', $failure->getMessage());
         }
-        $this->assertDatabaseCount('stored_files', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
         $this->assertSame([], Storage::disk('private')->allFiles());
         $file = $generate->execute($member->user, $request, $document);
         $this->assertSame('ready', $file->status);
@@ -103,6 +104,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
 
     public function test_storage_failure_does_not_create_metadata_and_invalid_pdf_is_denied(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -114,7 +116,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
             $service->storeDemoPdf($member->user, $request, $hash, 'invalid');
             $this->fail('Invalid PDF accepted');
         } catch (ValidationException) {
-            $this->assertDatabaseCount('stored_files', 0);
+            $this->assertDatabaseCount('stored_files', $filesBefore);
         }
 
         Storage::shouldReceive('disk')->with('private')->andReturn(new class
@@ -135,11 +137,12 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         } catch (\RuntimeException $failure) {
             $this->assertSame('Falha na gravação privada.', $failure->getMessage());
         }
-        $this->assertDatabaseCount('stored_files', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
     }
 
     public function test_unauthorized_generation_and_conflicting_retry_are_denied(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -155,11 +158,12 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         } catch (HttpException $failure) {
             $this->assertSame(409, $failure->getStatusCode());
         }
-        $this->assertDatabaseCount('stored_files', 1);
+        $this->assertDatabaseCount('stored_files', $filesBefore + 1);
     }
 
     public function test_pdf_metadata_failure_compensates_private_file(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -171,7 +175,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         } catch (\RuntimeException $failure) {
             $this->assertSame('PDF metadata failure', $failure->getMessage());
         }
-        $this->assertDatabaseCount('stored_files', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
         $this->assertSame([], Storage::disk('private')->allFiles());
     }
 
@@ -205,6 +209,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         }
 
         config(['database.redis.default.port' => (int) env('PDF_TEST_REDIS_PORT', 6380)]);
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $first = TenantMembership::factory()->create();
         $second = TenantMembership::factory()->create();
@@ -240,7 +245,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
         }
 
         $this->assertSame(0, $connection->size($queue));
-        $this->assertDatabaseCount('stored_files', 2);
+        $this->assertDatabaseCount('stored_files', $filesBefore + 2);
         foreach ([$first, $second] as $index => $member) {
             $this->activate($member);
             $file = StoredFile::query()->sole();
@@ -250,7 +255,7 @@ class PrivateDemoPdfTest extends AuthorizationTestCase
             $pages = app(PdfValidator::class)->inspect($bytes)->getPageCount();
             $this->assertTrue($index === 0 ? $pages === 1 : $pages > 1);
         }
-        $this->assertDatabaseCount('stored_files', 2);
+        $this->assertDatabaseCount('stored_files', $filesBefore + 2);
         $this->assertCount(2, Storage::disk('private')->allFiles());
     }
 }

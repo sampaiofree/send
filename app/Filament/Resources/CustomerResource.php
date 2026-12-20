@@ -61,9 +61,9 @@ class CustomerResource extends Resource
                     ->columns(2)->defaultItems(0)->addActionLabel('Adicionar contato')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
-            Section::make('Adicionar endereços e instalações')->schema([
+            Section::make('Adicionar unidades e instalações')->schema([
                 Repeater::make('new_locations')->hiddenLabel()->schema(self::locationFields())
-                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar endereço ou instalação')->addActionAlignment(Alignment::Start)->reorderable(false)
+                    ->columns(2)->defaultItems(0)->addActionLabel('Adicionar unidade ou instalação')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
             ])->collapsible()->collapsed()->columnSpanFull(),
         ]);
@@ -73,7 +73,7 @@ class CustomerResource extends Resource
     {
         return [
             Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
-            TextInput::make('legal_name')->label('Nome / razão social')->required()->maxLength(255),
+            TextInput::make('legal_name')->label(fn (Get $get) => self::isIndividual($get) ? 'Nome completo' : 'Razão social')->required()->maxLength(255),
             TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
             self::taxIdentifierField(),
             TextInput::make('email')->label('E-mail')->email()->maxLength(255),
@@ -82,20 +82,24 @@ class CustomerResource extends Resource
         ];
     }
 
+    private static function isIndividual(Get $get): bool
+    {
+        return in_array($get('person_type'), [CustomerPersonType::Individual, CustomerPersonType::Individual->value], true);
+    }
+
     private static function taxIdentifierField(): TextInput
     {
-        $isIndividual = fn (Get $get): bool => in_array($get('person_type'), [CustomerPersonType::Individual, CustomerPersonType::Individual->value], true);
         $legacyCompanyDocument = fn (?Customer $record): ?string => preg_match('/[A-Z]/', $record?->tax_id ?? '') ? $record->tax_id : null;
 
         return TextInput::make('tax_id')
-            ->label(fn (Get $get) => $isIndividual($get) ? 'CPF' : 'CNPJ')
+            ->label(fn (Get $get) => self::isIndividual($get) ? 'CPF' : 'CNPJ')
             ->inputMode('numeric')
-            ->mask(fn (Get $get, ?Customer $record) => ! $isIndividual($get) && $legacyCompanyDocument($record) !== null
-                ? null : str_repeat('9', $isIndividual($get) ? 11 : 14))
-            ->length(fn (Get $get) => $isIndividual($get) ? 11 : 14)
-            ->regex(function (Get $get, ?Customer $record) use ($isIndividual, $legacyCompanyDocument): string {
+            ->mask(fn (Get $get, ?Customer $record) => ! self::isIndividual($get) && $legacyCompanyDocument($record) !== null
+                ? null : str_repeat('9', self::isIndividual($get) ? 11 : 14))
+            ->length(fn (Get $get) => self::isIndividual($get) ? 11 : 14)
+            ->regex(function (Get $get, ?Customer $record) use ($legacyCompanyDocument): string {
                 $legacy = $legacyCompanyDocument($record);
-                if (! $isIndividual($get) && $legacy !== null) {
+                if (! self::isIndividual($get) && $legacy !== null) {
                     return '/^(?:[0-9]+|'.preg_quote($legacy, '/').')$/D';
                 }
 
@@ -105,14 +109,14 @@ class CustomerResource extends Resource
                 'regex' => 'Informe somente números.',
                 'size' => 'Informe exatamente :size dígitos.',
             ])
-            ->helperText(fn (Get $get) => $isIndividual($get)
+            ->helperText(fn (Get $get) => self::isIndividual($get)
                 ? 'Opcional. Informe os 11 dígitos do CPF.' : 'Opcional. Informe os 14 dígitos do CNPJ.');
     }
 
     public static function contactFields(): array
     {
         return [
-            TextInput::make('name')->label('Nome')->required()->maxLength(255),
+            TextInput::make('name')->label('Nome do contato')->required()->maxLength(255),
             TextInput::make('position')->label('Cargo / função')->maxLength(120),
             TextInput::make('email')->label('E-mail')->email()->maxLength(255),
             PhoneFields::make(),
@@ -122,20 +126,45 @@ class CustomerResource extends Resource
 
     public static function locationFields(): array
     {
+        // Share the tenant's catalog across the fields and repeater rows of this schema only.
+        $types = function () {
+            static $catalog;
+
+            return $catalog ??= CustomerLocationType::query()->orderBy('name')->get()->keyBy('id');
+        };
+        $isVessel = fn (Get $get): bool => $types()->get((int) $get('customer_location_type_id'))?->type === Classification::Vessel;
+
         return [
-            Select::make('customer_location_type_id')->label('Tipo')->options(fn (Get $get) => CustomerLocationType::query()
-                ->where(fn ($query) => $query->where('active', true)->orWhereKey($get('customer_location_type_id')))
-                ->orderBy('name')->get()->mapWithKeys(fn ($type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')]))
-                ->required()->searchable()->live()->default(fn () => CustomerLocationType::query()->where('code', 'site')->where('active', true)->value('id')),
-            TextInput::make('external_code')->label('Código informado pelo cliente')->maxLength(160),
-            TextInput::make('vessel_type')->label('Tipo de embarcação')->maxLength(160)->visible(fn (Get $get) => CustomerLocationType::query()->find($get('customer_location_type_id'))?->type === Classification::Vessel),
-            TextInput::make('imo_number')->label('Número IMO')->maxLength(160)->visible(fn (Get $get) => CustomerLocationType::query()->find($get('customer_location_type_id'))?->type === Classification::Vessel),
-            TextInput::make('responsible_name')->label('Responsável')->maxLength(160),
-            TextInput::make('phone')->label('Telefone')->tel()->maxLength(160),
-            TextInput::make('email')->label('E-mail')->email()->maxLength(255),
-            TextInput::make('name')->label('Nome')->required()->maxLength(255)->columnSpanFull(),
-            Group::make(self::addressFields())->statePath('address')->columns(2)->columnSpanFull(),
-            Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
+            Section::make('Identificação')->compact()->columnSpanFull()->schema([
+                Select::make('customer_location_type_id')->label('Tipo de instalação')->required()->searchable()->live()
+                    ->options(fn (Get $get) => $types()
+                        ->filter(fn ($type) => $type->active || $type->id === (int) $get('customer_location_type_id'))
+                        ->map(fn ($type) => $type->name.($type->active ? '' : ' (inativo)')))
+                    ->default(fn () => $types()->where('active', true)->firstWhere('code', 'site')?->id),
+                TextInput::make('name')->label(fn (Get $get) => $isVessel($get) ? 'Nome da embarcação' : 'Nome da unidade ou instalação')
+                    ->helperText(fn (Get $get) => $isVessel($get)
+                        ? 'Ex.: Navio Esmeralda.'
+                        : 'Ex.: Matriz, Filial Vitória, Unidade Industrial ou nome da embarcação.')
+                    ->required()->maxLength(255),
+            ]),
+            Section::make('Dados da embarcação')->compact()->columnSpanFull()->columns(2)->visible($isVessel)->schema([
+                TextInput::make('vessel_type')->label('Tipo de embarcação')->maxLength(160),
+                TextInput::make('imo_number')->label('Número IMO da embarcação')->maxLength(160),
+            ]),
+            Section::make('Endereço da instalação (opcional)')->compact()->columnSpanFull()->columns(2)
+                ->statePath('address')->schema(self::addressFields()),
+            Section::make('Contato no local (opcional)')->compact()->columnSpanFull()->columns(2)->schema([
+                TextInput::make('responsible_name')->label('Nome do responsável no local')->maxLength(160)->columnSpanFull(),
+                TextInput::make('phone')->label('Telefone de contato')->tel()->maxLength(160),
+                TextInput::make('email')->label('E-mail de contato')->email()->maxLength(255),
+            ]),
+            Section::make('Informações complementares')->compact()->columnSpanFull()
+                ->collapsible()->collapsed(fn (Get $get) => blank($get('external_code')) && blank($get('notes')))
+                ->schema([
+                    TextInput::make('external_code')->label('Código da instalação no cliente (opcional)')->maxLength(160)
+                        ->helperText('Informe apenas se o cliente possuir uma identificação interna para esta unidade.')->placeholder('UBU-001'),
+                    Textarea::make('notes')->label('Observações sobre o local')->placeholder('Acesso pela portaria 2.')->rows(3)->maxLength(10000),
+                ]),
         ];
     }
 
@@ -144,7 +173,7 @@ class CustomerResource extends Resource
         return [
             TextInput::make('postal_code')->label('CEP / código postal')->maxLength(20),
             TextInput::make('country')->label('País')->maxLength(80),
-            TextInput::make('street')->label('Logradouro')->maxLength(255),
+            TextInput::make('street')->label('Rua, avenida ou outro logradouro')->maxLength(255),
             TextInput::make('number')->label('Número')->maxLength(40),
             TextInput::make('complement')->label('Complemento')->maxLength(120),
             TextInput::make('district')->label('Bairro')->maxLength(120),
@@ -159,7 +188,7 @@ class CustomerResource extends Resource
             Section::make('Dados cadastrais')->schema([
                 TextEntry::make('person_type')->label('Tipo de pessoa'),
                 TextEntry::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
-                TextEntry::make('legal_name')->label('Nome / razão social'),
+                TextEntry::make('legal_name')->label(fn (Customer $record) => $record->person_type === CustomerPersonType::Individual ? 'Nome completo' : 'Razão social'),
                 TextEntry::make('trade_name')->label('Nome fantasia')->placeholder('—'),
                 TextEntry::make('tax_id')->label('CPF / CNPJ')->formatStateUsing(fn ($state) => TaxIdentifier::format($state))->placeholder('—'),
                 TextEntry::make('email')->label('E-mail')->placeholder('—'),

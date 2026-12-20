@@ -8,6 +8,7 @@ use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CertificateRevision extends Model
 {
@@ -47,6 +48,11 @@ class CertificateRevision extends Model
     public function reviewEvents(): HasMany
     {
         return $this->hasMany(CertificateReviewEvent::class);
+    }
+
+    public function latestReturn(): HasOne
+    {
+        return $this->reviewEvents()->one()->ofMany(['id' => 'max'], fn ($query) => $query->where('event_type', 'returned'));
     }
 
     public function files(): HasMany

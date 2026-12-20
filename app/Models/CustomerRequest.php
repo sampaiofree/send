@@ -6,6 +6,7 @@ use App\Enums\CustomerRequestStatus;
 use App\Models\Builders\CustomerRequestBuilder;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -34,7 +35,7 @@ class CustomerRequest extends Model
     protected static function booted(): void
     {
         static::updating(function (self $request) {
-            throw_if($request->isDirty(['customer_id', 'created_by_membership_id', 'created_at']) || in_array($request->getRawOriginal('status'), ['converted', 'cancelled'], true), AuthorizationException::class);
+            throw_if($request->isDirty(['customer_id', 'created_by_membership_id', 'created_at']) || in_array($request->getRawOriginal('status'), ['converted', 'linked', 'cancelled'], true), AuthorizationException::class);
         });
         static::deleting(fn () => throw new AuthorizationException);
     }
@@ -74,10 +75,22 @@ class CustomerRequest extends Model
         return $this->belongsToMany(Proposal::class, 'customer_request_conversions');
     }
 
+    public function custodyEvents(): HasMany
+    {
+        return $this->hasMany(CustodyHistory::class, 'related_request_id');
+    }
+
+    public function scopeAwaitingReceipt(Builder $query): Builder
+    {
+        return $query->where(fn ($requests) => $requests->whereIn('status', CustomerRequestStatus::PENDING)
+            ->orWhere(fn ($linked) => $linked->whereIn('status', [CustomerRequestStatus::Converted, CustomerRequestStatus::Linked])
+                ->whereHas('proposals', fn ($proposals) => $proposals->select('proposals.id')->pendingFirstAcceptance())));
+    }
+
     public function draftData(): array
     {
         return ['desired_date' => $this->desired_date?->toDateString()] + $this->only(self::FIELDS) + [
-            'items' => $this->items->map(fn ($item) => $item->only(CustomerRequestItem::FIELDS))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS]))->all(),
         ];
     }
 }

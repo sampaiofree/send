@@ -22,6 +22,7 @@ final readonly class CreateWorkOrderFromProposal
     public function execute(User $actor, ProposalDecision $decision): WorkOrder
     {
         return $this->transaction->run(function () use ($actor, $decision) {
+            $decision = ProposalDecision::query()->lockForUpdate()->findOrFail($decision->id);
             $commercial = $decision->revision;
             $proposal = $commercial->proposal;
             Gate::forUser($actor)->authorize('recordDecision', $proposal);
@@ -49,7 +50,9 @@ final readonly class CreateWorkOrderFromProposal
 
             $previous = $order->latestCommercialAcceptance()->first();
             $hash = ProposalOperationalPlan::hash($commercial);
-            $changed = ! $previous || ! hash_equals($previous->planning_hash, $hash);
+            // Older stored hashes did not include printed responsibilities. Compare both frozen
+            // revisions under the same rule without rewriting the previous acceptance.
+            $changed = ! $previous || ! hash_equals(ProposalOperationalPlan::hash($previous->proposalRevision), $hash);
             $acceptance = $order->commercialAcceptances()->create([
                 'customer_id' => $order->customer_id, 'proposal_id' => $proposal->id, 'proposal_revision_id' => $commercial->id,
                 'proposal_decision_id' => $decision->id, 'planning_changed' => $changed, 'planning_hash' => $hash,

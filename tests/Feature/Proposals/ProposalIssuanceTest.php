@@ -10,6 +10,10 @@ use App\Actions\Proposals\SaveProposalDraft;
 use App\Enums\DocumentNumberState;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
+use App\Filament\Pages\Overview;
+use App\Filament\Resources\ProposalResource\Pages\EditProposal;
+use App\Filament\Resources\ProposalResource\Pages\ListProposals;
+use App\Filament\Resources\ProposalResource\Pages\ViewProposal;
 use App\Models\Customer;
 use App\Models\DocumentNumber;
 use App\Models\Proposal;
@@ -20,10 +24,15 @@ use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
 use App\Services\Files\PrivateFiles;
 use App\Services\Proposals\ProposalSnapshot;
+use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ProposalIssuanceTest extends AuthorizationTestCase
@@ -70,6 +79,141 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         } catch (ValidationException $failure) {
             $this->assertArrayHasKey($field, $failure->errors());
         }
+    }
+
+    public static function responsibilityCases(): array
+    {
+        return [
+            'absent' => [null, null, 'commercial'],
+            'whitespace' => [" \t\r\n", "\n ", 'commercial'],
+            'supplier' => ["Bancada 12\nTurno 2", null, 'technical'],
+            'customer' => ["\t", 'Acesso 45', 'technical'],
+            'both' => ["Bancada 12\nTurno 2", 'Acesso 45', 'technical'],
+        ];
+    }
+
+    #[DataProvider('responsibilityCases')]
+    public function test_automatic_title_and_only_printed_parties_in_both_pdfs(?string $supplier, ?string $customer, string $type): void
+    {
+        $actor = $this->member->user;
+        unset($this->data['model_type']);
+        $this->data['supplier_responsibilities'] = $supplier;
+        $this->data['customer_responsibilities'] = $customer;
+        $this->data['items'][0]['technical_instructions'] = 'Pontos 45 e 90';
+        $proposal = $this->save();
+        $this->assertSame($type, $proposal->draftRevision->model_type->value);
+        $this->data['model_type'] = ['forged'];
+        $this->assertSame($proposal->id, $this->save()->id);
+
+        $issuer = app(IssueProposalRevision::class);
+        $preview = $issuer->preview($actor, $proposal, $proposal->draftRevision->id);
+        $issued = $issuer->execute($actor, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
+        $this->assertSame($type, $issued->snapshot['terms']['model_type']);
+        $this->assertSame(filled($supplier) ? $supplier : null, $issued->snapshot['terms']['supplier_responsibilities']);
+        $this->assertSame(filled($customer) ? $customer : null, $issued->snapshot['terms']['customer_responsibilities']);
+        $title = $type === 'technical' ? 'Proposta técnico-comercial' : 'Proposta comercial';
+        $html = view('pdf.proposal-v2', ['snapshot' => $issued->snapshot, 'logo' => null])->render();
+        $this->assertStringContainsString("<h1>$title</h1>", $html);
+        $this->assertSame($type === 'technical', str_contains($html, 'Responsabilidades das partes'));
+        $this->assertSame(filled($supplier), str_contains($html, '<p class="term-title">Empresa prestadora</p>'));
+        $this->assertSame(filled($customer), str_contains($html, '<p class="term-title">Cliente</p>'));
+
+        $extractor = (new ExecutableFinder)->find('pdftotext');
+        foreach ([$preview, Storage::disk('private')->get($issued->pdfFile->storage_key)] as $pdf) {
+            $this->assertGreaterThan(0, app(PdfValidator::class)->inspect($pdf)->getPageCount());
+            if ($extractor) {
+                $text = (new Process([$extractor, '-', '-'], input: $pdf))->mustRun()->getOutput();
+                $this->assertStringContainsString($title, $text);
+                $this->assertStringContainsString('Calibração de 20 manômetros', $text);
+                $this->assertStringContainsString('Pontos 45 e 90', $text);
+                $this->assertSame($type === 'technical', str_contains($text, 'Responsabilidades das partes'));
+                $this->assertSame(filled($supplier), str_contains($text, "Bancada 12\nTurno 2"));
+                $this->assertSame(filled($customer), str_contains($text, 'Acesso 45'));
+            }
+        }
+    }
+
+    public function test_legacy_drafts_require_review_before_preview_or_number_reservation(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $issuer = app(IssueProposalRevision::class);
+        foreach (['commercial', 'technical'] as $oldType) {
+            $this->data['registration_key'] = (string) Str::uuid();
+            if ($oldType === 'technical') {
+                unset($this->data['supplier_responsibilities'], $this->data['customer_responsibilities']);
+            }
+            $proposal = $this->save();
+            $draft = $proposal->draftRevision;
+            $expected = $draft->model_type;
+            $draft->update(['model_type' => $oldType]);
+            $this->invalid(fn () => $issuer->preview($actor, $proposal, $draft->id), 'revision');
+            $this->invalid(fn () => $issuer->execute($actor, $proposal, $draft->id, $draft->fingerprint()), 'revision');
+            $this->assertSame(0, DocumentNumber::count());
+            $this->get(route('proposals.document', ['tenant' => $this->member->tenant->slug, 'proposal' => $proposal->id, 'revision' => $draft->id]))
+                ->assertStatus(409)->assertSee('Confira as responsabilidades');
+            $this->activate($this->member);
+            Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('Confira as responsabilidades')
+                ->assertActionHidden('preview')->assertActionHidden('issue');
+            Livewire::test(EditProposal::class, ['record' => $proposal->id])->assertSee('Confira as responsabilidades')
+                ->assertSet('data.supplier_responsibilities', $draft->supplier_responsibilities)
+                ->call('save')->assertHasNoFormErrors()->assertRedirect();
+            $this->assertSame($expected, $draft->refresh()->model_type);
+            $this->assertNull($draft->responsibilityWarning());
+            $this->assertNotEmpty($issuer->preview($actor, $proposal, $draft->id));
+        }
+    }
+
+    public function test_latest_revision_moves_between_exclusive_queues_in_company_timezone(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $this->roleFor($this->member, PermissionKey::ProposalsRecordDecision);
+        $proposal = $this->save();
+        $check = function (int $drafts, int $awaiting) {
+            $page = Livewire::test(Overview::class);
+            $cards = $page->instance()->indicators();
+            $this->assertSame(['Propostas'], array_column($cards, 'label'));
+            $this->assertSame($drafts + $awaiting, $cards[0]['count']);
+            $this->assertSame(['Em elaboração' => $drafts, 'Aguardando aceite' => $awaiting], array_column($cards[0]['segments'], 'count', 'label'));
+            foreach ([$cards[0], ...$cards[0]['segments']] as $card) {
+                $page->assertSee($card['url']);
+                parse_str(parse_url($card['url'], PHP_URL_QUERY), $params);
+                Livewire::withQueryParams($params)->test(ListProposals::class)->assertCountTableRecords($card['count']);
+            }
+        };
+        $check(1, 0);
+        $issued = app(IssueProposalRevision::class)->execute($actor, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
+        $check(0, 1);
+        $expiry = now($this->member->tenant->timezone)->addDays(30)->endOfDay();
+        $this->travelTo($expiry, fn () => $check(0, 1));
+        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(0, 0));
+        $this->data['registration_key'] = (string) Str::uuid();
+        $this->save();
+        $check(1, 1);
+        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(1, 0));
+        app(CreateProposalRevision::class)->execute($actor, $proposal, $issued->id, 'Revisão fictícia');
+        $check(2, 0);
+        for ($i = 0; $i < 9; $i++) {
+            $this->data['registration_key'] = (string) Str::uuid();
+            $this->save();
+        }
+        $check(11, 0);
+        Livewire::test(ListProposals::class)->filterTable('status', 'draft')->call('gotoPage', 2)
+            ->assertCanSeeTableRecords([$proposal])->assertTableActionVisible('edit', $proposal);
+        $decision = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($decision);
+        $this->roleFor($decision, PermissionKey::ProposalsRecordDecision);
+        $this->actingAs($decision->user);
+        $cards = Livewire::test(Overview::class)->assertDontSee('Em elaboração')->assertSee('Aguardando aceite')->instance()->indicators();
+        $this->assertSame(['awaiting_approval'], array_keys($cards[0]['segments']));
+        $this->assertSame(0, $cards[0]['count']);
+        Livewire::withQueryParams(['filters' => ['status' => ['value' => 'pending']]])->test(ListProposals::class)->assertCountTableRecords(0);
+        Livewire::test(ListProposals::class)->filterTable('status', 'draft')->assertTableActionHidden('edit', $proposal);
     }
 
     public function test_preview_issue_and_new_revision_preserve_exact_pdf_price_number_and_snapshot(): void
@@ -121,7 +265,9 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->customer->update(['legal_name' => 'Cliente atualizado fictício']);
         $this->service->update(['suggested_price' => '300.00', 'name' => 'Serviço atualizado fictício']);
         $edit = $proposal->draftData();
-        $edit['model_type'] = 'commercial';
+        $edit['model_type'] = 'technical';
+        $edit['supplier_responsibilities'] = null;
+        $edit['customer_responsibilities'] = " \t\r\n";
         $edit['items'][0]['unit_price'] = '125.00';
         $proposal = app(SaveProposalDraft::class)->execute($actor, $edit, $proposal, $proposal->fingerprint());
         $new = $issue->execute($actor, $proposal, $next->id, $proposal->fingerprint());

@@ -123,12 +123,12 @@ class NumberingSettings extends Page
 
         return [
             TextInput::make('prefix')->label('Prefixo')->maxLength(40)->live(debounce: 350),
-            TextInput::make('initial_counter')->label('Contador inicial')->integer()->minValue(1)->maxValue(4294967295)
+            TextInput::make('initial_counter')->label('Número inicial da sequência')->integer()->minValue(1)->maxValue(4294967295)
                 ->disabled($sequence !== null)->required()->live(debounce: 350)
                 ->helperText($sequence ? 'Use Ajustar contador no menu ao lado de Editar.' : null),
             Select::make('year_format')->label('Formato do ano')->options(DocumentYearFormat::class)
                 ->required()->selectablePlaceholder(false)->live(),
-            Toggle::make('reset_annually')->label('Reinício anual')->live()->disabled($used)
+            Toggle::make('reset_annually')->label('Reiniciar a numeração a cada ano')->live()->disabled($used)
                 ->helperText($used ? 'O período fica fixo após o primeiro uso.' : 'Segue o fuso horário da empresa.'),
             Section::make('Mais opções de formato')->compact()->collapsed()->columnSpanFull()->columns(2)->schema([
                 TextInput::make('padding')->label('Quantidade de dígitos')->integer()->minValue(1)->maxValue(19)->required()->live(debounce: 350),
@@ -199,8 +199,8 @@ class NumberingSettings extends Page
                 Hidden::make('expected_period')->required(),
                 Placeholder::make('period_label')->label('Período do ajuste')
                     ->content(fn (Get $get) => (int) $get('expected_period') === 0 ? 'Contínuo' : (string) $get('expected_period')),
-                TextInput::make('initial_counter')->label('Contador inicial')->integer()->required()->minValue(1)->maxValue(4294967295),
-                TextInput::make('next_counter')->label('Próximo contador do período')->inputMode('numeric')->required()->maxLength(19),
+                TextInput::make('initial_counter')->label('Número inicial da sequência')->integer()->required()->minValue(1)->maxValue(4294967295),
+                TextInput::make('next_counter')->label('Próximo número do período')->inputMode('numeric')->required()->maxLength(19),
                 Textarea::make('reason')->label('Motivo do ajuste')->required()->rows(2)->maxLength(1000),
             ])->action(function (Action $action, array $arguments, array $data, ConfigureDocumentNumbering $configure): void {
                 try {

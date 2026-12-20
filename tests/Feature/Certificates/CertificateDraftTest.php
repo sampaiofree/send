@@ -31,7 +31,10 @@ use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
 use App\Filament\Pages\Overview;
 use App\Filament\Resources\CertificateResource\Pages\EditCertificateDraft;
+use App\Filament\Resources\CertificateResource\Pages\ListCertificateQueue;
 use App\Filament\Resources\CertificateResource\Pages\ListCertificates;
+use App\Filament\Resources\CertificateResource\Pages\ListPublishedCertificates;
+use App\Filament\Resources\CertificateResource\Pages\ListUnpublishedCertificates;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Jobs\PublishCertificate;
@@ -44,6 +47,7 @@ use App\Models\Customer;
 use App\Models\DocumentDisposition;
 use App\Models\DocumentNumber;
 use App\Models\SectorCatalog;
+use App\Models\Service;
 use App\Models\ServiceDueRecord;
 use App\Models\ServiceExecutionItem;
 use App\Models\TechnicalAuthorization;
@@ -52,6 +56,7 @@ use App\Models\User;
 use App\Services\Certificates\CertificateContent;
 use App\Services\Certificates\CertificateDraftEligibility;
 use App\Services\Certificates\CertificateReviewReadiness;
+use App\Services\Certificates\CertificateWorkQueue;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
@@ -71,9 +76,12 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Feature\Integrations\GuardsBusinessFlows;
 
 class CertificateDraftTest extends AuthorizationTestCase
 {
+    use GuardsBusinessFlows;
+
     private TenantMembership $member;
 
     private ServiceExecutionItem $item;
@@ -118,6 +126,258 @@ class CertificateDraftTest extends AuthorizationTestCase
         ]);
     }
 
+    private function anotherItem(array $attributes = []): ServiceExecutionItem
+    {
+        $item = $this->item->replicate(['tenant_id', 'current_technical_record_id']);
+        $item->fill($attributes + ['registration_key' => (string) Str::uuid()]);
+        $item->save();
+
+        return $item;
+    }
+
+    private function assertDraftQueue(int $new, int $draft, int $returned = 0): void
+    {
+        $page = Livewire::test(Overview::class);
+        $card = collect($page->instance()->indicators())->firstWhere('label', 'Certificados não publicados');
+        $this->assertSame(['Não iniciados' => $new, 'Em elaboração' => $draft, 'Devolvidos para correção' => $returned], array_column($card['segments'], 'count', 'label'));
+        foreach ($card['segments'] as $state => $segment) {
+            $page->assertSee($segment['url']);
+            parse_str(parse_url($segment['url'], PHP_URL_QUERY), $params);
+            $this->assertSame($state, $params['filters']['state']['value']);
+            Livewire::withQueryParams($params)->test(ListUnpublishedCertificates::class)->assertCountTableRecords($segment['count']);
+        }
+        $this->assertSame($new + $draft + $returned, $card['count']);
+        $this->assertStringEndsWith('/certificates/unpublished', $card['url']);
+        Livewire::withQueryParams([])->test(ListUnpublishedCertificates::class)->assertCountTableRecords($card['count']);
+        Livewire::test(ListCertificateQueue::class)->assertCountTableRecords($card['count']);
+    }
+
+    public function test_draft_queue_counts_items_and_keeps_incomplete_obligations_visible(): void
+    {
+        Storage::fake('private');
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $certificate = $this->completeDraft();
+        $drafts = app(SaveCertificateDraft::class);
+        $second = $this->anotherItem();
+        $drafts->create($actor, $second->id);
+        $imported = $drafts->create($actor, $this->anotherItem(['classification' => 'accredited'])->id);
+        $this->assertSame('imported', $imported->workingRevision->generation_mode);
+        for ($i = 0; $i < 5; $i++) {
+            $this->anotherItem();
+        }
+        $ready = $this->anotherItem();
+        $blocked = $this->anotherItem(['classification' => null]);
+        $this->anotherItem(['requires_document' => false]);
+        $this->anotherItem(['status' => 'not_performed', 'non_execution_reason' => 'Impedido']);
+        $numbers = DocumentNumber::count();
+        $this->assertDraftQueue(7, 3);
+        $list = Livewire::test(ListCertificateQueue::class)
+            ->assertSee('Confirme a classificação da execução.')->assertTableActionDisabled('start', $blocked)
+            ->assertTableActionVisible('continue', $this->item)->assertTableActionHidden('start', $this->item)
+            ->assertTableActionEnabled('start', $ready)->assertSee('MAN-DOC')
+            ->filterTable('state', 'draft')->assertCountTableRecords(3)
+            ->filterTable('state', 'not_started')->assertCountTableRecords(7)
+            ->searchTable('MAN-DOC')->assertCountTableRecords(7)->searchTable('Inexistente')->assertCountTableRecords(0);
+        $this->assertDoesNotMatchRegularExpression('/suggested_price|unit_price|grand_total/', $list->html(false).json_encode($list->snapshot));
+        $this->assertSame(3, Certificate::count());
+        $this->assertSame($numbers, DocumentNumber::count());
+        try {
+            $drafts->create($actor, $blocked->id);
+            $this->fail('Classificação ausente aceita');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('execution_item_id', $exception->errors());
+        }
+        Livewire::test(ListCertificateQueue::class)->callTableAction('start', $ready)->assertRedirect();
+        $this->assertSame(1, $ready->certificates()->count());
+        $this->assertDraftQueue(6, 4);
+        app(ReviewCertificate::class)->submit($actor, $certificate, $certificate->workingRevision()->sole()->workflowFingerprint());
+        $this->assertDraftQueue(6, 3);
+        $this->anotherItem();
+        $this->anotherItem();
+        $this->assertDraftQueue(8, 3);
+        Livewire::test(ListCertificateQueue::class)->call('gotoPage', 2)->assertCanSeeTableRecords([$second]);
+    }
+
+    public function test_returned_items_come_first_and_only_explicit_reopening_moves_them_to_drafts(): void
+    {
+        Storage::fake('private');
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $reviewer = $this->reviewer(PermissionKey::CertificatesReview);
+        $review = app(ReviewCertificate::class);
+        $second = $this->anotherItem();
+        foreach ([$this->item, $second] as $item) {
+            $certificate = $this->completeDraft(item: $item);
+            $revision = $review->submit($actor, $certificate, $certificate->workingRevision->workflowFingerprint());
+            $this->activate($reviewer);
+            $revision = $review->returnForCorrection($reviewer->user, $certificate, $revision->workflowFingerprint(), 'Corrigir os padrões do item '.$item->id);
+            $this->activate($this->member);
+        }
+        for ($i = 0; $i < 3; $i++) {
+            app(SaveCertificateDraft::class)->create($actor, $this->anotherItem()->id);
+        }
+        for ($i = 0; $i < 7; $i++) {
+            $this->anotherItem();
+        }
+        $this->assertDraftQueue(7, 3, 2);
+        $queue = Livewire::test(ListCertificateQueue::class)
+            ->assertTableActionVisible('reopen', $second)->assertTableActionHidden('continue', $second)
+            ->assertSee('Corrigir os padrões do item '.$second->id);
+        $this->assertSame([$second->id, $this->item->id], $queue->instance()->getTableRecords()->getCollection()->take(2)->modelKeys());
+        $queue->filterTable('state', 'returned')->assertCountTableRecords(2)
+            ->filterTable('state', 'draft')->assertCountTableRecords(3)
+            ->filterTable('state', 'not_started')->assertCountTableRecords(7);
+        $queue = Livewire::test(ListUnpublishedCertificates::class)->mountTableAction('reopen', $second)->assertSet('returnFingerprint', $revision->workflowFingerprint());
+        $this->assertSame('returned', $revision->refresh()->status);
+        $queue->callMountedTableAction()->assertRedirect();
+        $this->assertSame('draft', $revision->refresh()->status);
+        $this->assertDraftQueue(7, 4, 1);
+        $this->assertSame('Corrigir os padrões do item '.$second->id, $revision->latestReturn->reason);
+        $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $this->member->tenant_id)->where('action', 'certificate.correction_started')->count());
+        $review->submit($actor, $certificate, $revision->workflowFingerprint());
+        $this->assertDraftQueue(7, 3, 1);
+        $this->assertSame(2, $revision->files()->count());
+    }
+
+    public function test_obligation_survives_missing_configuration_and_rechecks_eligibility_on_creation(): void
+    {
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $item = $this->anotherItem(['service_id' => Service::factory()->create(['requires_document' => false])->id]);
+        $this->assertDraftQueue(2, 0);
+        Livewire::test(ListCertificateQueue::class)->assertSee('Configure o documento esperado')->assertTableActionDisabled('start', $item);
+        // MySQL prevents persisting a performed item without a date.
+        $missingDate = $item->fresh();
+        $missingDate->performed_on = null;
+        $this->assertSame('Informe a data de execução.', (new CertificateDraftEligibility)->blockingReason($missingDate));
+        $this->expectException(ValidationException::class);
+        app(SaveCertificateDraft::class)->create($this->member->user, $item->id);
+    }
+
+    public function test_draft_queue_respects_final_dispositions_permissions_and_tenant(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $this->roleFor($this->member, PermissionKey::WorkOrdersReconcile);
+        $order = $this->item->execution->workOrder;
+        $action = app(RecordFinalDisposition::class);
+        $data = ['disposition' => 'waived', 'reason' => 'Dispensa fictícia', 'authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'DEMO', 'occurred_at' => '2025-01-04 09:00:00'];
+        $action->execute($actor, $order, $order->current_released_revision_id, 'document', $this->item->id, $data);
+        $this->assertDraftQueue(0, 0);
+        $action->reverse($actor, $order, 'document', DocumentDisposition::sole()->id, 'Correção fictícia');
+        $this->assertDraftQueue(1, 0);
+        app(SaveCertificateDraft::class)->create($actor, $this->item->id);
+        $action->execute($actor, $order, $order->current_released_revision_id, 'document', $this->item->id, $data);
+        $this->assertDraftQueue(0, 0);
+        $this->anotherItem();
+        $reviewer = $this->reviewer(PermissionKey::CertificatesReview);
+        $this->activate($reviewer);
+        $this->actingAs($reviewer->user);
+        Livewire::test(Overview::class)->assertDontSee('Não iniciados')->assertSee('Para conferir');
+        Livewire::withQueryParams(['filters' => ['state' => ['value' => 'draft']]])->test(ListUnpublishedCertificates::class)->assertCountTableRecords(0);
+        Livewire::withQueryParams(['filters' => ['state' => ['value' => 'draft']]])->test(ListCertificateQueue::class)->assertForbidden();
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::CertificatesDraft);
+        $this->actingAs($other->user);
+        Filament::setTenant($other->tenant);
+        $this->assertDraftQueue(0, 0);
+    }
+
+    public function test_overview_groups_all_authorized_certificate_stages_and_keeps_the_published_revision_visible(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $member = $this->member;
+        $actor = $member->user;
+        $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision,
+            PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish,
+            PermissionKey::CertificatesRevise, PermissionKey::CertificatesCancel);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove);
+        $admin = $this->reviewer(PermissionKey::TechnicalAuthorizationsManage);
+        $this->activate($admin);
+        foreach ([$signer, $member] as $technician) {
+            app(ManageTechnicalAuthorization::class)->grant($admin->user, $technician, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
+        }
+        $this->activate($member);
+        $check = function (array $counts, int $published = 0, int $recent = 0) {
+            $page = Livewire::withQueryParams([])->test(Overview::class);
+            $cards = $page->instance()->indicators();
+            $this->assertSame(['Solicitações', 'Propostas', 'Ordens de serviço', 'Certificados não publicados', 'Certificados publicados'], array_column($cards, 'label'));
+            $pending = $cards[3];
+            $this->assertSame(['not_started', 'draft', 'returned', 'to_check', 'my_approval', 'approved'], array_keys($pending['segments']));
+            $this->assertSame($counts, array_column($pending['segments'], 'count'));
+            $this->assertSame(array_sum($counts), $pending['count']);
+            $this->assertSame($published, $cards[4]['count']);
+            $this->assertSame($recent, $cards[4]['segments']['recent_publications']['count']);
+            $this->assertStringEndsWith('/certificates/unpublished', $pending['url']);
+            $this->assertStringEndsWith('/certificates/published', $cards[4]['url']);
+            $page->assertSee($pending['url'])->assertSee($cards[4]['url']);
+            Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(array_sum($counts));
+            Livewire::test(ListPublishedCertificates::class)->assertCountTableRecords($published);
+            foreach ([...$pending['segments'], ...$cards[4]['segments']] as $state => $segment) {
+                if (! $segment['count'] && $state !== 'recent_publications') {
+                    continue;
+                }
+                $page->assertSee($segment['url']);
+                parse_str(parse_url($segment['url'], PHP_URL_QUERY), $params);
+                Livewire::withQueryParams($params)->test($state === 'recent_publications' ? ListPublishedCertificates::class : ListUnpublishedCertificates::class)
+                    ->assertCountTableRecords($segment['count']);
+            }
+            Livewire::withQueryParams([]);
+        };
+        $check([1, 0, 0, 0, 0, 0]);
+        $certificate = $this->completeDraft();
+        $check([0, 1, 0, 0, 0, 0]);
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $certificate->workingRevision->workflowFingerprint());
+        $check([0, 0, 0, 1, 0, 0]);
+        Livewire::test(ListCertificateQueue::class)->assertCountTableRecords(0);
+        Livewire::test(ListUnpublishedCertificates::class)->assertTableActionHidden('continue', $this->item)
+            ->assertTableActionHidden('start', $this->item)->assertTableActionVisible('open', $this->item);
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $this->activate($member);
+        $check([0, 0, 0, 0, 1, 0]);
+        $this->activate($signer);
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $this->activate($member);
+        $this->anotherItem();
+        $check([1, 0, 0, 0, 0, 1]);
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($actor, $certificate, $revision->workflowFingerprint());
+        $publish->process($actor, $request->id, $request->request_key);
+        $check([1, 0, 0, 0, 0, 0], 1, 1);
+        $this->travel(31)->days(fn () => $check([1, 0, 0, 0, 0, 0], 1, 0));
+        app(CreateCertificateRevision::class)->execute($actor, $certificate, $revision->id, 'Revisão de teste');
+        $check([1, 1, 0, 0, 0, 0], 1, 1);
+        Livewire::test(ListPublishedCertificates::class)->searchTable('MAN-DOC')
+            ->assertCanSeeTableRecords([$certificate])->assertSee('Publicado')->assertSee('/revisions/'.$revision->revision_no.'/edit');
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::CertificatesDraft);
+        $this->actingAs($other->user);
+        Filament::setTenant($other->tenant);
+        Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(0);
+        Livewire::test(ListPublishedCertificates::class)->assertCountTableRecords(0);
+        $this->activate($member);
+        $this->actingAs($actor);
+        Filament::setTenant($member->tenant);
+        app(CancelCertificateRevision::class)->execute($actor, $certificate, $revision->id, 'Cancelamento de teste');
+        $check([1, 1, 0, 0, 0, 0]);
+    }
+
     public function test_cancelled_current_revision_preserves_history_and_requires_new_publication(): void
     {
         Storage::fake('private');
@@ -144,7 +404,9 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->roleFor($this->member, PermissionKey::CertificatesRevise, PermissionKey::CertificatesCancel);
         $actor = $this->member->user;
         $create = app(CreateCertificateRevision::class);
+        $this->assertSame(0, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->query()->count());
         $draft = $create->execute($actor, $certificate, $original->id, 'Correção em elaboração');
+        $this->assertSame(['not_started' => 0, 'draft' => 1, 'returned' => 0], (new CertificateWorkQueue($this->member->user, draftsOnly: true))->counts());
         try {
             $cancel->execute($actor, $certificate, $draft->id, 'Não é publicado');
             $this->fail('Draft cancelled as published');
@@ -202,6 +464,9 @@ class CertificateDraftTest extends AuthorizationTestCase
         $cancel->execute($actor, $certificate, $revision->id, 'Cancelamento independente da revisão nova');
         $this->assertNull($certificate->refresh()->current_published_revision_id);
         $this->assertSame(0, $certificate->revisions()->where('status', 'published')->count());
+        $this->assertSame(0, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->query()->count());
+        $this->assertSame($certificate->id, app(SaveCertificateDraft::class)->create($actor, $this->item->id)->id);
+        $this->assertSame(0, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->query()->count());
         $new = $create->execute($actor, $certificate, $revision->id, 'Nova emissão após cancelamento');
         $this->assertSame(2, $new->revision_no);
         $this->assertSame('draft', $new->status);
@@ -430,7 +695,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         $page = Livewire::test(EditCertificateDraft::class, ['record' => $certificate->id])
-            ->assertSee('PDF externo')->assertActionVisible('prepareIdentification')->assertActionHidden('importPdf')
+            ->assertSee('PDF externo')->assertSee('Preparar número e QR Code')->assertActionVisible('prepareIdentification')->assertActionHidden('importPdf')
             ->callAction('prepareIdentification')->assertHasNoActionErrors()
             ->assertActionVisible('downloadQr')->assertActionVisible('importPdf')->assertActionHidden('submit');
         $draft = $certificate->draft()->sole();
@@ -553,15 +818,18 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->actingAs($signer->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $overview = Livewire::test(Overview::class)->assertSee('Certificados para aprovar');
-        $this->assertSame(0, collect($overview->instance()->indicators())->firstWhere('label', 'Certificados para aprovar')['count']);
+        $overview = Livewire::test(Overview::class)->assertSee('Para aprovar');
+        $this->assertSame(0, collect($overview->instance()->indicators())->firstWhere('label', 'Certificados não publicados')['segments']['my_approval']['count']);
         $this->activate($this->member);
         $authorization = app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::Accredited, '2025-01-01');
         $this->activate($signer);
         $overview = Livewire::test(Overview::class);
-        $card = collect($overview->instance()->indicators())->firstWhere('label', 'Certificados para aprovar');
+        $card = collect($overview->instance()->indicators())->firstWhere('label', 'Certificados não publicados');
         $this->assertSame(1, $card['count']);
-        Livewire::test(ListCertificates::class)->filterTable('workflow', 'my_approval')->assertCanSeeTableRecords([$certificate]);
+        $this->assertSame(1, $card['segments']['my_approval']['count']);
+        Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(1)->assertTableActionVisible('open', $item);
+        Livewire::test(ListCertificates::class)->filterTable('workflow', 'my_approval')
+            ->assertSee('Certificados que posso aprovar')->assertCanSeeTableRecords([$certificate]);
         $approved = $review->approve($signer->user, $certificate, $candidate->workflowFingerprint());
         $this->assertSame($authorization->id, $approved->approvedEvent->technical_authorization_id);
         $this->assertSame($approved->candidate->sha256, $approved->approvedEvent->pdf_sha256);
@@ -698,10 +966,10 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertDenied(fn () => app(SaveCertificateDraft::class)->create($member->user, $this->item->id));
     }
 
-    private function completeDraft(bool $completeSpecifications = true, string $dueDate = '2027-02-03'): Certificate
+    private function completeDraft(bool $completeSpecifications = true, string $dueDate = '2027-02-03', ?ServiceExecutionItem $item = null): Certificate
     {
         $drafts = app(SaveCertificateDraft::class);
-        $certificate = $drafts->create($this->member->user, $this->item->id);
+        $certificate = $drafts->create($this->member->user, ($item ?? $this->item)->id);
         $revision = $drafts->save($this->member->user, $certificate, $certificate->draft->content_hash, [
             'issue_date' => '2025-01-04',
             'next_intervention' => ['next_due_date' => $dueDate, 'source' => 'customer'],
@@ -830,11 +1098,13 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->activate($reviewer);
         $revision = $review->returnForCorrection($reviewer->user, $certificate, $revision->workflowFingerprint(), 'Revise os resultados registrados.');
         $this->assertSame('returned', $revision->status);
+        $this->activate($this->member);
+        $this->assertSame(1, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->counts()['returned']);
         $this->assertSame('Revise os resultados registrados.', $revision->reviewEvents()->latest('id')->first()->reason);
 
-        $this->activate($this->member);
         $revision = $review->reopen($this->member->user, $certificate, $revision->workflowFingerprint());
         $this->assertSame('draft', $revision->status);
+        $this->assertSame(1, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->query()->count());
         $this->assertNull($revision->candidate_file_id);
         $this->assertSame(1, $revision->files()->count());
 
@@ -930,6 +1200,8 @@ class CertificateDraftTest extends AuthorizationTestCase
 
     public function test_publication_preserves_exact_approved_bytes_number_and_due_record(): void
     {
+        $this->roleFor($this->member, PermissionKey::CompanyManage);
+        $this->enableIntegrationsWithoutOutboundCalls();
         Storage::fake('private');
         Queue::fake();
         $certificate = $this->approveNumberedCertificate();
@@ -1510,6 +1782,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertNotNull($numberId);
         $this->assertNotNull($revision->public_token);
         $this->assertSame('draft', $revision->status);
+        $this->assertSame(1, (new CertificateWorkQueue($this->member->user, draftsOnly: true))->query()->count());
         $this->assertNull($revision->candidate_file_id);
         $this->assertSame(0, $revision->files()->count());
         $token = $revision->public_token;

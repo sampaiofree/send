@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\CommercialPolicy;
 
 class WorkOrderPolicy
 {
@@ -40,6 +41,12 @@ class WorkOrderPolicy
         return $this->view($actor, $order)
             && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
             && $this->permissions->allows($actor, PermissionKey::ExecutionsRecord);
+    }
+
+    public function receive(User $actor, WorkOrder $order): bool
+    {
+        return $this->recordCustody($actor, $order) && ($order->operational_status !== WorkOrderStatus::Draft
+            || $order->origin === 'proposal' || ! app(CommercialPolicy::class)->requiresApprovedProposal());
     }
 
     public function recordCustody(User $actor, WorkOrder $order): bool
@@ -79,12 +86,17 @@ class WorkOrderPolicy
 
     public function create(User $actor): bool
     {
+        return $this->manage($actor) && ! app(CommercialPolicy::class)->requiresApprovedProposal();
+    }
+
+    private function manage(User $actor): bool
+    {
         return $this->available($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersManage);
     }
 
     public function update(User $actor, WorkOrder $order): bool
     {
-        return $this->create($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status === WorkOrderStatus::Draft;
+        return $this->manage($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status === WorkOrderStatus::Draft;
     }
 
     public function release(User $actor, WorkOrder $order): bool
@@ -94,7 +106,7 @@ class WorkOrderPolicy
 
     public function assign(User $actor): bool
     {
-        return $this->create($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersAssign);
+        return $this->manage($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersAssign);
     }
 
     public function delete(User $actor, WorkOrder $order): bool

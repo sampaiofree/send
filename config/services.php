@@ -14,6 +14,12 @@ return [
     |
     */
 
+    'proposal_origin' => env('PROPOSAL_PUBLIC_ORIGIN', env('APP_URL')),
+    'chait' => [
+        'commercial_enabled' => env('CHAIT_COMMERCIAL_ENABLED', false),
+        'allowed_hosts' => explode(',', (string) env('CHAIT_ALLOWED_HOSTS', '')),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

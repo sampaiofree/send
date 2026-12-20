@@ -37,6 +37,7 @@ final class UpdateCompanySettings
                 'accreditation_profile.responsible_name' => ['nullable', 'string', 'max:160'],
                 'accreditation_profile.responsible_registration' => ['nullable', 'string', 'max:100'],
                 'document_defaults' => ['nullable', 'array:footer,conditions'],
+                'allow_message_customization' => ['sometimes', 'boolean'],
                 'requires_approved_proposal' => ['sometimes', 'boolean'],
                 'document_defaults.footer' => ['nullable', 'string', 'max:3000'],
                 'document_defaults.conditions' => ['nullable', 'string', 'max:3000'],
@@ -47,10 +48,15 @@ final class UpdateCompanySettings
             $tenant->save();
 
             $configuration = TenantSetting::query()->firstOrNew([]);
+            $allowedBefore = (bool) $configuration->allow_message_customization;
             $configuration->fill($settings);
             $changed = [...$changed, ...array_keys($configuration->getDirty())];
             $configuration->save();
 
+            if ($allowedBefore !== (bool) $configuration->allow_message_customization) {
+                $this->audit->current($actor, 'company.message_customization_changed', 'tenant_settings', $configuration->id,
+                    ['enabled' => $allowedBefore], ['enabled' => (bool) $configuration->allow_message_customization]);
+            }
             $this->audit->internal($actor, $tenant, $this->context->membership(), 'company.settings_updated',
                 'tenant_settings', $configuration->id, context: ['changed_fields' => $changed]);
 

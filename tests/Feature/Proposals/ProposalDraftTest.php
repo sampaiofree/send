@@ -4,9 +4,14 @@ namespace Tests\Feature\Proposals;
 
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Locations\ManageLocationCatalog;
+use App\Actions\Proposals\IssueProposalRevision;
+use App\Actions\Proposals\MoveProposalAsset;
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Enums\PermissionKey;
+use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\Pages\CreateProposal;
 use App\Filament\Resources\ProposalResource\Pages\EditProposal;
 use App\Filament\Resources\ProposalResource\Pages\ListProposals;
@@ -20,9 +25,12 @@ use App\Models\ProposalItem;
 use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -106,9 +114,12 @@ class ProposalDraftTest extends AuthorizationTestCase
         $edit = $proposal->draftData();
         $edit['items'][0]['quantity'] = '21';
         $edit['model_type'] = 'commercial';
+        unset($edit['supplier_responsibilities'], $edit['customer_responsibilities']);
         $retainedId = $edit['items'][0]['id'];
         $edited = $save->execute($actor, $edit, $proposal, $fingerprint);
         $this->assertSame($revision->id, $edited->draftRevision->id);
+        $this->assertSame('technical', $edited->draftRevision->model_type->value);
+        $this->assertSame($this->data['supplier_responsibilities'], $edited->draftRevision->supplier_responsibilities);
         $this->assertSame($retainedId, $edited->draftRevision->items[0]->id);
         $this->assertSame('2088.10', $edited->draftRevision->grand_total);
         $this->assertSame('100.10', $edited->draftRevision->items[0]->unit_price);
@@ -186,13 +197,70 @@ class ProposalDraftTest extends AuthorizationTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function test_draft_read_failure_keeps_the_user_on_the_source_page_and_allows_retry(): void
+    {
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsView);
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $fingerprint = $proposal->fingerprint();
+        $url = ProposalResource::getUrl('edit', ['record' => $proposal]);
+        $edit = TestAction::make('edit')->table($proposal);
+        $list = Livewire::test(ListProposals::class)->searchTable('fictício')->filterTable('status', 'draft');
+        $view = Livewire::test(ViewProposal::class, ['record' => $proposal->id]);
+
+        Exceptions::fake();
+        $unavailable = true;
+        DB::connection()->beforeExecuting(function (string $sql) use (&$unavailable) {
+            if ($unavailable && str_contains($sql, 'customer_request_conversions') && str_contains($sql, 'link_type')) {
+                throw new QueryException('mysql', $sql, [], new \RuntimeException('SQLSTATE private detail'));
+            }
+        });
+
+        $title = 'Não foi possível abrir o rascunho';
+        $list->callAction($edit)->assertNoRedirect()->assertNotified($title)
+            ->assertSet('tableSearch', 'fictício')->assertSet('tableFilters.status.value', 'draft')
+            ->assertCanSeeTableRecords([$proposal])->assertDontSee('SQLSTATE');
+        $view->callAction('edit')->assertNoRedirect()->assertNotified($title)
+            ->assertSee('Proposta em rascunho')->assertDontSee('SQLSTATE');
+        Exceptions::assertReported(QueryException::class);
+        $this->assertSame($fingerprint, $proposal->fresh()->fingerprint());
+
+        $unavailable = false;
+        $list->callAction($edit)->assertRedirect($url);
+        $view->callAction('edit')->assertRedirect($url);
+
+        $unavailable = true;
+        $this->get($url)->assertRedirect(ProposalResource::getUrl('index'));
+        Notification::assertNotified($title);
+    }
+
+    public function test_decision_only_user_cannot_start_editing_from_either_page_or_a_direct_link(): void
+    {
+        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $viewer = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->roleFor($viewer, PermissionKey::ProposalsRecordDecision);
+        $this->activate($viewer);
+        $this->actingAs($viewer->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($viewer->tenant);
+
+        Livewire::test(ListProposals::class)->assertActionHidden(TestAction::make('edit')->table($proposal));
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertActionHidden('edit')
+            ->call('mountAction', 'edit')->assertNoRedirect()->assertSet('mountedActions', []);
+        $this->get(ProposalResource::getUrl('edit', ['record' => $proposal]))->assertForbidden();
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_filament_create_view_edit_and_navigation(): void
     {
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         $page = Livewire::test(CreateProposal::class)
-            ->assertSee('Nova proposta')
+            ->assertSee('Nova proposta')->assertDontSee('Modelo da proposta')->assertSee('Proposta comercial')->assertSee('Solicitante')
             ->fillForm(['customer_id' => $this->customer->id, 'items' => [[]]])
             ->set('data.items.0.service_id', $this->service->id)
             ->assertSet('data.items.0.unit_price', '120.00')
@@ -200,19 +268,190 @@ class ProposalDraftTest extends AuthorizationTestCase
             ->set('data.items.0.unit_price', '100.10')
             ->set('data.items.0.discount', '15.25')
             ->assertSee('R$ 1.986,75')
-            ->set('data.model_type', 'technical')
+            ->set('data.model_type', 'commercial')
             ->assertFormFieldIsVisible('supplier_responsibilities')
             ->assertFormFieldIsVisible('customer_responsibilities')
             ->set('data.technical_scope', 'Calibração fictícia')
-            ->set('data.customer_responsibilities', 'Disponibilizar equipamentos');
+            ->set('data.customer_responsibilities', 'Disponibilizar equipamentos')->assertSee('Proposta técnico-comercial');
+        $page->set('data.supplier_responsibilities', str_repeat('A', 10001))
+            ->call('create')->assertHasFormErrors(['supplier_responsibilities' => 'max'])
+            ->assertSet('data.customer_responsibilities', 'Disponibilizar equipamentos')
+            ->set('data.supplier_responsibilities', null);
         $page->call('create')->assertHasNoFormErrors()->assertRedirect();
         $proposal = Proposal::sole();
         $this->assertSame('1986.75', $proposal->draftRevision->grand_total);
         Livewire::test(ListProposals::class)->assertSee('Cliente fictício comercial')->assertSee('R$ 1.986,75');
-        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('Proposta em rascunho')->assertSee('Disponibilizar equipamentos')->assertSee('R$ 1.986,75');
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('Proposta em rascunho')->assertSee('Disponibilizar equipamentos')->assertSee('R$ 1.986,75')
+            ->assertSee('Emitir proposta')->mountAction('issue')
+            ->assertMountedActionModalSee(['O PDF será gerado', 'Alterações futuras exigirão uma nova revisão.']);
         $edit = Livewire::test(EditProposal::class, ['record' => $proposal->id]);
         $key = array_key_first($edit->get('data.items'));
-        $edit->assertSet("data.items.$key.quantity", '20')->set("data.items.$key.discount", '20.00')->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $edit->assertDontSee('Modelo da proposta')->assertSee('Proposta técnico-comercial')
+            ->set('data.customer_responsibilities', " \t\n")->assertSee('Proposta comercial')
+            ->assertSet("data.items.$key.quantity", '20')->set("data.items.$key.discount", '20.00')->call('save')->assertHasNoFormErrors()->assertRedirect();
         $this->assertSame('1982.00', $proposal->refresh()->draftRevision->grand_total);
+        $this->assertSame('commercial', $proposal->draftRevision->model_type->value);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_equipment_location_drawer_updates_repeated_lines_without_saving_the_proposal(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $this->roleFor($this->member, PermissionKey::LocationCatalogManage);
+        $site = $this->customer->locations()->sole();
+        $sector = app(ManageLocationCatalog::class)->saveSector($actor, $site->customer_location_type_id, null, ['name' => 'Oficina de teste']);
+        $asset = app(SaveAsset::class)->execute($actor, null, [
+            'customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active',
+            'tag' => 'TAG-23', 'serial_number' => 'SER-23', 'manufacturer' => 'Fabricante', 'model' => 'Teste', 'location_detail' => 'Piso antigo',
+        ]);
+        $before = $asset->only('tag', 'serial_number', 'manufacturer', 'model', 'specifications');
+        $line = ['service_id' => $this->service->id, 'planned_mode' => 'field', 'kind' => 'asset', 'asset_id' => $asset->id, 'quantity' => 1, 'unit_price' => '101.50', 'description' => 'Serviço de teste'];
+        $action = TestAction::make('moveAsset')->schemaComponent('items.0.equipment_location');
+        $page = Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line, $line]])
+            ->set('data.technical_scope', 'Preservar texto em edição')
+            ->assertSee('Localização não cadastrada')->assertSee('Piso antigo')->assertSee('Cadastrar localização')
+            ->assertFormFieldIsHidden('items.0.customer_location_id')
+            ->mountAction($action)->assertMountedActionModalSee('Salvar localização no equipamento')
+            ->assertMountedActionModalSee('permanecerá mesmo se você descartar a proposta.')
+            ->fillForm(['location_detail' => 'Cancelar'])->mountAction('discardRegistration')->callMountedAction()->assertActionNotMounted();
+        $this->assertSame('Piso antigo', $asset->refresh()->location_detail);
+        $this->assertSame(0, $asset->locationMovements()->count());
+        $page->mountAction($action)->fillForm(['customer_location_id' => $site->id])
+            ->fillForm(['sector_catalog_id' => $sector->id, 'location_detail' => 'Painel de teste', 'movement_reason' => 'Transferência'])
+            ->callMountedAction()->assertHasNoActionErrors()->assertActionNotMounted()
+            ->assertNotified('Localização salva no equipamento')->assertSee('Editar localização do equipamento')
+            ->assertSet('data.technical_scope', 'Preservar texto em edição')->assertSet('data.items.1.unit_price', '101.50');
+        $this->assertSame(2, substr_count($page->html(), 'Instalação demo · Oficina de teste · Painel de teste'));
+        $page->mountAction($action)->callMountedAction()->assertHasNoActionErrors();
+        $this->assertEquals($before, $asset->refresh()->only(array_keys($before)));
+        $movement = $asset->locationMovements()->sole();
+        $this->assertSame($this->member->id, $movement->actor_membership_id);
+        $this->assertSame('Transferência', $movement->reason);
+        $this->assertNotNull($movement->occurred_at);
+        $this->assertNull($movement->previous_location['installation']);
+        $this->assertSame($site->id, $movement->new_location['installation']['id']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'asset.location_moved', 'subject_id' => $movement->id]);
+        $page->set('data.items.0.kind', 'type')->assertFormFieldIsVisible('items.0.customer_location_id')
+            ->set('data.items.0.customer_location_id', $site->id)
+            ->set('data.customer_location_id', $site->id)->set('data.customer_location_id', null)
+            ->assertSet('data.items.0.customer_location_id', $site->id)
+            ->set('data.items.0.planned_mode', 'laboratory')->assertFormFieldIsHidden('items.0.customer_location_id')
+            ->assertSet('data.items.0.customer_location_id', null);
+        unset($page);
+        $this->assertSame(0, Proposal::count());
+        $this->assertSame('Painel de teste', $asset->refresh()->location_detail);
+    }
+
+    public function test_location_change_requires_asset_permission_matching_customer_service_and_unchanged_selection(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $service = $this->service;
+        $site = $this->customer->locations()->sole();
+        $save = app(SaveAsset::class);
+        $asset = $save->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $line = ['service_id' => $service->id, 'planned_mode' => 'field', 'kind' => 'asset', 'asset_id' => $asset->id];
+        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $change = app(MoveProposalAsset::class);
+        $move = fn ($user, $item, $data) => $change->execute($user, $proposal, null, $this->customer->id, $item, $asset->locationFingerprint(), $data);
+        $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente', 'new_locations' => [['name' => 'Outro local', 'type' => 'site']]]);
+        $another = $save->execute($actor, null, ['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $this->invalid(fn () => $move($actor, $line, ['customer_location_id' => $other->locations()->sole()->id]), 'customer_location_id');
+        $this->invalid(fn () => $change->execute($actor, $proposal, null, $other->id, ['asset_id' => $another->id] + $line, $another->locationFingerprint(), []), 'customer_id');
+        $this->assertDenied(fn () => $move($actor, ['asset_id' => $another->id] + $line, []));
+        $this->invalid(fn () => $move($actor, ['planned_mode' => 'laboratory'] + $line, []), 'customer_location_id');
+        $this->invalid(fn () => $move($actor, $line, ['customer_location_id' => $site->id, 'sector_catalog_id' => 99999999]), 'sector_catalog_id');
+        $save->move($actor, [$asset->id], ['location_detail' => 'Novo detalhe']);
+        $this->invalid(fn () => $move($actor, $line, []), 'customer_location_id');
+        $this->assertSame('Novo detalhe', $asset->refresh()->location_detail);
+
+        $commercial = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->roleFor($commercial, PermissionKey::ProposalsManage);
+        $this->activate($commercial);
+        $this->actingAs($commercial->user);
+        Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line]])
+            ->assertSee('Novo detalhe')->assertDontSee('Cadastrar localização')->assertDontSee('Editar localização do equipamento');
+        $this->assertDenied(fn () => $move($commercial->user, $line, ['customer_location_id' => $site->id]));
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::ProposalsManage, PermissionKey::AssetsManage);
+        $this->assertDenied(fn () => $move($foreign->user, $line, []));
+        $this->assertDenied(fn () => $change->execute($foreign->user, null, null, $this->customer->id, $line, $asset->locationFingerprint(), []));
+        $this->activate($this->member);
+        $this->assertSame(1, $asset->locationMovements()->count());
+    }
+
+    public function test_quick_registration_and_request_conversion_use_the_asset_instead_of_temporary_instructions(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $site = $this->customer->locations()->sole();
+        $page = Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [[]]])
+            ->set('data.items.0.service_id', $this->service->id)->set('data.items.0.kind', 'asset')
+            ->callAction(TestAction::make('registerAsset')->schemaComponent('items.0.asset_id'), [
+                'tag' => 'RAPIDO', 'customer_location_id' => $site->id, 'location_detail' => 'Piso único',
+            ])->assertHasNoActionErrors()->assertSee('Instalação demo · Piso único');
+        $asset = Asset::sole();
+        $page->assertSet('data.items.0.asset_id', $asset->id)->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame($site->id, Proposal::sole()->draftRevision->items->sole()->customer_location_id);
+
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsConvert);
+        $requests = app(ManageCustomerRequests::class);
+        $request = $requests->save($actor, ['customer_id' => $this->customer->id, 'items' => [[
+            'quantity' => 1, 'asset_id' => $asset->id, 'service_id' => $this->service->id, 'execution_location' => 'Atender no cais',
+        ]]]);
+        $requests->submit($actor, $request, 1);
+        Livewire::withQueryParams(['source_request' => $request->id])->test(CreateProposal::class)
+            ->assertSee('Instalação demo · Piso único')->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $item = $request->proposals()->sole()->draftRevision->items->sole();
+        $this->assertSame($site->id, $item->customer_location_id);
+        $this->assertStringContainsString('Atender no cais', $item->technical_instructions);
+        $this->assertSame(0, $asset->locationMovements()->count());
+    }
+
+    public function test_stale_asset_locations_require_review_before_preview_and_issue(): void
+    {
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $site = $this->customer->locations()->sole();
+        $assets = app(SaveAsset::class);
+        $asset = $assets->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $this->data['items'][0] = ['quantity' => 1, 'asset_id' => $asset->id] + $this->data['items'][0];
+        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $draft = $proposal->draftRevision;
+        $issuer = app(IssueProposalRevision::class);
+        $this->assertNull($draft->locationWarning());
+        $draft->items[0]->update(['asset_location_hash' => null, 'customer_location_id' => $site->id]);
+        foreach ([null, ['customer_location_id' => $site->id], ['customer_location_id' => $site->id, 'location_detail' => 'Plataforma']] as $movement) {
+            if ($movement) {
+                $assets->move($actor, [$asset->id], $movement);
+            }
+            $draft->refresh();
+            $this->invalid(fn () => $issuer->preview($actor, $proposal, $draft->id), 'revision');
+            $this->invalid(fn () => $issuer->execute($actor, $proposal, $draft->id, $draft->fingerprint()), 'revision');
+            $this->assertSame(0, DocumentNumber::count());
+            Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('A localização mudou')->assertActionHidden('preview')->assertActionHidden('issue');
+            Livewire::test(EditProposal::class, ['record' => $proposal->id])->assertSee('Confira a localização dos itens')
+                ->call('save')->assertHasNoFormErrors()->assertRedirect();
+            $this->assertNull($draft->refresh()->locationWarning());
+            $this->assertSame($asset->refresh()->customer_location_id, $draft->items[0]->customer_location_id);
+        }
+        $this->assertSame(2, $asset->locationMovements()->count());
+        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id]);
+        $key = array_key_first($page->get('data.items'));
+        $assets->move($actor, [$asset->id], ['location_detail' => 'Novo piso']);
+        $page->call('save')->assertHasFormErrors(["items.$key.asset_id"])->assertSee('Novo piso')
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertNull($draft->refresh()->locationWarning());
     }
 }

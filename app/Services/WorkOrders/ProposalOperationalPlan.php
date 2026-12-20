@@ -2,7 +2,10 @@
 
 namespace App\Services\WorkOrders;
 
+use App\Enums\ProposalModelType;
+use App\Models\OperationalAuthorization;
 use App\Models\ProposalRevision;
+use App\Models\WorkOrderCommercialAcceptance;
 use App\Models\WorkOrderRevision;
 use App\Services\Proposals\ProposalSnapshot;
 use Illuminate\Support\Arr;
@@ -17,10 +20,19 @@ final class ProposalOperationalPlan
         $items = [];
         foreach ($snapshot['items'] as $item) {
             $field = $item['planned_mode'] === 'field';
-            $location = $field ? ($item['customer_location_id'] ?? $headerLocation) : null;
+            // Snapshots issued before location_source always fell back to the header.
+            $location = ! $field ? null : (isset($item['location_source'])
+                ? ($item['location']['id'] ?? null)
+                : ($item['customer_location_id'] ?? $headerLocation));
+            $kind = match (true) {
+                ! $field => 'own_laboratory',
+                $location !== null => 'customer_location',
+                ($item['location_source'] ?? null) === 'asset' => 'asset_unlocated',
+                default => null,
+            };
             $items[] = Arr::only($item, ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'classification_hint']) + [
                 'customer_location_id' => $location,
-                'location_kind' => $field ? ($location ? 'customer_location' : null) : 'own_laboratory',
+                'location_kind' => $kind,
                 'location_name' => null,
                 'notes' => null,
                 'technical_instructions' => $item['technical_instructions'] ?? null,
@@ -28,11 +40,76 @@ final class ProposalOperationalPlan
             ];
         }
 
+        $responsibilities = self::printedResponsibilities($snapshot);
+
         return [
             'customer_contact_id' => $terms['customer_contact_id'], 'default_location_id' => $headerLocation,
             'default_location_kind' => null, 'default_location_name' => null, 'scope' => $terms['technical_scope'],
             'purchase_order_reference' => $terms['purchase_order_reference'],
             'items' => $items,
+        ] + ($responsibilities ? ['responsibilities' => $responsibilities] : []);
+    }
+
+    /** Follow the frozen renderer, never infer what an old customer saw from hidden text. */
+    private static function printedResponsibilities(array $snapshot): array
+    {
+        $terms = $snapshot['terms'];
+        $printed = match ($snapshot['template']) {
+            'pdf.proposal-technical-v1' => true,
+            'pdf.proposal-v2' => $terms['model_type'] === ProposalModelType::Technical->value,
+            default => false,
+        };
+
+        return $printed ? array_filter(Arr::only($terms, ['supplier_responsibilities', 'customer_responsibilities']), filled(...)) : [];
+    }
+
+    public static function appliedResponsibilities(WorkOrderRevision $revision): array
+    {
+        return self::appliedTerms($revision)['responsibilities'] ?? [];
+    }
+
+    /** Only the accepted operational projection may reach the work order view. */
+    public static function appliedTerms(WorkOrderRevision $revision): array
+    {
+        $revisionId = $revision->id;
+        $acceptanceId = $revision->snapshot['commercial_acceptance_id'] ?? null;
+
+        // Drafts can receive multiple applications. Released plans retain their release authorization.
+        if (! $revision->snapshot) {
+            $acceptanceId = WorkOrderCommercialAcceptance::query()
+                ->where('work_order_id', $revision->work_order_id)
+                ->whereHas('applications', fn ($query) => $query->where('work_order_revision_id', $revisionId))
+                ->latest('id')->value('id');
+        }
+        if (! $acceptanceId && $revision->base_revision_id) {
+            // Manual revisions inherit the last agreement in the released chain, skipping abandoned drafts.
+            $authorization = OperationalAuthorization::query()->where('work_order_id', $revision->work_order_id)
+                ->where('kind', 'proposal_acceptance')
+                ->whereIn('work_order_revision_id', WorkOrderRevision::query()->select('id')
+                    ->where('work_order_id', $revision->work_order_id)->whereIn('status', ['released', 'superseded'])
+                    ->where('revision_no', '<', $revision->revision_no))
+                ->latest('id')->first();
+            $acceptanceId = $authorization?->commercial_acceptance_id;
+            $revisionId = $authorization?->work_order_revision_id;
+        }
+        if (! $acceptanceId) {
+            return [];
+        }
+
+        $acceptance = WorkOrderCommercialAcceptance::query()
+            ->where('work_order_id', $revision->work_order_id)->where('customer_id', $revision->customer_id)
+            ->whereHas('decision', fn ($query) => $query->where('decision', 'approved'))
+            ->whereHas('applications', fn ($query) => $query->where('work_order_revision_id', $revisionId))
+            ->find($acceptanceId);
+        $commercial = $acceptance?->proposalRevision;
+        if ($commercial?->status !== 'approved') {
+            return [];
+        }
+
+        return [
+            'revision_id' => $commercial->id, 'revision' => $commercial->displayNumber(),
+            'delivery_terms' => $commercial->snapshot['terms']['delivery_terms'] ?? null,
+            'responsibilities' => self::printedResponsibilities($commercial->snapshot),
         ];
     }
 
@@ -55,11 +132,14 @@ final class ProposalOperationalPlan
     public static function matches(WorkOrderRevision $operational, ProposalRevision $commercial): bool
     {
         $plan = self::from($commercial);
-        $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'technical_instructions'];
+        $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'technical_instructions', 'customer_location_id', 'location_kind', 'location_name'];
         $signature = fn ($line) => ProposalSnapshot::hash(Arr::only($line, $fields));
         $expected = collect($plan['items'])->map($signature)->sort()->values()->all();
         $actual = $operational->items()->get()->map(fn ($line) => $signature($line->only($fields)))->sort()->values()->all();
 
-        return $operational->scope === $plan['scope'] && $expected === $actual;
+        return $operational->scope === $plan['scope'] && $expected === $actual
+            && $operational->default_location_id === $plan['default_location_id']
+            && ($operational->default_location_kind ?? ($operational->default_location_id ? 'customer_location' : null)) === ($plan['default_location_id'] ? 'customer_location' : null)
+            && self::appliedResponsibilities($operational) === ($plan['responsibilities'] ?? []);
     }
 }

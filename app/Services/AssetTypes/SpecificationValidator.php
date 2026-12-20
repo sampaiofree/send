@@ -3,6 +3,7 @@
 namespace App\Services\AssetTypes;
 
 use App\Enums\SpecificationType;
+use App\Models\AssetTypeVersion;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -11,12 +12,13 @@ use Illuminate\Validation\ValidationException;
 
 final class SpecificationValidator
 {
-    public function schema(array $fields, array $currentFields = []): array
+    public function schema(array $fields, array $currentFields = [], array $requestAttributes = []): array
     {
         $fields = array_values($fields);
         Validator::make(['fields' => $fields], [
             'fields' => ['array', 'max:100'],
-            'fields.*' => ['array:key,label,type,required,unit,min,max,max_length,options'],
+            'fields.*' => ['array:key,label,type,required,unit,min,max,max_length,options,show_in_customer_request'],
+            'fields.*.show_in_customer_request' => ['sometimes', 'boolean'],
             'fields.*.key' => ['nullable', 'string', 'distinct'],
             'fields.*.label' => ['required', 'string', 'max:160'],
             'fields.*.type' => ['required', Rule::enum(SpecificationType::class)],
@@ -41,6 +43,9 @@ final class SpecificationValidator
                 'type' => $type->value,
                 'required' => (bool) $field['required'],
             ];
+            if ($field['show_in_customer_request'] ?? false) {
+                $result['show_in_customer_request'] = true;
+            }
             if (in_array($type, [SpecificationType::Integer, SpecificationType::Decimal], true)) {
                 if (filled($field['unit'] ?? null)) {
                     $result['unit'] = $this->plain($field['unit'], "fields.$index.unit");
@@ -67,7 +72,12 @@ final class SpecificationValidator
             $normalized[] = $result;
         }
 
-        return ['fields' => $normalized];
+        $schema = ['fields' => $normalized];
+        if ($requestAttributes) {
+            $schema['request_attributes'] = array_values(array_intersect(array_keys(AssetTypeVersion::REQUEST_ATTRIBUTES), $requestAttributes));
+        }
+
+        return $schema;
     }
 
     public function values(array $schema, array $values, bool $requireComplete = true): array

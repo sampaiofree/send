@@ -83,9 +83,57 @@ class ProposalRevision extends Model
         return str_pad((string) $this->revision_no, 2, '0', STR_PAD_LEFT);
     }
 
+    public function responsibilityWarning(): ?string
+    {
+        if ($this->status !== 'draft') {
+            return null;
+        }
+
+        $automatic = ProposalModelType::forResponsibilities($this->supplier_responsibilities, $this->customer_responsibilities);
+        if ($this->model_type === $automatic) {
+            return null;
+        }
+
+        return "O rascunho foi salvo como “{$this->model_type->pdfTitle()}”. Com os textos salvos, o título automático é “{$automatic->pdfTitle()}”. Confira as responsabilidades e salve o rascunho antes de gerar a prévia ou emitir.";
+    }
+
+    public function locationWarning(): ?string
+    {
+        if ($this->status !== 'draft') {
+            return null;
+        }
+
+        $this->loadMissing('items.asset');
+        $changed = $this->items->filter(function (ProposalItem $item) {
+            if ($item->planned_mode === 'laboratory') {
+                return $item->customer_location_id !== null;
+            }
+            if (! $item->asset_id) {
+                return false;
+            }
+
+            // A legacy blank used to inherit the header, even for identified assets.
+            return $item->customer_location_id !== $item->asset?->customer_location_id
+                || ($item->asset_location_hash !== null && $item->asset_location_hash !== $item->asset?->locationFingerprint())
+                || ($item->asset_location_hash === null && ! $item->customer_location_id && $this->customer_location_id);
+        });
+
+        return $changed->isEmpty() ? null : 'A localização mudou ou diverge do cadastro. Confira os itens '.$changed->pluck('line_no')->join(', ', ' e ').' e salve o rascunho antes de gerar a prévia ou emitir.';
+    }
+
+    public function reviewWarning(): ?string
+    {
+        return $this->responsibilityWarning() ?? $this->locationWarning();
+    }
+
     public function fingerprint(): string
     {
-        return hash('sha256', json_encode([$this->id, $this->customer_id, $this->change_reason, $this->formData(), $this->only('subtotal', 'discount_total', 'grand_total')], JSON_THROW_ON_ERROR));
+        $data = [$this->id, $this->customer_id, $this->change_reason, $this->formData(), $this->only('subtotal', 'discount_total', 'grand_total')];
+        if ($this->items->contains(fn ($item) => $item->asset_location_hash !== null)) {
+            $data[] = $this->items->pluck('asset_location_hash');
+        }
+
+        return hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
     }
 
     public function contact(): BelongsTo

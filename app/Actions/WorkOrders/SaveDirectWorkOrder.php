@@ -21,7 +21,9 @@ final readonly class SaveDirectWorkOrder
     {
         return $this->transaction->run(function () use ($actor, $data, $record, $fingerprint) {
             $gate = Gate::forUser($actor);
-            $gate->authorize('create', WorkOrder::class);
+            if (! $record) {
+                $gate->authorize('create', WorkOrder::class);
+            }
             $order = $record ? WorkOrder::query()->lockForUpdate()->findOrFail($record->id) : new WorkOrder;
             $revision = new WorkOrderRevision;
             $before = [];
@@ -31,7 +33,7 @@ final readonly class SaveDirectWorkOrder
                 $before = $order->planningData();
             }
             $request = Validator::make($data, ['customer_request' => 'nullable|string|max:10000'])->validate();
-            $plan = $this->planning->execute($data, false);
+            $plan = $this->planning->execute($data, false, $revision);
             $customerId = $plan['customer']['id'];
             if ($record && $customerId !== $order->customer_id) {
                 throw ValidationException::withMessages(['customer_id' => 'O cliente da OS é permanente.']);

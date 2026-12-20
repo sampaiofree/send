@@ -87,10 +87,13 @@ final class RegistrationActions
             ->mapWithKeys(fn ($asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number')))]);
     }
 
-    public function locations(?int $customerId): Collection
+    public function locations(?int $customerId, ?int $existingId = null): Collection
     {
-        return $this->locations[$customerId] ??= CustomerLocation::query()->where('active', true)
-            ->where('customer_id', $customerId)->orderBy('name')->orderBy('id')->pluck('name', 'id');
+        $locations = $this->locations[$customerId] ??= CustomerLocation::query()->where('customer_id', $customerId)
+            ->orderBy('name')->orderBy('id')->get(['id', 'name', 'active']);
+
+        return $locations->filter(fn ($location) => $location->active || $location->id === $existingId)
+            ->mapWithKeys(fn ($location) => [$location->id => $location->name.($location->active ? '' : ' (inativa)')]);
     }
 
     private function editableCustomer(?int $id): ?Customer
@@ -126,10 +129,10 @@ final class RegistrationActions
 
     public function location(string $customerPath = 'customer_id'): Action
     {
-        return $this->drawer('registerLocation', 'Cadastrar novo endereço', Width::TwoExtraLarge, 'Endereço cadastrado e selecionado',
+        return $this->drawer('registerLocation', 'Cadastrar unidade ou instalação', Width::TwoExtraLarge, 'Instalação cadastrada e selecionada',
             fn ($register, $actor, $data, Get $get) => $register->location($actor, $this->context, (int) $get($customerPath), $data))
             ->authorize(fn (Get $get) => $this->editableCustomer($get($customerPath)) !== null)
-            ->modalDescription(fn (Get $get) => 'O endereço ficará cadastrado em '.$this->editableCustomer($get($customerPath))?->legal_name.', mesmo se você descartar o formulário.')
+            ->modalDescription(fn (Get $get) => 'A instalação ficará cadastrada em '.$this->editableCustomer($get($customerPath))?->legal_name.', mesmo se você descartar o formulário.')
             ->schema(fn (Schema $schema) => $schema->model(CustomerLocation::class)->components(CustomerResource::locationFields()));
     }
 
@@ -142,19 +145,20 @@ final class RegistrationActions
             ->schema(fn (Schema $schema) => ServiceResource::form($schema->model(Service::class)));
     }
 
-    public function asset(string $customerPath = 'customer_id', ?string $servicePath = null, ?string $typePath = null): Action
+    public function asset(string|Closure $customerPath = 'customer_id', ?string $servicePath = null, ?string $typePath = null): Action
     {
+        $customerId = fn (Get $get) => $customerPath instanceof Closure ? $customerPath() : $get($customerPath);
         $serviceId = fn (Get $get) => $servicePath === null ? null : (int) $get($servicePath);
 
         return $this->drawer('registerAsset', 'Cadastrar novo equipamento', Width::ThreeExtraLarge, 'Equipamento cadastrado e selecionado',
-            fn ($register, $actor, $data, Get $get) => $register->asset($actor, $this->context, (int) $get($customerPath), $serviceId($get), $data))
-            ->visible(fn (Get $get) => $get($customerPath) && ($servicePath === null || $serviceId($get)))
+            fn ($register, $actor, $data, Get $get) => $register->asset($actor, $this->context, (int) $customerId($get), $serviceId($get), $data))
+            ->visible(fn (Get $get) => $customerId($get) && ($servicePath === null || $serviceId($get)))
             ->authorize(Gate::allows('create', Asset::class))
             ->modalHeading('Cadastrar equipamento')
             ->modalDescription('O equipamento ficará no cadastro do cliente mesmo se você descartar o formulário.')
             ->schema(fn (Schema $schema, Get $get) => AssetResource::basicForm(
                 $schema->model(Asset::class),
-                (int) $get($customerPath),
+                (int) $customerId($get),
                 $this->compatibleTypes($serviceId($get))->all(),
                 $typePath === null ? null : $get($typePath),
             ));
@@ -194,6 +198,8 @@ final class RegistrationActions
                 }
 
                 $value = $component->isMultiple() ? [...($component->getState() ?? []), $record->id] : $record->id;
+                // Programmatic selections need the same previous state as browser changes.
+                $component->getLivewire()->updatingInteractsWithSchemas($component->getStatePath());
                 $set($component->getName(), $value, shouldCallUpdatedHooks: true);
                 Notification::make()->success()->title($success)->send();
             });

@@ -42,9 +42,20 @@ final readonly class ProposalSnapshot
                 'service' => $item->service->only('id', 'code', 'name', 'billing_unit', 'requires_asset', 'requires_document', 'requires_technical_approval'),
                 'type' => $item->assetType?->only('id', 'name'),
                 'asset' => $item->asset?->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model'),
-                'location' => $item->location?->only('id', 'name', 'code', 'address'),
-            ])->all(),
+            ] + self::plannedLocation($revision, $item))->all(),
         ];
+    }
+
+    private static function plannedLocation(ProposalRevision $revision, ProposalItem $item): array
+    {
+        [$source, $location] = match (true) {
+            $item->planned_mode === 'laboratory' => ['laboratory', null],
+            $item->asset_id !== null => ['asset', $item->location],
+            $item->customer_location_id !== null => ['item', $item->location],
+            default => ['header', $revision->location],
+        };
+
+        return ['location_source' => $source, 'location' => $location?->only('id', 'name', 'code', 'address')];
     }
 
     public static function templateChecksum(string $template): string

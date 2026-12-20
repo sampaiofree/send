@@ -10,14 +10,36 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Throwable;
 
 trait SavesRequestDraft
 {
+    use SelectsRequestEquipment;
+
+    #[Locked]
+    public array $savedItemIds = [];
+
     private function saveDraft(array $data, ?CustomerRequest $request = null, ?int $version = null): CustomerRequest
     {
         try {
+            // Inspect raw keys too. Filament prunes unknown and hidden controls on dehydration.
+            $rows = $this->data['items'] ?? [];
+            $keys = array_keys($rows);
             $data['items'] = array_values($data['items'] ?? []);
+            foreach ($data['items'] as $index => &$row) {
+                $key = $keys[$index];
+                $raw = $rows[$key];
+                if ((int) ($raw['id'] ?? 0) !== (int) ($this->savedItemIds[$key] ?? 0)) {
+                    throw ValidationException::withMessages(["items.$index.description" => 'O vínculo do item foi alterado. Reabra a solicitação.']);
+                }
+                $row['equipment_data'] = $raw['equipment_data'] ?? [];
+                $row += $raw;
+                if (filled($row['measurement_range'] ?? null) && ! in_array((int) ($row['id'] ?? 0), $this->legacyRanges, true)) {
+                    throw ValidationException::withMessages(["items.$index.description" => 'Use as instruções para registrar a faixa solicitada.']);
+                }
+            }
+            unset($row);
 
             return app(ManageCustomerRequests::class)->save(Filament::auth()->user(), $data, $request, $version);
         } catch (ValidationException $failure) {

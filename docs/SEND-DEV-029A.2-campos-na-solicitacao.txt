@@ -1,0 +1,57 @@
+SEND • DEV-029A.2 — Campos do equipamento na solicitação do cliente
+
+Implemente esta etapa no projeto Laravel do SEND. O objetivo é manter a solicitação simples para o atendente e permitir que cada laboratório escolha, por tipo de equipamento, quais informações deseja coletar no primeiro contato.
+
+Leia o AGENTS.md e os documentos oficiais indicados nele. Confira a implementação atual e as alterações locais antes de editar. Preserve o trabalho em andamento, inclusive os ajustes de dashboard e filas. Use DEV-029A.2 se disponível, seguindo a numeração vigente do projeto. Esta tarefa complementa DEV-010, DEV-011, DEV-029A e DEV-029A.1.
+
+1. Configuração pelo laboratório
+
+Em Tipos de equipamento → Campos técnicos, inclua em cada campo o controle “Exibir na solicitação”. Mantenha-o independente de “Obrigatório na conferência e aprovação”. Um campo pode ter as duas opções, apenas uma ou nenhuma. Na solicitação, todo campo técnico será opcional.
+
+• Use a configuração versionada existente. Sugestão de chave em inglês: show_in_customer_request. Ausência da chave em versões antigas equivale a falso. Preserve as chaves estáveis dos campos, a ordem, o histórico e a validação de edição concorrente. Salvar sem mudanças reais não deve gerar versão.
+• Fabricante e Modelo já existem como atributos básicos do equipamento (manufacturer e model). Permita selecionar a exibição desses dois atributos por tipo na mesma área de configuração, sem recadastrá-los como campos técnicos e sem duplicar dados no equipamento. Não associe atributos por semelhança de rótulo.
+• Use a prévia existente para indicar o que aparecerá na solicitação. Evite criar outra tela de configuração ou formulários específicos para manômetro, termômetro ou válvula.
+
+2. Atendimento em Comercial → Solicitações
+
+No formulário de criação e edição, adapte cada item de forma independente, seguindo o padrão visual da OS simplificada.
+
+• Mantenha cliente, solicitante, unidade, prazo, serviço, quantidade, descrição, anexos e as regras atuais de atendimento. Continue permitindo descrever a necessidade quando serviço, equipamento ou tipo forem desconhecidos.
+• Ao selecionar um tipo, mostre somente os campos habilitados desse tipo, em uma seção compacta “Dados do equipamento”. Oculte a seção quando não houver campos. A seleção de um equipamento cadastrado deve identificar o tipo automaticamente, sem exigir nova seleção.
+• Para equipamento cadastrado, sugira os valores compatíveis já conhecidos. Identifique que são dados do cadastro. O atendente pode complementar ou corrigir a informação para aquele pedido. Nunca atualizar o cadastro permanente por salvar, encaminhar ou converter uma solicitação. Ao reabrir um rascunho, respeite os valores salvos, inclusive campos deixados em branco.
+• Não deixe uma “Faixa de medição” fixa em todos os itens novos. Ela só aparece como especificação quando o laboratório a configurar para o tipo. Preserve a TAG existente sem duplicação. Mantenha separados os dados específicos do pedido, como local de execução, pontos de calibração e observações. Não altere a regra de localização nesta tarefa.
+• Uma faixa de medição de 0 a 100 bar pode coexistir com um pedido de calibração de 0 a 50 bar. A faixa pedida pertence às instruções do serviço. Permita registrá-la junto aos pontos ou nas observações, sem copiar automaticamente a capacidade do equipamento para a instrução.
+• Preserve o campo legado measurement_range em itens já preenchidos. Exiba-o com identificação clara, permita sua edição nos rascunhos antigos e mantenha sua transmissão atual. Não deduza, por texto ou rótulo, se um valor legado era especificação do instrumento ou faixa solicitada.
+• Ao trocar o tipo, o equipamento ou o cliente, impeça a mistura de dados entre itens e clientes. Avise antes de descartar dados digitados que seriam perdidos e permita cancelar. Preserve os demais itens, valores independentes e instruções. Respeite o padrão de alterações não salvas do projeto.
+
+Exemplos ilustrativos de configuração, sem regras fixas no código
+
+Tipo                   Campos habilitados pelo laboratório
+Manômetro              Faixa de medição, Fabricante, Modelo
+Termômetro             Faixa de temperatura, Tipo de sensor, Fabricante
+Válvula de segurança   Pressão de abertura, Diâmetro, Fabricante
+Tipo desconhecido      Descrição livre e instruções disponíveis
+
+3. Dados e histórico
+
+• Para itens novos, use a configuração vigente do tipo, inclusive ao selecionar equipamento cadastrado em versão anterior. Compare pelas chaves estáveis e pela compatibilidade de tipo, unidade, opções e validações. Em caso de incompatibilidade, deixe o campo vazio e sinalize a necessidade de confirmar quando pertinente. Não migre o equipamento automaticamente.
+• Guarde por item a referência à versão utilizada e os valores estruturados, com contexto suficiente para reconstruir fielmente os campos, os rótulos, as unidades e as opções originais. Reutilize as versões imutáveis existentes. Faça somente alterações aditivas de banco quando necessárias.
+• Itens já salvos preservam o que foi registrado, mesmo se a configuração ou o equipamento mudar. No detalhe da solicitação, mostre os dados informados com rótulos e unidades. Não preencha retroativamente solicitações antigas com dados atuais. Em mudança concorrente, preserve os dados do formulário e explique o conflito.
+• No servidor, resolva empresa, cliente, equipamento, tipo e versão válida. Valide só os campos permitidos, rejeite chaves indevidas, inclusive campos ocultos inseridos no payload Livewire. Reutilize SpecificationValidator com preenchimento parcial, respeitando texto, inteiro, decimal, sim/não, data, seleção, unidades e limites. Diferencie zero, Não e ausência de resposta. Aponte o erro no campo do item correto.
+• Preserve auditoria, isolamento multiempresa, permissões, sigilo comercial e controle de concorrência. Não traga preços ou especificações ocultas para o estado Livewire do atendimento. Evite consultas N+1 e o carregamento antecipado de todos os equipamentos.
+• Confira CustomerRequestItem::FIELDS, CustomerRequest::draftData(), ManageCustomerRequests e a gravação em lote. Garanta a serialização dos novos dados tanto em insert quanto em update. Remover o primeiro de vários itens não pode associar valores ou versões ao item errado.
+
+4. Proposta, OS e execução
+
+Preserve o fluxo de conversão e as instruções técnicas da DEV-029A.1. O comercial deve poder consultar os dados informados no pedido de origem ao elaborar a proposta. Mantenha rastreáveis os dados do equipamento e as instruções específicas de cada item. Preserve a correspondência das linhas ao converter e revisar. Não transforme automaticamente uma informação de atendimento em resultado de execução, especificação permanente ou exigência contratual. Não acrescente os novos campos aos PDFs, ao portal ou aos certificados automaticamente. Preserve o conteúdo e o histórico já existentes, sem duplicação ou truncamento.
+
+5. Critérios de aceite
+
+• Configurar dois tipos com campos diferentes e incluí-los na mesma solicitação. Cada linha deve reagir à própria seleção. Salvar, editar, excluir uma linha e reabrir sem cruzar informações.
+• Testar as quatro combinações de exibição e obrigatoriedade, incluindo um campo obrigatório na conferência que possa ficar vazio na solicitação. A conferência e a aprovação continuam exigindo os mesmos dados de antes.
+• Testar equipamento já cadastrado, versão anterior, tipo desconhecido, campo oculto, troca cancelada, preenchimento parcial, valores 0 e Não, texto acima do limite, decimal com vírgula, opções inválidas e tentativa de acesso de outra empresa ou cliente.
+• Confirmar que a mudança de valores no pedido não altera o equipamento. Mudar depois o nome, a unidade ou a visibilidade de um campo e verificar o histórico da solicitação.
+• Validar uma solicitação antiga com measurement_range, uma nova com faixa do instrumento diferente da solicitada e a conversão até proposta, OS e execução. Garantir que a instrução do cliente chegue íntegra ao técnico, sem preços nem informações de outro item.
+• Executar testes relevantes e regressão do projeto em ambiente de testes isolado, Pint e build. Conferir a interface no navegador em desktop e celular. Não apagar dados de trabalho nem executar alterações destrutivas.
+
+Atualize a documentação e as evidências desta etapa. Entregue resumo do que mudou, links locais de homologação, um exemplo prático com dados fictícios, resultados reais dos testes e eventuais pendências. Não faça push ou deploy. Encerre após esta etapa.

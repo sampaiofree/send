@@ -26,6 +26,16 @@ final readonly class CustomerRequestPolicy
         return $this->viewAny($actor) && $request->tenant_id === $this->context->tenantId();
     }
 
+    public function recordCustody(User $actor, CustomerRequest $request): bool
+    {
+        return $this->view($actor, $request) && $this->permissions->allows($actor, Key::CustodyRecord);
+    }
+
+    public function receive(User $actor, CustomerRequest $request): bool
+    {
+        return $this->recordCustody($actor, $request) && CustomerRequest::query()->whereKey($request->id)->awaitingReceipt()->exists();
+    }
+
     public function create(User $actor): bool
     {
         return $this->viewAny($actor) && $this->permissions->allows($actor, Key::CustomerRequestsManage);

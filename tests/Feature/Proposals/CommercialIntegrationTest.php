@@ -14,33 +14,63 @@ use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveProposalDraft;
+use App\Actions\Proposals\StartReceiptRequest;
 use App\Actions\WorkOrders\ApplyCommercialAcceptance;
+use App\Actions\WorkOrders\CompleteWorkOrder;
+use App\Actions\WorkOrders\ManageWorkOrderRevisions;
+use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
 use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\AssetCustodyEventType;
 use App\Enums\PermissionKey;
+use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvents;
+use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
+use App\Filament\Resources\ProposalResource\Pages\ViewProposal;
+use App\Filament\Resources\WorkOrderResource\Pages\CreateWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
+use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Filament\Resources\WorkOrderResource\Pages\WorkOrderRevisionPage;
+use App\Models\Asset;
+use App\Models\AssetCustodyEvent;
+use App\Models\AssetType;
+use App\Models\Customer;
+use App\Models\CustomerRequest;
+use App\Models\DocumentNumber;
 use App\Models\Proposal;
 use App\Models\ProposalDecision;
+use App\Models\ProposalRevision;
 use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Executions\WorkOrderRevisionDiff;
+use App\Services\Files\PrivateFiles;
+use App\Services\Numbering\DocumentNumberAllocator;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\WorkOrders\CommercialPolicy;
 use App\Services\WorkOrders\ProposalOperationalPlan;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Feature\Integrations\GuardsBusinessFlows;
 
 class CommercialIntegrationTest extends AuthorizationTestCase
 {
+    use GuardsBusinessFlows;
+
     private TenantMembership $member;
 
     private array $data;
@@ -112,6 +142,186 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         return $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $input, $proposal, $proposal->fingerprint()));
     }
 
+    private function requireAcceptance(): void
+    {
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::WorkOrdersClose);
+        app(UpdateCompanySettings::class)->execute($this->member->user, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+    }
+
+    private function equipment(string $tag): Asset
+    {
+        return app(SaveAsset::class)->execute($this->member->user, null, ['customer_id' => $this->data['customer_id'], 'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active', 'tag' => $tag]);
+    }
+
+    private function movement(CustomerRequest|WorkOrder $source, Asset $asset, AssetCustodyEventType $event = AssetCustodyEventType::Received): AssetCustodyEvent
+    {
+        return app(RecordAssetCustody::class)->execute($this->member->user, $source, (string) Str::uuid(), $event, [
+            'asset_ids' => [$asset->id], 'occurred_at' => '2026-01-02 15:00:00', 'condition_notes' => 'Condição registrada',
+        ])->sole();
+    }
+
+    public function test_revision_creation_survives_a_failure_to_open_the_editor(): void
+    {
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsView);
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+
+        Exceptions::fake();
+        DB::connection()->beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'customer_request_conversions') && str_contains($sql, 'link_type')) {
+                throw new \RuntimeException('Simulated read failure');
+            }
+        });
+
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])
+            ->callAction('newRevision', ['reason' => 'Rever os prazos'])
+            ->assertHasNoActionErrors()->assertNoRedirect()
+            ->assertNotified(Notification::make()->danger()->persistent()
+                ->title('Não foi possível abrir o rascunho')
+                ->body('A revisão foi criada. Tente abri-la novamente em Editar rascunho.'))
+            ->assertActionHidden('newRevision')->assertActionVisible('edit');
+        $this->assertSame('Rever os prazos', $proposal->draftRevision()->sole()->change_reason);
+    }
+
+    public function test_receipt_policy_blocks_direct_routes_and_linking_but_keeps_legacy_returns(): void
+    {
+        $actor = $this->member->user;
+        $input = ['customer_id' => $this->data['customer_id'], 'direct_reason' => 'Legado', 'items' => []];
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $input);
+        $asset = $this->equipment('ANTIGO');
+        $this->movement($order, $asset);
+        $this->requireAcceptance();
+        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $this->assertDenied(fn () => app(SaveDirectWorkOrder::class)->execute($actor, $input));
+        $this->assertDenied(fn () => WorkOrder::create($input + ['created_by_membership_id' => $this->member->id]));
+        $this->assertDenied(fn () => app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id));
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
+        Livewire::test(ListWorkOrders::class)->assertDontSee('Nova OS');
+        Livewire::test(ListAssetCustodyEvents::class)->assertActionHidden('newOrder')->assertSee('ANTIGO');
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertActionHidden('linkDraft')->call('mountAction', 'linkDraft')->assertSet('mountedActions', []);
+        Livewire::test(CreateWorkOrder::class)->assertForbidden();
+        $this->get("/app/{$this->member->tenant->slug}/work-orders/create")->assertForbidden();
+        $this->activate($this->member);
+        $this->movement($order, $asset, AssetCustodyEventType::Returned);
+        $this->assertNull($order->refresh()->source_proposal_id);
+        $this->assertSame(1, WorkOrder::count());
+    }
+
+    public function test_receipt_policy_joins_original_events_on_first_acceptance_and_requires_each_return(): void
+    {
+        $this->enableIntegrationsWithoutOutboundCalls();
+        $this->requireAcceptance();
+        $actor = $this->member->user;
+        $manager = app(ManageCustomerRequests::class);
+        $request = $manager->save($actor, ['customer_id' => $this->data['customer_id'], 'items' => [['description' => 'Lote', 'quantity' => 2]]]);
+        $a = $this->equipment('ENTRADA-A');
+        $b = $this->equipment('ENTRADA-B');
+        $key = (string) Str::uuid();
+        $data = ['asset_ids' => [$a->id, $b->id], 'occurred_at' => '2026-01-02 13:00:00'];
+        $events = app(RecordAssetCustody::class)->execute($actor, $request, $key, AssetCustodyEventType::Received, $data, UploadedFile::fake()->image('lote.png'));
+        $file = $events->first()->evidence;
+        $manager->submit($actor, $request, 1);
+        $this->data['items'][0]['quantity'] = '2';
+        $proposal = $this->issue(app(ConvertCustomerRequest::class)->execute($actor, $request->id, $this->data));
+        $this->assertSame(0, WorkOrder::count() + DocumentNumber::where('document_type', 'work_order')->count());
+        $this->assertSame(2, AssetCustodyEvent::count());
+        $answer = $this->decisionData();
+        $this->assertSame($this->approve($proposal, $answer)->id, $this->approve($proposal, $answer)->id);
+        $order = WorkOrder::sole();
+        $this->assertSame('draft', $order->operational_status->value);
+        $this->assertNull($order->document_number_id);
+        $this->assertEqualsCanonicalizing($events->pluck('id')->all(), $order->custodyEvents()->pluck('id')->all());
+        $this->assertSame([$file->id], $order->custodyEvents()->pluck('evidence_file_id')->unique()->all());
+        $this->assertSame(2, AssetCustodyEvent::whereNull('work_order_id')->count());
+        $this->assertSame($file->id, app(PrivateFiles::class)->read($actor, $file->identifier)[0]->id);
+        $this->invalid(fn () => $this->movement($order, $a), 'asset_ids');
+        $plan = $order->planningData();
+        $plan['coordinator_membership_id'] = $this->member->id;
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $revision = $order->current_released_revision_id;
+        app(RecordFinalDisposition::class)->execute($actor, $order, $revision, 'planning', $order->releasedRevision->items()->sole()->id, [
+            'disposition' => 'waived', 'expected_remaining' => '2', 'quantity' => '2', 'reason' => 'Dispensa fictícia',
+            'authorized_by_name' => 'Cliente', 'occurred_at' => '2026-01-02 14:00:00', 'method' => 'email', 'reference' => 'DEV-017',
+        ]);
+        $this->movement($order, $a, AssetCustodyEventType::ConditionChecked);
+        $this->movement($order, $a, AssetCustodyEventType::Returned);
+        $this->invalid(fn () => app(CompleteWorkOrder::class)->execute($actor, $order, $revision, 'Pendente'), 'reason');
+        Livewire::withQueryParams(['filters' => ['work_order_id' => ['value' => $order->id]]])->test(ListAssetCustodyEvents::class)
+            ->assertCountTableRecords(2)->assertSee('Devolvido')->assertSee('Recebido')->assertSee($order->number->display_number)
+            ->callAction(TestAction::make('returned')->table($events->last()), ['occurred_at' => '2026-01-03 10:00:00'])->assertHasNoActionErrors();
+        $this->assertSame(2, $request->custodyEvents()->latestPerAssetAndOrder()->where('event_type', 'returned')->count());
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertSee('lote.png')->assertSee('Devolvido')->assertActionHidden('receive');
+        $this->assertSame('completed', app(CompleteWorkOrder::class)->execute($actor, $order, $revision, 'Tudo devolvido')->operational_status->value);
+    }
+
+    public function test_receipt_policy_direct_proposal_stays_intact_and_out_of_scope_assets_remain_returnable(): void
+    {
+        $this->requireAcceptance();
+        $actor = $this->member->user;
+        $a = $this->equipment('ANTES');
+        $b = $this->equipment('DEPOIS');
+        $extra = $this->equipment('EXTRA');
+        $additional = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'compatibility_mode' => 'all']);
+        $line = array_replace($this->data['items'][0], ['quantity' => '1', 'discount' => '0']);
+        $this->data['items'] = [
+            ['asset_id' => $a->id] + $line,
+            ['asset_id' => $b->id] + $line,
+            ['asset_id' => $b->id, 'service_id' => $additional->id] + $line,
+        ];
+        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $original = $proposal->currentRevision->getAttributes();
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->callAction('startReceipt')->assertRedirect();
+        $request = CustomerRequest::sole();
+        $this->assertSame($request->id, app(StartReceiptRequest::class)->execute($actor, $proposal)->id);
+        $this->assertFalse($proposal->customerRequests()->exists());
+        $this->assertFalse($actor->can('convert', $request));
+        $this->assertSame($original, $proposal->refresh()->currentRevision->getAttributes());
+        foreach ([$a, $b, $extra] as $asset) {
+            $this->movement($request, $asset);
+        }
+        $this->movement($request, $a, AssetCustodyEventType::Returned);
+        $this->assertSame(0, WorkOrder::count());
+        $this->approve($proposal);
+        $order = WorkOrder::sole();
+        $this->assertSame(3, $order->custodyEvents()->latestPerAssetAndOrder()->count());
+        $this->assertSame(1, $order->custodyEvents()->latestPerAssetAndOrder()->where('event_type', 'returned')->count());
+        $this->assertEqualsCanonicalizing([$a->id, $b->id, $b->id], $order->initialRevision->items()->pluck('asset_id')->all());
+        $this->assertSame(0, $order->executionItems()->count());
+        $this->movement($order, $extra, AssetCustodyEventType::Returned);
+        $this->assertSame(5, $request->custodyEvents()->count());
+    }
+
+    public function test_receipt_policy_refusal_and_expiry_keep_open_events_without_order(): void
+    {
+        $this->requireAcceptance();
+        $actor = $this->member->user;
+        $asset = $this->equipment('DEVOLVER');
+        foreach (['rejected', 'expired'] as $scenario) {
+            $request = app(ManageCustomerRequests::class)->save($actor, ['customer_id' => $this->data['customer_id'], 'items' => [['description' => 'Teste', 'quantity' => 1]]]);
+            app(ManageCustomerRequests::class)->submit($actor, $request, 1);
+            $proposal = $this->issue(app(ConvertCustomerRequest::class)->execute($actor, $request->id, $this->data));
+            $before = $request->refresh()->getAttributes();
+            $this->movement($request, $asset);
+            if ($scenario === 'expired') {
+                $this->travel(31)->days();
+            } else {
+                $this->approve($proposal, $this->decisionData('rejected'));
+            }
+            $this->assertFalse($actor->can('receive', $request));
+            $this->assertSame($before, $request->refresh()->getAttributes());
+            $this->assertSame(AssetCustodyEventType::Received, $request->custodyEvents()->sole()->event_type);
+            $this->movement($request, $asset, AssetCustodyEventType::Returned);
+            $this->assertSame(AssetCustodyEventType::Returned, $request->custodyEvents()->latestPerAssetAndOrder()->sole()->event_type);
+        }
+        $this->assertSame(0, WorkOrder::count());
+    }
+
     public function test_only_commercial_acceptance_generates_the_order_for_a_converted_request(): void
     {
         $actor = $this->member->user;
@@ -139,9 +349,6 @@ class CommercialIntegrationTest extends AuthorizationTestCase
     public function test_policy_receipt_before_approval_draft_reuse_price_only_and_operational_revision(): void
     {
         $actor = $this->member->user;
-        app(UpdateCompanySettings::class)->execute($actor, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
-        $this->assertTrue(app(CommercialPolicy::class)->requiresApprovedProposal());
-
         $order = app(SaveDirectWorkOrder::class)->execute($actor, [
             'customer_id' => $this->data['customer_id'], 'direct_reason' => 'Recebimento antes da autorização', 'customer_request' => 'Solicitação fictícia para calibração',
             'scope' => 'Recebimento preliminar', 'coordinator_membership_id' => $this->member->id, 'items' => [],
@@ -149,10 +356,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $order->customer_id, 'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active']);
         app(RecordAssetCustody::class)->execute($actor, $order, (string) Str::uuid(), AssetCustodyEventType::Received, ['asset_ids' => [$asset->id], 'occurred_at' => '2025-01-03 09:00:00']);
         $this->assertSame(1, $order->custodyEvents()->count());
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
 
         $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
         app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id);
+        app(UpdateCompanySettings::class)->execute($actor, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
+        $this->assertTrue(app(CommercialPolicy::class)->requiresApprovedProposal());
+
         $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order->refresh(), $order->fingerprint(), []), 'revision');
         $data = $this->decisionData();
         $first = $this->approve($proposal, $data);
@@ -285,6 +494,54 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         } finally {
             $this->travelBack();
         }
+    }
+
+    public function test_equipment_capacity_stays_in_original_line_while_requested_range_reaches_execution(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
+        $type = AssetType::findOrFail($this->data['items'][0]['asset_type_id']);
+        $type = app(SaveAssetType::class)->execute($actor, $type, [
+            'active' => true, 'name' => $type->name, 'fields' => [['label' => 'Faixa de medição', 'type' => 'string', 'required' => true, 'show_in_customer_request' => true]],
+        ], $type->current_version_id);
+        $key = $type->currentVersion->schema['fields'][0]['key'];
+        $item = ['service_id' => $this->data['items'][0]['service_id'], 'asset_type_id' => $type->id, 'asset_type_version_id' => $type->current_version_id, 'quantity' => 1];
+        $requests = app(ManageCustomerRequests::class);
+        $request = $requests->save($actor, ['customer_id' => $this->data['customer_id'], 'items' => [
+            $item + ['equipment_data' => [$key => '0 a 200 bar'], 'notes' => 'Outro item'],
+            $item + ['equipment_data' => [$key => '0 a 100 bar'], 'calibration_points' => 'Calibrar de 0 a 50 bar em 0, 25 e 50 bar.'],
+        ]]);
+        $requests->submit($actor, $request, 1);
+        $convert = app(ConvertCustomerRequest::class);
+        $lines = $convert->prepare($actor, $request->id)['items'];
+        $data = array_replace($this->data, ['items' => [array_replace($lines[1], ['unit_price' => '125.00'])]]);
+        $forged = $data;
+        $forged['items'][0]['source_request_item_id'] = 999999999;
+        $this->invalid(fn () => $convert->execute($actor, $request->id, $forged), 'items.0.service_id');
+        $proposal = $this->issue($convert->execute($actor, $request->id, $data));
+        $source = $request->items[1];
+        $this->assertSame($source->id, $proposal->currentRevision->items->sole()->source_request_item_id);
+        $this->assertStringNotContainsString('0 a 100 bar', json_encode($proposal->currentRevision->snapshot));
+        $this->approve($proposal);
+        $order = $proposal->refresh()->workOrder;
+        $plan = $order->planningData();
+        $plan['coordinator_membership_id'] = $this->member->id;
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $planned = $order->releasedRevision->items->sole();
+        $this->assertSame($proposal->currentRevision->items->sole()->id, $planned->source_proposal_item_id);
+        $this->assertSame('Pontos de calibração: Calibrar de 0 a 50 bar em 0, 25 e 50 bar.', $planned->technical_instructions);
+        $revision = app(CreateProposalRevision::class)->execute($actor, $proposal, $proposal->current_revision_id, 'Rever o preço');
+        $this->assertSame($source->id, $revision->items->sole()->source_request_item_id);
+        $this->assertSame('0 a 100 bar', $source->fresh()->equipment_data[$key]);
+        $tech = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($tech);
+        $this->roleFor($tech, PermissionKey::ExecutionsRecord);
+        $this->actingAs($tech->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($tech->tenant);
+        $page = Livewire::test(ServiceExecutionItemPage::class, ['record' => $order->id, 'planned' => $planned->id])->assertSee($planned->technical_instructions);
+        $this->assertDoesNotMatchRegularExpression('/0 a 100 bar|Outro item|unit_price|equipment_data|125[.,]00/', json_encode([$page->html(), $page->snapshot, $page->effects]));
     }
 
     public function test_only_the_selected_approved_instructions_reach_the_technician_and_livewire(): void
@@ -421,6 +678,154 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(['TAG A', 'TAG B'], $applied->items->pluck('technical_instructions')->all());
     }
 
+    public function test_initial_release_rechecks_changed_responsibilities_and_manual_revision_inherits_them(): void
+    {
+        $actor = $this->member->user;
+        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $this->approve($proposal);
+        $order = $proposal->refresh()->workOrder;
+        $plan = $order->planningData();
+        $plan['coordinator_membership_id'] = $this->member->id;
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $stale = $order->fingerprint();
+        $terms = ['supplier_responsibilities' => 'Levar 2 cabos'];
+        $proposal = $this->revise($proposal, [], $terms);
+        $this->approve($proposal);
+        $order->refresh();
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $stale, []), 'revision');
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $copy = app(ManageWorkOrderRevisions::class)->create($actor, $order, (string) Str::uuid(), 'Rever o prazo interno');
+        $this->assertSame($terms, $copy->preview_snapshot['responsibilities']);
+        $this->assertSame($terms, ProposalOperationalPlan::appliedResponsibilities($copy));
+    }
+
+    public function test_only_applied_responsibilities_reach_the_technician_and_revision_history(): void
+    {
+        $actor = $this->member->user;
+        $this->data['supplier_responsibilities'] = "Levar bancada 180\nConferir a faixa 0 a 100 bar";
+        $this->data['customer_responsibilities'] = 'Liberar portão 21';
+        $this->data['payment_terms'] = 'PAGAMENTO-SIGILOSO';
+        $this->data['billing_instructions'] = 'FATURAMENTO-SIGILOSO';
+        $this->data['notes'] = 'NOTAS-SIGILOSAS';
+        $this->data['items'][0]['notes'] = 'COMERCIAL-SIGILOSO';
+        $this->data['items'][0]['unit_price'] = '98456.78';
+        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $this->approve($proposal);
+        $order = $proposal->refresh()->workOrder;
+        $plan = $order->planningData();
+        $plan['coordinator_membership_id'] = $this->member->id;
+        $plan['responsibilities'] = ['customer_responsibilities' => 'Texto forjado'];
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $first = $order->releasedRevision;
+        $original = $first->snapshot;
+        $this->assertSame('Liberar portão 21', $original['responsibilities']['customer_responsibilities']);
+
+        $proposal = $this->revise($proposal, ['unit_price' => '99777.01']);
+        $this->approve($proposal);
+        $this->assertFalse($order->refresh()->latestCommercialAcceptance->planning_changed);
+        $this->assertNull($order->draftRevision);
+
+        $proposal = $this->revise($proposal, [], ['supplier_responsibilities' => null, 'customer_responsibilities' => 'Abrir sala 42']);
+        $commercial = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($commercial);
+        $this->roleFor($commercial, PermissionKey::ProposalsRecordDecision);
+        app(RecordProposalDecision::class)->execute($commercial->user, $proposal, $proposal->current_revision_id, $proposal->currentRevision->content_hash, $this->decisionData());
+        $acceptance = $order->refresh()->latestCommercialAcceptance;
+        $this->assertTrue($acceptance->planning_changed);
+        $this->assertNull($acceptance->latestApplication);
+        $this->assertFalse(ProposalOperationalPlan::matches($first, $proposal->currentRevision));
+
+        $tech = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($tech);
+        $this->roleFor($tech, PermissionKey::ExecutionsRecord);
+        $this->actingAs($tech->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($tech->tenant);
+        $view = fn () => Livewire::test(ViewWorkOrder::class, ['record' => $order->id]);
+        $history = fn ($id) => Livewire::test(WorkOrderRevisionPage::class, ['record' => $order->id, 'revision' => $id]);
+        $private = function ($page) {
+            $payload = json_encode([$page->html(), $page->snapshot, $page->effects], JSON_THROW_ON_ERROR);
+            foreach (['98456.78', '98.456,78', '99777.01', '99.777,01', 'SIGILOS', 'unit_price', 'discount_total', 'payment_terms', 'grand_total', 'Texto forjado'] as $value) {
+                $this->assertStringNotContainsString($value, $payload);
+            }
+        };
+        $page = $view()->assertSee('Responsabilidades das partes')->assertSee('Levar bancada 180')->assertSee('Liberar portão 21')
+            ->assertDontSee('Abrir sala 42')->assertDontSee('Consultar proposta');
+        $private($page);
+        $private($page->set('tab', 'planning')->assertSee('Conferir a faixa 0 a 100 bar')->assertDontSee('Abrir sala 42'));
+
+        $this->activate($this->member);
+        $draft = app(ApplyCommercialAcceptance::class)->execute($actor, $order, $acceptance->id);
+        $this->assertSame(['customer_responsibilities' => 'Abrir sala 42'], $draft->preview_snapshot['responsibilities']);
+        $this->assertTrue(ProposalOperationalPlan::matches($draft, $proposal->currentRevision));
+        $this->activate($tech);
+        $view()->assertSee('Liberar portão 21')->assertDontSee('Abrir sala 42');
+        $private($history($draft->id)->set('tab', 'comparison')->assertSee('Liberar portão 21')->assertSee('Abrir sala 42'));
+
+        $this->activate($this->member);
+        $release = app(ReleaseWorkOrderRevision::class);
+        $second = $release->execute($actor, $order, $draft->id, $draft->fingerprint(), []);
+        $proposal = $this->revise($proposal, [], ['customer_responsibilities' => " \n\t"]);
+        $this->approve($proposal);
+        $draft = $order->refresh()->draftRevision;
+        $this->assertTrue($order->latestCommercialAcceptance->planning_changed);
+        $this->assertArrayNotHasKey('responsibilities', $draft->preview_snapshot);
+        $this->activate($tech);
+        $view()->assertSee('Abrir sala 42')->assertDontSee('Responsabilidades da empresa');
+        $this->activate($this->member);
+        $release->execute($actor, $order, $draft->id, $draft->fingerprint(), []);
+        $this->assertSame(1, WorkOrder::count());
+        $this->assertSame($original, $first->refresh()->snapshot);
+        $this->activate($tech);
+        $private($view()->assertDontSee('Responsabilidades das partes')->assertDontSee('Abrir sala 42'));
+        $private($history($first->id)->assertSee('Levar bancada 180')->assertDontSee('Abrir sala 42'));
+        $private($history($second->id)->assertSee('Abrir sala 42')->assertDontSee('Liberar portão 21'));
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::ExecutionsRecord);
+        $this->actingAs($other->user);
+        Filament::setTenant($other->tenant);
+        $view()->assertNotFound();
+        $history($first->id)->assertNotFound();
+    }
+
+    public function test_legacy_commercial_pdf_keeps_hidden_text_out_of_the_order_and_requires_review_on_copy(): void
+    {
+        $actor = $this->member->user;
+        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $draft = $proposal->draftRevision;
+        // Reproduce an old commercial document with hidden text before freezing the fixture.
+        $draft->update(['supplier_responsibilities' => 'TEXTO-OCULTO']);
+        $numbers = app(DocumentNumberAllocator::class);
+        $number = $numbers->reserveForProposal($actor, $proposal);
+        $snapshot = app(ProposalSnapshot::class)->capture($draft, $number);
+        $this->view('pdf.proposal-v2', ['snapshot' => $snapshot, 'logo' => null])->assertDontSee('TEXTO-OCULTO');
+        app(PrivateFiles::class)->storeProposalPdf($actor, $draft, $this->bytes, function ($locked, $file) use ($actor, $proposal, $snapshot, $numbers, $number) {
+            $assigned = $numbers->assignToProposal($actor, $proposal, $number);
+            ProposalRevision::query()->whereKey($locked->id)->formalize($file, $snapshot, ProposalSnapshot::hash($snapshot), $this->member->id);
+            Proposal::query()->whereKey($proposal->id)->adoptRevision($locked->refresh(), $assigned, null);
+        });
+        $decision = $this->approve($proposal->refresh());
+        $order = $proposal->refresh()->workOrder;
+        $this->assertSame([], ProposalOperationalPlan::appliedResponsibilities($order->initialRevision));
+        $this->assertArrayNotHasKey('responsibilities', ProposalOperationalPlan::from($proposal->currentRevision));
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertDontSee('Responsabilidades das partes')->assertDontSee('TEXTO-OCULTO');
+        $copy = app(CreateProposalRevision::class)->execute($actor, $proposal, $draft->id, 'Conferir dados legados');
+        $this->assertSame('TEXTO-OCULTO', $copy->supplier_responsibilities);
+        $this->assertNotNull($copy->responsibilityWarning());
+        $issuer = app(IssueProposalRevision::class);
+        $this->invalid(fn () => $issuer->preview($actor, $proposal, $copy->id), 'revision');
+        $this->invalid(fn () => $issuer->execute($actor, $proposal, $copy->id, $copy->fingerprint()), 'revision');
+        $this->assertSame('commercial', $draft->refresh()->model_type->value);
+        $this->assertSame(ProposalSnapshot::hash($snapshot), $draft->content_hash);
+        $this->assertSame($decision->id, $draft->decision->id);
+        $this->assertSame($decision->pdf_sha256, $draft->pdfFile->sha256);
+    }
+
     public function test_legacy_templates_hashes_and_commercial_notes_are_preserved_without_reclassification(): void
     {
         $this->assertSame('c9eba41621edab17f3b888eadf652c5af117f917bfb7bea408b5f51695623506', ProposalSnapshot::templateChecksum('pdf.proposal-technical-v1'));
@@ -440,5 +845,99 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertTrue(ProposalOperationalPlan::matches($order->initialRevision, $legacy));
         $this->assertNull($order->initialRevision->items->sole()->technical_instructions);
         $this->assertStringNotContainsString('Condição antiga', json_encode($order->planningData(), JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_planned_locations_in_preview_pdf_acceptance_and_released_revisions(): void
+    {
+        app()->forgetInstance(PdfRenderer::class);
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $customer = Customer::findOrFail($this->data['customer_id']);
+        $a = $customer->locations()->sole();
+        $b = app(ManageCustomers::class)->saveLocation($actor, $customer, null, ['name' => 'Unidade B', 'type' => 'site']);
+        $c = app(ManageCustomers::class)->saveLocation($actor, $customer, null, ['name' => 'Unidade C', 'type' => 'site']);
+        $assetData = ['customer_id' => $customer->id, 'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active'];
+        $located = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'EQ-B', 'customer_location_id' => $b->id]);
+        $blank = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'EQ-X', 'location_detail' => 'Piso 2']);
+        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'both', 'requires_asset' => false, 'compatibility_mode' => 'all']);
+        $line = ['service_id' => $service->id, 'quantity' => '1', 'unit_price' => '109.92', 'planned_mode' => 'field'];
+        $this->data['customer_location_id'] = $a->id;
+        $this->data['items'] = [
+            ['asset_id' => $located->id, 'customer_location_id' => $c->id, 'description' => 'Identificado'] + $line,
+            ['asset_id' => $blank->id, 'customer_location_id' => $a->id, 'description' => 'Sem unidade'] + $line,
+            ['asset_type_id' => $assetData['asset_type_id'], 'quantity' => '5', 'description' => 'Lote'] + $line,
+            ['customer_location_id' => $c->id, 'description' => 'Consultoria'] + $line,
+            ['asset_id' => $located->id, 'customer_location_id' => $b->id, 'planned_mode' => 'laboratory', 'description' => 'Bancada'] + $line,
+        ];
+        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $draft = $proposal->draftRevision;
+        $this->assertSame([$b->id, null, null, $c->id, null], $draft->items->pluck('customer_location_id')->all());
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])
+            ->assertSeeInOrder(['Identificado', 'EQ-B · Campo · Unidade B', 'Sem unidade', 'EQ-X · Campo', 'Lote', 'Campo · Local fictício', 'Consultoria', 'Campo · Unidade C', 'Bancada', 'EQ-B · Laboratório'])
+            ->assertDontSee('EQ-X · Campo · Local fictício')->assertDontSee('Laboratório · Unidade B');
+        $preview = app(IssueProposalRevision::class)->preview($actor, $proposal, $draft->id);
+        $proposal = $this->issue($proposal);
+        $issued = $proposal->currentRevision;
+        $expected = [$b->id, null, $a->id, $c->id, null];
+        $this->assertSame($expected, collect($issued->snapshot['items'])->pluck('location.id')->all());
+        $this->assertSame(['asset', 'asset', 'header', 'item', 'laboratory'], collect($issued->snapshot['items'])->pluck('location_source')->all());
+        $extractor = (new ExecutableFinder)->find('pdftotext');
+        if ($extractor) {
+            foreach ([$preview, Storage::disk('private')->get($issued->pdfFile->storage_key)] as $pdf) {
+                $text = Str::squish((new Process([$extractor, '-', '-'], input: $pdf))->mustRun()->getOutput());
+                foreach (['EQ-B · Campo · Unidade B', 'EQ-X · Campo', 'Campo · Local fictício', 'Campo · Unidade C', 'EQ-B · Laboratório'] as $label) {
+                    $this->assertStringContainsString($label, $text);
+                }
+                $this->assertStringNotContainsString('EQ-X · Campo ·', $text);
+                $this->assertStringNotContainsString('Laboratório · Unidade B', $text);
+            }
+        }
+        $legacy = clone $issued;
+        $old = $issued->snapshot;
+        unset($old['items'][1]['location_source']);
+        $legacy->snapshot = $old;
+        $this->assertSame($a->id, ProposalOperationalPlan::from($legacy)['items'][1]['customer_location_id']);
+
+        app(SaveAsset::class)->move($actor, [$located->id], ['customer_location_id' => $c->id]);
+        app(ManageCustomers::class)->changeStatus($actor, $customer, false, $b);
+        $this->approve($proposal);
+        $order = WorkOrder::sole();
+        $this->assertSame($expected, $order->initialRevision->items->pluck('customer_location_id')->all());
+        $this->assertSame('asset_unlocated', $order->initialRevision->items[1]->location_kind);
+        $this->assertSame('own_laboratory', $order->initialRevision->items[4]->location_kind);
+        $edit = Livewire::test(EditWorkOrder::class, ['record' => $order->id]);
+        $key = array_keys($edit->get('data.items'))[1];
+        $edit->assertSet("data.items.$key.location_kind", 'asset_unlocated')
+            ->set('data.coordinator_membership_id', $this->member->id)->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $order->refresh();
+        $this->assertTrue(ProposalOperationalPlan::matches($order->initialRevision, $issued));
+        $data = $order->planningData();
+        $data['items'][1]['location_kind'] = 'inherit';
+        $order = app(SaveDirectWorkOrder::class)->execute($actor, $data, $order, $order->fingerprint());
+        $this->assertFalse(ProposalOperationalPlan::matches($order->initialRevision, $issued));
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
+        app(ApplyCommercialAcceptance::class)->execute($actor, $order, $order->latestCommercialAcceptance->id);
+        $order->refresh();
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $original = $order->releasedRevision;
+        $this->assertSame($a->id, $original->snapshot['location']['id']);
+        $this->assertSame($expected, collect($original->snapshot['items'])->pluck('location.id')->all());
+        $this->assertNull($original->items[1]->planning_snapshot['location']);
+        $this->assertSame('own_laboratory', $original->items[4]->planning_snapshot['location']['kind']);
+
+        $proposal = $this->revise($proposal, []);
+        $this->approve($proposal);
+        $order->refresh();
+        $this->assertTrue($order->latestCommercialAcceptance->planning_changed);
+        $next = $order->draftRevision;
+        $this->assertSame($c->id, $next->preview_snapshot['items'][0]['location']['id']);
+        $diff = app(WorkOrderRevisionDiff::class)->compare($original->snapshot, $next->preview_snapshot);
+        $this->assertSame(['Local'], array_column($diff['items'][0]['changes'], 'field'));
+        app(ReleaseWorkOrderRevision::class)->execute($actor, $order, $next->id, $next->fingerprint(), []);
+        $this->assertSame($b->id, $original->refresh()->snapshot['items'][0]['location']['id']);
+        $this->assertSame($issued->content_hash, ProposalSnapshot::hash($issued->refresh()->snapshot));
+        $this->assertSame($c->id, $order->refresh()->releasedRevision->items[0]->customer_location_id);
     }
 }

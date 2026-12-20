@@ -10,7 +10,7 @@ class TenantSetting extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['accreditation_profile', 'document_defaults', 'requires_approved_proposal'];
+    protected $fillable = ['allow_message_customization', 'accreditation_profile', 'document_defaults', 'requires_approved_proposal'];
 
     public function logo(): BelongsTo
     {
@@ -22,6 +22,7 @@ class TenantSetting extends Model
         return [
             'accreditation_profile' => 'array',
             'document_defaults' => 'array',
+            'allow_message_customization' => 'boolean',
             'requires_approved_proposal' => 'boolean',
         ];
     }

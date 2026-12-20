@@ -12,7 +12,7 @@ class ProposalItem extends Model
 
     public const FIELDS = ['service_id', 'asset_type_id', 'asset_id', 'customer_location_id', 'planned_mode', 'description', 'quantity', 'unit_price', 'discount', 'notes', 'technical_instructions'];
 
-    protected $fillable = [...self::FIELDS, 'customer_id', 'proposal_revision_id', 'line_no', 'line_total', 'classification_hint'];
+    protected $fillable = [...self::FIELDS, 'asset_location_hash', 'source_request_item_id', 'customer_id', 'proposal_revision_id', 'line_no', 'line_total', 'classification_hint'];
 
     protected function casts(): array
     {

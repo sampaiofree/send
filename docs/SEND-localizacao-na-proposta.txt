@@ -1,0 +1,40 @@
+SEND — Localização do equipamento na proposta
+
+Implemente esta decisão no formulário de propostas e na geração da OS. Siga o AGENTS.md do projeto. Confira as alterações locais antes de editar e preserve o trabalho em andamento, inclusive proposta única, responsabilidades, solicitações, rótulos e revisões. Limite o ajuste a esta etapa.
+
+Regra aprovada por item
+
+- Campo com equipamento identificado. Exiba a localização cadastrada no equipamento em modo somente leitura. Mostre unidade ou instalação, setor e local exato quando disponíveis. Retire o seletor avulso desse item. A localização do equipamento prevalece mesmo quando o cabeçalho da proposta indica outra unidade.
+- Campo com equipamento identificado sem unidade ou instalação. Mostre “Localização não cadastrada” e a ação “Cadastrar localização” para quem tiver permissão. Preserve eventual detalhe existente. Não herde o local geral da proposta nem o da OS. A ausência de localização continua permitida, sem criar um bloqueio de emissão.
+- Campo por tipo e quantidade ou serviço em campo sem equipamento. Mantenha o seletor opcional “Local de execução do serviço”. Na ausência de escolha, use o local geral da proposta, se houver. Mantenha o local selecionado explicitamente quando o cabeçalho mudar.
+- Laboratório. Oculte a localização do item e descarte qualquer unidade residual desse item. Preserve o cadastro do equipamento e o cabeçalho da proposta. A OS deve planejar o atendimento em laboratório próprio.
+
+Edição sem sair da proposta
+
+- Ao lado da localização, ofereça “Editar localização do equipamento” ou “Cadastrar localização”, conforme o caso. Abra um painel lateral com os dados atuais, restrito a unidade ou instalação, setor, local exato e motivo opcional. Reutilize o padrão visual de cadastros rápidos do SEND.
+- Exiba junto ao botão de salvar o aviso “Esta alteração será salva no cadastro do equipamento e permanecerá mesmo se você descartar a proposta.” Use “Salvar localização no equipamento” como ação principal.
+- Reutilize a lógica de movimentação existente em SaveAsset, avaliando move() para um único equipamento e os campos de localização de AssetResource. Não envie uma edição parcial a uma rotina que possa apagar TAG, série, fabricante, modelo ou demais dados omitidos. Valide no servidor a autorização de editar o equipamento, a empresa, o cliente da proposta, o equipamento selecionado e a compatibilidade da instalação e do setor. Permissão comercial por si só não autoriza movimentação.
+- Registre apenas uma movimentação por alteração efetiva, com origem, destino, usuário, data, hora, motivo opcional e auditoria. Abrir, cancelar ou salvar sem mudança não gera movimentação. Preserve o comportamento dos vínculos inativos e impeça novas associações inválidas.
+- Ao salvar, atualize todas as linhas em campo do mesmo equipamento no formulário, sem recarregar a página, salvar a proposta automaticamente ou perder dados digitados. Ao cancelar, preserve o rascunho e o cadastro. Uma instrução temporária de atendimento pode ser registrada em “Instruções técnicas”. Esse texto não movimenta o equipamento nem troca o local automaticamente.
+
+Consistência entre proposta e OS
+
+- Revise ProposalResource, ResolveProposalDraft, SaveProposalDraft, CreateProposalRevision, IssueProposalRevision e ProposalSnapshot. Cubra a criação direta, o cadastro rápido, a conversão de solicitação e a edição. Ao mudar cliente, serviço, modalidade, tipo de seleção ou equipamento, evite reaproveitar um local de outro contexto.
+- Resolva a origem da localização no servidor usando o equipamento válido do cliente. Não confie em um valor de localização enviado pelo navegador. Em rascunhos antigos com local divergente ou se outro usuário movimentar o equipamento, sinalize a diferença para conferência antes da emissão. Não mude o cadastro para fazê-lo coincidir com o rascunho.
+- Garanta que a prévia, o PDF e a visualização mostrem a mesma unidade planejada. A aprovação deve usar os dados congelados da revisão emitida. Não consulte o cadastro atual para substituir a unidade aceita. Preserve versões, arquivos, hashes, decisões e OS anteriores. Mantenha a interpretação das revisões já emitidas, inclusive as que ainda aguardam aceite.
+- Há dois pontos de herança automática no código atual. ProposalOperationalPlan::from usa a unidade do cabeçalho quando falta a do item. ResolvePlanning usa o local padrão da OS quando faltam o local e a indicação de origem. Diferencie de forma persistente “equipamento sem localização” de “usar o local geral”. Teste a distinção ao aprovar, reabrir, salvar e liberar a OS. Não limpe o local geral para resolver a ausência de um único item. Preserve o comportamento da OS direta e o registro do local efetivo na execução.
+- Verifique a aplicação de aceites e a comparação do planejamento quando só a localização acordada mudar. Mantenha o fluxo de revisões, as responsabilidades aceitas, o sigilo dos valores comerciais e a compatibilidade com os documentos anteriores.
+
+Teste principal de homologação
+
+Crie uma proposta com unidade geral A e estes itens. Compare a tela, a prévia, o PDF e a OS resultante.
+
+1. Equipamento em campo cadastrado na unidade B → unidade B, somente leitura.
+2. Equipamento em campo sem localização → sem unidade, inclusive na OS.
+3. Serviço em campo por quantidade sem escolha de unidade → unidade A.
+4. Serviço em campo sem equipamento com unidade C selecionada → unidade C.
+5. Equipamento da unidade B atendido no laboratório → laboratório próprio.
+
+Em um rascunho, cadastre ou edite a localização pelo painel lateral. Confira a atualização das linhas, os demais dados preservados, o autor e o histórico. Descarte o rascunho e confirme que a alteração do equipamento permanece. Teste também cancelamento, usuário sem permissão, entrada adulterada, isolamento entre empresas, troca de modalidade e movimentação após emissão.
+
+Atualize a documentação aplicável. Rode os testes de propostas, equipamentos e OS, as regressões, o Pint e o build conforme as instruções do projeto. Use banco de testes isolado. Informe alterações, validações executadas e limitações. Não faça deploy, push nem operações destrutivas.

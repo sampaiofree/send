@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Enums\PermissionKey;
 use App\Models\AssetCustodyEvent;
+use App\Models\CustodyHistory;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Authorization\PermissionResolver;
@@ -20,7 +21,14 @@ class AssetCustodyEventPolicy
 
     public function view(User $actor, AssetCustodyEvent $event): bool
     {
-        return $event->tenant_id === $this->context->tenantId() && $event->workOrder && $actor->can('view', $event->workOrder);
+        if ($event->tenant_id !== $this->context->tenantId()) {
+            return false;
+        }
+        $history = $event instanceof CustodyHistory ? $event : CustodyHistory::query()->find($event->id);
+
+        return $history && ($history->workOrder
+            ? $actor->can('view', $history->workOrder)
+            : $actor->can('recordCustody', $history->customerRequest));
     }
 
     public function create(User $actor): bool
@@ -30,6 +38,11 @@ class AssetCustodyEventPolicy
 
     public function record(User $actor, AssetCustodyEvent $event): bool
     {
-        return $this->view($actor, $event) && $actor->can('recordCustody', $event->workOrder);
+        if ($event->tenant_id !== $this->context->tenantId()) {
+            return false;
+        }
+        $history = $event instanceof CustodyHistory ? $event : CustodyHistory::query()->find($event->id);
+
+        return $history && $actor->can('recordCustody', $history->context());
     }
 }

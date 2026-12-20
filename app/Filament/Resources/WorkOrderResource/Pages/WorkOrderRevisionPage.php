@@ -11,6 +11,7 @@ use App\Filament\Support\FormErrors;
 use App\Models\WorkOrderRevision;
 use App\Services\Executions\WorkOrderRevisionDiff;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\ProposalOperationalPlan;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
@@ -144,7 +145,14 @@ class WorkOrderRevisionPage extends Page
         $revision = $this->revision()->load(['baseRevision', 'creator.user', 'releaser.user', 'abandoner.user', 'authorizations', 'discrepancyLinks.discrepancy.latestEvent.authorization', 'discrepancyLinks.discrepancy.executionItem']);
         $base = $this->compare ? $this->record->revisions()->findOrFail($this->compare) : $revision->baseRevision;
         $snapshot = $revision->snapshot ?? $revision->preview_snapshot;
-        $comparison = app(WorkOrderRevisionDiff::class)->compare($base?->snapshot ?? $base?->preview_snapshot, $snapshot ?? []);
+        $reference = $base?->snapshot ?? $base?->preview_snapshot;
+        if ($this->record->source_proposal_id) {
+            $snapshot['responsibilities'] = ProposalOperationalPlan::appliedResponsibilities($revision);
+            if ($base) {
+                $reference['responsibilities'] = ProposalOperationalPlan::appliedResponsibilities($base);
+            }
+        }
+        $comparison = app(WorkOrderRevisionDiff::class)->compare($reference, $snapshot ?? []);
 
         return ['revision' => $revision, 'base' => $base, 'snapshot' => $snapshot, 'comparison' => $comparison,
             'revisions' => $this->record->revisions()->whereKeyNot($revision->id)->whereNotNull('snapshot')->orderByDesc('revision_no')->get(), 'editable' => $this->editable(), 'timezone' => app(TenantContext::class)->tenant()->timezone,

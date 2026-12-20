@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToProposal;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -34,7 +36,21 @@ class Proposal extends Model
 
     public function customerRequests(): BelongsToMany
     {
+        return $this->requestLinks()->wherePivot('link_type', 'conversion');
+    }
+
+    public function requestLinks(): BelongsToMany
+    {
         return $this->belongsToMany(CustomerRequest::class, 'customer_request_conversions');
+    }
+
+    public function scopePendingFirstAcceptance(Builder $query): Builder
+    {
+        $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
+
+        return $query->whereDoesntHave('workOrder', fn ($order) => $order->where('origin', 'proposal'))
+            ->where(fn ($pending) => $pending->whereHas('draftRevision', fn ($revision) => $revision->select('id'))
+                ->orWhereHas('currentRevision', fn ($revision) => $revision->select('id')->where('status', 'awaiting_approval')->where('valid_until', '>=', $today)));
     }
 
     public function workOrder(): HasOne

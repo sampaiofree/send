@@ -21,6 +21,9 @@ enum PermissionKey: string
     case CustomerRequestsView = 'customer_requests.view';
     case CustomerRequestsManage = 'customer_requests.manage';
     case CustomerRequestsConvert = 'customer_requests.convert';
+    case MessageTemplatesManage = 'message_templates.manage';
+    case ProposalsShare = 'proposals.share';
+    case ProposalsDeliveryHistory = 'proposals.delivery_history';
     case ProposalsManage = 'proposals.manage';
     case ProposalsRecordDecision = 'proposals.record_decision';
     case WorkOrdersManage = 'work_orders.manage';
@@ -58,6 +61,9 @@ enum PermissionKey: string
             self::CustomerRequestsView => 'Consultar solicitações',
             self::CustomerRequestsManage => 'Registrar, encaminhar e cancelar solicitações',
             self::CustomerRequestsConvert => 'Converter solicitações em propostas',
+            self::MessageTemplatesManage => 'Gerenciar modelos de mensagens',
+            self::ProposalsShare => 'Compartilhar propostas e gerenciar links',
+            self::ProposalsDeliveryHistory => 'Consultar histórico de envios de propostas',
             self::ProposalsManage => 'Gerenciar propostas',
             self::ProposalsRecordDecision => 'Registrar decisão comercial',
             self::WorkOrdersManage => 'Gerenciar OS',

@@ -73,6 +73,11 @@ class ServiceExecutionItem extends Model
         return $this->hasMany(DocumentDisposition::class, 'execution_item_id');
     }
 
+    public function activeDocumentDispositions(): HasMany
+    {
+        return $this->documentDispositions()->active();
+    }
+
     public function certificates(): HasMany
     {
         return $this->hasMany(Certificate::class, 'execution_item_id');

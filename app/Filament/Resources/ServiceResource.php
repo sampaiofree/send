@@ -71,7 +71,7 @@ class ServiceResource extends Resource
                 TextInput::make('suggested_price')->label('Preço sugerido')->prefix('R$')->inputMode('decimal')->placeholder('0,00')
                     ->helperText('Valor de referência para negociação. Use até duas casas decimais.'),
                 TextInput::make('billing_unit')->label('Unidade de cobrança')->default('unidade')->required()->maxLength(32),
-                Textarea::make('commercial_description')->label('Descrição')->rows(3)->maxLength(10000)->columnSpanFull(),
+                Textarea::make('commercial_description')->label('Descrição comercial do serviço')->rows(3)->maxLength(10000)->columnSpanFull(),
                 Toggle::make('active')->label('Ativo')->default(true)->visibleOn('create'),
             ])->columns(2)->columnSpanFull(),
             Section::make('Equipamentos compatíveis')->schema([
@@ -88,7 +88,7 @@ class ServiceResource extends Resource
             Section::make('Documentação técnica')->schema([
                 Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
                     ->placeholder('A confirmar')->helperText('Indicação inicial. A classificação efetiva depende da confirmação e autorização técnica.')->columnSpanFull(),
-                Toggle::make('requires_document')->label('Exige documento')->default(true)->live(),
+                Toggle::make('requires_document')->label('Exige certificado ou laudo')->default(true)->live(),
                 Toggle::make('requires_technical_approval')->label('Exige aprovação técnica')->default(true),
                 Section::make('Documento esperado por classificação')
                     ->schema([

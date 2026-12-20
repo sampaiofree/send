@@ -34,7 +34,7 @@ final readonly class ReleaseWorkOrderRevision
             $revision = $this->revisions->lockDraft($order, $revisionId, $fingerprint);
             $acceptance = $this->commercial->revision($order, $revision);
             $base = $order->releasedRevision()->where('status', 'released')->lockForUpdate()->firstOrFail();
-            $plan = $this->revisions->snapshot($revision, $this->planning->execute($revision->planningData(), true));
+            $plan = $this->revisions->snapshot($revision, $this->planning->execute($revision->planningData(), true, $revision));
             // A change in referenced master data after the draft was saved also requires a new review.
             if ($this->canonical($plan) !== $this->canonical($revision->preview_snapshot)) {
                 throw ValidationException::withMessages(['revision' => 'Os dados da conferência mudaram. Salve o rascunho novamente e revise o comparativo.']);

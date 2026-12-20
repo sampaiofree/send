@@ -12,14 +12,14 @@
                 <div><dt class="text-gray-500">Equipamento</dt><dd class="font-medium">{{ $executionItem->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($executionItem->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</dd></div>
                 <div><dt class="text-gray-500">Técnico</dt><dd>{{ $executionItem->responsible->user->name }}</dd></div>
                 <div><dt class="text-gray-500">Localização permanente registrada</dt><dd>{{ implode(' · ', array_filter([$executionItem->asset_snapshot['installation']['name'] ?? null, $executionItem->asset_snapshot['sector']['name'] ?? null, $executionItem->asset_snapshot['location_detail'] ?? null])) ?: 'Não informada' }}</dd></div>
-                <div><dt class="text-gray-500">Local planejado</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
-                <div><dt class="text-gray-500">Modalidade e local efetivo</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
+                <div><dt class="text-gray-500">Local previsto para este item</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
+                <div><dt class="text-gray-500">Modalidade e local de atendimento</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
                 <div><dt class="text-gray-500">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
                 <div><dt class="text-gray-500">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
             </dl>
             @if ($custody || ($executionItem->asset_id && $executionItem->execution->mode === \App\Enums\ServiceExecutionMode::Laboratory))
                 <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <span class="text-gray-500">Custódia</span>
+                    <span class="text-gray-500">Situação do recebimento e da devolução</span>
                     <x-filament::badge :color="$custody?->event_type->getColor() ?? 'gray'">{{ $custody?->event_type->getLabel() ?? 'Sem registro físico' }}</x-filament::badge>
                     <a class="font-medium text-primary-600 hover:underline" href="{{ $custodyUrl }}">Consultar recebimento</a>
                 </div>

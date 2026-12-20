@@ -20,6 +20,7 @@ use App\Filament\Pages\AuditHistory;
 use App\Filament\Pages\Overview;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
+use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\WorkOrderRevisionPage;
@@ -905,15 +906,46 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $page = Livewire::test(Overview::class)->assertSee('OS liberadas ou em execução');
-        $card = collect($page->instance()->indicators())->firstWhere('label', 'OS liberadas ou em execução');
+        $page = Livewire::test(Overview::class)
+            ->assertSee('Liberadas ou em execução')
+            ->assertDontSee('Com divergências pendentes')
+            ->assertDontSee('Atalhos');
+        $card = collect($page->instance()->indicators())->firstWhere('label', 'Ordens de serviço');
+        $this->assertSame(['active_orders'], array_keys($card['segments']));
         $this->assertSame(1, $card['count']);
         $this->assertStringContainsString('active_orders', $card['url']);
         $this->get($card['url'])->assertOk();
         $limited = TenantMembership::factory()->create();
         $this->activate($limited);
         $this->roleFor($limited, PermissionKey::AssetsManage);
-        $this->actingAs($limited->user)->get('/app/'.$limited->tenant->slug)->assertOk()->assertDontSee('OS liberadas ou em execução')->assertDontSee('Certificados para aprovar');
+        $this->actingAs($limited->user)->get('/app/'.$limited->tenant->slug)->assertOk()->assertDontSee('Liberadas ou em execução')->assertDontSee('Certificados não publicados')->assertDontSee('Certificados publicados');
+    }
+
+    public function test_overview_groups_active_orders_without_counting_discrepancies_twice(): void
+    {
+        $this->roleFor($this->member, PermissionKey::WorkOrdersReconcile);
+        $actor = $this->member->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $input = array_replace($this->base, ['customer_location_id' => null, 'location_kind' => 'other',
+            'location_name' => 'Porto fictício', 'difference_reason' => 'Mudança solicitada']);
+        $action = app(RecordExecutionItem::class);
+        $action->create($actor, $this->order, (string) Str::uuid(), $input);
+        $action->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => $this->second->id] + $input);
+        $this->assertGreaterThanOrEqual(2, $this->order->executionDiscrepancies()->count());
+        $this->releasedOrder([['service_id' => $this->base['service_id'], 'asset_type_id' => $this->first->asset_type_id, 'quantity' => '1', 'planned_mode' => 'field']]);
+
+        $page = Livewire::test(Overview::class);
+        $card = collect($page->instance()->indicators())->firstWhere('label', 'Ordens de serviço');
+        $this->assertSame(2, $card['count']);
+        $this->assertSame(['Liberadas ou em execução' => 2, 'Com divergências pendentes' => 1], array_column($card['segments'], 'count', 'label'));
+        foreach ([$card, ...$card['segments']] as $entry) {
+            $page->assertSee($entry['url']);
+            parse_str(parse_url($entry['url'], PHP_URL_QUERY), $params);
+            Livewire::withQueryParams($params)->test(ListWorkOrders::class)
+                ->assertCountTableRecords($entry['count'])->assertCanSeeTableRecords([$this->order]);
+        }
     }
 
     public function test_next_intervention_form_and_asset_detail(): void

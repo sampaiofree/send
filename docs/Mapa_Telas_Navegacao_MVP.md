@@ -62,6 +62,8 @@ Cadastros
   Equipamentos e Instrumentos
 Configurações
   Empresa
+  Integrações
+  Modelos de mensagens
   Tipos de equipamentos
   Serviços
   Usuários e permissões
@@ -92,7 +94,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 |---|---|---|---|
 | AUT-01 | Login / seleção autorizada de empresa | Autenticar e resolver contexto; recuperar acesso conforme mecanismo de autenticação | RF-01,15 |
 | ADM-01 | `/admin/tenants` | Lista de empresas, criar/ativar/desativar, detalhes básicos | RF-01 |
-| APP-01 | `/` | Visão geral e atalhos conforme função | RF-16 |
+| APP-01 | `/` | Visão geral com filas de trabalho por perfil | RF-16 |
 | CLI-01 | `/customers` | Listar clientes, buscar e abrir cadastro | RF-02 |
 | CLI-02 | `/customers/:id` | Dados, contatos, endereços, equipamentos, histórico e acesso ao portal | RF-02,13 |
 | CLI-03 | Cadastro/edição de cliente | Formulário sob demanda; endereços integrados | RF-02 |
@@ -107,7 +109,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | OS-01 | `/work-orders` | Listar, filtrar, criar OS direta ou originada de proposta | RF-06 |
 | OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
 | OS-03 | `/work-orders/create` e editor de revisão | Editar planejamento em rascunho; liberar quando apto | RF-06,08 |
-| REC-01 | Recebimento de equipamentos | Registrar custódia com OS existente ou em rascunho; cadastrar/selecionar ativos diretamente | RF-06,07 |
+| REC-01 | Recebimento de equipamentos | Registrar custódia na solicitação salva ou na OS disponível e acompanhar devoluções. Permitir cadastrar/selecionar ativos diretamente | RF-06,07 |
 | EXE-01 | `/work-orders/:id/executions/:execution` | Registrar execução, itens e fatos de campo/laboratório | RF-07 |
 | EXE-02 | Item de execução (subpágina) | Identificar equipamento, serviço, resultado, registros técnicos, anexos, autorização | RF-07,08,12 |
 | DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
@@ -115,6 +117,8 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | CER-02 | `/certificates/:id/revisions/:rev/edit` | Elaborar certificado nativo ou importar PDF | RF-09 |
 | CER-03 | `/certificates/:id` | Revisão, prévia, aprovação, publicação e histórico | RF-10,11 |
 | CFG-03 | `/settings/company` | Identidade, dados da empresa, acreditação e configurações | RF-01 |
+| DEV-INT-02 | `/settings/message-templates` | Modelos de mensagens por canal e prévia fictícia | RF-COM-05 |
+| DEV-INT-01 | `/settings/integrations` | Integrações por empresa e testes manuais de SMTP e Chait | RF-INT-01 a 06 |
 | CFG-04 | `/settings/users` | Funcionários, papéis, permissões e autorizações técnicas | RF-01,15 |
 | CFG-05 | `/settings/numbering` | Sequência de numeração por documento, prévias e separação opcional por acreditação | RF-14 |
 | AUD-01 | `/settings/audit` | Consulta restrita à trilha de eventos | RF-15 |
@@ -143,7 +147,9 @@ Papéis acumuláveis; não presumir autorização técnica pelo nome do perfil. 
 
 Lista: busca por nome/razão social, documento e contato autorizado; filtros situação, tipo PF/PJ; colunas nome, CPF/CNPJ conforme permissão, contato, cidade, situação; ação “Novo cliente”. Ações de linha: abrir, editar, desativar se permitido. Não apagar históricos.
 
-Cadastro integrado: identificação PF/PJ, documento, contato, endereço principal, observações. Contatos adicionais e outros endereços/unidades/embarcações entram em seções expansíveis acionadas por “Adicionar contato” e “Adicionar endereço ou instalação”. Não obrigar o usuário a sair do formulário para criar unidade. Um endereço principal, quando informado, deve manter vínculo estável com a localização correspondente; validação transacional, sem duplicar endereço entre tabelas indiscriminadamente. A modelagem permanece a mesma, mas a apresentação é unificada. Campos obrigatórios conforme BRD/modelagem, não obrigar TAG/série de ativos no cadastro de cliente.
+Cadastro integrado: identificação PF/PJ, documento, contato, endereço principal, observações. Contatos adicionais e outros endereços/unidades/embarcações entram em seções expansíveis acionadas por “Adicionar contato” e “Adicionar unidade ou instalação”. Não obrigar o usuário a sair do formulário para criar unidade. Um endereço principal, quando informado, deve manter vínculo estável com a localização correspondente; validação transacional, sem duplicar endereço entre tabelas indiscriminadamente. A modelagem permanece a mesma, mas a apresentação é unificada. Campos obrigatórios conforme BRD/modelagem, não obrigar TAG/série de ativos no cadastro de cliente.
+
+O formulário de unidade ou instalação começa pelo tipo e pelo nome. A classificação de embarcação muda o rótulo para **Nome da embarcação** e exibe tipo de embarcação e número IMO. Endereço e contato no local são opcionais. **Informações complementares** reúne o código usado pelo cliente e as observações. O código interno é gerado separadamente. O mesmo formulário atende aos atalhos de Solicitações, Propostas e OS. **Salvar e selecionar** mantém a instalação no cadastro do cliente mesmo que o usuário descarte o formulário de origem (RN-CLI-001–004, RN-INS-001–008, UX-02).
 
 Detalhe: cabeçalho cliente + status, editar; abas Resumo/Dados, Equipamentos, Propostas e OS, Certificados, Acesso ao portal. Contatos e endereços no resumo/dados, histórico sob demanda. Ações Novo equipamento/Nova proposta levam aos mesmos formulários com cliente preselecionado e validado. Acesso ao portal: criar/ativar/desativar conta única; enviar ou orientar definição segura de senha via mecanismo configurado, nunca exibir senha existente. Não compartilhar credenciais.
 
@@ -157,13 +163,13 @@ Cadastro inicial e edição básica: cliente, tipo, identificação interna, TAG
 
 ### PRO-01 a PRO-03
 
-Lista: número, cliente, data, valor (se autorizado), validade, revisão vigente, status, filtros e ação Nova proposta. Editor de página única com seções: cliente/solicitante/local; modelo simples ou técnico; itens editáveis; escopo e responsabilidades quando aplicáveis; condições comerciais, descontos, prazo, validade e observações; resumo total. Permitir item genérico (serviço + tipo + quantidade) sem cadastrar cada ativo. Validar decimais no servidor; preço sugerido não sobrescreve negociação. Ações salvar rascunho, prévia, gerar PDF, registrar envio/decisão de cliente. Não exigir aprovação pelo portal nem envio automático.
+Lista: número, cliente, data, valor (se autorizado), validade, revisão vigente, status, filtros e ação Nova proposta. O editor único reúne Dados da proposta, Itens e serviços, Resumo financeiro, Escopo e condições, Responsabilidades das partes e Condições adicionais. A apresentação do PDF é automática. Permitir item genérico (serviço + tipo + quantidade) sem cadastrar cada ativo. Validar decimais no servidor; preço sugerido não sobrescreve negociação. Ações salvar rascunho, prévia, gerar PDF, registrar envio/decisão de cliente. Não exigir aprovação pelo portal nem envio automático.
 
 Detalhe: revisão vigente e histórico, PDF oficial, aprovação manual com evidência/autor/data, criar nova revisão, gerar OS quando elegível. Registros de aprovação pertencem à revisão exata; não reusar aprovação para conteúdo alterado. Aprovação tardia e múltiplas OS contra proposta seguem PV-10; não inventar saldo automático complexo.
 
 ### OS-01 / OS-03
 
-Lista: número, cliente, local, responsável, previsão, andamento operacional, pendências e certificados publicados/previstos quando houver denominador confiável. Filtros cliente, período, técnico, situação e pendências autorizadas. Técnico pode usar filtro “Minhas OS”. Ação Nova OS com origem proposta aprovada ou criação direta autorizada (justificativa/evidência); não obrigar proposta fictícia. Editor: cliente, contatos/local, modalidade planejada, responsáveis, prazos, itens específicos ou genéricos, autorização. Salvar rascunho e liberar são ações distintas. Revisão exige motivo; rascunho de revisão não substitui a vigente.
+Lista: número, cliente, local, responsável, previsão, andamento operacional, pendências e certificados publicados/previstos quando houver denominador confiável. Filtros cliente, período, técnico, situação e pendências autorizadas. Técnico pode usar filtro “Minhas OS”. Mostrar Nova OS apenas com criação direta permitida e autorizada. Com exigência ativa, o primeiro aceite gera a OS. Editor: cliente, contatos/local, modalidade planejada, responsáveis, prazos, itens específicos ou genéricos, autorização. Salvar rascunho e liberar são ações distintas. Revisão exige motivo; rascunho de revisão não substitui a vigente.
 
 ### OS-02 — central de trabalho
 
@@ -193,7 +199,7 @@ Encerrar OS apenas conforme RN-OS-013 e regras aplicáveis; mostrar pendências 
 
 ## 8. Execução em campo e conciliação
 
-REC-01: listagem e registro de recebimentos físicos vinculados à OS, inclusive em rascunho, sem exigir proposta. Permitir pesquisar/selecionar ou cadastrar o equipamento com dados básicos e registrar a identificação e integridade recebidas. O evento de custódia permanece vinculado à OS e ao ativo, sem liberar a execução. Em atendimento em campo, recebimento físico é opcional.
+REC-01 lista a situação física por equipamento e atendimento. Antes do aceite, registrar a entrega na solicitação salva e permitir devolução sem OS. Permitir pesquisar/selecionar ou cadastrar o equipamento com dados básicos e registrar a identificação e integridade recebidas. O aceite associa a OS ao histórico original, sem liberar a execução. Em atendimento em campo, recebimento físico é opcional.
 
 EXE-01: página otimizada para celular. Cabeçalho OS/cliente, modalidade, local, data real, técnico, referência à revisão liberada. Em campo não mostrar recebimento/devolução obrigatório; laboratório exibe controle físico quando aplicável. Lista de itens planejados e efetivamente registrados, com estado explícito e ação “Registrar item”. Ações: identificar ativo para item genérico, registrar serviço previsto, adicionar item, substituir equipamento, registrar não localizado/não executado. Cada alteração grava origem quando conhecida, motivo e evidências aplicáveis. Identificação de equipamento para previsão genérica não é automaticamente divergência; não classificar saldo parcial como redução definitiva antes do fechamento.
 
@@ -259,6 +265,8 @@ PUB-01: título “Verificação de certificado”, identidade emissora e metada
 
 CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidade/obrigatório na conferência/aprovação e prévia. Alteração de schema cria versão conforme modelagem, não reinterpreta dados emitidos. CFG-02: listagem do catálogo com pesquisa e filtros; categorias acessíveis por ação contextual na rota `/settings/services/categories`. Cadastros e edições em painéis laterais, código interno automático, descrição, preço sugerido e unidade de cobrança, modalidade, compatibilidade geral ou por tipos específicos, exigência de ativo/documento/aprovação e classificação padrão. Ações contextuais de ativação/desativação com confirmação. Certificado importado como documento esperado inicial por classificação; modelos nativos após homologação. Classificação efetiva no item. CFG-03: dados de uma empresa por tenant, logo, endereço, contatos, informações de acreditação e responsáveis conforme escopo. Sem gestão de CNPJ faturador adicional. CFG-04: usuários/papéis/permissões e autorizações técnicas com validade/escopo; não confiar em ocultação de menu. CFG-05 apresenta uma linha para Propostas, uma para Ordens de Serviço e uma para Certificados, com prévias e ação Editar. O painel lateral permite ajustar o formato. Em Certificados, a opção Separar a numeração por acreditação oferece dois formatos editáveis, um para cada classificação. Mais opções de formato reúne dígitos e sufixo. A primeira configuração permite definir o contador inicial. Para sequências ativas já salvas, o menu ao lado de Editar permite ajustar o contador da finalidade escolhida, com motivo e confirmação central. A página não permite cadastrar, selecionar ou trocar sequências livremente. Chaves internas e reservas ficam fora da interface. AUD-01: filtros por período, ação, usuário e entidade autorizada; detalhe somente leitura, sem dados secretos. ADM-01: administração de tenants, contexto separado, não conceder acesso a dados de clientes por padrão.
 
+**Integrações** aparece após Empresa para quem possui `company.manage`. Duas linhas no computador e cartões no celular mostram remetente ou presença do webhook, situação e último teste no fuso da empresa. O formulário lateral aceita configuração completa, inclusive desativada. A senha e a URL gravadas nunca são exibidas. Na edição, deixar a credencial em branco preserva o valor se a conexão não mudar. O descarte considera também a digitação isolada da credencial. A desativação e cada teste exigem confirmação. Na falha, **Ver orientação** mostra a correção recomendada. **Ver exemplo de teste** mostra o JSON fixo do Chait.
+
 ## 12. Critérios de aceite de UX e segurança
 
 | ID | Cenário verificável |
@@ -266,7 +274,7 @@ CFG-01: tipos de equipamento, código, situação, campos ordenados, tipo/unidad
 | UX-01 | Listagem abre sem formulário de cadastro; criar/editar sob demanda preserva filtros ao voltar. |
 | UX-02 | Criar cliente com endereço principal sem acessar cadastro de unidades; adicionar outra instalação no mesmo contexto. |
 | UX-03 | Criar proposta para 20 instrumentos genéricos sem cadastrar 20 ativos. |
-| UX-04 | Criar OS direta apenas com permissão e justificativa/autorização aplicáveis. |
+| UX-04 | Criar OS direta apenas com política comercial permissiva, permissão e justificativa/autorização aplicáveis. |
 | UX-05 | Em celular, registrar equipamento adicional e não localizado em campo sem recebimento obrigatório ou nova OS. |
 | UX-06 | Revisão de OS não altera fatos registrados; diferença e motivo permanecem visíveis. |
 | UX-07 | Documento apto pode publicar com outra pendência independente; bloqueio aplicável explica o motivo. |
@@ -294,7 +302,7 @@ Planejamento de desenvolvimento incremental por fatias verticais, com dependênc
 
 ### Registro incremental DEV-009 — CLI-01/02/03
 
-Menu Clientes no painel empresarial. CLI-01 ocupa a área de trabalho com tabela, filtros, busca, ordenação e paginação; clique no registro abre o detalhe. CLI-03 usa página dedicada para identificação, endereço principal e adição expansível de contatos/localizações. CLI-02 apresenta dados, situação, endereço principal e abas Contatos e Endereços e instalações, com tabelas e painéis laterais para adição/edição. Ações de ativar/desativar agrupadas em menu contextual com confirmação. Em celular, as descrições de linha mostram e-mail, telefone, tipo e endereço quando as colunas correspondentes estão ocultas. As demais abas previstas no mapa serão disponibilizadas apenas em suas tarefas autorizadas.
+Menu Clientes no painel empresarial. CLI-01 ocupa a área de trabalho com tabela, filtros, busca, ordenação e paginação; clique no registro abre o detalhe. CLI-03 usa página dedicada para identificação, endereço principal e adição expansível de contatos/localizações. CLI-02 apresenta dados, situação, endereço principal e abas **Contatos** e **Unidades e instalações**, com tabelas e painéis laterais para adição/edição. Ações de ativar/desativar agrupadas em menu contextual com confirmação. Em celular, as descrições de linha mostram e-mail, telefone, tipo e endereço quando as colunas correspondentes estão ocultas. As demais abas previstas no mapa serão disponibilizadas apenas em suas tarefas autorizadas.
 
 ### Padronização global de alertas e feedback visual
 
@@ -348,11 +356,11 @@ O grupo Operacional aparece antes de Cadastros para o usuário autorizado. As ro
 | Tela | Uso na homologação |
 |---|---|
 | OS-01 · `/work-orders` | Listagem paginada, pesquisa por número, cliente ou pedido, filtros por situação, cliente, responsável e previsão de entrega, opção Minhas OS. |
-| OS-03 · `/work-orders/create` | Nova OS direta em página dedicada. Ao selecionar o cliente, o formulário sugere a primeira opção disponível de responsável, contato solicitante e endereço ou instalação. Os campos permanecem editáveis. Cliente e justificativa são necessários para salvar o primeiro rascunho. |
+| OS-03 · `/work-orders/create` | Nova OS direta em página dedicada apenas quando a empresa permitir. Ao selecionar o cliente, o formulário sugere a primeira opção disponível de responsável, contato solicitante e endereço ou instalação. Os campos permanecem editáveis. Cliente e justificativa são necessários para salvar o primeiro rascunho. |
 | OS-03 · `/work-orders/{record}/edit` | Editar rascunho, adicionar e remover itens. O cliente fica fixo após a criação. Serviços filtram tipos e equipamentos compatíveis. Cada item admite seu próprio local e modalidade. |
 | Conferência · `/work-orders/{record}` | Revisar dados salvos e pendências. Liberar OS abre confirmação com nome do autorizador, meio, data e hora locais e referência fictícia. Após a confirmação, a página mostra a revisão 00 em consulta. |
 
-Na criação da OS, **Cadastrar novo cliente** abre apenas a identificação básica. A seleção segue as mesmas regras de preenchimento automático da busca. Depois de salvar o primeiro rascunho, o cliente permanece fixo. Com um cliente ativo selecionado, **Cadastrar novo contato** e **Cadastrar novo endereço** vinculam os dados diretamente ao cadastro desse cliente. Um endereço criado em **Local do item** é selecionado apenas naquele item.
+Na criação da OS, **Cadastrar novo cliente** abre apenas a identificação básica. A seleção segue as mesmas regras de preenchimento automático da busca. Depois de salvar o primeiro rascunho, o cliente permanece fixo. Com um cliente ativo selecionado, **Cadastrar novo contato** e **Cadastrar unidade ou instalação** vinculam os dados diretamente ao cadastro desse cliente. Uma instalação criada em **Local previsto para este item** é selecionada apenas naquele item.
 
 Em cada item, **Cadastrar novo serviço** usa o formulário do catálogo e cria um serviço ativo, com as mesmas regras de compatibilidade, modalidade, preço e documentação. Categorias e tipos de equipamento continuam em Configurações. Os atalhos exigem a permissão do cadastro de origem. **Salvar e selecionar** grava o cadastro permanentemente, mesmo se o usuário descartar a OS. Cancelar um painel alterado pede confirmação e mantém os demais dados da OS. Edição e inativação continuam nos módulos de origem.
 
@@ -382,7 +390,7 @@ A interface usa **Registrar execução** para o trabalho individual, inclusive s
 
 ### DEV-017 — Recebimento de equipamentos
 
-No grupo Operacional, REC-01 lista a última situação de custódia de cada combinação de OS e equipamento. A pesquisa e os filtros permitem localizar cliente, OS, equipamento e situação. O atalho Recebimento da OS abre a mesma lista filtrada. Registrar recebimento abre um painel lateral para selecionar a OS, inclusive rascunho, e um ou mais equipamentos do cliente. O cadastro básico rápido permite adicionar equipamento ainda desconhecido. Data real, contato, observações de integridade e evidência privada ficam no evento. A confirmação de descarte protege o preenchimento pendente.
+No grupo Operacional, REC-01 lista a última situação de custódia de cada combinação de atendimento e equipamento. A pesquisa e os filtros permitem localizar cliente, solicitação, OS, equipamento e situação. O atalho Recebimento da OS abre a mesma lista filtrada. Registrar recebimento abre um painel lateral para selecionar solicitação ou OS e um ou mais equipamentos do cliente. No detalhe da solicitação salva, o painel fixa a origem. A seção de recebimento mostra o histórico individual e o atalho Consultar e devolver. O cadastro básico rápido permite adicionar equipamento ainda desconhecido. Data real, contato, observações de integridade e evidência privada ficam no evento. A confirmação de descarte protege o preenchimento pendente.
 
 As ações contextuais apresentam conferência, liberação para devolução, devolução e histórico conforme a situação e as permissões. A execução individual de laboratório apresenta a situação de custódia e o atalho para REC-01. A permissão de registro é `asset_custody.record`. A custódia é opcional em campo. Ver [evidências](evidencias/DEV-017/README.md).
 
@@ -449,18 +457,44 @@ Em PRO-02, **Instruções técnicas** e **Observações comerciais** informam on
 
 Em **Registrar execução**, a seção **Instruções técnicas** aparece antes do formulário quando o item previsto contém orientações. Trocar o item atualiza o texto. Selecionar serviço adicional sem vínculo remove a seção. Execuções registradas preservam a referência original. Ver [telas em desktop e celular](evidencias/DEV-029A.1/README.md).
 
+### DEV-029A.2 — Campos do equipamento na solicitação
+
+Em CFG-01, **Campos técnicos** permite selecionar Fabricante e Modelo e definir **Exibir na solicitação** por campo. A prévia indica **Na solicitação** ao lado de cada dado habilitado. O controle de obrigatoriedade na conferência e aprovação funciona separadamente.
+
+Em **Comercial → Solicitações**, cada item mostra **Dados do equipamento** apenas quando há campos configurados. O equipamento cadastrado identifica seu tipo e fornece sugestões. O atendente pode corrigi-las ou apagá-las só para esse pedido. A troca de seleção pede confirmação quando há informações a perder. O serviço pode continuar a identificar.
+
+Em **Instruções do serviço**, registrar a faixa pedida junto aos pontos de calibração ou às observações. Rascunhos antigos com faixa preenchida conservam o campo original. Em PRO-02, **Consultar item da solicitação** abre diretamente a linha de origem para usuários autorizados. Ver [roteiro e capturas](evidencias/DEV-029A.2/README.md).
+
 ### DEV-029 — Propostas comerciais e técnico-comerciais
 
 PRO-01 disponibiliza a lista de propostas no grupo Comercial, com cliente, modelo, validade, valor e situação Rascunho. PRO-02 usa página dedicada para seleção de cliente, modelo, itens, resumo financeiro e escopo/condições. Quantidade genérica, equipamento identificado e serviço sem equipamento seguem a compatibilidade do catálogo; os preços sugeridos podem ser negociados. Desconto por item é expresso em reais e os totais são atualizados à medida que os campos são preenchidos. Responsabilidades aparecem no modelo técnico-comercial e condições adicionais são expansíveis. PRO-03 consulta os dados salvos e permite editar rascunho. PDF, formalização e decisões serão disponibilizados nas próximas etapas. Ver [evidências](evidencias/DEV-029/README.md).
 
+### PRO-02 e PRO-03 — localização do equipamento na proposta
+
+Em campo, ao selecionar um equipamento, conferir unidade, setor e local exato em leitura. Se faltar unidade, a tela mostra **Localização não cadastrada** e mantém o detalhe disponível. **Cadastrar localização** ou **Editar localização do equipamento** abre o painel lateral para quem pode editar o cadastro. Salvar atualiza todas as linhas em campo do mesmo equipamento, inclusive quando a proposta ainda não foi salva. Descartar a proposta mantém a movimentação. Registrar orientações temporárias em **Instruções técnicas**.
+
+Nos demais itens em campo, **Local de execução do serviço** é opcional. Sem escolha, o campo indica a unidade geral. Em laboratório, a localização do item fica oculta. A consulta indica os itens divergentes que precisam de conferência. Editar e salvar o rascunho para atualizar a prévia e habilitar a emissão.
+
 ### DEV-030 — PDFs e histórico de propostas
 
-PRO-01 exibe número comercial, revisão em consulta, modelo, data, validade, valor e situação. PRO-03 permite Prévia PDF no rascunho e Formalizar proposta por confirmação central. A revisão formalizada apresenta Aguardando aprovação, Visualizar PDF, Baixar PDF e Nova revisão quando aplicável. A criação da revisão exige motivo e abre o editor de rascunho. O histórico permite consultar cada revisão e baixar seu PDF original, indicando a revisão corrente, anterior e em elaboração, com valor, autoria, data e motivo. O modelo comercial apresenta itens, escopo e condições; o técnico-comercial também apresenta as responsabilidades aplicáveis. Ver [evidências](evidencias/DEV-030/README.md).
+PRO-01 exibe número comercial, revisão em consulta, modelo, data, validade, valor e situação. PRO-03 permite Prévia PDF no rascunho e **Emitir proposta** por confirmação central. A revisão emitida apresenta Aguardando aprovação, Visualizar PDF, Baixar PDF e Nova revisão quando aplicável. A criação da revisão exige motivo e abre o editor de rascunho. O histórico permite consultar cada revisão e baixar seu PDF original, indicando a revisão corrente, anterior e em elaboração, com valor, autoria, data e motivo. O modelo comercial apresenta itens, escopo e condições; o técnico-comercial também apresenta as responsabilidades aplicáveis. Ver [evidências](evidencias/DEV-030/README.md).
 
+
+### DEV-INT-02 · Compartilhamento no detalhe da proposta
+
+Em PRO-03, abrir **Enviar ao cliente** para visualizar o PDF, copiar o link, escolher canais e destinos e conferir o texto por pessoa. O menu do link oferece revogação. Após decisão, a revogação permanece no detalhe. Abaixo do documento, **Histórico de envios** agrupa os resultados por lote, com filtros, detalhe protegido e reenvio individual. A rota HTTPS `/p/{token}` exibe somente o PDF compartilhado.
+
+Em Configurações, **Empresa → Comunicação** controla a edição por envio. **Modelos de mensagens** permite editar por canal e restaurar o padrão mediante confirmação. **Integrações** distingue a amostra de teste da referência comercial do Chait.
 
 ### DEV-031 — Aceite da proposta e vínculo com a OS
 
-Na consulta da proposta, Vincular OS em rascunho permite selecionar um atendimento do mesmo cliente antes do aceite. Registrar decisão abre formulário lateral com decisão, responsável externo, data real, meio e referência ou evidência. O histórico apresenta a situação, data, responsável, evidência e revisão comercial aprovada; o vínculo permite abrir a OS conforme autorização. A OS exibe o vínculo comercial e a situação do planejamento, com ação Aplicar planejamento comercial quando necessária. A liberação usa a confirmação operacional existente. Configurações → Empresa contém a opção de exigir proposta aprovada para liberar OS. A solicitação do cliente é opcional no rascunho operacional. Ver [evidências](evidencias/DEV-031/README.md).
+Na proposta direta, Iniciar solicitação de recebimento cria o vínculo com o mesmo cliente. Uma solicitação já existente pode ser consultada. Vincular OS em rascunho só aparece quando a empresa permite criação direta. **Registrar resposta do cliente** abre um painel lateral para informar o aceite ou a recusa, quem respondeu, a data e a hora da resposta, o meio e a referência ou o comprovante. O histórico apresenta a situação, data, responsável, evidência e revisão comercial aprovada; o vínculo permite abrir a OS conforme autorização. A OS exibe o vínculo comercial e a situação do planejamento, com ação Aplicar planejamento comercial quando necessária. A liberação usa a confirmação operacional existente. Configurações → Empresa contém a opção **Exigir proposta aprovada para criar uma OS**. A solicitação do cliente é opcional no rascunho operacional. Ver [evidências](evidencias/DEV-031/README.md).
+
+### Proposta única e responsabilidades na OS — decisão de 19/12/2026
+
+Esta decisão atualiza PRO-02 e mantém o histórico das entregas DEV-029 a DEV-031. PRO-01 preserva o filtro e a identificação do modelo. PRO-02 mostra o título do PDF em leitura no cabeçalho de Responsabilidades das partes. A seção opcional inicia recolhida se vazia e abre com conteúdo, erro ou divergência de rascunho anterior. Recolher preserva os textos. O aviso orienta o comercial a excluir preços e condições comerciais desses campos. Condições adicionais inicia recolhida.
+
+PRO-03 orienta a conferir e salvar rascunhos divergentes antes de disponibilizar Prévia PDF e Emitir proposta. Na OS, o resumo, o planejamento e o detalhe de cada revisão mostram as partes com conteúdo acordado, em leitura. Comparar revisões identifica mudanças por parte. Uma OS direta ou sem responsabilidades não exibe a seção.
 
 ### DEV-032 — Modelos nativos acreditado e não acreditado
 
@@ -481,5 +515,17 @@ CER-03 oferece Cancelar revisão somente no documento publicado vigente e para p
 DEV-036/037: POR-03/05/06 dispõem de abas vigentes/histórico, detalhes, filtros e prazos por serviço. A seleção do ZIP é por página atual, com contador, preparação e entrega autenticada temporária. Histórico não habilita download. A falha orienta nova seleção.
 
 DEV-038/039: ATV-01 e POR-05 filtram os prazos atuais por serviço, situação e intervalo antes de paginar. APP-01 mostra as filas operacionais autorizadas com atalhos filtrados; AUD-01 apresenta eventos do tenant, filtros e detalhe somente leitura.
+
+### DEV-039.1 — Filas da Visão geral
+
+Em APP-01, cada cartão abre a fila correspondente ao total. O menu lateral dá acesso aos módulos autorizados, sem repetir esses links em uma seção de atalhos. As linhas abaixo do total são links diretos para os respectivos filtros. A Visão geral mostra apenas os segmentos autorizados para o usuário na empresa selecionada. Com acesso a todas as filas, os cinco cartões ficam na mesma linha a partir de 1280 px. Em telas menores, há duas colunas a partir de 640 px e uma abaixo dessa largura.
+
+- **Solicitações** abre a aba **Pendentes**, que reúne **Aguardando proposta** e **Rascunhos**. Cada linha abre a aba específica.
+- **Propostas** considera a última revisão. **Em elaboração** abre os rascunhos para o perfil de gestão. **Aguardando aceite** inclui propostas vigentes na data local da empresa e exige permissão de decisão. Com ambas as permissões, o total abre a lista combinada. Com uma só, o total abre o segmento permitido.
+- **Ordens de serviço** conta uma vez cada OS **Liberada** ou **Em execução**. A linha **Com divergências pendentes** identifica, dentro desse total, as OS com pelo menos uma divergência em aberto. A linha exige permissão de conciliação e aplica os dois filtros na listagem. RN-OS-013 e RN-DIV-003.
+- **Certificados não publicados** abre `/certificates/unpublished`. A lista reúne **Não iniciados**, **Em elaboração**, **Devolvidos para correção**, **Para conferir**, **Para aprovar** e **Para publicar**. Cada linha do cartão filtra uma situação. O segmento de aprovação respeita a autorização técnica vigente para o serviço e a classificação. O envio retira o item da elaboração. Quem também confere passa a vê-lo em **Para conferir**.
+- **Certificados publicados** abre `/certificates/published` com as revisões publicadas vigentes de qualquer data. A linha **Nos últimos 30 dias** filtra esse total. Ao abrir uma linha, a página mostra a revisão publicada, inclusive quando uma sucessora está em elaboração. O cancelamento e a substituição retiram a revisão anterior da lista e preservam o histórico (RN-REV-001 a 004).
+
+Em CER-01, **Certificados a elaborar** abre `/certificates/queue` para o elaborador. A pesquisa aceita cliente, OS, equipamento, TAG, série e serviço. Cada execução realizada com obrigação documental e sem destinação final ativa ocupa no máximo uma linha. Os devolvidos aparecem primeiro, destacados em vermelho. **Iniciar correções** mostra o motivo completo e exige confirmação. A reabertura move a linha para **Em elaboração**. O envio para conferência retira a linha da fila. **Elaborar** inicia um documento da execução selecionada e **Continuar** abre seu rascunho. Um impedimento fica visível na linha não iniciada e desabilita a criação. **Todos os certificados** retorna à consulta geral e ao histórico.
 
 DEV-040: CFG-04 concentra usuários, papéis, autorizações técnicas e convites em abas contextuais, com ações sob demanda. ACC-01 usa o perfil nativo adaptado em `/app/profile`; POR-07 permite mudança de senha por autenticação atual, sem retenção dos campos credenciais. Ativação interna é local de demonstração, com convite individual de curta validade. Recuperação global de senha depende da configuração segura de entrega.

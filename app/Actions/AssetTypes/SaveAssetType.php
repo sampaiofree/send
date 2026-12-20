@@ -33,16 +33,20 @@ final readonly class SaveAssetType
                 'description' => ['nullable', 'string', 'max:10000', 'not_regex:/[<>]/'],
                 'active' => ['required', 'boolean'],
                 'fields' => ['present', 'array'],
+                'request_attributes' => ['sometimes', 'array', 'list'],
+                'request_attributes.*' => ['string', 'distinct', 'in:manufacturer,model'],
                 'change_reason' => ['nullable', 'string', 'max:10000', 'not_regex:/[<>]/'],
             ])->validate();
-            $schema = $this->validator->schema($validated['fields'], $current?->schema['fields'] ?? []);
+            $currentFields = $current?->schema['fields'] ?? [];
+            $attributes = $current?->schema['request_attributes'] ?? [];
+            $schema = $this->validator->schema($validated['fields'], $currentFields, $validated['request_attributes'] ?? $attributes);
             $before = $creating ? [] : $type->only(['name', 'description', 'active', 'current_version_id']);
             $type->fill(collect($validated)->only(['name', 'description', 'active'])->all());
             if ($creating) {
                 $type->code = 'TYPE-'.Str::uuid();
             }
             $type->save();
-            if ($current === null || $schema !== $this->validator->schema($current->schema['fields'], $current->schema['fields'])) {
+            if ($current === null || $schema !== $this->validator->schema($currentFields, $currentFields, $attributes)) {
                 $version = $type->versions()->create([
                     'version_no' => ($current?->version_no ?? 0) + 1,
                     'schema' => $schema,

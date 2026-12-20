@@ -20,7 +20,7 @@ final class ProposalBuilder extends TenantBuilder
     {
         parent::assertMutableColumns($columns);
         $columns = array_map(fn ($column) => Str::afterLast($column, '.'), $columns);
-        throw_if($this->model instanceof Proposal || array_intersect($columns, ['id', 'customer_id', 'proposal_id', 'proposal_revision_id', 'line_no', 'created_by_membership_id', 'revision_no', 'status', 'snapshot', 'pdf_file_id', 'formalized_at', 'formalized_by_membership_id', 'base_revision_id', 'change_reason', 'content_hash', 'draft_slot', 'service_snapshot']), AuthorizationException::class);
+        throw_if($this->model instanceof Proposal || array_intersect($columns, ['id', 'customer_id', 'proposal_id', 'proposal_revision_id', 'line_no', 'source_request_item_id', 'created_by_membership_id', 'revision_no', 'status', 'snapshot', 'pdf_file_id', 'formalized_at', 'formalized_by_membership_id', 'base_revision_id', 'change_reason', 'content_hash', 'draft_slot', 'service_snapshot']), AuthorizationException::class);
         $this->callScope(fn () => $this->model instanceof ProposalRevision
             ? $this->where('status', 'draft')
             : $this->whereIn('proposal_revision_id', ProposalRevision::query()->select('id')->where('status', 'draft')));

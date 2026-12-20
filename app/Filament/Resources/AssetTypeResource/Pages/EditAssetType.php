@@ -21,6 +21,7 @@ class EditAssetType extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $this->expectedVersion = $this->record->current_version_id;
+        $data['request_attributes'] = $this->record->currentVersion->schema['request_attributes'] ?? [];
         $data['fields'] = $this->record->currentVersion->schema['fields'] ?? [];
 
         return $data;

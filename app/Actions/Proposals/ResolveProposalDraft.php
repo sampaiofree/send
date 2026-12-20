@@ -14,7 +14,6 @@ use App\Models\Service;
 use App\Services\Proposals\ProposalTotals;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 final class ResolveProposalDraft
@@ -26,7 +25,6 @@ final class ResolveProposalDraft
         }
         $rules = [
             'customer_id' => 'required|integer|min:1', 'tenant_id' => 'missing', 'status' => 'missing', 'document_number_id' => 'missing',
-            'model_type' => ['required', Rule::enum(ProposalModelType::class)],
             'customer_contact_id' => 'nullable|integer|min:1', 'customer_location_id' => 'nullable|integer|min:1',
             'issue_date' => 'nullable|date_format:Y-m-d', 'valid_until' => 'nullable|date_format:Y-m-d',
             'purchase_order_reference' => 'nullable|string|max:120',
@@ -58,9 +56,14 @@ final class ResolveProposalDraft
 
         $customer = Customer::query()->where('active', true)->lockForUpdate()->find($data['customer_id']) ?? $this->invalid('customer_id');
         $revision = array_replace(array_fill_keys(ProposalRevision::FIELDS, null), Arr::only($data, ProposalRevision::FIELDS));
-        if ($revision['model_type'] instanceof ProposalModelType) {
-            $revision['model_type'] = $revision['model_type']->value;
+        foreach (['supplier_responsibilities', 'customer_responsibilities'] as $field) {
+            if (blank($revision[$field])) {
+                $revision[$field] = null;
+            }
         }
+        $revision['model_type'] = ProposalModelType::forResponsibilities(
+            $revision['supplier_responsibilities'], $revision['customer_responsibilities'],
+        )->value;
         if ($revision['issue_date'] && $revision['valid_until'] && $revision['valid_until'] < $revision['issue_date']) {
             $this->invalid('valid_until', 'A validade deve ser igual ou posterior à data da proposta.');
         }
@@ -99,7 +102,17 @@ final class ResolveProposalDraft
             if (! $line['planned_mode'] || ($mode !== ServiceExecutionMode::Both && $line['planned_mode'] !== $mode->value)) {
                 $this->invalid("items.$index.planned_mode", 'Escolha uma modalidade atendida pelo serviço.');
             }
-            $location = $line['customer_location_id'] ? ($locations->get($line['customer_location_id']) ?? $this->invalid("items.$index.customer_location_id")) : null;
+            $locationId = null;
+            $locationHash = null;
+            if ($line['planned_mode'] === ServiceExecutionMode::Field->value) {
+                if ($asset) {
+                    // The existing customer link remains valid even after inactivation.
+                    $locationId = $asset->customer_location_id;
+                    $locationHash = $asset->locationFingerprint();
+                } elseif ($line['customer_location_id']) {
+                    $locationId = ($locations->get($line['customer_location_id']) ?? $this->invalid("items.$index.customer_location_id"))->id;
+                }
+            }
 
             $price = bcadd((string) $line['unit_price'], '0', 2);
             $discount = bcadd((filled($line['discount']) ? (string) $line['discount'] : '0'), '0', 2);
@@ -112,7 +125,8 @@ final class ResolveProposalDraft
             }
 
             $items[] = array_replace($line, [
-                'service_id' => $service->id, 'asset_id' => $asset?->id, 'asset_type_id' => $type?->id, 'customer_location_id' => $location?->id,
+                'service_id' => $service->id, 'asset_id' => $asset?->id, 'asset_type_id' => $type?->id, 'customer_location_id' => $locationId,
+                'asset_location_hash' => $locationHash,
                 'quantity' => $quantity, 'unit_price' => $price, 'discount' => $discount, 'line_total' => $amount['line_total'],
                 'technical_instructions' => filled($line['technical_instructions']) ? $line['technical_instructions'] : null,
                 'description' => filled($line['description']) ? trim($line['description']) : ($service->commercial_description ?: $service->name),

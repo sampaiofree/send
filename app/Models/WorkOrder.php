@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\WorkOrderStatus;
 use App\Models\Concerns\BelongsToWorkOrderPlan;
+use App\Services\WorkOrders\ProposalOperationalPlan;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -100,7 +101,7 @@ class WorkOrder extends Model
 
     public function custodyEvents(): HasMany
     {
-        return $this->hasMany(AssetCustodyEvent::class);
+        return $this->hasMany(CustodyHistory::class, 'related_order_id');
     }
 
     public function planningData(): array
@@ -114,7 +115,12 @@ class WorkOrder extends Model
 
     public function fingerprint(): string
     {
-        return hash('sha256', json_encode($this->planningData(), JSON_THROW_ON_ERROR));
+        $plan = $this->planningData();
+        if ($this->source_proposal_id && ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($this->initialRevision))) {
+            $plan['responsibilities'] = $responsibilities;
+        }
+
+        return hash('sha256', json_encode($plan, JSON_THROW_ON_ERROR));
     }
 
     public function lockPlanning(?string $fingerprint): WorkOrderRevision

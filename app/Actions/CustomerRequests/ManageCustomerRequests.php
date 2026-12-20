@@ -2,10 +2,7 @@
 
 namespace App\Actions\CustomerRequests;
 
-use App\Enums\AssetStatus;
 use App\Enums\CustomerRequestStatus as Status;
-use App\Models\Asset;
-use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
@@ -13,6 +10,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\CustomerRequests\RequestEquipment;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
@@ -22,7 +20,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class ManageCustomerRequests
 {
-    public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit) {}
+    public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private RequestEquipment $equipment) {}
 
     public function save(User $actor, array $input, ?CustomerRequest $record = null, ?int $version = null): CustomerRequest
     {
@@ -36,7 +34,7 @@ final readonly class ManageCustomerRequests
                 $request->created_by_membership_id = $this->context->membership()->id;
                 $before = [];
             }
-            $data = $this->validate($input);
+            $data = $this->validate($input, $record ? $request : null);
             if ($record && $request->customer_id !== (int) $data['customer_id']) {
                 $this->invalid('customer_id', 'O cliente da solicitação é permanente.');
             }
@@ -45,19 +43,21 @@ final readonly class ManageCustomerRequests
                 $request->version++;
             }
             $request->save();
-            $existing = $request->items;
+            $existing = $request->items->keyBy('id');
             $newItems = [];
-            foreach ($data['items'] as $index => $row) {
-                if ($item = $existing->get($index)) {
-                    $item->fill($row)->save();
+            foreach ($data['items'] as $row) {
+                $id = Arr::pull($row, 'id');
+                if ($id) {
+                    $existing->pull($id)->fill($row)->save();
                 } else {
-                    $newItems[] = ['customer_request_id' => $request->id, 'customer_id' => $request->customer_id] + $row;
+                    // Bulk insert bypasses Eloquent casts. Serialize through the same model as updates.
+                    $newItems[] = ['customer_request_id' => $request->id]
+                        + (new CustomerRequestItem(['customer_id' => $request->customer_id] + $row))->getAttributes();
                 }
             }
             CustomerRequestItem::query()->insert($newItems);
-            $removed = $existing->slice(count($data['items']));
-            if ($removed->isNotEmpty()) {
-                $request->items()->whereKey($removed->modelKeys())->delete();
+            if ($existing->isNotEmpty()) {
+                $request->items()->whereKey($existing->modelKeys())->delete();
             }
             $request->refresh();
             $this->audit->current($actor, $record ? 'customer_request.updated' : 'customer_request.created', 'customer_request', $request->id, $before, $request->draftData(), customerId: $request->customer_id);
@@ -88,7 +88,7 @@ final readonly class ManageCustomerRequests
                 if (! $request->items()->exists()) {
                     $this->invalid('items', 'Inclua pelo menos um item antes de encaminhar.');
                 }
-                $this->validate($request->draftData());
+                $this->validate($request->draftData(), $request);
             }
             $before = $request->status->value;
             $request->status = $target;
@@ -111,12 +111,15 @@ final readonly class ManageCustomerRequests
         return $request;
     }
 
-    private function validate(array $input): array
+    private function validate(array $input, ?CustomerRequest $request): array
     {
         $data = Validator::make($input, [
             'tenant_id' => 'missing', 'status' => 'missing', 'created_by_membership_id' => 'missing', 'customer_id' => 'required|integer|min:1',
             'customer_contact_id' => 'nullable|integer|min:1', 'customer_location_id' => 'nullable|integer|min:1', 'desired_date' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:10000',
-            'items' => 'present|array|list|max:100', 'items.*' => 'array:'.implode(',', CustomerRequestItem::FIELDS),
+            'items' => 'present|array|list|max:100', 'items.*' => 'array:id,'.implode(',', CustomerRequestItem::FIELDS),
+            'items.*.id' => 'nullable|integer|min:1|distinct',
+            'items.*.asset_type_version_id' => 'nullable|integer|min:1',
+            'items.*.equipment_data' => 'nullable|array|max:102',
             'items.*.service_id' => 'nullable|integer|min:1', 'items.*.asset_id' => 'nullable|integer|min:1', 'items.*.asset_type_id' => 'nullable|integer|min:1',
             'items.*.quantity' => ['required', 'regex:'.ProposalTotals::QUANTITY_PATTERN, 'numeric', 'gt:0'],
             'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.tag' => 'nullable|string|max:255', 'items.*.execution_location' => 'nullable|string|max:255', 'items.*.calibration_points' => 'nullable|string|max:2000',
@@ -129,16 +132,12 @@ final readonly class ManageCustomerRequests
             }
         }
         $items = collect($data['items']);
-        $available = [];
-        foreach (['service_id' => Service::query()->where('active', true), 'asset_type_id' => AssetType::query()->where('active', true), 'asset_id' => Asset::query()->where('status', AssetStatus::Active)->where('customer_id', $customer->id)] as $key => $query) {
-            $available[$key] = $query->whereKey($items->pluck($key)->filter()->all())->lockForUpdate()->pluck('id')->flip();
-        }
+        $services = Service::query()->where('active', true)->whereKey($items->pluck('service_id')->filter()->all())
+            ->lockForUpdate()->pluck('id')->flip();
         foreach ($data['items'] as $index => &$item) {
             $item += array_fill_keys(CustomerRequestItem::FIELDS, null);
-            foreach ($available as $key => $ids) {
-                if ($item[$key] && ! $ids->has($item[$key])) {
-                    $this->invalid("items.$index.$key");
-                }
+            if ($item['service_id'] && ! $services->has($item['service_id'])) {
+                $this->invalid("items.$index.service_id");
             }
             if (! $item['service_id'] && blank($item['description'])) {
                 $this->invalid("items.$index.description", 'Descreva a necessidade ou selecione um serviço.');
@@ -153,6 +152,9 @@ final readonly class ManageCustomerRequests
                 $this->invalid("items.$index.quantity", 'Informe uma quantidade inteira de equipamentos.');
             }
         }
+
+        unset($item);
+        $data['items'] = $this->equipment->resolve($customer->id, $data['items'], $request);
 
         return $data;
     }

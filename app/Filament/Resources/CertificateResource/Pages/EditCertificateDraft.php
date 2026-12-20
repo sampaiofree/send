@@ -110,7 +110,7 @@ class EditCertificateDraft extends Page
     {
         return match ($this->revision()->status) {
             'draft' => $this->record->document_kind === 'report' ? 'Elaborar laudo' : 'Elaborar certificado',
-            'returned' => 'Certificado devolvido',
+            'returned' => 'Certificado devolvido para correção',
             'approved' => 'Certificado aprovado',
             'published' => 'Certificado publicado',
             'superseded' => 'Certificado substituído',
@@ -319,14 +319,14 @@ class EditCertificateDraft extends Page
                     Notification::make()->success()->title('Revisão criada')->send();
                     $this->redirect(CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $revision->revision_no]));
                 }),
-            Action::make('prepareIdentification')->label('Preparar identificação')->icon('heroicon-o-identification')
+            Action::make('prepareIdentification')->label('Preparar número e QR Code')->icon('heroicon-o-identification')
                 ->visible(fn () => $this->revision()->generation_mode === 'imported' && ! $this->revision()->public_token && $this->canEditRevision())
                 ->requiresConfirmation()->modalHeading('Preparar número e QR Code?')
                 ->modalDescription('O número será reservado para este documento e o QR ficará disponível para inclusão no PDF externo.')
                 ->modalSubmitActionLabel('Preparar')
                 ->action(function () {
                     if ($this->saveCurrentDraft()) {
-                        $this->runWorkflow(fn () => app(PrepareCertificateIdentification::class)->execute(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Identificação preparada');
+                        $this->runWorkflow(fn () => app(PrepareCertificateIdentification::class)->execute(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Número e QR Code preparados');
                     }
                 }),
             Action::make('downloadQr')->label('Baixar QR Code')->icon('heroicon-o-qr-code')->color('gray')
@@ -380,11 +380,11 @@ class EditCertificateDraft extends Page
                 ->requiresConfirmation()->modalHeading('Aprovar certificado?')->modalDescription('O aceite da demonstração será registrado para os dados e o PDF candidato exatos desta versão.')
                 ->modalSubmitActionLabel('Aprovar')
                 ->action(fn () => $this->runWorkflow(fn () => app(ReviewCertificate::class)->approve(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Aprovação registrada')),
-            Action::make('returnForCorrection')->label('Devolver')->color('danger')
+            Action::make('returnForCorrection')->label('Devolver para correção')->color('danger')
                 ->visible(fn () => $this->revision()->status === 'awaiting_approval' && Gate::allows('returnForCorrection', $this->record))
-                ->modalHeading('Devolver para correções')->modalSubmitActionLabel('Devolver')
+                ->modalHeading('Devolver para correção')->modalSubmitActionLabel('Devolver para correção')
                 ->schema([Textarea::make('reason')->label('Correções necessárias')->required()->maxLength(10000)])
-                ->action(fn (array $data) => $this->runWorkflow(fn () => app(ReviewCertificate::class)->returnForCorrection(Filament::auth()->user(), $this->record, $this->workflowFingerprint, $data['reason']), 'Certificado devolvido')),
+                ->action(fn (array $data) => $this->runWorkflow(fn () => app(ReviewCertificate::class)->returnForCorrection(Filament::auth()->user(), $this->record, $this->workflowFingerprint, $data['reason']), 'Certificado devolvido para correção')),
             Action::make('reopen')->label(fn () => $this->revision()->status === 'approved' ? 'Reabrir para correções' : 'Iniciar correções')
                 ->color(fn () => $this->revision()->status === 'approved' ? 'danger' : 'gray')->visible(fn () => in_array($this->revision()->status, ['returned', 'approved'], true) && Gate::allows('reopen', $this->record))
                 ->requiresConfirmation()->modalHeading('Reabrir rascunho?')

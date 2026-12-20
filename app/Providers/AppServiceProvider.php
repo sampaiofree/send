@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
 use App\Http\Controllers\PublicCertificateVerificationController;
+use App\Http\Controllers\SharedProposalController;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Customer;
 use App\Models\Role;
@@ -54,6 +55,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RateLimiter::for('shared-proposal', fn (Request $request) => Limit::perMinute(30)->by($request->ip())
+            ->response(fn (Request $request, array $headers) => SharedProposalController::unavailable(429, $headers)));
+
         RateLimiter::for('certificate-verification', fn (Request $request) => Limit::perMinute(30)->by($request->ip())
             ->response(fn (Request $request, array $headers) => PublicCertificateVerificationController::render(null, 429, $headers)));
 

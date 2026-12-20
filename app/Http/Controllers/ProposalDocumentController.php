@@ -20,6 +20,9 @@ final class ProposalDocumentController
         $record = Proposal::query()->findOrFail($proposal);
         Gate::authorize('view', $record);
         $version = $record->revisions()->with('pdfFile')->findOrFail($revision);
+        if ($warning = $version->reviewWarning()) {
+            return response($warning, 409)->header('Content-Type', 'text/plain; charset=UTF-8')->header('Cache-Control', 'private, no-store');
+        }
         try {
             if ($version->status === 'draft') {
                 $bytes = $issue->preview(auth()->user(), $record, $revision);

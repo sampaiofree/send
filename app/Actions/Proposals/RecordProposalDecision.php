@@ -42,7 +42,7 @@ final readonly class RecordProposalDecision
         ])->validate();
         $occurred = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $data['decided_at'], $this->context->tenant()->timezone);
         if (! $occurred || $occurred->isFuture() || $occurred->format('Y-m-d H:i:s') !== $data['decided_at'] || $occurred->utc()->year < 1000) {
-            $this->invalid('decided_at', 'Informe a data e hora reais da decisão já ocorrida.');
+            $this->invalid('decided_at', 'Informe a data e a hora em que o cliente respondeu.');
         }
         $data['decided_at'] = $occurred->utc();
         $revision = ProposalRevision::query()->where('proposal_id', $record->id)->with(['decision.evidence', 'pdfFile', 'proposal'])->findOrFail($revisionId);
@@ -81,15 +81,15 @@ final readonly class RecordProposalDecision
         $revision = $proposal->revisions()->with('pdfFile')->lockForUpdate()->findOrFail($revisionId);
         $this->assertContent($revision, $expectedHash);
         if ($revision->status !== 'awaiting_approval' || $proposal->current_revision_id !== $revision->id) {
-            $this->invalid('decision', 'Registre a decisão sobre a revisão comercial vigente que aguarda aprovação.');
+            $this->invalid('decision', 'Registre a resposta do cliente sobre a revisão comercial vigente que aguarda aprovação.');
         }
         if ($data['decided_at']->format('Y-m-d H:i:s') < $revision->formalized_at->format('Y-m-d H:i:s')) {
-            $this->invalid('decided_at', 'A decisão precisa ocorrer após a formalização da revisão informada.');
+            $this->invalid('decided_at', 'A resposta precisa ocorrer após a emissão da revisão informada.');
         }
         if ($data['decision'] === 'approved') {
             $timezone = $this->context->tenant()->timezone;
             if ($data['decided_at']->setTimezone($timezone)->toDateString() > $revision->valid_until->toDateString() || now($timezone)->toDateString() > $revision->valid_until->toDateString()) {
-                $this->invalid('decided_at', 'A validade da proposta terminou. Formalize uma nova revisão antes de registrar o aceite.');
+                $this->invalid('decided_at', 'A validade da proposta terminou. Emita uma nova revisão antes de registrar o aceite.');
             }
         }
         $decision = ProposalDecision::query()->create($data + [
@@ -113,7 +113,7 @@ final readonly class RecordProposalDecision
         if (! $revision->content_hash || ! hash_equals($revision->content_hash, $expectedHash)
             || ! $revision->snapshot || ! hash_equals($revision->content_hash, ProposalSnapshot::hash($revision->snapshot))
             || ! $file || $file->purpose !== FilePurpose::ProposalPdf || $file->status !== 'ready' || $file->customer_id !== $revision->customer_id) {
-            $this->invalid('decision', 'Confira o conteúdo e o PDF exatos da revisão formalizada.');
+            $this->invalid('decision', 'Confira o conteúdo e o PDF exatos da revisão emitida.');
         }
     }
 
@@ -123,7 +123,7 @@ final readonly class RecordProposalDecision
             || $existing->method !== $data['method'] || $existing->authorized_by_name !== $data['authorized_by_name']
             || $existing->reference !== ($data['reference'] ?? null) || $existing->notes !== ($data['notes'] ?? null)
             || $existing->evidence?->sha256 !== ($evidence ? hash('sha256', $evidence->get()) : null)) {
-            $this->invalid('decision', 'Esta revisão já possui uma decisão registrada. Consulte o histórico comercial.');
+            $this->invalid('decision', 'Esta revisão já possui uma resposta registrada. Consulte o histórico comercial.');
         }
 
         return $existing;

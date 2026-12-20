@@ -105,10 +105,10 @@ final class PrivateFiles
     }
 
     /** Write private evidence and append the corresponding physical events in the same commit. */
-    public function recordCustodyEvidence(User $actor, WorkOrder $order, UploadedFile $upload, Closure $record): Collection
+    public function recordCustodyEvidence(User $actor, WorkOrder|CustomerRequest $order, UploadedFile $upload, Closure $record): Collection
     {
         $events = collect();
-        $this->recordOrderEvidence($actor, $order, FilePurpose::CustodyEvidence, $upload, function (StoredFile $file) use ($record, &$events) {
+        $this->recordOperationalEvidence($actor, $order, FilePurpose::CustodyEvidence, $upload, function (StoredFile $file) use ($record, &$events) {
             $events = $record($file);
         });
 
@@ -117,14 +117,14 @@ final class PrivateFiles
 
     public function recordDiscrepancyEvidence(User $actor, WorkOrder $order, UploadedFile $upload, Closure $record): void
     {
-        $this->recordOrderEvidence($actor, $order, FilePurpose::DiscrepancyEvidence, $upload, $record);
+        $this->recordOperationalEvidence($actor, $order, FilePurpose::DiscrepancyEvidence, $upload, $record);
     }
 
-    private function recordOrderEvidence(User $actor, WorkOrder $order, FilePurpose $purpose, UploadedFile $upload, Closure $record): void
+    private function recordOperationalEvidence(User $actor, WorkOrder|CustomerRequest $order, FilePurpose $purpose, UploadedFile $upload, Closure $record): void
     {
         Gate::forUser($actor)->authorize($purpose === FilePurpose::CustodyEvidence ? 'recordCustody' : 'reconcile', $order);
         [$name, $mime, $bytes] = $this->validatedEvidence($upload);
-        $this->persist($actor, $purpose, $name, $mime, $bytes, evidenceOrder: $order, recordEvidence: $record);
+        $this->persist($actor, $purpose, $name, $mime, $bytes, evidenceContext: $order, recordEvidence: $record);
     }
 
     public function attachRequestFile(User $actor, CustomerRequest $request, UploadedFile $upload): StoredFile
@@ -221,7 +221,7 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::ProposalPdf, 'proposta-revisao-'.$revision->displayNumber().'.pdf', 'application/pdf', $bytes, proposalRevision: $revision, recordProposal: $record);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, ?WorkOrder $evidenceOrder = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null): StoredFile
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, WorkOrder|CustomerRequest|null $evidenceContext = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
@@ -236,7 +236,7 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceOrder, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceContext, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest) {
                 if ($purpose === FilePurpose::DemoPdf) {
                     if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
                         return $existing;
@@ -254,9 +254,9 @@ final class PrivateFiles
                     if ($existing = $customerRequest->files()->where('sha256', $hash)->where('original_name', $name)->first()) {
                         return $existing;
                     }
-                } elseif ($evidenceOrder) {
-                    $evidenceOrder = WorkOrder::query()->lockForUpdate()->findOrFail($evidenceOrder->id);
-                    Gate::forUser($actor)->authorize($purpose === FilePurpose::CustodyEvidence ? 'recordCustody' : 'reconcile', $evidenceOrder);
+                } elseif ($evidenceContext) {
+                    $evidenceContext = $evidenceContext::query()->lockForUpdate()->findOrFail($evidenceContext->id);
+                    Gate::forUser($actor)->authorize($purpose === FilePurpose::CustodyEvidence ? 'recordCustody' : 'reconcile', $evidenceContext);
                 } elseif ($candidateRevision) {
                     $candidateRevision = CertificateRevision::query()->with('certificate')->lockForUpdate()->findOrFail($candidateRevision->id);
                     Gate::forUser($actor)->authorize($purpose === FilePurpose::CertificateFinal ? 'publish' : 'submit', $candidateRevision->certificate);
@@ -270,7 +270,7 @@ final class PrivateFiles
                 }
 
                 $file = StoredFile::query()->create([
-                    'customer_id' => $item?->customer_id ?? $evidenceOrder?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
+                    'customer_id' => $item?->customer_id ?? $evidenceContext?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,

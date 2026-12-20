@@ -45,7 +45,7 @@ class ContactsRelationManager extends RelationManager
                 return $query;
             })
             ->columns([
-                TextColumn::make('name')->label('Nome')->description(fn (CustomerContact $record) => view('filament.customers.contact-description', ['record' => $record]))->searchable()->wrap()->sortable(),
+                TextColumn::make('name')->label('Nome do contato')->description(fn (CustomerContact $record) => view('filament.customers.contact-description', ['record' => $record]))->searchable()->wrap()->sortable(),
                 TextColumn::make('email')->label('E-mail')->placeholder('—')->visibleFrom('md')->searchable(),
                 TextColumn::make('phones')->label('Telefones')->state(fn (CustomerContact $record) => PhoneNumbers::display($record->phones, $record->phone))->listWithLineBreaks()->placeholder('—')->searchable(query: fn (Builder $query, string $search) => PhoneNumbers::search($query, $search))->visibleFrom('lg'),
                 TextColumn::make('active')->badge()->label('Situação')->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),

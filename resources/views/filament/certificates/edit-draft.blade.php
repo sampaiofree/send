@@ -1,15 +1,15 @@
 <x-filament-panels::page>
     <x-filament::section>
         <x-slot name="heading">{{ $revision->certificate->number?->display_number ?? $revision->template?->name ?? ($revision->certificate->document_kind === 'report' ? 'Laudo importado' : 'Certificado importado') }}</x-slot>
-        <x-slot name="afterHeader"><x-filament::badge :color="\App\Enums\CertificateStatus::from($revision->status)->color()">{{ $revision->statusLabel() }} · Rev. {{ str_pad((string) $revision->revision_no, 2, '0', STR_PAD_LEFT) }}</x-filament::badge></x-slot>
+        <x-slot name="afterHeader"><x-filament::badge :color="\App\Enums\CertificateStatus::from($revision->status)->color()">{{ $revision->statusLabel() }} · Revisão {{ str_pad((string) $revision->revision_no, 2, '0', STR_PAD_LEFT) }}</x-filament::badge></x-slot>
         <div class="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
             <div><p class="text-gray-500 dark:text-gray-400">Cliente</p><p class="font-medium">{{ $revision->customer_snapshot['legal_name'] }}</p></div>
             <div><p class="text-gray-500 dark:text-gray-400">Equipamento</p><p class="font-medium">{{ $revision->asset_snapshot['tag'] ?? $revision->asset_snapshot['internal_code'] ?? 'Sem equipamento' }} · {{ $revision->asset_snapshot['name'] ?? '' }}</p></div>
             <div><p class="text-gray-500 dark:text-gray-400">Serviço</p><p class="font-medium">{{ $revision->service_snapshot['name'] }}</p></div>
-            <div><p class="text-gray-500 dark:text-gray-400">Data real</p><p class="font-medium">{{ $revision->performed_on->format('d/m/Y') }}</p></div>
+            <div><p class="text-gray-500 dark:text-gray-400">Data de execução do serviço</p><p class="font-medium">{{ $revision->performed_on->format('d/m/Y') }}</p></div>
             @if(! empty($revision->asset_snapshot['id']) && ($revision->generation_mode === 'imported' || \App\Services\Certificates\PressureGaugeTemplate::supportsLocation($revision->template)))
                 <div><p class="text-gray-500 dark:text-gray-400">{{ ($revision->asset_snapshot['installation']['type'] ?? null) === 'vessel' ? 'Navio' : 'Unidade' }}</p><p class="font-medium">{{ $revision->asset_snapshot['installation']['name'] ?? '-----' }}</p></div>
-                <div><p class="text-gray-500 dark:text-gray-400">Local da instalação</p><p class="font-medium">{{ implode(' – ', array_filter([$revision->asset_snapshot['sector']['name'] ?? null, $revision->asset_snapshot['location_detail'] ?? null])) ?: '-----' }}</p></div>
+                <div><p class="text-gray-500 dark:text-gray-400">Setor e local do equipamento</p><p class="font-medium">{{ implode(' – ', array_filter([$revision->asset_snapshot['sector']['name'] ?? null, $revision->asset_snapshot['location_detail'] ?? null])) ?: '-----' }}</p></div>
             @endif
         </div>
         <div class="mt-4 flex items-start gap-2 rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">

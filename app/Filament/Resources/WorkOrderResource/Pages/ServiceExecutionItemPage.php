@@ -160,12 +160,12 @@ class ServiceExecutionItemPage extends Page
                             $set('location_kind', $local['kind'] ?? null);
                         }
                     })->columnSpanFull(),
-                Select::make('service_id')->label('Serviço real')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->searchable()->required()->live(),
+                Select::make('service_id')->label('Serviço desta execução')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->searchable()->required()->live(),
                 Select::make('asset_id')->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
                     ->searchable()->live()->belowContent($registrations->asset())->afterStateUpdated(fn (Set $set, $state) => filled($state) ? $set('quantity', 1) : null),
                 TextInput::make('quantity')->label('Quantidade')->required()->default(1)->inputMode('decimal')->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state))
                     ->readOnly(fn (Get $get) => filled($get('asset_id'))),
-                Textarea::make('difference_reason')->label('Motivo de diferença ou adicional')->maxLength(10000)->rows(2)->columnSpanFull(),
+                Textarea::make('difference_reason')->label('Motivo da alteração ou do serviço adicional')->placeholder('O cliente pediu a inclusão de um manômetro no local.')->maxLength(10000)->rows(2)->columnSpanFull(),
             ]);
             $sections[] = Section::make('Local e responsável')->columns(2)->schema([
                 Select::make('mode')->label('Modalidade')->options(['field' => 'Campo', 'laboratory' => 'Laboratório'])->required()->live()
@@ -180,7 +180,7 @@ class ServiceExecutionItemPage extends Page
                         ->when(Gate::denies(PermissionKey::WorkOrdersAssign->value), fn ($q) => $q->whereKey(app(TenantContext::class)->membership()->id))
                         ->with('user')->get()->mapWithKeys(fn ($member) => [$member->id => $member->user->name]))
                     ->disabled(fn () => Gate::denies(PermissionKey::WorkOrdersAssign->value))->dehydrated(),
-                Select::make('location_kind')->label('Tipo de local efetivo')->options(fn (Get $get) => $get('mode') === 'laboratory'
+                Select::make('location_kind')->label('Onde ocorreu o atendimento?')->options(fn (Get $get) => $get('mode') === 'laboratory'
                     ? ['own_laboratory' => 'Laboratório próprio', 'other' => 'Outro local']
                     : ['customer_location' => 'Instalação do cliente', 'other' => 'Outro local'])->live()
                     ->afterStateUpdated(function (Set $set) {
@@ -189,7 +189,7 @@ class ServiceExecutionItemPage extends Page
                     }),
                 Select::make('customer_location_id')->label('Instalação do cliente')->options(fn () => CustomerLocation::query()->where('active', true)->where('customer_id', $this->record->customer_id)->orderBy('name')->pluck('name', 'id'))->searchable()->live()
                     ->visible(fn (Get $get) => $get('mode') === 'field' && (blank($get('location_kind')) || $get('location_kind') === 'customer_location')),
-                TextInput::make('location_name')->label('Local efetivo')->maxLength(255)
+                TextInput::make('location_name')->label('Nome do local de atendimento')->maxLength(255)
                     ->visible(fn (Get $get) => $get('location_kind') === 'other' || (blank($get('location_kind')) && ($get('mode') === 'laboratory' || ($get('mode') === 'field' && ! $get('customer_location_id')))))
                     ->required(fn (Get $get) => $get('location_kind') === 'other' || (blank($get('location_kind')) && $get('mode') === 'field' && ! $get('customer_location_id')))
                     ->placeholder(fn (Get $get) => $get('mode') === 'laboratory' ? app(TenantContext::class)->tenant()->getFilamentName() : 'Informe o local da execução'),
@@ -198,8 +198,8 @@ class ServiceExecutionItemPage extends Page
         }
         $sections[] = Section::make('Situação do serviço')->columns(2)->schema([
             Select::make('status')->label('Situação')->options(collect(ExecutionItemStatus::cases())->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live(),
-            Select::make('classification')->label('Classificação efetiva')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
-            DatePicker::make('performed_on')->label('Data real do serviço')->required(fn (Get $get) => $get('status') === 'performed'),
+            Select::make('classification')->label('Acreditação do serviço')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
+            DatePicker::make('performed_on')->label('Data de execução do serviço')->required(fn (Get $get) => $get('status') === 'performed'),
             DateTimePicker::make('started_at')->label('Início real')->required(fn (Get $get) => $get('status') === 'in_progress')->seconds(false)->format('Y-m-d H:i:s'),
             DateTimePicker::make('ended_at')->label('Término real')->seconds(false)->format('Y-m-d H:i:s'),
             Select::make('non_execution_kind')->label('Situação encontrada')->options(['not_performed' => 'Serviço não realizado por outro motivo', 'not_found' => 'Equipamento não localizado'])

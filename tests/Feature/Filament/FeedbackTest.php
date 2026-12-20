@@ -80,13 +80,15 @@ class FeedbackTest extends AuthorizationTestCase
     public function test_discard_confirmation_remains_valid_during_slow_browser_navigation(): void
     {
         $member = $this->previewMember();
-        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage);
+        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::ProposalsManage);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
 
         $base = '/app/'.$member->tenant->slug;
         $fixtures = ['preview' => $this->get($base.'/preview/formulario')->assertOk()->getContent()];
         Livewire::flushState();
         $fixtures['customer'] = $this->get($base.'/customers/create')->assertOk()->getContent();
+        Livewire::flushState();
+        $fixtures['proposal'] = $this->get($base.'/proposals/create')->assertOk()->getContent();
 
         $process = new Process(
             ['node', base_path('tests/Browser/discard-changes.cjs')],

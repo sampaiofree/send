@@ -7,9 +7,11 @@ use App\Filament\Resources\AssetTypeResource\Pages\CreateAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\EditAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\ListAssetTypes;
 use App\Models\AssetType;
+use App\Models\AssetTypeVersion;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -47,17 +49,21 @@ class AssetTypeResource extends Resource
 
         return $schema->components([
             Section::make('Identificação')->schema([
-                TextInput::make('name')->label('Nome')->required()->maxLength(160),
+                TextInput::make('name')->label('Nome do tipo de equipamento')->placeholder('Manômetro')->required()->maxLength(160),
                 Toggle::make('active')->label('Ativo')->default(true),
                 Textarea::make('description')->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
             Section::make('Campos técnicos')->schema([
+                CheckboxList::make('request_attributes')->label('Dados básicos na solicitação')
+                    ->options(AssetTypeVersion::REQUEST_ATTRIBUTES)->columns(2)
+                    ->helperText('Selecione os dados do cadastro que deseja consultar no primeiro contato. Todos os campos são opcionais na solicitação.'),
                 Repeater::make('fields')->label('Campos')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar campo')
                     ->schema([
                         Hidden::make('key'),
-                        TextInput::make('label')->label('Rótulo')->required()->maxLength(160)->live(onBlur: true),
+                        TextInput::make('label')->label('Nome do campo')->placeholder('Faixa de medição')->required()->maxLength(160)->live(onBlur: true),
                         Select::make('type')->label('Tipo de campo')->options(collect(SpecificationType::cases())->mapWithKeys(fn (SpecificationType $type) => [$type->value => $type->getLabel()])->all())->default('string')->required()->live(),
                         Toggle::make('required')->label('Obrigatório na conferência e aprovação')->default(false),
+                        Toggle::make('show_in_customer_request')->label('Exibir na solicitação')->default(false),
                         TextInput::make('unit')->label('Unidade de medida')->maxLength(80)->visible($numeric),
                         TextInput::make('min')->label('Valor mínimo')->visible($numeric),
                         TextInput::make('max')->label('Valor máximo')->visible($numeric),
@@ -69,15 +75,18 @@ class AssetTypeResource extends Resource
             ])->columnSpanFull()->headerActions([
                 Action::make('preview')->label('Prévia do formulário')->icon('heroicon-o-eye')
                     ->modalHeading('Prévia dos campos técnicos')->modalWidth('lg')->modalSubmitAction(false)->modalCancelActionLabel('Fechar')
-                    ->schema(fn (Get $get) => self::previewFields($get('fields') ?? [])),
+                    ->schema(fn (Get $get) => self::previewFields($get('fields') ?? [], $get('request_attributes') ?? [])),
             ]),
             Textarea::make('change_reason')->label('Motivo da alteração')->maxLength(10000)->rows(2)->columnSpanFull(),
         ]);
     }
 
-    public static function previewFields(array $fields): array
+    public static function previewFields(array $fields, array $attributes = []): array
     {
         $components = [];
+        foreach (array_intersect_key(AssetTypeVersion::REQUEST_ATTRIBUTES, array_flip($attributes)) as $key => $label) {
+            $components[] = TextInput::make('preview_'.$key)->label($label)->hint('Na solicitação');
+        }
         foreach (array_values($fields) as $index => $field) {
             $name = 'preview_'.$index;
             $component = match ($field['type'] ?? 'string') {
@@ -96,9 +105,10 @@ class AssetTypeResource extends Resource
                 if (filled($field['max'] ?? null)) {
                     $limits[] = 'Máximo: '.$field['max'];
                 }
-                $component->helperText(implode(' · ', $limits));
+                $component->belowContent(implode(' · ', $limits));
             }
-            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->hint(($field['required'] ?? false) ? 'Obrigatório na conferência e aprovação' : null);
+            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->hint(($field['show_in_customer_request'] ?? false) ? 'Na solicitação' : null)
+                ->helperText(($field['required'] ?? false) ? 'Obrigatório na conferência e aprovação' : null);
         }
 
         return $components;

@@ -26,7 +26,13 @@ class CreateProposal extends CreateRecord
     protected static bool $canCreateAnother = false;
 
     #[Locked]
+    public string $openedAssetLocation = '';
+
+    #[Locked]
     public ?int $sourceRequestId = null;
+
+    #[Locked]
+    public array $sourceItems = [];
 
     protected function fillForm(): void
     {
@@ -35,6 +41,9 @@ class CreateProposal extends CreateRecord
         if ($this->sourceRequestId) {
             $source = app(ConvertCustomerRequest::class)->prepare(Filament::auth()->user(), $this->sourceRequestId);
             $this->form->fill($source + $this->data);
+            foreach ($this->data['items'] as $key => $line) {
+                $this->sourceItems[$key] = $line['source_request_item_id'];
+            }
             $this->rememberData();
         }
     }
@@ -71,6 +80,12 @@ class CreateProposal extends CreateRecord
     {
         try {
             if ($this->sourceRequestId) {
+                foreach (array_keys($this->data['items'] ?? []) as $index => $key) {
+                    if ((int) ($data['items'][$index]['source_request_item_id'] ?? 0) !== (int) ($this->sourceItems[$key] ?? 0)) {
+                        throw ValidationException::withMessages(["items.$index.service_id" => 'O vínculo com a solicitação mudou. Reabra a proposta.']);
+                    }
+                }
+
                 return app(ConvertCustomerRequest::class)->execute(Filament::auth()->user(), $this->sourceRequestId, ProposalResource::normalize($data));
             }
 

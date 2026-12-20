@@ -61,7 +61,7 @@ class LocationCatalog extends Page implements HasTable
         return $table->query($type ? $type->sectors()->getQuery()->withCount('locationLinks') : CustomerLocationType::query()->withCount(['locations', 'sectors']))
             ->heading($type ? 'Setores · '.$type->name : 'Tipos de instalação')
             ->columns([
-                TextColumn::make('name')->label('Nome')->searchable()->sortable(),
+                TextColumn::make('name')->label($type ? 'Nome do setor' : 'Nome do tipo de instalação')->searchable()->sortable(),
                 TextColumn::make($type ? 'location_links_count' : 'locations_count')->label('Instalações')->sortable(),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->defaultSort('name')->loadingSkeleton()
@@ -90,7 +90,7 @@ class LocationCatalog extends Page implements HasTable
     private function editor(string $name, ?CustomerLocationType $type): Action
     {
         return Action::make($name)->authorize(fn () => static::canAccess())->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false)
-            ->schema([TextInput::make('name')->label('Nome')->required()->maxLength(160)])
+            ->schema([TextInput::make('name')->label($type ? 'Nome do setor' : 'Nome do tipo de instalação')->required()->maxLength(160)])
             ->modalDescription(fn ($record) => $record instanceof SectorCatalog ? 'Instalações vinculadas: '.$record->location_links_count.'. Alterar o nome afeta o catálogo compartilhado.' : null)
             ->action(fn (array $data, $record = null) => $this->persist($type, $name === 'edit' ? $record : null, $data));
     }

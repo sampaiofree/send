@@ -1,0 +1,50 @@
+SEND — Proposta única com título automático e responsabilidades na OS
+
+Implemente este ajuste no projeto SEND. A decisão de produto já foi aprovada. Siga o AGENTS.md do repositório, leia os documentos exigidos e confira o estado atual do código e do git antes de editar. Preserve o trabalho em andamento, inclusive as alterações locais em propostas, solicitações, rótulos e ordens de serviço. Trabalhe somente nesta etapa.
+
+Objetivo
+
+O atendente cria uma proposta em um único formulário. O sistema escolhe a apresentação do PDF conforme as responsabilidades informadas. A equipe de execução consulta na OS as responsabilidades que o cliente aceitou.
+
+1. Formulário
+
+- Retire o seletor “Modelo da proposta” da criação e da edição, inclusive na conversão de uma solicitação e nas novas revisões. Não crie uma chave alternativa para escolher o modelo.
+- Mantenha Dados da proposta, Itens e serviços, Resumo financeiro e Escopo e condições. Preserve os campos comuns, os cálculos e os preenchimentos automáticos existentes.
+- Depois de Escopo e condições, apresente “Responsabilidades das partes” como seção opcional e recolhível, antes de “Condições adicionais”. Mantenha Condições adicionais opcional e inicialmente recolhida.
+- Na nova seção, reutilize “Responsabilidades da empresa” (supplier_responsibilities) e “Responsabilidades do cliente” (customer_responsibilities). Ambos são opcionais e independentes. Preserve os limites atuais.
+- Inicie a seção recolhida quando vazia. Abra-a ao carregar conteúdo existente ou em caso de erro nesses campos. Recolher a seção não pode apagar dados nem mudar o tipo da proposta.
+- Inclua o aviso “O cliente verá estas informações na proposta e a equipe de execução poderá consultá-las na OS. Não inclua preços ou condições comerciais.” Indique de forma discreta e somente para leitura qual será o título do PDF. Preserve o aviso de alterações não salvas.
+
+2. Regra única para os rascunhos e a emissão
+
+- Nenhuma responsabilidade preenchida gera “Proposta comercial”, sem a seção de responsabilidades no PDF.
+- Uma ou ambas preenchidas geram “Proposta técnico-comercial”. Imprima apenas as partes preenchidas, cada uma com sua identificação.
+- Considere vazios os valores nulos e textos compostos só de espaços, tabulações ou quebras de linha. Preserve as quebras internas do texto útil. Ao limpar a última responsabilidade, volte automaticamente ao comercial.
+- Escopo, instruções técnicas dos itens e demais condições continuam disponíveis nos dois casos. Nenhum desses campos altera o título.
+- Centralize a decisão no servidor. Reutilize ProposalModelType e model_type para persistência, filtros, listagem e histórico. Remova a exigência de o cliente enviar model_type e ignore qualquer tentativa de forçar o valor pelo formulário ou pela chamada direta.
+- Garanta coerência entre criação, conversão de solicitação, edição, nova revisão, prévia, emissão e dados congelados da revisão. A indicação no formulário deve refletir a mesma regra. Preserve as proteções de concorrência, idempotência, numeração e auditoria.
+- Pontos de partida para conferir no código atual incluem ProposalResource, ResolveProposalDraft, SaveProposalDraft, CreateProposalRevision, IssueProposalRevision, ProposalSnapshot e os templates proposal-v1 e proposal-v2. Os templates já condicionam o título e o bloco de responsabilidades. Reaproveite essa lógica. Respeite o versionamento documental se algum layout precisar mudar.
+
+3. Proteção dos documentos e rascunhos anteriores
+
+- Preserve integralmente as revisões emitidas, seus tipos originais, PDFs, snapshots, hashes, vínculos e decisões. Consulte o documento histórico pelos dados congelados da própria revisão. Não reclassifique documentos em lote.
+- O formulário anterior usava dehydratedWhenHidden() nas responsabilidades. Pode existir rascunho comercial com texto que o cliente nunca viu. Também pode existir rascunho técnico-comercial vazio.
+- Se o tipo salvo de um rascunho antigo divergir do resultado automático, apresente a divergência ao usuário comercial autorizado, abra a seção e oriente a conferir e salvar antes de gerar a nova prévia ou emitir. Impeça a emissão direta desse rascunho sem revisão, inclusive pelo servidor. Não apague os textos automaticamente.
+- Aplique a mesma proteção ao criar um rascunho a partir de uma revisão antiga divergente. Não perca o sinal de divergência ao copiar os dados. Evite confirmações extras nos casos normais.
+
+4. Responsabilidades na ordem de serviço
+
+- Na consulta da OS pela equipe autorizada, mostre “Responsabilidades das partes” em modo somente leitura, separando empresa e cliente e omitindo campos vazios. Oculte a seção quando não houver conteúdo acordado. Preserve as OS diretas sem proposta.
+- Use a revisão comercial aprovada e efetivamente aplicada à revisão operacional exibida. Respeite os vínculos de aceite e aplicação. Uma proposta mais recente, um rascunho ou um aceite pendente de aplicação não pode trocar o conteúdo de uma OS já liberada.
+- Inclua somente responsabilidades que integraram o documento aceito pelo cliente. Um PDF comercial antigo pode ter texto oculto no snapshot. Esse texto nunca deve aparecer na OS.
+- Confira ProposalOperationalPlan, CreateWorkOrderFromProposal e ApplyCommercialAcceptance. Se somente as responsabilidades forem alteradas ou retiradas, trate isso como mudança operacional no fluxo existente de revisão e aplicação. Garanta que o histórico continue exibindo o conteúdo da época. Preserve a compatibilidade dos hashes antigos sem responsabilidades e evite duplicar OS ou gerar revisões por mudanças exclusivamente financeiras.
+- Projete no servidor apenas os dados operacionais necessários. Não envie a proposta completa, o snapshot comercial ou campos financeiros à interface técnica, inclusive HTML, estado e respostas Livewire. Respeite as permissões e o isolamento entre empresas. Não tente remover números dos textos livres, pois eles podem representar requisitos técnicos.
+
+Critérios de aceite
+
+- Teste os casos sem texto, apenas espaços, só empresa, só cliente, ambas preenchidas e remoção da última. Verifique o título e o conteúdo na prévia e no PDF emitido. Teste também o escopo e as instruções técnicas sem responsabilidades.
+- Teste criação direta, conversão de solicitação, edição, nova revisão, ausência e adulteração de model_type, preservação dos rascunhos divergentes e imutabilidade de revisões emitidas.
+- Teste a OS com aceite aplicado, aceite pendente, alteração e remoção de responsabilidades, mudança só de preço, consulta de revisão histórica, proposta comercial antiga com texto oculto e OS direta. Confirme que o técnico vê apenas o conteúdo operacional autorizado e que dados financeiros de teste não chegam ao navegador. Teste isolamento entre empresas.
+- Atualize os testes existentes conforme a regra aprovada. Rode os testes de propostas, solicitações, OS e permissões, a suíte de regressão, o Pint e o build conforme o projeto. Use banco de testes isolado. Confira o formulário e os PDFs no ambiente local quando disponível.
+- Registre a decisão nos documentos vigentes relacionados a RN-PRO-001, RN-PRO-004 e RF-05, preservando o histórico. Continuam existindo duas apresentações de PDF e o preenchimento passa a ser único.
+- Ao concluir, informe os arquivos alterados, as verificações realizadas, eventuais falhas ou limitações e um roteiro curto de homologação. Não faça deploy, push, operações destrutivas nem alterações em dados reais.

@@ -150,6 +150,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
     public function test_invalid_additional_record_rolls_back_entire_creation(): void
     {
         $member = $this->member();
+        $locationsBefore = DB::table('customer_locations')->count();
         $manage = app(ManageCustomers::class);
         $data = $this->data();
         $data['new_locations'][] = ['name' => 'Inválida', 'type' => 'invalid'];
@@ -161,7 +162,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         }
         $this->assertSame(0, Customer::query()->count());
         $this->assertDatabaseCount('customer_contacts', 0);
-        $this->assertDatabaseCount('customer_locations', 0);
+        $this->assertDatabaseCount('customer_locations', $locationsBefore);
         $this->assertDatabaseMissing('activity_logs', ['subject_type' => 'customer_contact']);
     }
 

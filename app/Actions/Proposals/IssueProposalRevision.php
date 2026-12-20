@@ -71,6 +71,9 @@ final readonly class IssueProposalRevision
                 throw_unless(ProposalRevision::query()->whereKey($locked->id)->formalize($file, $snapshot, $hash, $this->context->membership()->id) === 1, AuthorizationException::class);
                 $locked->refresh();
                 throw_unless(Proposal::query()->whereKey($proposal->id)->adoptRevision($locked, $assigned, $proposal->current_revision_id) === 1, AuthorizationException::class);
+                if ($proposal->current_revision_id) {
+                    app(ShareProposal::class)->supersede($actor, $proposal);
+                }
                 $this->audit->current($actor, 'proposal.revision_formalized', 'proposal', $proposal->id, ['current_revision_id' => $proposal->current_revision_id], [
                     'revision_id' => $locked->id, 'revision_no' => $locked->revision_no, 'number' => $assigned->display_number,
                     'content_hash' => $hash, 'pdf_file_id' => $file->id, 'pdf_sha256' => $file->sha256,
@@ -96,11 +99,19 @@ final readonly class IssueProposalRevision
             $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('view', $proposal);
             $revision = $proposal->revisions()->where('status', 'draft')->lockForUpdate()->findOrFail($revisionId);
+            $this->assertReviewed($revision);
 
             return $this->snapshots->capture($revision, $proposal->number);
         });
 
         return $this->renderer->renderProposal($snapshot, true);
+    }
+
+    private function assertReviewed(ProposalRevision $revision): void
+    {
+        if ($warning = $revision->reviewWarning()) {
+            $this->invalid('revision', $warning);
+        }
     }
 
     private function assertFingerprint(ProposalRevision $revision, string $fingerprint): void
@@ -114,8 +125,9 @@ final readonly class IssueProposalRevision
     private function assertReady(Proposal $proposal, ProposalRevision $revision): void
     {
         if ($revision->status !== 'draft' || $revision->base_revision_id !== $proposal->current_revision_id) {
-            $this->invalid('revision', 'Esta revisão já foi formalizada ou não pertence mais ao planejamento comercial vigente.');
+            $this->invalid('revision', 'Esta revisão já foi emitida ou não pertence mais ao planejamento comercial vigente.');
         }
+        $this->assertReviewed($revision);
         $today = now($this->context->tenant()->timezone)->toDateString();
         $data = $revision->formData();
         Validator::make($data, [
@@ -126,7 +138,7 @@ final readonly class IssueProposalRevision
             'delivery_terms' => 'required|string',
         ], [
             'issue_date.required' => 'Informe a data da proposta.', 'issue_date.before_or_equal' => 'A data da proposta não pode ser futura.',
-            'valid_until.required' => 'Informe a validade da proposta.', 'valid_until.after_or_equal' => 'A validade precisa estar vigente na formalização.',
+            'valid_until.required' => 'Informe a validade da proposta.', 'valid_until.after_or_equal' => 'A validade precisa estar vigente na emissão.',
             'technical_scope.required' => 'Informe o escopo dos serviços.',
             'payment_terms.required' => 'Informe as condições de pagamento.',
             'delivery_terms.required' => 'Informe o prazo de execução ou entrega.',

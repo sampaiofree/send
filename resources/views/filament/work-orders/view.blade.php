@@ -2,34 +2,29 @@
     @php
         $date = fn ($value) => $value ? \Carbon\CarbonImmutable::parse($value)->format('d/m/Y') : null;
         $quantity = fn ($value) => str_replace('.', ',', str_contains((string) $value, '.') ? rtrim(rtrim((string) $value, '0'), '.') : (string) $value);
-        $pending = array_keys(array_filter(['responsável' => !$plan['coordinator'], 'escopo' => blank($plan['scope']), 'itens' => !$plan['items']]));
+        $pending = array_keys(array_filter(['coordenador da OS' => !$plan['coordinator'], 'escopo' => blank($plan['scope']), 'itens' => !$plan['items']]));
     @endphp
-    @if($this->record->source_proposal_id || ($draft && ($commercialBlocker = app(\App\Services\WorkOrders\CommercialReleaseGuard::class)->initialBlocker($this->record))))
-        @php
-            $commercialProposal = $this->record->sourceProposal;
-            $commercialAcceptance = $this->record->latestCommercialAcceptance()->first();
-            $commercialBlocker = $draft ? app(\App\Services\WorkOrders\CommercialReleaseGuard::class)->initialBlocker($this->record) : null;
-        @endphp
+    @if($this->record->source_proposal_id || $commercialBlocker)
         <x-filament::section>
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <p class="font-semibold">{{ $commercialProposal ? 'Vínculo comercial' : 'Liberação comercial pendente' }}</p>
-                    @if($commercialProposal)
-                        <p class="text-sm text-gray-500">{{ $commercialProposal->number?->display_number ?? 'Proposta em rascunho' }}{{ $commercialAcceptance ? ' · Revisão '.$commercialAcceptance->proposalRevision->displayNumber() : '' }}</p>
+                    <p class="font-semibold">{{ $this->record->source_proposal_id ? 'Vínculo comercial' : 'Liberação comercial pendente' }}</p>
+                    @if($this->record->source_proposal_id)
+                        <p class="text-sm text-gray-500">{{ $proposalNumber ?? 'Proposta em rascunho' }}{{ $applied ? ' · Revisão '.$applied['revision'] : '' }}</p>
                     @endif
-                    @if($deliveryTerms = $commercialAcceptance?->proposalRevision->snapshot['terms']['delivery_terms'] ?? null)
+                    @if($deliveryTerms = $applied['delivery_terms'] ?? null)
                         <p class="mt-1 text-sm text-gray-500">Prazo informado na proposta: {{ $deliveryTerms }}</p>
                     @endif
                     @if($commercialBlocker)
                         <p class="mt-1 text-sm text-warning-700 dark:text-warning-300">{{ $commercialBlocker }}</p>
                     @elseif($this->needsCommercialApplication())
                         <p class="mt-1 text-sm text-warning-700 dark:text-warning-300">O aceite comercial vigente aguarda aplicação ao planejamento.</p>
-                    @elseif($commercialAcceptance)
+                    @elseif($applied)
                         <p class="mt-1 text-sm text-success-600">Aceite comercial registrado</p>
                     @endif
                 </div>
-                @if($commercialProposal && Gate::allows('view', $commercialProposal))
-                    <x-filament::link :href="\App\Filament\Resources\ProposalResource::getUrl('view', ['record' => $commercialProposal, 'revision' => $commercialAcceptance?->proposal_revision_id])">Consultar proposta</x-filament::link>
+                @if($proposalUrl)
+                    <x-filament::link :href="$proposalUrl">Consultar proposta</x-filament::link>
                 @endif
             </div>
         </x-filament::section>
@@ -117,7 +112,7 @@
                                 @unless($item->asset_id)<p class="text-sm text-gray-500">Quantidade registrada: {{ $quantity($item->quantity) }}</p>@endunless
                             </div>
                             <div class="text-sm">{{ $item->responsible->user->name }}<p class="text-gray-500">{{ $item->execution->mode->getLabel() }} · {{ $item->location_snapshot['name'] }}</p></div>
-                            <div class="text-sm"><span class="text-gray-500">Data real</span><p>{{ $item->performed_on?->format('d/m/Y') ?? '—' }}</p></div>
+                            <div class="text-sm"><span class="text-gray-500">Data de execução do serviço</span><p>{{ $item->performed_on?->format('d/m/Y') ?? '—' }}</p></div>
                             <div class="flex flex-wrap items-start content-start gap-2">
                                 <x-filament::badge :color="$item->status->getColor()">{{ $item->status->getLabel() }}</x-filament::badge>
                                 @if($item->repeated_from_item_id)<x-filament::badge color="gray">Repetição</x-filament::badge>@endif
@@ -168,7 +163,7 @@
                                 'service_execution_item.recorded' => 'Execução de serviço registrada',
                                 'service_execution_item.updated' => 'Execução de serviço atualizada',
                                 'execution_discrepancy.detected' => 'Divergência registrada',
-                                'asset_custody_event.recorded' => 'Custódia · '.(\App\Enums\AssetCustodyEventType::tryFrom($event->after_data['event_type'] ?? '')?->getLabel() ?? 'Evento registrado'),
+                                'asset_custody_event.recorded' => 'Movimentação do equipamento · '.(\App\Enums\AssetCustodyEventType::tryFrom($event->after_data['event_type'] ?? '')?->getLabel() ?? 'Evento registrado'),
                                 'work_order.execution_started' => 'Execução da OS iniciada',
                                 'work_order.draft_created' => 'Rascunho criado',
                                 'work_order.draft_updated' => 'Rascunho atualizado',
@@ -202,12 +197,13 @@
             @endif
         </x-slot>
         <dl class="grid gap-5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            @foreach (['Cliente' => $plan['customer']['legal_name'], 'Contato solicitante' => $plan['contact']['name'] ?? null, 'Endereço ou instalação' => $plan['location']['name'] ?? null, 'Responsável' => $plan['coordinator'], 'Início previsto' => $date($plan['expected_start_date']), 'Entrega prevista' => $date($plan['expected_delivery_date']), 'Pedido do cliente' => $plan['purchase_order_reference'], 'Motivo do atendimento' => $plan['direct_reason'], 'Solicitação do cliente' => $this->record->customer_request, 'Escopo do serviço' => $plan['scope'], 'Observações' => $plan['notes']] as $label => $value)
+            @foreach (['Cliente' => $plan['customer']['legal_name'], 'Solicitante' => $plan['contact']['name'] ?? null, 'Local previsto para os serviços' => $plan['location']['name'] ?? null, 'Coordenador da OS' => $plan['coordinator'], 'Início previsto' => $date($plan['expected_start_date']), 'Entrega prevista' => $date($plan['expected_delivery_date']), 'Nº ou referência do pedido do cliente' => $plan['purchase_order_reference'], 'Motivo do atendimento' => $plan['direct_reason'], 'Descrição ou referência da solicitação' => $this->record->customer_request, 'Escopo do serviço' => $plan['scope'], 'Observações' => $plan['notes']] as $label => $value)
                 @continue($label === 'Observações' && blank($value))
                 <div class="min-w-0"><dt class="text-gray-500">{{ $label }}</dt><dd class="mt-1 font-medium whitespace-pre-line wrap-anywhere">{{ $value ?: '—' }}</dd></div>
             @endforeach
         </dl>
     </x-filament::section>
+    @include('filament.work-orders.responsibilities', ['responsibilities' => $applied['responsibilities'] ?? []])
     @endif
     @if($draft || $tab === 'planning')
     <x-filament::section heading="Itens e serviços">

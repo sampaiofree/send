@@ -9,6 +9,7 @@ use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionDiscrepancy;
 use App\Models\WorkOrderRevisionItem;
+use App\Services\WorkOrders\CommercialPolicy;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
 
@@ -30,7 +31,7 @@ final class WorkOrderBuilder extends TenantBuilder
 
     public function linkProposal(Proposal $proposal): int
     {
-        throw_unless($this->model instanceof WorkOrder, AuthorizationException::class);
+        throw_unless($this->model instanceof WorkOrder && ! app(CommercialPolicy::class)->requiresApprovedProposal(), AuthorizationException::class);
 
         return $this->where('customer_id', $proposal->customer_id)->where('operational_status', 'draft')->where('origin', 'direct')->whereNull('source_proposal_id')
             ->toBase()->update(['source_proposal_id' => $proposal->id, 'updated_at' => now('UTC')]);
@@ -97,6 +98,12 @@ final class WorkOrderBuilder extends TenantBuilder
 
     public function insertGetId(array $values, $sequence = null)
     {
+        if ($this->model instanceof WorkOrder && app(CommercialPolicy::class)->requiresApprovedProposal()) {
+            throw_unless(($values['origin'] ?? null) === 'proposal' && ProposalRevision::query()
+                ->whereKey($values['source_proposal_revision_id'] ?? null)->where('customer_id', $values['customer_id'])
+                ->where('proposal_id', $values['source_proposal_id'] ?? null)->where('status', 'approved')
+                ->whereHas('decision', fn ($query) => $query->where('decision', 'approved'))->exists(), AuthorizationException::class);
+        }
         if ($this->model instanceof WorkOrderRevisionItem || $this->model instanceof WorkOrderRevisionDiscrepancy || $this->model instanceof OperationalAuthorization) {
             $statuses = $this->model instanceof OperationalAuthorization && in_array($values['kind'] ?? null, ['scope_change', 'final_disposition'], true) ? ['released', 'superseded'] : ['draft'];
             throw_unless(WorkOrderRevision::query()->whereIn('status', $statuses)->lockForUpdate()->find($values['work_order_revision_id'] ?? null), AuthorizationException::class);

@@ -1,0 +1,55 @@
+SEND — Ajustes na Visão geral e nas filas de trabalho
+
+Implemente no ambiente local, em uma única entrega, os três ajustes abaixo. O objetivo é que a equipe saiba o que precisa fazer e consiga abrir a lista correspondente pelo indicador. Mantenha o padrão visual homologado, com poucos cliques.
+
+Antes de editar, leia AGENTS.md e a documentação oficial indicada nele. Confira o estado atual do repositório e preserve alterações locais. Use as regras, permissões e ações de domínio já existentes. Se o código tiver evoluído, adapte os pontos de integração mantendo os critérios abaixo.
+
+1. Solicitações de clientes
+
+Adicione “Solicitações pendentes” como primeiro cartão da Visão geral para quem pode consultar solicitações.
+
+• Total = solicitações em “Aguardando proposta” (awaiting_proposal) + “Rascunho” (draft). Mostre as duas quantidades abaixo do total.
+• Exemplo com dados fictícios — 12 solicitações pendentes, sendo 9 aguardando proposta e 3 em rascunho.
+• Exclua convertidas e canceladas. Conte uma vez por solicitação, independentemente do número de itens.
+• O clique deve abrir as duas situações juntas, com a distinção visível. A aba “Pendentes” de ListCustomerRequests hoje só inclui awaiting_proposal. Preserve o acesso a esse recorte e aos rascunhos e ofereça o recorte combinado para o cartão.
+• Reutilize as ações de editar o rascunho e gerar a proposta, respeitando as permissões e a etapa de encaminhamento ao comercial. Abrir ou abandonar o formulário de proposta não deve retirar a solicitação da fila.
+
+2. Propostas em elaboração
+
+Adicione um cartão próprio “Propostas em elaboração”, entre “Solicitações pendentes” e o cartão existente “Propostas aguardando aceite”. Mantenha este último separado e preserve sua regra de validade, o fuso da empresa e suas permissões.
+
+• Conte cada proposta uma única vez quando a última revisão (latestRevision) estiver em draft. Inclua propostas criadas diretamente, convertidas de solicitações e novas revisões em rascunho.
+• Use a autorização de gestão de propostas para o novo cartão. O comercial que elabora propostas deve vê-lo mesmo sem permissão para registrar a decisão do cliente.
+• Ao clicar, abra a listagem de propostas com o filtro de rascunho aplicado e permita continuar a edição conforme a Policy.
+• Preserve a conversão transacional existente. Ao salvar a proposta vinculada, a solicitação sai das pendentes e a proposta entra em elaboração. Ao emitir uma proposta válida para aceite, ela passa ao cartão de aceite. Uma revisão antiga não pode duplicar a contagem.
+• Não altere a criação direta de propostas nem a geração de OS após aprovação.
+
+3. Certificados a elaborar
+
+Substitua “Certificados em elaboração” por “Certificados a elaborar”, na posição atual, para quem já pode elaborar certificados. Mostre o total e a divisão “Não iniciados” e “Em elaboração”.
+
+• Não iniciados — itens de execução com status performed que exigem documento no fluxo atual de Certificados, sem documento vinculado e sem destinação documental final ativa. Use a obrigação registrada na execução. Preserve a cobertura dos modelos nativos e dos PDFs importados.
+• Em elaboração — documentos cuja revisão de trabalho (workingRevision) está em draft, incluindo rascunhos reabertos e novas revisões em elaboração. Um certificado vigente com nova revisão em rascunho conta uma única vez pela revisão em trabalho. Exclua itens com destinação documental final ativa.
+• A unidade da fila é o item executado. Não conte por OS, quantidade, equipamento ou número de revisões. Não inclua itens apenas planejados, serviços não executados ou dispensados de documentação.
+• Se faltar classificação, data, configuração documental ou outro pré-requisito para criar o rascunho, mantenha a obrigação entre os não iniciados e mostre o motivo específico na linha. Bloqueie a criação até a regularização. Não crie uma terceira contagem para esses impedimentos.
+• Ao enviar com sucesso para conferência, o item sai da elaboração. Mantenha o tratamento atual para devolução, aprovação, publicação e cancelamento. Um documento devolvido volta à elaboração quando o usuário efetivamente reabre o rascunho. Não recrie documentos cancelados.
+• O clique no cartão abre uma fila única e paginada dentro do módulo Certificados. Mostre cliente, OS, equipamento ou TAG quando houver, serviço, situação e ação. Permita pesquisar e filtrar por situação. Preserve a consulta geral e o histórico dos certificados.
+• “Elaborar” usa a execução da linha, sem pedir que o técnico selecione o serviço de novo. “Continuar” abre o rascunho existente. Preserve a validação no servidor e a proteção contra duplicidade, inclusive com dois usuários simultâneos.
+• A visualização do painel ou da lista jamais deve criar rascunhos, reservar números ou emitir PDFs. O rascunho nasce apenas por ação explícita do usuário.
+
+Regras de implementação
+
+• Comece por Overview::indicators(), a tela da Visão geral, ListCustomerRequests, ProposalResource, CertificateResource, ListCertificates, CertificateDraftEligibility e SaveCertificateDraft.
+• Diferencie obrigação documental de elegibilidade para iniciar. CertificateDraftEligibility::query() já exclui itens incompletos. Usar só essa consulta para a contagem esconderia pendências. Reaproveite as validações para explicar o impedimento e valide novamente ao criar.
+• Use a mesma regra de consulta para cada cartão e sua lista. Calcule totais no banco, com paginação e consultas em lote. Evite carregar todas as execuções para filtrar em PHP e evite N+1. Não crie novos status persistidos para esses agrupamentos.
+• Preserve isolamento por empresa, Policies, permissões, sigilo de preços inclusive no Livewire e restrições de demonstração. Os filtros de URL não concedem acesso. Mantenha os demais cartões e atalhos.
+• Não altere a separação entre conferir e aprovar, a aprovação técnica, a numeração, os certificados publicados ou as regras de encerramento de OS. A avaliação de impacto de correções técnicas fica fora desta tarefa.
+
+Critérios de aceite e entrega
+
+• Com 9 solicitações aguardando proposta e 3 rascunhos, mostre 12. Ao converter uma delas, mostre 11 e acrescente uma proposta em elaboração. Teste abandono, falha de gravação, cancelamento e tentativa de conversão duplicada.
+• Teste proposta direta, revisão nova, emissão para aceite e proposta vencida. Verifique que o mesmo registro não aparece simultaneamente nos dois cartões de propostas.
+• Com 10 execuções documentáveis, sendo 7 sem documento e 3 em rascunho, mostre 10. Se uma das 7 estiver sem classificação, mantenha o total e sinalize o impedimento. Iniciar outra execução elegível deve mudar a divisão para 6 e 4, mantendo 10. Enviar uma para conferência deve reduzir o total para 9.
+• Teste reabertura, revisão de documento publicado, destinação final, serviço sem documento, PDF importado, concorrência e isolamento entre empresas e perfis. Verifique que o total de cada cartão coincide com o total da lista aberta pelo clique, inclusive com paginação.
+• Execute testes relevantes e regressão conforme o projeto, Pint e build. Valide a navegação no navegador em desktop e celular. Use dados fictícios e banco de testes isolado. Não apague dados de trabalho.
+• Atualize o planejamento e as evidências conforme o padrão do projeto. Entregue um resumo das alterações, links locais para homologação, resultados efetivamente obtidos e eventuais pendências. Não faça deploy nem push. Encerre após esta entrega.

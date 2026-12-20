@@ -81,15 +81,23 @@ A matriz é uma sugestão de papéis padrão, não uma hierarquia fixa. Permiss�
 
 | ID | Regra de negócio |
 |---|---|
-| RN-PRO-001 | A proposta pertence a um cliente e tenant. Deve permitir modelos comercial simplificado e técnico-comercial, a partir de uma estrutura de dados compartilhada. |
+| RN-PRO-001 | A proposta pertence a um cliente e tenant. Criação direta, conversão de solicitação, edição e nova revisão usam um formulário único. O servidor determina a apresentação comercial ou técnico-comercial de acordo com RN-PRO-004 e ignora qualquer modelo enviado pelo usuário. |
 | RN-PRO-002 | A proposta pode orçar quantidades por serviço ou tipo de ativo, sem identificar antecipadamente todos os equipamentos. Quando um ativo é selecionado, deve pertencer ao cliente. |
 | RN-PRO-003 | Itens comerciais exigem descrição, quantidade positiva, preço unitário não negativo e condições aplicáveis. O total é calculado pelo sistema com valores decimais monetários; descontos não podem gerar total negativo. |
-| RN-PRO-004 | A proposta contempla prazo, condições de pagamento, validade e escopo. O modelo técnico permite responsabilidades das partes e condições técnicas adicionais. |
+| RN-PRO-004 | Prazo, pagamento, validade, escopo, instruções técnicas e demais condições estão disponíveis nas duas apresentações. As responsabilidades da empresa e do cliente são opcionais e independentes. Sem texto útil, o PDF traz “Proposta comercial” e omite a seção. Com uma ou ambas preenchidas, traz “Proposta técnico-comercial” e identifica apenas as partes preenchidas. Espaços, tabulações e quebras de linha isolados não contam. Preservar as quebras internas. Limpar o último texto restaura o título comercial. |
 | RN-PRO-005 | Somente revisões em rascunho são editáveis. Uma revisão formalizada/enviada deve manter snapshot dos dados, valores e PDF; alterações exigem nova revisão. |
 | RN-PRO-006 | A aprovação comercial é registrada manualmente, com revisão aprovada, responsável pelo registro, data, forma de autorização e evidência/referência aplicável. O portal não aprova propostas no MVP. |
 | RN-PRO-007 | Uma proposta recusada, vencida ou ainda não aprovada não pode ser usada como origem de liberação de OS baseada em aprovação comercial. Uma aprovação registrada dentro da validade não é invalidada retroativamente pelo simples decurso do prazo. |
 | RN-PRO-008 | Se condições comerciais aprovadas mudarem, a nova revisão deve possuir seu próprio registro de aceite quando necessário. A aprovação anterior não é transferida automaticamente. |
 | RN-PRO-009 | A OS originada da proposta deve identificar precisamente a revisão aprovada que lhe deu origem. A alteração posterior da proposta não reescreve a OS nem os registros de execução. |
+
+**Decisão aprovada em 19/12/2026 — RF-05, RN-PRO-001/004/005/009 e RN-OS-006/007.** O cálculo automático substitui a escolha manual dos dois modelos. Divergência entre o tipo salvo e os textos de um rascunho anterior, inclusive cópia de revisão emitida, exige conferência e gravação antes da prévia ou emissão. Preservar os textos até a decisão do comercial e manter os documentos emitidos intactos.
+
+A OS exibe em leitura somente as responsabilidades impressas na proposta aprovada e aplicada à revisão consultada. Um texto oculto no PDF comercial antigo continua privado. Alteração ou retirada das responsabilidades muda o planejamento e segue o fluxo de aplicação e liberação da mesma OS. Até a liberação vale a revisão anterior. Preço isolado não gera revisão operacional.
+
+**Localização por item — decisão de 19/12/2026 (RN-PRO-002/005/009, RN-INS-006, RN-MOV-001–008 e RN-LOC-001).** Em campo, o equipamento identificado define a unidade, inclusive quando estiver sem localização. Nesse caso, a ausência é permitida e a OS também fica sem local nesse item. Para tipo e quantidade ou serviço sem equipamento, vale a escolha explícita ou, na ausência dela, o local geral da proposta. Em laboratório, o item usa laboratório próprio. O cabeçalho continua válido para os demais itens.
+
+A movimentação autorizada durante a elaboração é permanente e independente da gravação da proposta. Instruções técnicas não movimentam equipamentos. Conferir divergências e salvar o rascunho antes da prévia ou emissão. O aceite considera a localização da revisão emitida. Alterar apenas a unidade acordada pode exigir revisão do planejamento da mesma OS. Preservar a interpretação dos documentos anteriores e o registro do local efetivo na execução.
 
 ### 5.1 Estados da revisão de proposta
 
@@ -108,7 +116,7 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | ID | Regra de negócio |
 |---|---|
 | RN-OS-001 | Uma OS possui identidade e número permanentes dentro do tenant. O planejamento é versionado em revisões vinculadas a essa identidade. |
-| RN-OS-002 | A OS pode ser originada de proposta aprovada ou criada diretamente por usuário com permissão específica, registrando justificativa e autorização aplicável. O recebimento físico independe de proposta e pode ser vinculado à OS ainda em rascunho, sem implicar liberação do planejamento ou autorização da execução. |
+| RN-OS-002 | Com a exigência ativa (padrão SEND), o primeiro aceite válido cria uma única OS em rascunho para o planejamento aceito. Bloquear criação direta e vínculo manual, inclusive em rascunho. Honrar vínculo legado válido e preservar consulta e devolução nos demais rascunhos antigos. Manter a numeração na liberação. A empresa que dispensar a exigência admite OS direta com permissão específica, justificativa e autorização aplicável. |
 | RN-OS-003 | Uma OS pertence a um cliente e pode conter vários serviços, quantidades, ativos, locais e responsáveis. Os vínculos de ativos e unidades devem corresponder ao cliente. |
 | RN-OS-004 | Itens planejados podem indicar ativos específicos ou quantidades genéricas por serviço/tipo de ativo. Identificação individual completa não é obrigatória no planejamento. |
 | RN-OS-005 | A liberação inicial exige dados mínimos de cliente, responsável, escopo, itens e autorização aplicável. A primeira revisão liberada é preservada. |
@@ -140,7 +148,7 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | RN-EXE-002 | Um item de execução referencia um serviço, um ativo individual quando exigido e, quando identificável, o item planejado de origem. Deve ser possível registrar vários ativos contra uma única previsão de quantidade. |
 | RN-EXE-003 | O técnico pode iniciar e registrar a execução real mesmo quando as quantidades, ativos ou serviços diferirem do planejamento. O registro não é autorização automática para executar atividade fora de escopo, competência ou segurança. |
 | RN-EXE-004 | Adições, substituições, omissões e serviços diferentes devem registrar motivo, data, autor e vínculos de origem quando conhecidos. O sistema deve abrir/sinalizar divergência correspondente. |
-| RN-EXE-005 | Em campo, não exigir recebimento ou devolução física. Em laboratório, registrar recebimento, conferência da identificação/integridade e devolução/liberação quando aplicáveis, por ativo ou grupo rastreável. O recebimento é um evento de custódia vinculado à OS e aos ativos recebidos, inclusive com OS em rascunho e sem proposta; não depende da existência de item de execução. Permitir selecionar ou cadastrar o equipamento no recebimento. |
+| RN-EXE-005 | Em campo, não exigir recebimento ou devolução física. Em laboratório, registrar recebimento, conferência da identificação/integridade e devolução/liberação quando aplicáveis, por ativo ou grupo rastreável. Antes do aceite, registrar cada ativo entregue na solicitação salva, inclusive após a conversão. Em proposta direta, iniciar explicitamente uma solicitação vinculada. Cancelamento, recusa e vencimento mantêm o histórico e a devolução disponível. A OS aceita reúne os eventos sem duplicá-los. Impedir nova entrada até a devolução, mesmo em outro atendimento. Custódia independe do escopo comercial e não autoriza execução. Permitir selecionar ou cadastrar o equipamento no recebimento. |
 | RN-EXE-006 | Dados técnicos, observações, fotos e planilhas externas podem ser anexados à execução. O técnico autorizado pode complementar especificações permanentes dos equipamentos durante a execução. Resultados metrológicos pertencem à ocorrência de execução, com histórico técnico preservado. Os cálculos continuam externos; o sistema não valida matematicamente resultados no MVP. |
 | RN-EXE-007 | Datas reais da execução devem ser distintas das datas de registro. Permitir lançamento posterior ao atendimento, preservando autor e horário do registro, sem simular que foi registrado em tempo real. |
 | RN-EXE-008 | Registrar autorização em campo quando aplicável, com responsável, data, forma, alcance e evidência/referência. Uma autorização obtida posteriormente não pode ser retrodatada nem apresentada como prévia. |
@@ -282,7 +290,25 @@ OS revisão 00 prevê ativos A e B. Na visita, A é atendido, B não é localiza
 | RN-AUD-005 | Operações de aprovação/publicação, mudança de revisão vigente e atribuição de números devem ter mecanismos contra duplicidade, falhas parciais e reenvio acidental. Falha de geração ou gravação do arquivo não pode produzir status publicado sem PDF final. |
 | RN-AUD-006 | A implantação exige backup, teste de restauração, HTTPS e controle de acesso; restauração deve preservar relações entre registros, revisões, tokens públicos e arquivos. |
 | RN-AUD-007 | A interface será web responsiva; não haverá sincronização offline. Em caso de ausência de internet, o técnico usa planilhas/procedimentos externos e lança os registros posteriormente, distinguindo data real e data de lançamento. |
-| RN-AUD-008 | Testes de isolamento devem verificar acesso direto a IDs, endpoints, arquivos, ZIPs, ações em lote e jobs. A validação pública constitui exceção restrita apenas aos metadados expressamente autorizados. |
+| RN-AUD-008 | Testes de isolamento devem verificar acesso direto a IDs, endpoints, arquivos, ZIPs, ações em lote e jobs. A validação pública de certificados restringe-se aos metadados autorizados. A exceção para compartilhar o PDF de proposta segue RN-COM-01. |
+
+### DEV-INT-01 · Integrações manuais por empresa (20/12/2026)
+
+Aplicam-se RN-TEN-002/003/006/007, RN-ACL-001/004/006, RN-AUD-001/002 e RN-INT-01 a 07 do PRD de integrações v1.0.
+
+- Conta, vínculo e empresa devem estar ativos e ter autorização empresarial de gestão. O operador confirma cada teste. O destinatário SMTP é a própria conta autenticada. O webhook recebe apenas a amostra fictícia definida no servidor.
+- Cada mudança efetiva invalida a verificação do canal, inclusive alterações de remetente, segredo e habilitação. Mudar a conexão SMTP exige nova senha. Desativar preserva o cadastro. Uma tentativa com falha retira a verificação anterior. Recusas de acesso, duplicidade e limite preservam o resultado.
+- O servidor aceita no máximo três tentativas em 60 segundos por empresa e canal, uma por vez. Alterações concorrentes impedem o aproveitamento de resultados antigos. O acesso à auditoria continua exigindo `audit.view`. Nenhuma transição comercial, operacional ou documental aciona os canais automaticamente.
+
+### DEV-INT-02 · Compartilhamento manual de propostas
+
+| Regra | Aplicação |
+|---|---|
+| RN-COM-01 | Só copiar ou confirmar um envio cria acesso ao PDF oficial íntegro da revisão vigente que aguarda decisão. O link deixa de funcionar na virada do dia após a validade no fuso da empresa, na emissão de revisão posterior ou na revogação. O rascunho seguinte e a decisão preservam a consulta dentro do prazo. A revogação atinge todos os destinatários e cancela pendências. RN-QR-003 permanece integralmente aplicável aos certificados. |
+| RN-COM-02 | Exigir consulta comercial e `proposals.share` para compartilhar. Exigir consulta e `proposals.delivery_history` para histórico. Reenvio exige ambas. `company.manage` controla a personalização, desligada por padrão. `message_templates.manage` controla os modelos. |
+| RN-COM-03 | Uma confirmação gera um lote idempotente com entregas privadas por canal e destino. CC só com um principal. Revalidar no processamento e conservar o texto confirmado. Falha ou incerteza não autoriza repetição. Somente a equipe confirma novo envio individual. |
+
+A consulta por link não concede autorização comercial ou técnica, nem acesso ao portal. Aplicam-se RN-PRO-005/006, RN-TEN-003 e RN-AUD-008.
 
 ## 15. Decisões complementares propostas e validações pendentes
 
@@ -312,11 +338,11 @@ Os testes abaixo complementam os critérios de aceite CA-01 a CA-13 do PRD. Deve
 | CT-01 | Usuário de tenant A tenta acessar OS, ativo, PDF ou exportação do tenant B por ID direto. | Acesso negado; nenhum dado de B é retornado. | CA-01; RN-TEN-002/003; RN-AUD-008 |
 | CT-02 | Cliente A tenta baixar documento de cliente B, inclusive em ZIP misto. | Nenhum PDF de B é incluído ou entregue. | CA-02/09; RN-POR-001/004 |
 | CT-03 | Comercial cria proposta para 20 manômetros sem TAG e sem cadastro individual. | Proposta válida com quantidade genérica; identificação fica para o recebimento ou a execução. | CA-03; RN-PRO-002 |
-| CT-04 | Usuário sem permissão tenta abrir OS direta; depois usuário autorizado informa justificativa e autorização. | Primeira tentativa negada; segunda permitida e auditada. | CA-03; RN-OS-002 |
+| CT-04 | Em empresa que admite OS direta, um usuário sem permissão tenta abri-la. Depois, um usuário autorizado informa justificativa e autorização. | Primeira tentativa negada; segunda permitida e auditada. | CA-03; RN-OS-002 |
 | CT-05 | Proposta formalizada sofre alteração de preço após envio. | Nova revisão; preço/PDF originais e aceite anterior preservados. | RN-PRO-005/008 |
 | CT-06 | OS prevê 20 ativos genéricos e técnico identifica os primeiros cinco na visita. | Não há cinco adicionais indevidos nem falta final prematura; saldo permanece em andamento. | RN-DIV-001/002 |
 | CT-07 | OS prevê A e B; técnico registra A, B ausente, C substituto, D adicional. | Execução salva, divergências rastreadas, OS original intacta. | CA-04; RN-EXE-003/004 |
-| CT-08 | Técnico inicia visita em campo sem recebimento físico; em laboratório, usuário autorizado recebe equipamento com OS em rascunho e sem proposta. | Campo sem exigência de custódia; recebimento de laboratório vinculado à OS e ao ativo, sem liberar execução. | CA-05; RN-EXE-005; RN-OS-002 |
+| CT-08 | Técnico inicia visita em campo sem recebimento. Laboratório recebe entregas parciais na solicitação antes do aceite. | Campo sem exigência física. Zero OS e reservas de OS antes do aceite na SEND. O primeiro aceite mantém entradas e devoluções na mesma trilha. A devolução de cada ativo pendente é necessária para concluir a OS. | CA-05; RN-EXE-005; RN-OS-002 |
 | CT-09 | Técnico registra atendimento de ontem após voltar a ter internet. | Data real e data do registro ficam distintas e auditáveis. | RN-EXE-007 |
 | CT-10 | Responsável concilia divergências mediante revisão 01. | Revisão 00 e execução original preservadas; referência da revisão liberada consistente. | CA-04; RN-OS-006/008; RN-DIV-009 |
 | CT-11 | Documento A está apto; documento B tem divergência impeditiva. | A pode ser publicado; B não pode; OS permanece em andamento. | CA-06; RN-DIV-007; RN-CER-011 |

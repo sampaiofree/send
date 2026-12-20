@@ -12,6 +12,7 @@ use App\Enums\DiscrepancyDecision;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\AssetCustodyEventResource;
+use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
 use App\Models\ActivityLog;
@@ -82,6 +83,15 @@ class ViewWorkOrder extends ViewRecord
     {
         $order = $this->record;
         $revision = $order->releasedRevision ?? $order->initialRevision;
+        $proposal = $order->source_proposal_id ? $order->sourceProposal : null;
+        $terms = $proposal ? ProposalOperationalPlan::appliedTerms($revision) : [];
+        $commercial = [
+            'applied' => $terms,
+            'proposalNumber' => $proposal?->number?->display_number,
+            'proposalUrl' => $proposal && Gate::allows('view', $proposal)
+                ? ProposalResource::getUrl('view', ['record' => $proposal, 'revision' => $terms['revision_id'] ?? null]) : null,
+            'commercialBlocker' => $revision->snapshot ? null : app(CommercialReleaseGuard::class)->initialBlocker($order),
+        ];
         if ($revision->snapshot) {
             $canAudit = Gate::allows(PermissionKey::AuditView->value);
             $tab = in_array($this->tab, ['summary', 'planning', 'executions', 'comparison', 'revisions', 'closure', ...($canAudit ? ['history'] : [])], true) ? $this->tab : 'summary';
@@ -104,7 +114,7 @@ class ViewWorkOrder extends ViewRecord
             $discrepancies = $tab === 'comparison' ? $order->executionDiscrepancies()->with(['plannedItem', 'executionItem.execution.workOrder', 'detectedBy.user', 'latestEvent.actor.user', 'revisionLinks.revision'])->withCount('affectedItems')->latest('id')->paginate(10, pageName: 'differencesPage') : null;
             $revisions = $tab === 'revisions' ? $order->revisions()->with(['baseRevision', 'creator.user', 'releaser.user', 'abandoner.user', 'authorizations', 'discrepancyLinks.discrepancy'])->latest('revision_no')->paginate(10, pageName: 'revisionsPage') : null;
 
-            return ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'canCertificates' => $canCertificates, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
+            return $commercial + ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'canCertificates' => $canCertificates, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
                 'executionItems' => $tab === 'executions' ? $order->executionItems()->with(['responsible.user', 'execution', 'discrepancies'])
                     ->when($canCertificates, fn ($query) => $query->with(['certificates.workingRevision', 'certificates.number']))
                     ->latest('id')->paginate(10, pageName: 'itemsPage') : null,
@@ -130,7 +140,7 @@ class ViewWorkOrder extends ViewRecord
             $line['location'] = ExecutionLocation::snapshot($effectiveKind, $locations->get($id), $name, app(TenantContext::class)->tenant(), 'location');
         }
 
-        return ['draft' => true, 'plan' => $plan + [
+        return $commercial + ['draft' => true, 'plan' => $plan + [
             'customer' => $order->customer, 'contact' => CustomerContact::query()->where('customer_id', $order->customer_id)->find($revision->customer_contact_id),
             'location' => ExecutionLocation::snapshot($revision->default_location_kind, $revision->location, $revision->default_location_name, app(TenantContext::class)->tenant(), 'location'), 'coordinator' => $order->coordinator?->user->name,
         ]];
@@ -264,7 +274,7 @@ class ViewWorkOrder extends ViewRecord
                     })->required()->live(),
                     Grid::make(['default' => 1, 'sm' => 2])->schema([
                         Select::make('impact')->label('Impacto')->options(ExecutionDiscrepancy::impactOptions())->required(),
-                        Select::make('scope')->label('Alcance do impedimento')->options(['items' => 'Execuções afetadas', 'whole_order' => 'Toda a OS'])->required()->live(),
+                        Select::make('scope')->label('O que deve ficar bloqueado?')->options(['items' => 'Execuções afetadas', 'whole_order' => 'Toda a OS'])->required()->live(),
                         Select::make('requires_commercial_acceptance')->label('Revisar proposta / obter novo aceite comercial?')->options([0 => 'Não', 1 => 'Sim'])->required()
                             ->helperText('Mudança nas condições acordadas com o cliente.'),
                         Select::make('requires_revision')->label('Revisar o planejamento da OS?')->options([0 => 'Não', 1 => 'Sim'])->required()
@@ -350,7 +360,7 @@ class ViewWorkOrder extends ViewRecord
             ->visible(fn () => $this->needsCommercialApplication() && Gate::allows($this->record->operational_status === WorkOrderStatus::Draft ? 'update' : 'revise', $this->record))
             ->authorize(fn () => Gate::allows($this->record->operational_status === WorkOrderStatus::Draft ? 'update' : 'revise', $this->record))
             ->requiresConfirmation()->modalHeading('Aplicar o planejamento comercial aprovado?')
-            ->modalDescription('Os itens do rascunho serão ajustados à proposta aprovada. As execuções, os recebimentos e as revisões liberadas serão preservados.')
+            ->modalDescription('O planejamento e as responsabilidades do rascunho serão ajustados à proposta aprovada. As execuções, os recebimentos e as revisões liberadas serão preservados.')
             ->modalSubmitActionLabel('Aplicar')
             ->schema([Hidden::make('acceptance_id')->default(fn () => $this->record->latestCommercialAcceptance()->value('id'))])
             ->action(function (Action $action, array $data) {

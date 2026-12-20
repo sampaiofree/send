@@ -6,14 +6,19 @@ use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
+use App\Actions\Proposals\StartReceiptRequest;
+use App\Enums\CustomerRequestStatus;
+use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Support\FormErrors;
+use App\Models\CustomerRequest;
+use App\Models\Proposal;
 use App\Models\ProposalRevision;
 use App\Models\WorkOrder;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
-use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
@@ -33,6 +38,8 @@ use Throwable;
 
 class ViewProposal extends ViewRecord
 {
+    use SharesProposals;
+
     protected static string $resource = ProposalResource::class;
 
     protected string $view = 'filament.proposals.view';
@@ -83,17 +90,51 @@ class ViewProposal extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $request = Gate::allows('viewAny', CustomerRequest::class)
+            ? $this->record->requestLinks()->first(['customer_requests.id', 'customer_requests.status'])
+            : null;
+
         return [
+            Action::make('openRequest')->color('gray')->visible((bool) $request)
+                ->label($request?->status === CustomerRequestStatus::Converted
+                    ? 'Solicitação de origem #'.$request->id
+                    : 'Abrir solicitação #'.$request?->id)
+                ->url(fn () => $request ? CustomerRequestResource::getUrl('view', ['record' => $request]) : null),
+            Action::make('startReceipt')->label('Iniciar solicitação de recebimento')->color('gray')->icon('heroicon-o-inbox-arrow-down')
+                ->authorize(fn () => Gate::allows('startReceipt', $this->record))
+                ->visible(fn () => ! $request && Proposal::query()->whereKey($this->record->id)->pendingFirstAcceptance()->exists())
+                ->requiresConfirmation()->modalHeading('Iniciar solicitação de recebimento?')
+                ->modalDescription('Uma solicitação será vinculada a esta proposta para registrar os equipamentos entregues. A revisão comercial permanece intacta.')
+                ->modalSubmitActionLabel('Criar solicitação')
+                ->action(function (Action $action) {
+                    try {
+                        $request = app(StartReceiptRequest::class)->execute(Filament::auth()->user(), $this->record);
+                    } catch (ValidationException $failure) {
+                        Notification::make()->danger()->persistent()->title('Recebimento indisponível')->body($failure->getMessage())->send();
+                        $action->halt();
+                    } catch (AuthorizationException|ModelNotFoundException $failure) {
+                        throw $failure;
+                    } catch (Throwable $failure) {
+                        report($failure);
+                        Notification::make()->danger()->persistent()->title('Falha ao iniciar a solicitação')
+                            ->body('Atualize a proposta e tente novamente.')->send();
+                        $action->halt();
+                    }
+                    Notification::make()->success()->title('Solicitação vinculada')->send();
+                    $this->redirect(CustomerRequestResource::getUrl('view', ['record' => $request]));
+                }),
             Action::make('preview')->label(fn () => $this->selectedRevision()->status === 'draft' ? 'Prévia PDF' : 'Visualizar PDF')
+                ->visible(fn () => ! $this->selectedRevision()->reviewWarning())
                 ->icon('heroicon-o-document-text')->color('gray')->url(fn () => route('proposals.document', [
                     'tenant' => Filament::getTenant()->slug, 'proposal' => $this->record->id, 'revision' => $this->viewRevisionId,
                 ]))->openUrlInNewTab(),
             Action::make('download')->label('Baixar PDF')->icon('heroicon-o-arrow-down-tray')->color('gray')
                 ->visible(fn () => $this->selectedRevision()->pdf_file_id !== null)
                 ->url(fn () => route('private-files.download', ['tenant' => Filament::getTenant()->slug, 'identifier' => $this->selectedRevision()->pdfFile?->identifier ?? ''])),
-            EditAction::make()->label('Editar rascunho')->icon('heroicon-o-pencil-square')->color('gray')->visible(fn () => Gate::allows('update', $this->record)),
+            DraftEditor::action()->color('gray'),
             $this->linkDraftAction(),
             $this->issueAction(),
+            $this->sendProposalAction(),
             $this->decisionAction(),
             $this->newRevisionAction(),
         ];
@@ -122,19 +163,19 @@ class ViewProposal extends ViewRecord
 
     public function decisionAction(): Action
     {
-        return Action::make('decision')->label('Registrar decisão')->icon('heroicon-o-check-circle')
+        return Action::make('decision')->label('Registrar resposta do cliente')->icon('heroicon-o-check-circle')
             ->visible(fn () => $this->selectedRevision()->status === 'awaiting_approval' && $this->record->current_revision_id === $this->viewRevisionId && Gate::allows('recordDecision', $this->record))
             ->authorize(fn () => Gate::allows('recordDecision', $this->record))
-            ->slideOver()->modalHeading(fn () => 'Decisão comercial · Revisão '.$this->selectedRevision()->displayNumber())
-            ->modalDescription('Registre a decisão efetivamente comunicada pelo cliente. Um aceite válido gera ou atualiza o vínculo da OS.')
-            ->modalSubmitActionLabel('Registrar decisão')->unsavedChangesAlert()
+            ->slideOver()->modalHeading(fn () => 'Resposta do cliente · Revisão '.$this->selectedRevision()->displayNumber())
+            ->modalDescription('Registre o aceite ou a recusa que o cliente comunicou. Um aceite válido gera ou atualiza o vínculo da OS.')
+            ->modalSubmitActionLabel('Registrar resposta do cliente')->unsavedChangesAlert()
             ->schema([
                 Select::make('decision')->label('Decisão do cliente')->options(fn () => ($this->selectedRevision()->displayStatus() === 'expired' ? [] : ['approved' => 'Aceite / aprovação']) + ['rejected' => 'Recusa'])->required(),
-                TextInput::make('authorized_by_name')->label('Quem autorizou ou respondeu')->required()->maxLength(255),
-                DateTimePicker::make('decided_at')->label('Data e hora reais ('.app(TenantContext::class)->tenant()->timezone.')')->format('Y-m-d H:i:s')->required()->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s')),
-                Select::make('method')->label('Meio da decisão')->options(RecordProposalDecision::METHODS)->required(),
-                TextInput::make('reference')->label('Referência')->maxLength(255)->helperText('Informe a referência ou anexe a evidência correspondente.'),
-                FileUpload::make('evidence')->label('Evidência (opcional)')->storeFiles(false)->acceptedFileTypes(['application/pdf', 'image/png', 'image/jpeg'])->maxSize(10240),
+                TextInput::make('authorized_by_name')->label('Nome de quem respondeu pelo cliente')->required()->maxLength(255),
+                DateTimePicker::make('decided_at')->label('Data e hora da resposta ('.app(TenantContext::class)->tenant()->timezone.')')->format('Y-m-d H:i:s')->required()->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s')),
+                Select::make('method')->label('Como o cliente respondeu?')->options(RecordProposalDecision::METHODS)->required(),
+                TextInput::make('reference')->label('Referência da resposta')->maxLength(255)->helperText('Informe a referência da resposta ou anexe o comprovante.'),
+                FileUpload::make('evidence')->label('Comprovante (opcional)')->storeFiles(false)->acceptedFileTypes(['application/pdf', 'image/png', 'image/jpeg'])->maxSize(10240),
                 Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000),
             ])->action(function (Action $action, array $data) {
                 try {
@@ -145,7 +186,7 @@ class ViewProposal extends ViewRecord
                     throw $failure;
                 } catch (Throwable $failure) {
                     report($failure);
-                    Notification::make()->danger()->persistent()->title('Não foi possível registrar a decisão')->body('Confira a evidência e tente novamente.')->send();
+                    Notification::make()->danger()->persistent()->title('Não foi possível registrar a resposta')->body('Confira o comprovante e tente novamente.')->send();
                     $action->halt();
                 }
                 Notification::make()->success()->title($decision->decision === 'approved' ? 'Aceite registrado' : 'Recusa registrada')->send();
@@ -155,17 +196,21 @@ class ViewProposal extends ViewRecord
 
     public function issueAction(): Action
     {
-        return Action::make('issue')->label('Formalizar proposta')->icon('heroicon-o-check-circle')
-            ->visible(fn () => $this->selectedRevision()->status === 'draft' && Gate::allows('issue', $this->record))
+        return Action::make('issue')->label('Emitir proposta')->icon('heroicon-o-check-circle')
+            ->visible(function () {
+                $revision = $this->selectedRevision();
+
+                return $revision->status === 'draft' && ! $revision->reviewWarning() && Gate::allows('issue', $this->record);
+            })
             ->authorize(fn () => Gate::allows('issue', $this->record))
-            ->requiresConfirmation()->modalHeading('Formalizar esta revisão?')
+            ->requiresConfirmation()->modalHeading('Emitir esta revisão da proposta?')
             ->modalDescription('O PDF será gerado com os dados conferidos e a proposta ficará aguardando aprovação. Alterações futuras exigirão uma nova revisão.')
-            ->modalSubmitActionLabel('Gerar PDF e formalizar')
+            ->modalSubmitActionLabel('Emitir proposta')
             ->action(function (Action $action) {
                 try {
                     $revision = app(IssueProposalRevision::class)->execute(Filament::auth()->user(), $this->record, $this->viewRevisionId, $this->fingerprint);
                 } catch (ValidationException $failure) {
-                    Notification::make()->danger()->persistent()->title('Não foi possível formalizar')->body(implode(' ', Arr::flatten($failure->errors())))->send();
+                    Notification::make()->danger()->persistent()->title('Não foi possível emitir a proposta')->body(implode(' ', Arr::flatten($failure->errors())))->send();
                     $action->halt();
                 } catch (AuthorizationException|ModelNotFoundException $failure) {
                     throw $failure;
@@ -174,7 +219,7 @@ class ViewProposal extends ViewRecord
                     Notification::make()->danger()->persistent()->title('Falha na geração do PDF')->body('Confira a proposta e tente novamente. A revisão permanece disponível para nova tentativa.')->send();
                     $action->halt();
                 }
-                Notification::make()->success()->title('Proposta formalizada')->send();
+                Notification::make()->success()->title('Proposta emitida')->send();
                 $this->redirect(ProposalResource::getUrl('view', ['record' => $revision->proposal_id, 'revision' => $revision->id]));
             });
     }
@@ -185,7 +230,7 @@ class ViewProposal extends ViewRecord
             ->visible(fn () => $this->record->current_revision_id === $this->viewRevisionId && ! $this->record->draftRevision()->exists() && Gate::allows('revise', $this->record))
             ->authorize(fn () => Gate::allows('revise', $this->record))
             ->requiresConfirmation()->modalHeading('Criar nova revisão?')
-            ->modalDescription('O planejamento comercial será copiado para um rascunho. A revisão formalizada continuará disponível com o PDF original.')
+            ->modalDescription('O planejamento comercial será copiado para um rascunho. A revisão emitida continuará disponível com o PDF original.')
             ->modalSubmitActionLabel('Criar revisão')
             ->schema([Textarea::make('reason')->label('Motivo da revisão')->required()->rows(3)->maxLength(10000)])
             ->action(function (array $data) {
@@ -193,6 +238,10 @@ class ViewProposal extends ViewRecord
                     $revision = app(CreateProposalRevision::class)->execute(Filament::auth()->user(), $this->record, $this->viewRevisionId, $data['reason']);
                 } catch (ValidationException $failure) {
                     throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
+                $this->record->setRelation('draftRevision', $revision);
+                if (DraftEditor::prepare($this->record, revisionCreated: true) === null) {
+                    return;
                 }
                 Notification::make()->success()->title('Revisão '.$revision->displayNumber().' criada')->send();
                 $this->redirect(ProposalResource::getUrl('edit', ['record' => $this->record]));

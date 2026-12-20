@@ -9,11 +9,13 @@ use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Enums\CustomerRequestStatus as Status;
 use App\Enums\PermissionKey as Key;
+use App\Filament\Pages\Overview;
 use App\Filament\Resources\CustomerRequestResource\Pages\CreateCustomerRequest;
 use App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest;
 use App\Filament\Resources\CustomerRequestResource\Pages\ListCustomerRequests;
 use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
 use App\Filament\Resources\ProposalResource\Pages\CreateProposal;
+use App\Filament\Resources\ProposalResource\Pages\ListProposals;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
@@ -22,6 +24,7 @@ use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Files\PrivateFiles;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -71,6 +74,59 @@ class CustomerRequestTest extends AuthorizationTestCase
         } catch (ValidationException $error) {
             $this->assertArrayHasKey($key, $error->errors());
         }
+    }
+
+    public function test_pending_cards_match_paginated_tabs_and_only_change_after_conversion_commits(): void
+    {
+        $actor = $this->staff->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        for ($i = 0; $i < 9; $i++) {
+            $source = $this->requests->submit($actor, $this->requests->save($actor, $this->data), 1);
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $draft = $this->requests->save($actor, $this->data);
+        }
+        $this->requests->cancel($actor, $this->requests->save($actor, $this->data), 1, 'Retirada pelo cliente');
+        $page = Livewire::test(Overview::class)->assertDontSee('Em elaboração');
+        $card = $page->instance()->indicators()[0];
+        $this->assertSame('Solicitações', $card['label']);
+        $this->assertSame(12, $card['count']);
+        $this->assertSame(['Aguardando proposta' => 9, 'Rascunhos' => 3], array_column($card['segments'], 'count', 'label'));
+        foreach ($card['segments'] as $tab => $segment) {
+            $page->assertSee($segment['url']);
+            parse_str(parse_url($segment['url'], PHP_URL_QUERY), $query);
+            Livewire::withQueryParams($query)->test(ListCustomerRequests::class)
+                ->assertSet('activeTab', $tab)->assertCountTableRecords($segment['count']);
+        }
+        parse_str(parse_url($card['url'], PHP_URL_QUERY), $params);
+        $list = Livewire::withQueryParams($params)->test(ListCustomerRequests::class)
+            ->assertSet('activeTab', 'pending')->assertCountTableRecords(12)
+            ->assertTableActionHidden('convert', $source)->assertTableActionVisible('edit', $draft)
+            ->assertSee('Aguardando proposta')->assertSee('Rascunho');
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial/', $list->html(false).json_encode($list->snapshot, JSON_UNESCAPED_UNICODE));
+        $list->call('gotoPage', 2)->assertCountTableRecords(12)
+            ->set('activeTab', 'draft')->assertCountTableRecords(3)
+            ->set('activeTab', 'awaiting_proposal')->assertCountTableRecords(9);
+        $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        Livewire::withQueryParams($params)->test(ListCustomerRequests::class)
+            ->assertTableActionVisible('convert', $source)->assertTableActionHidden('convert', $draft);
+        Livewire::withQueryParams(['source_request' => $source->id])->test(CreateProposal::class)->assertSet('sourceRequestId', $source->id)->assertDontSee('Modelo da proposta')->assertSee('Responsabilidades das partes');
+        $data = $this->convert->prepare($actor, $source->id) + ['model_type' => 'commercial'];
+        $this->invalid(fn () => $this->convert->execute($actor, $source->id, $data), 'items.0.service_id');
+        $cards = Livewire::test(Overview::class)->assertDontSee('Aguardando aceite')->instance()->indicators();
+        $this->assertSame(['draft'], array_keys($cards[1]['segments']));
+        $this->assertSame([12, 0], array_column($cards, 'count'));
+        $data['items'][0]['service_id'] = $this->service->id;
+        $data['items'][0]['unit_price'] = '12.00';
+        $proposal = $this->convert->execute($actor, $source->id, $data);
+        $this->invalid(fn () => $this->convert->execute($actor, $source->id, $data), 'source');
+        $cards = Livewire::test(Overview::class)->instance()->indicators();
+        $this->assertSame([11, 1], array_column($cards, 'count'));
+        Livewire::withQueryParams($params)->test(ListCustomerRequests::class)->assertCountTableRecords(11)->assertCanNotSeeTableRecords([$source]);
+        parse_str(parse_url($cards[1]['url'], PHP_URL_QUERY), $params);
+        Livewire::withQueryParams($params)->test(ListProposals::class)->assertCountTableRecords(1)->assertTableActionVisible('edit', $proposal);
     }
 
     public function test_text_only_draft_validation_version_submission_and_cancellation(): void
@@ -172,7 +228,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::CustomerRequestsConvert);
         $this->assertDenied(fn () => $this->convert->prepare($actor, $r->id));
         $this->roleFor($this->staff, Key::ProposalsManage);
-        $data = $this->convert->prepare($actor, $r->id) + ['model_type' => 'commercial'];
+        $data = $this->convert->prepare($actor, $r->id) + ['customer_responsibilities' => 'Liberar a sala 7'];
         $this->assertSame('98765.43', $data['items'][1]['unit_price']);
         $this->assertNull($data['items'][0]['notes']);
         $this->assertStringContainsString('MAN-10', $data['items'][0]['technical_instructions']);
@@ -190,6 +246,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(0, $r->items()->update(['notes' => 'sobrescrever']));
         $this->assertSame($before, $r->refresh()->draftData());
         $this->assertSame('197542.86', $proposal->draftRevision->grand_total);
+        $this->assertSame('technical', $proposal->draftRevision->model_type->value);
         $this->invalid(fn () => $this->convert->execute($actor, $r->id, $data), 'source');
         $this->assertDenied(fn () => $this->requests->cancel($actor, $r, 3, 'Não permitido'));
         $this->assertSame(0, DocumentNumber::count() + WorkOrder::count());
@@ -199,12 +256,35 @@ class CustomerRequestTest extends AuthorizationTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function test_request_and_proposal_save_and_select_the_same_customer_location_fields(): void
+    {
+        $this->actingAs($this->staff->user);
+        $this->roleFor($this->staff, Key::ProposalsManage);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+
+        foreach ([CreateCustomerRequest::class => 'Unidade Beta', CreateProposal::class => 'Unidade Gama'] as $page => $name) {
+            $form = Livewire::test($page)->set('data.customer_id', $this->customer->id)
+                ->assertSee('Cadastrar unidade ou instalação')
+                ->mountAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'))
+                ->assertMountedActionModalSee(['mesmo se você descartar o formulário', 'Salvar e selecionar', 'Cancelar'])
+                ->assertMountedActionModalSee('Nome da unidade ou instalação')->assertMountedActionModalDontSee('Número IMO da embarcação')
+                ->fillForm(['name' => $name])->callMountedAction()->assertHasNoActionErrors();
+            $form->assertSet('data.customer_location_id', $this->customer->locations()->where('name', $name)->sole()->id);
+        }
+        $this->assertSame(0, CustomerRequest::count() + Proposal::count());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_filament_request_without_prices_and_commercial_form_conversion(): void
     {
         $this->actingAs($this->staff->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->staff->tenant);
-        $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->fillForm($this->data);
+        $input = $this->data;
+        unset($input['items'][0]['measurement_range']);
+        $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->assertSee('Data desejada pelo cliente')->assertSee('Local solicitado para o serviço')->assertDontSee('Faixa de medição')->fillForm($input);
         $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $form->call('create')->assertHasNoFormErrors()->assertRedirect();
         $r = CustomerRequest::sole();
@@ -212,7 +292,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         Livewire::test(ListCustomerRequests::class)->assertCanSeeTableRecords([$r])->assertSee('Pendentes')->assertDontSee('98765')
             ->filterTable('status', 'awaiting_proposal')->assertCanNotSeeTableRecords([$r])
             ->removeTableFilter('status')->searchTable('Indústria')->assertCanSeeTableRecords([$r]);
-        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Revisado')->assertSee('MAN-10')->assertDontSee('98765')->callAction('submitRequest')->assertRedirect();
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Revisado')->assertSee('Registrado por')->assertSee('TAG do equipamento')->assertSee('MAN-10')->assertDontSee('98765')->callAction('submitRequest')->assertRedirect();
         $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);
         Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionHidden('convert');
         $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);

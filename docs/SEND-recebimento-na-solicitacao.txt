@@ -1,0 +1,48 @@
+SEND — Recebimento na solicitação e criação da OS após o aceite
+
+Implemente esta mudança de regra de negócio em uma única etapa funcional do SEND. O objetivo é receber e devolver equipamentos antes do aceite comercial sem abrir uma ordem de serviço, nem mesmo em rascunho.
+
+Decisão aprovada
+
+Para a SEND, uma nova OS só pode nascer no primeiro aceite válido da proposta. Se o equipamento chegar antes disso, registre o recebimento físico na Solicitação do Cliente. A proposta continua podendo ser criada diretamente, sem solicitação, quando não houver recebimento antecipado. O atendimento em campo continua sem exigir recebimento físico.
+
+Antes de editar, leia o AGENTS.md, os documentos aplicáveis e o estado atual do repositório. Preserve as alterações em andamento. A decisão acima atualiza especificamente a regra anterior de recebimento vinculada obrigatoriamente a uma OS, incluindo a redação do AGENTS.md, RN-OS-002, RN-EXE-005, CA-05, CT-08 e DEV-017/029A/031. Atualize os textos vigentes em conjunto com o código e preserve os registros históricos de homologação.
+
+1. Aplicação da política comercial
+
+- Reutilize a configuração por empresa já existente, requires_approved_proposal. Mantenha a exigência ativa por padrão na SEND e preserve os valores gravados. Com a exigência ativa, aplique a restrição desde a criação, inclusive para rascunhos, e mantenha as verificações de liberação. Altere o rótulo para “Exigir proposta aprovada para criar uma OS” e explique onde receber equipamentos antes do aceite.
+- Nessa modalidade, retire “Nova OS” dos caminhos de criação direta e “Vincular OS em rascunho” da proposta. Bloqueie também os acessos por URL, ações Livewire e chamadas diretas no servidor. Não bloqueie a geração automática por aceite, a edição autorizada da OS gerada ou novas revisões da mesma OS.
+- Quando a empresa permitir OS direta, preserve o fluxo já suportado com suas permissões e justificativas. Não crie nova chave de configuração nem condicione ações ao nome da empresa.
+- Preserve os rascunhos antigos, vínculos já existentes, recebimentos pendentes e devoluções. Trate rascunhos anteriores à mudança como legado. Não reabra a criação direta para resolver um caso antigo. Se já existir um vínculo válido antes da mudança, preserve-o no aceite sem gerar outra OS. Para rascunhos antigos sem vínculo, garanta consulta e devolução mesmo com a política ativa. Não associe registros automaticamente por cliente, TAG ou data.
+
+2. Recebimento antecipado na Solicitação do Cliente
+
+- Em uma solicitação salva, disponibilize “Registrar recebimento” em painel lateral. Use o cliente da solicitação e permita selecionar ou cadastrar os equipamentos físicos efetivamente entregues, inclusive em lote ou em entregas parciais. Reaproveite o cadastro rápido, as validações e os campos atuais de recebimento. Cadastro básico é suficiente. Uma descrição livre, uma quantidade ou uma TAG digitada não comprova o recebimento físico.
+- Reaproveite a tela “Recebimento de equipamentos” para localizar a solicitação e acompanhar a situação, inclusive quando ainda não existir OS. Exiba a referência da solicitação e, após o aceite, também a referência da OS quando disponível. Não exija acesso a preços para registrar, consultar ou devolver um equipamento.
+- Permita receber em uma solicitação salva em elaboração, aguardando proposta ou já convertida enquanto o aceite estiver pendente. Registre os eventos separadamente, sem reabrir nem alterar os dados comerciais congelados da solicitação. Se a proposta foi criada diretamente e o equipamento chega antes do aceite, permita iniciar ou associar explicitamente uma solicitação de recebimento ao mesmo atendimento, sem gerar outra proposta, mudar a revisão emitida ou simular uma conversão. Respeite os vínculos únicos e as permissões comerciais.
+- Mantenha a data e a hora reais, o usuário, a pessoa que entregou ou recebeu, a identificação e a condição do equipamento, as observações e as evidências privadas conforme as regras atuais. Mostre a situação física por equipamento separada do status comercial. Recebimento não aprova proposta, não altera a localização permanente, não cria OS, não reserva número e não autoriza execução ou certificado.
+- Em caso de cancelamento da solicitação, recusa ou vencimento da proposta, mantenha o histórico e os equipamentos pendentes visíveis e permita concluir a devolução sem OS. Não dê baixa física por mudança de status comercial. Não permita que a edição ou remoção de uma linha da solicitação apague o histórico ou deixe uma entrada sem referência.
+
+3. Primeiro aceite e continuidade do atendimento
+
+- Use o fluxo transacional existente de RecordProposalDecision e CreateWorkOrderFromProposal. No primeiro aceite válido, gere uma única OS em rascunho, com o planejamento da revisão aceita. Preserve a liberação operacional posterior e a regra atual de numeração. Repetições, concorrência ou novas revisões comerciais não podem duplicar a OS.
+- Vincule à OS o histórico físico do atendimento de origem, sem copiar eventos, recriar anexos, trocar datas, apagar a origem ou exigir novo recebimento. Após o aceite, a equipe deve poder continuar a conferência e a devolução pela OS. A solicitação permanece consultável. Uma devolução anterior ao aceite continua sendo uma devolução.
+- Não transforme automaticamente todo equipamento recebido em serviço autorizado. Se foram entregues três instrumentos e apenas dois entraram na proposta, preserve os três no controle de custódia e permita devolver o terceiro sem autorizar sua execução. Preserve itens genéricos e múltiplos serviços sobre o mesmo equipamento. Não duplique uma entrada por linha comercial.
+- Mantenha consistentes a lista de recebimentos, o histórico da solicitação e da OS, a consulta na execução e as verificações de encerramento. Preserve as regras de destinação já existentes. Não altere PDFs, certificados, snapshots, numerações ou aceites históricos.
+
+4. Cuidados identificados no código atual
+
+- Hoje asset_custody_events.work_order_id é obrigatório. RecordAssetCustody, CustodyRegistration, PrivateFiles, AssetCustodyEventPolicy e a listagem também dependem de WorkOrder. Ajuste esses pontos, incluindo a autorização de download de evidências. Não crie OS fictícia ou oculta.
+- Reutilize o histórico de custódia existente. Adote uma migração incremental e não destrutiva que permita a origem em solicitação ou em OS, com integridade por empresa, cliente e equipamento. Preserve uma referência estável ao atendimento ao associar a OS posteriormente. Não basta tornar work_order_id opcional. Garanta origem válida no banco e revise as consultas como latestPerAssetAndOrder, que hoje agrupam por OS e equipamento.
+- Preserve as transições de Recebido, Conferido, Liberado para devolução e Devolvido, incluindo a devolução direta já prevista. Impeça entrada física duplicada enquanto a anterior estiver aberta, inclusive entre solicitação e OS e sob concorrência. Permita nova entrada após devolução. Preserve auditoria, proteção contra reenvio, horário dos eventos e vínculos de evidências.
+- Reutilize a permissão de custódia e valide o acesso ao atendimento de origem. Respeite as permissões de cadastro, consulta e gestão sem conceder acesso comercial adicional. O servidor deve validar os vínculos mesmo se os identificadores forem manipulados. Preserve o isolamento entre empresas e clientes e o sigilo dos valores também no HTML, nas consultas e nas respostas Livewire.
+
+Homologação mínima
+
+1. Com a política ativa, salve uma solicitação, receba dois equipamentos, converta em proposta e emita. Até esse ponto há zero OS, zero números de OS reservados e dois recebimentos. Confira que a criação direta e o vínculo manual estão bloqueados na interface e no servidor.
+2. Registre o aceite. Deve haver uma única OS em rascunho com os mesmos dois recebimentos e anexos. Repita a operação e teste concorrência. Libere a OS e devolva um equipamento por vez. Confira o histórico, a situação atual e o encerramento.
+3. Teste recusa, vencimento e cancelamento com equipamento ainda no laboratório. Registre a devolução sem OS e confirme o histórico. Teste também a devolução antes de um aceite posterior.
+4. Cubra chegada após a conversão, proposta direta com e sem entrega antecipada, serviço em campo, entregas parciais, equipamento fora do escopo, usuário sem permissão, usuário sem acesso a preços, evidência de outro cliente, dados antigos e empresa que permite OS direta.
+5. Atualize os testes que descrevem a regra anterior, mantendo cobertura do legado e do modo opcional. Rode os testes de solicitações, custódia, propostas, OS, permissões, regressão, Pint e build conforme o projeto. Use banco de testes isolado. Verifique a interface local e informe o que foi efetivamente validado.
+
+Entregue as alterações com um resumo da migração, do tratamento dos registros antigos, dos resultados e de eventuais limitações. Não faça deploy, push, limpeza do banco ou alterações de dados reais.

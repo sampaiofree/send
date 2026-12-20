@@ -82,14 +82,16 @@ final readonly class ApplyCommercialAcceptance
         if ($available->contains(fn ($item) => filled($item->notes))) {
             throw ValidationException::withMessages(['acceptance' => 'Há observações operacionais em itens sem correspondência segura. Revise essas observações no planejamento antes de aplicar o aceite.']);
         }
-        $revision->fill(Arr::except($plan, ['items']))->save();
+        $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS))->save();
         $this->items->execute($revision, $lines);
         $revision->refresh();
-        if ($revision->revision_no > 0) {
-            $revision->preview_snapshot = $this->revisions->snapshot($revision, $this->resolver->execute($revision->planningData(), false));
-            $revision->save();
-        }
         $this->recordApplication($actor, $order, $acceptance, $revision);
+        if ($revision->revision_no > 0) {
+            $revision->preview_snapshot = $this->revisions->snapshot($revision, $this->resolver->execute($revision->planningData(), false, $revision));
+            $revision->save();
+            // Fingerprints must use the JSON key order persisted by MySQL.
+            $revision->refresh();
+        }
         $this->audit->current($actor, 'work_order.commercial_planning_applied', 'work_order', $order->id, $before, $revision->planningData(), ['acceptance_id' => $acceptance->id, 'revision_id' => $revision->id], $order->customer_id);
 
         return $revision;

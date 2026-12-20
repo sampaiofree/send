@@ -18,6 +18,7 @@ final class ExecutionLocation
         }
 
         return match ($kind) {
+            'asset_unlocated' => null,
             'customer_location' => $location ? self::customer($location) : throw ValidationException::withMessages([$field => 'Selecione uma instalação deste cliente.']),
             'own_laboratory' => ['kind' => $kind, 'name' => $tenant->getFilamentName(), 'address' => $tenant->address],
             'other' => filled($name) ? ['kind' => $kind, 'name' => trim($name), 'address' => null] : throw ValidationException::withMessages([$field => 'Informe o local.']),

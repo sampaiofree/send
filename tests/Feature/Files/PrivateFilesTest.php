@@ -69,6 +69,7 @@ class PrivateFilesTest extends AuthorizationTestCase
 
     public function test_invalid_uploads_and_storage_failure_leave_no_records(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -82,7 +83,7 @@ class PrivateFilesTest extends AuthorizationTestCase
                 $this->addToAssertionCount(1);
             }
         }
-        $this->assertDatabaseCount('stored_files', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
         Storage::shouldReceive('disk')->with('private')->andReturn(new class
         {
             public function put(...$args)
@@ -101,12 +102,13 @@ class PrivateFilesTest extends AuthorizationTestCase
         } catch (\RuntimeException $failure) {
             $this->assertSame('Falha na gravação privada.', $failure->getMessage());
         }
-        $this->assertDatabaseCount('stored_files', 0);
-        $this->assertDatabaseCount('tenant_settings', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
+        $this->assertDatabaseMissing('tenant_settings', ['tenant_id' => $member->tenant_id]);
     }
 
     public function test_database_failure_compensates_storage_write(): void
     {
+        $filesBefore = DB::table('stored_files')->count();
         Storage::fake('private');
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -119,8 +121,8 @@ class PrivateFilesTest extends AuthorizationTestCase
             $this->assertSame('metadata failure', $failure->getMessage());
         }
         $this->assertSame([], Storage::disk('private')->allFiles());
-        $this->assertDatabaseCount('stored_files', 0);
-        $this->assertDatabaseCount('tenant_settings', 0);
+        $this->assertDatabaseCount('stored_files', $filesBefore);
+        $this->assertDatabaseMissing('tenant_settings', ['tenant_id' => $member->tenant_id]);
     }
 
     public function test_nonexistent_customer_and_cross_tenant_evidence_are_rejected_by_mysql(): void

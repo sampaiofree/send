@@ -11,6 +11,7 @@ use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Numbering\DocumentNumberAllocator;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\CommercialReleaseGuard;
+use App\Services\WorkOrders\ProposalOperationalPlan;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -33,8 +34,11 @@ final readonly class ReleaseWorkOrder
             }
             $revision = $order->lockPlanning($fingerprint);
             $acceptance = $this->commercial->initial($order);
-            $plan = $this->planning->execute($order->planningData(), true);
+            $plan = $this->planning->execute($order->planningData(), true, $revision);
             if ($acceptance) {
+                if ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($revision)) {
+                    $plan['responsibilities'] = $responsibilities;
+                }
                 $data = $this->commercial->authorization($acceptance);
             } else {
                 $data = Validator::make($authorization, [

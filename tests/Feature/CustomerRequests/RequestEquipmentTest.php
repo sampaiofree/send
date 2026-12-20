@@ -1,0 +1,285 @@
+<?php
+
+namespace Tests\Feature\CustomerRequests;
+
+use App\Actions\Assets\SaveAsset;
+use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\Customers\ManageCustomers;
+use App\Enums\PermissionKey as Key;
+use App\Filament\Resources\AssetTypeResource\Pages\EditAssetType;
+use App\Filament\Resources\CustomerRequestResource\Pages\CreateCustomerRequest;
+use App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest;
+use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
+use App\Models\AssetType;
+use App\Models\CustomerRequest;
+use App\Models\Service;
+use App\Models\TenantMembership;
+use App\Models\User;
+use App\Services\AssetTypes\SpecificationValidator;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\Feature\Authorization\AuthorizationTestCase;
+
+class RequestEquipmentTest extends AuthorizationTestCase
+{
+    private User $actor;
+
+    private int $customer;
+
+    private AssetType $type;
+
+    private ManageCustomerRequests $requests;
+
+    private array $fields;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $member = TenantMembership::factory()->create();
+        $this->activate($member);
+        $this->roleFor($member, Key::CustomersManage, Key::AssetsManage, Key::AssetTypesManage, Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomerRequestsConvert, Key::ProposalsManage);
+        $this->actor = $member->user;
+        $this->actingAs($this->actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $this->customer = $this->customer('Indústria Fictícia');
+        $this->requests = app(ManageCustomerRequests::class);
+        $this->type = app(SaveAssetType::class)->execute($this->actor, null, [
+            'name' => 'Medidor', 'active' => true, 'request_attributes' => ['manufacturer', 'model'], 'fields' => [
+                ['label' => 'Capacidade', 'type' => 'decimal', 'required' => true, 'show_in_customer_request' => true, 'min' => '0', 'max' => '200', 'unit' => 'bar'],
+                ['label' => 'Digital', 'type' => 'boolean', 'required' => false, 'show_in_customer_request' => true],
+                ['label' => 'Restrito', 'type' => 'string', 'required' => true, 'show_in_customer_request' => false],
+                ['label' => 'Fabricante', 'type' => 'string', 'required' => false],
+                ['required' => false, 'label' => 'Escala', 'type' => 'string', 'max_length' => 4],
+                ['required' => false, 'label' => 'Sensor', 'type' => 'select', 'options' => ['A', 'B']],
+                ['required' => false, 'label' => 'Leituras', 'type' => 'integer', 'min' => '0'],
+                ['required' => false, 'label' => 'Aquisição', 'type' => 'date'],
+            ],
+        ]);
+        $this->fields = $this->type->currentVersion->schema['fields'];
+    }
+
+    private function customer(string $name): int
+    {
+        return app(ManageCustomers::class)->save($this->actor, null, ['person_type' => 'company', 'legal_name' => $name])->id;
+    }
+
+    private function change(array $fields): void
+    {
+        $this->type = app(SaveAssetType::class)->execute($this->actor, $this->type, ['name' => 'Medidor', 'active' => true, 'fields' => $fields], $this->type->current_version_id);
+    }
+
+    private function invalid(callable $operation, string $field): void
+    {
+        try {
+            $operation();
+            $this->fail('Valor inválido aceito');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey($field, $failure->errors());
+        }
+    }
+
+    private function row(array $values = []): array
+    {
+        return ['description' => 'Conferir faixa', 'quantity' => 1, 'asset_type_id' => $this->type->id, 'asset_type_version_id' => $this->type->current_version_id, 'equipment_data' => $values];
+    }
+
+    private function save(array ...$items): CustomerRequest
+    {
+        return $this->requests->save($this->actor, ['customer_id' => $this->customer, 'items' => $items]);
+    }
+
+    public function test_visibility_is_independent_of_completion_and_no_change_keeps_the_version(): void
+    {
+        [$capacity, $digital, $private, $other] = array_column($this->fields, 'key');
+        $version = $this->type->currentVersion;
+        $this->assertSame(['manufacturer', 'model', $capacity, $digital], array_column($version->requestFields(), 'key'));
+        $this->save($this->row());
+        $validator = app(SpecificationValidator::class);
+        $this->invalid(fn () => $validator->values($version->schema, []), "specifications.$capacity");
+        $this->invalid(fn () => $validator->values($version->schema, [$capacity => '0']), "specifications.$private");
+        $validator->values($version->schema, [$capacity => '0', $private => 'ok']);
+        foreach ([$other, $private, 'inventado'] as $key) {
+            $this->invalid(fn () => $this->save($this->row([$key => 'x'])), "items.0.equipment_data.$key");
+        }
+        Livewire::test(EditAssetType::class, ['record' => $this->type->id])->assertSee('Exibir na solicitação')->call('save')->assertHasNoFormErrors();
+        $this->assertSame(1, $this->type->versions()->count());
+        Livewire::test(EditAssetType::class, ['record' => $this->type->id])->set('data.request_attributes', [])->call('save')->assertHasNoFormErrors();
+        $this->type->refresh();
+        $this->assertSame(2, $this->type->versions()->count());
+        $this->invalid(fn () => $this->save($this->row(['model' => 'x'])), 'items.0.equipment_data.model');
+    }
+
+    public function test_partial_validation_and_batch_insert_update_remove_first_and_reopen_historical_version(): void
+    {
+        [$capacity, $digital, , , $text, $select, $integer, $date] = array_column($this->fields, 'key');
+        $fields = $this->fields;
+        foreach ([4, 5, 6, 7] as $i) {
+            $fields[$i]['show_in_customer_request'] = true;
+        }
+        $this->change($fields);
+        foreach ([$capacity => '200,001', $digital => 'talvez', $text => 'longo', $select => 'C', $integer => '1.1', $date => '2026-02-30'] as $key => $value) {
+            $this->invalid(fn () => $this->save($this->row(), $this->row([$key => $value])), "items.1.equipment_data.$key");
+        }
+        $values = [$capacity => '0,00', $digital => '0', $text => 'abc', $select => 'B', $integer => 0, $date => '2026-02-28'];
+        $r = $this->save($this->row(), $this->row($values));
+        $second = $r->items[1];
+        $this->assertSame('0.00', $second->equipment_data[$capacity]);
+        $this->assertFalse($second->equipment_data[$digital]);
+        $this->assertSame('0', $second->equipment_data[$integer]);
+        $input = $r->draftData();
+        array_shift($input['items']);
+        $input['items'][0]['equipment_data'][$capacity] = '12,5';
+        $fields[0] = array_replace($fields[0], ['label' => 'Novo rótulo', 'unit' => 'psi', 'show_in_customer_request' => false]);
+        $this->change($fields);
+        $r = $this->requests->save($this->actor, $input, $r, 1);
+        $this->assertSame($second->id, $r->items->sole()->id);
+        $this->assertSame($second->asset_type_version_id, $r->items->sole()->asset_type_version_id);
+        Livewire::test(EditCustomerRequest::class, ['record' => $r->id])->assertSee('Capacidade')->assertDontSee('Novo rótulo')->call('save')->assertHasNoFormErrors();
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('12,5 bar')->assertSee('Não')->assertSee('28/02/2026')->assertDontSee('Novo rótulo');
+        $this->requests->submit($this->actor, $r, 3);
+    }
+
+    public function test_previous_asset_version_suggests_only_compatible_values_and_preserves_blanks(): void
+    {
+        [$capacity, $digital, $private, $other, $text, $select, $integer] = array_column($this->fields, 'key');
+        $asset = app(SaveAsset::class)->execute($this->actor, null, ['customer_id' => $this->customer, 'asset_type_id' => $this->type->id, 'asset_type_version_id' => $this->type->current_version_id, 'status' => 'active', 'manufacturer' => 'Alfa', 'model' => 'M100', 'specifications' => [$capacity => '100', $digital => false, $private => 'oculto-404', $other => 'não é a marca', $text => 'abc', $select => 'B', $integer => '15']]);
+        $before = $asset->fresh()->getAttributes();
+        $fields = $this->fields;
+        $fields[0]['unit'] = 'psi';
+        $fields[4]['type'] = 'integer';
+        $fields[5]['options'] = ['A', 'C'];
+        $fields[6]['max'] = '10';
+        foreach ([4, 5, 6] as $i) {
+            $fields[$i]['show_in_customer_request'] = true;
+        }
+        $this->change($fields);
+        $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
+        $key = array_key_first($form->get('data.items'));
+        $path = "data.items.$key";
+        $form->set("$path.description", 'Revisar')->set("$path.asset_id", $asset->id)->assertSee('Sugestão do cadastro')
+            ->assertSet("$path.asset_type_version_id", $this->type->current_version_id)->assertSet("$path.equipment_data.manufacturer", 'Alfa')
+            ->assertSet("$path.equipment_data.$digital", '0')->assertNotified('Confirme os dados com o cliente');
+        foreach ([$text, $capacity, $select, $integer] as $field) {
+            $this->assertNull($form->get("$path.equipment_data.$field"));
+        }
+        $this->assertDoesNotMatchRegularExpression('/oculto-404|Restrito|não é a marca|'.$private.'|unit_price/', json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE));
+        $form->set("$path.equipment_data.manufacturer", 'Beta')->set("$path.equipment_data.model", '')->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $r = CustomerRequest::sole();
+        $edit = Livewire::test(EditCustomerRequest::class, ['record' => $r->id]);
+        $key = array_key_first($edit->get('data.items'));
+        $edit->assertSet("data.items.$key.equipment_data.manufacturer", 'Beta')->assertSet("data.items.$key.equipment_data.model", null)
+            ->assertSet("data.items.$key.equipment_data.$digital", '0')->call('save')->assertHasNoFormErrors();
+        $this->requests->submit($this->actor, $r, 2);
+        $converter = app(ConvertCustomerRequest::class);
+        $data = $converter->prepare($this->actor, $r->id);
+        $this->assertNull($data['items'][0]['technical_instructions']);
+        $service = Service::factory()->create(['active' => true, 'requires_asset' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'laboratory']);
+        $data['items'][0] = array_replace($data['items'][0], ['service_id' => $service->id, 'unit_price' => '20.00']);
+        $converter->execute($this->actor, $r->id, $data + ['model_type' => 'commercial']);
+        $this->assertSame($before, $asset->fresh()->getAttributes());
+        app(SaveAsset::class)->execute($this->actor, $asset, [
+            'customer_id' => $this->customer, 'asset_type_id' => $this->type->id, 'manufacturer' => 'Marca posterior', 'model' => 'Modelo posterior',
+        ]);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Beta')->assertDontSee('Marca posterior')->assertDontSee('Modelo posterior');
+    }
+
+    public function test_hidden_payload_and_concurrent_configuration_are_rejected_without_losing_values(): void
+    {
+        [$capacity, , $hidden] = array_column($this->fields, 'key');
+        $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
+        $key = array_key_first($form->get('data.items'));
+        $path = "data.items.$key";
+        $form->set("$path.description", 'Revisar')->set("$path.asset_type_id", $this->type->id)
+            ->set("$path.equipment_data.$hidden", 'injetado')->call('create')->assertHasErrors("$path.equipment_data.$hidden");
+        $form->set("$path.equipment_data", [$capacity => '0,5']);
+        $fields = $this->fields;
+        $fields[0]['label'] = 'Outro nome';
+        $this->change($fields);
+        $form->call('create')->assertHasErrors("$path.asset_type_id")->assertSet("$path.equipment_data.$capacity", '0,5')->assertSee('Capacidade');
+        $this->assertSame(0, CustomerRequest::count());
+    }
+
+    public function test_change_can_be_cancelled_and_only_the_affected_row_is_reset(): void
+    {
+        $second = app(SaveAssetType::class)->execute($this->actor, null, ['name' => 'Sonda', 'active' => true, 'fields' => [], 'request_attributes' => ['model']]);
+        $other = $this->customer('Outra empresa');
+        $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
+        $key = array_key_first($form->get('data.items'));
+        $path = "data.items.$key";
+        $form->set("$path.asset_type_id", $this->type->id)->set("$path.equipment_data.manufacturer", 'Teste')
+            ->set("$path.calibration_points", '0 e 50')->set("$path.asset_type_id", $second->id)
+            ->assertActionMounted('replaceEquipment')->call('unmountAction')->assertSet("$path.asset_type_id", (string) $this->type->id)
+            ->assertSet("$path.equipment_data.manufacturer", 'Teste')
+            ->set('data.customer_id', $other)->assertActionMounted('replaceEquipment')->call('unmountAction')
+            ->assertSet("$path.equipment_data.manufacturer", 'Teste')
+            ->set("$path.asset_type_id", $second->id)->callMountedAction()->assertSet("$path.equipment_data", [])
+            ->assertSet("$path.calibration_points", '0 e 50')->assertDontSee('Capacidade');
+    }
+
+    public function test_two_types_keep_their_versions_after_removing_the_first_row_in_filament(): void
+    {
+        $other = app(SaveAssetType::class)->execute($this->actor, null, [
+            'active' => true, 'name' => 'Termômetro', 'fields' => [['label' => 'Sensor da sonda', 'type' => 'string', 'required' => true, 'show_in_customer_request' => true]],
+        ]);
+        $key = $other->currentVersion->schema['fields'][0]['key'];
+        $request = $this->save($this->row(['manufacturer' => 'Alfa']), [
+            'quantity' => 1, 'description' => 'Verificar sonda', 'asset_type_id' => $other->id, 'asset_type_version_id' => $other->current_version_id,
+            'equipment_data' => [$key => 'Pt100'],
+        ]);
+        $id = $request->items[1]->id;
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertSee('Capacidade')->assertSee('Sensor da sonda');
+        [$first, $second] = array_keys($form->get('data.items'));
+        $form->callAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $first]))
+            ->call('$refresh')->assertDontSee('Capacidade')->assertSet("data.items.$second.equipment_data.$key", 'Pt100')
+            ->set("data.items.$second.equipment_data.$key", 'Pt1000')->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $item = $request->refresh()->items->sole();
+        $this->assertSame($id, $item->id);
+        $this->assertSame($other->current_version_id, $item->asset_type_version_id);
+        $this->assertSame([$key => 'Pt1000'], $item->equipment_data);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertSee('Pt1000')->assertDontSee('Alfa');
+    }
+
+    public function test_foreign_versions_rows_and_customer_equipment_cannot_be_imported(): void
+    {
+        $other = $this->customer('Cliente B');
+        $asset = app(SaveAsset::class)->execute($this->actor, null, ['customer_id' => $other, 'asset_type_id' => $this->type->id, 'status' => 'active', 'manufacturer' => 'Marca exclusiva B']);
+        $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
+        $key = array_key_first($form->get('data.items'));
+        $form->set("data.items.$key.asset_id", $asset->id);
+        $this->assertStringNotContainsString('Marca exclusiva B', json_encode([$form->snapshot, $form->effects]));
+        $this->invalid(fn () => $this->save(['asset_id' => $asset->id, 'quantity' => 1, 'description' => 'Verificar']), 'items.0.asset_id');
+        $r = $this->save($this->row());
+        $otherRequest = $this->save($this->row());
+        $this->invalid(fn () => $this->requests->save($this->actor, $otherRequest->draftData(), $r, 1), 'items.0.asset_type_id');
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, Key::AssetTypesManage);
+        $foreignType = app(SaveAssetType::class)->execute($foreign->user, null, ['active' => true, 'name' => 'Outro laboratório', 'fields' => []]);
+        $this->activate($this->actor->memberships()->sole());
+        $this->invalid(fn () => $this->save(['asset_type_version_id' => $foreignType->current_version_id] + $this->row()), 'items.0.asset_type_id');
+        $this->invalid(fn () => $this->save(['asset_type_id' => $foreignType->id] + $this->row()), 'items.0.asset_type_id');
+    }
+
+    public function test_legacy_range_is_editable_and_transmitted_without_reinterpretation(): void
+    {
+        // Simulate an item written before migration 000052, with a type but no version.
+        $r = $this->save();
+        $r->items()->create([
+            'customer_id' => $this->customer, 'asset_type_id' => $this->type->id,
+            'description' => 'Revisar', 'quantity' => 1, 'measurement_range' => 'Antiga',
+        ]);
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $r->id])
+            ->assertSee('Faixa informada na solicitação original')->assertDontSee('Dados do equipamento');
+        $key = array_key_first($form->get('data.items'));
+        $form->set("data.items.$key.measurement_range", '0 a 12')->call('save')->assertHasNoFormErrors();
+        $this->requests->submit($this->actor, $r, 2);
+        $this->assertNull($r->refresh()->items->sole()->asset_type_version_id);
+        $this->assertNull($r->items->sole()->equipment_data);
+        $this->assertSame('Faixa: 0 a 12', app(ConvertCustomerRequest::class)->prepare($this->actor, $r->id)['items'][0]['technical_instructions']);
+    }
+}

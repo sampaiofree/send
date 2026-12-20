@@ -96,6 +96,19 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 
 **DEV-006:** identidade e configurações textuais implementadas com UQ(tenant_id), UQ(tenant_id,id) e FK restritiva para tenants. `logo_file_id` e FK composta `(tenant_id,logo_file_id)` serão introduzidos juntos após a criação de `stored_files` na DEV-007.
 
+### 4.2.1 `tenant_integrations` — DEV-INT-01
+
+A migração 000055 cria a tabela vazia. O modelo usa `BelongsToTenant`, chave primária `id`, FK restritiva de `tenant_id` para `tenants` e unicidades em `(tenant_id, id)` e `(tenant_id, channel)`. A reversão recusa uma tabela com registros.
+
+| Campo | Regra |
+|---|---|
+| `channel`, `enabled`, `version` | `smtp` ou `chait`, booleano inicialmente falso no banco, inteiro positivo a partir de 1 |
+| `configuration` | TEXT oculto, cast `encrypted:array`. SMTP admite `host`, `port`, `encryption`, `username`, `password`, `from_address` e `from_name`. Chait admite apenas `webhook_url` |
+| `last_test_at`, `last_test_result`, `last_error_code`, `verified_at` | Nulos antes do teste ou quando desativado. Em `success`, datas idênticas e código nulo. Em `failure`, data da tentativa e código controlado, sem verificação |
+| `created_at`, `updated_at` | Datas UTC com microssegundos, assim como as datas de teste |
+
+A configuração independe dos dados da empresa e de `tenant_settings.document_defaults`. A situação é derivada. A auditoria usa `tenant_integration` e o ID do registro, sem cópia do conteúdo.
+
 ### 4.3 `users` — identidade global
 
 `name! str(255)`, `email! str(255) UQ` normalizado, `password! str(255)` hash de senha, `email_verified_at? ts`, `is_platform_admin! bool default false`, `disabled_at? ts`, `remember_token? str(100)`. Sem `tenant_id` porque a identidade pode pertencer a mais de uma empresa. A conta global desabilitada bloqueia todos os contextos. Contas de portal não ganham acesso interno por existir em `users`.
@@ -226,6 +239,8 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 `UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Estados: `draft`, `awaiting_approval`, `approved`, `rejected`, `expired`. Revisão anterior mantém seu aceite; vigência para nova OS depende de ponteiro e política comercial. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
 
+**Decisão de 19/12/2026 — RF-05, RN-PRO-001/004.** O servidor deriva `model_type` de `supplier_responsibilities` e `customer_responsibilities` ao salvar, com limite de 10.000 caracteres por campo. Mantém-se o valor original em cópias até a conferência de eventual divergência. Não há migração nem reclassificação de documentos. Os snapshots operacionais novos incluem `responsibilities` somente quando há texto impresso e aplicado. Nesse objeto cabem apenas as duas chaves de responsabilidade preenchidas. A ausência do objeto preserva o hash dos planos sem responsabilidades. Aceites, aplicações e autorizações existentes identificam a versão acordada inclusive para consulta de revisões anteriores.
+
 ### 7.3 `proposal_items`
 
 `proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `technical_instructions? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
@@ -239,13 +254,26 @@ A migration incremental `2026_12_19_000050_create_customer_requests` cria quatro
 | `customer_requests` | Identificação, atendente, datas, versão, observações e situação. Cancelamento exige justificativa. O ID é interno e não consome sequência documental. |
 | `customer_request_items` | Serviço opcional, equipamento ou tipo, quantidade positiva e detalhes informados. Sem serviço, o relato é obrigatório. Equipamento individual exige quantidade 1. |
 | `customer_request_files` | Vínculo exclusivo do arquivo privado com a solicitação. A finalidade `customer_request_attachment` admite JPEG, PNG e PDF até 10 MiB por arquivo. |
-| `customer_request_conversions` | Unicidade por empresa e solicitação e por empresa e proposta. As propostas diretas não precisam de linha nessa tabela. |
+| `customer_request_conversions` | Unicidade por empresa e solicitação e por empresa e proposta. A coluna `link_type` distingue `conversion` (padrão e vínculos anteriores) de `receipt` (solicitação iniciada explicitamente para proposta direta). Sem solicitação não há linha. |
 
-A trilha de alterações usa `activity_logs`. Os estados são `draft`, `awaiting_proposal`, `converted` e `cancelled`. Os dados financeiros permanecem na proposta. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
+A trilha de alterações usa `activity_logs`. Os estados são `draft`, `awaiting_proposal`, `converted`, `linked` e `cancelled`. Os dados financeiros permanecem na proposta. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
 
 ### Implementação DEV-029A.1 — Instruções por item
 
 A migration incremental `2026_12_19_000051_add_technical_instructions_to_planned_items` acrescenta `technical_instructions` do tipo `TEXT` opcional em `proposal_items` e `work_order_revision_items`. O rascunho comercial aceita até 10.000 caracteres. `proposal_items.notes` continua destinado ao cliente no PDF. `work_order_revision_items.notes` permanece reservado às observações manuais do planejamento. Os campos estruturados da solicitação permanecem na origem. Não há reclassificação de texto antigo nem atualização de snapshots anteriores.
+
+### Implementação DEV-029A.2 — Dados informados por equipamento
+
+A versão imutável em `asset_type_versions.schema` admite `fields[].show_in_customer_request` e a lista `request_attributes` para `manufacturer` e `model`. Ausência significa oculto. Esses controles são independentes de `required`. A migration aditiva 000052 mantém nulos os novos campos nas linhas preexistentes.
+
+| Campo | Uso |
+|---|---|
+| `customer_request_items.asset_type_version_id` | Referência por empresa e versão. Para item por tipo, uma segunda FK exige que a versão pertença ao tipo. Para equipamento identificado, o tipo é derivado do ativo na seleção e o campo `asset_type_id` continua nulo. |
+| `customer_request_items.equipment_data` | JSON de respostas pela chave estável ou atributo básico. Exige versão quando preenchido. Números preservam a representação decimal e booleanos usam verdadeiro ou falso. Ausência de resposta omite a chave. |
+| `customer_request_items.equipment_label` | Texto de identificação na data da seleção para preservar a leitura do detalhe. |
+| `proposal_items.source_request_item_id` | FK opcional por empresa, cliente e ID de origem, preservada nas revisões. Propostas diretas e linhas comerciais acrescentadas manualmente ficam sem esse vínculo. |
+
+O campo legado `measurement_range` mantém o texto e o destino originais. Uma resposta de capacidade do equipamento permanece na solicitação. Cabe ao comercial conferir o texto de `technical_instructions` antes da formalização.
 
 ### Implementação DEV-029 — rascunhos
 
@@ -255,13 +283,30 @@ As tabelas `proposals`, `proposal_revisions` e `proposal_items` são disponibili
 
 A revisão passa de `draft` a `awaiting_approval` na confirmação da formalização. `base_revision_id` referencia a revisão anterior da mesma proposta, `draft_slot` derivado do estado garante um único rascunho por proposta, `formalized_by_membership_id` identifica o responsável e `content_hash` registra SHA-256 do snapshot canônico. A combinação de snapshot, PDF privado obrigatório e metadados de formalização é protegida por constraints. `proposal_items.service_snapshot` conserva os dados da linha na formalização. O arquivo `proposal_pdf` tem vínculo composto por tenant/cliente e referência única por revisão. O número comercial reservado em `document_numbers` usa chave estável por proposta e é atribuído em transação junto à revisão formalizada. Revisões subsequentes mantêm o mesmo número, substituindo apenas o ponteiro comercial corrente após formalização bem-sucedida. O estado de aceite e o vínculo com a OS serão ampliados na DEV-031.
 
+**Localização na proposta (migration 000053).** `proposal_items.asset_location_hash` é opcional e calculado no servidor para equipamentos em campo. A comparação inclui equipamento, unidade, vínculo setorial e detalhe permanente. Linhas antigas ficam intactas. O campo `customer_location_id` registra a unidade do equipamento ou a escolha manual. Para linhas genéricas, o valor nulo acompanha mudanças no cabeçalho até a emissão.
+
+O snapshot registra `location_source` (`asset`, `item`, `header` ou `laboratory`) e a unidade resolvida em `location`. A constraint `woi_planned_location_check` permite `work_order_revision_items.location_kind = asset_unlocated` para equipamento identificado em campo sem unidade e sem nome alternativo. Esse item tem snapshot de local nulo mesmo com local geral preenchido. As FKs compostas existentes permanecem em vigor.
+
+### DEV-INT-02 · Comunicação manual da revisão emitida
+
+A migração incremental 000056 adiciona `tenant_settings.allow_message_customization` com padrão falso e a identidade única da revisão por empresa, cliente, proposta, revisão e PDF. A reversão bloqueia perda de histórico ou política habilitada.
+
+| Tabela | Integridade e proteção |
+|---|---|
+| `message_templates` | Versões por empresa, evento e canal. Assunto e corpo cifrados, autor vinculado, padrão inicial v1. |
+| `proposal_share_links` | Digest exclusivo, token cifrado até a revogação, hash do snapshot e SHA-256 do PDF. A coluna gerada `active_slot` limita a uma URL não revogada por revisão. |
+| `communication_batches` | Funcionário, cliente, operação UUID única por empresa e HMAC da solicitação. |
+| `proposal_communications` | Uma linha por lote. FKs compostas conferem o cliente do lote e a identidade completa do link, revisão e arquivo. |
+| `communication_deliveries` | Evento UUID único, HMAC por empresa e canal para deduplicação no lote, versões, estado e referência de reenvio. Destino, origem, cabeçalhos e mensagem ficam cifrados sem token. |
+| `communication_attempts` | Sequência única por entrega, início e conclusão, código controlado e recibos cifrados. Tentativas concluídas permanecem intactas. |
+
 ### 7.4 `proposal_decisions` (append-only)
 
 `proposal_revision_id! FK`, `customer_id! FK`, `decision! str(16)` (`approved`,`rejected`), `decided_at! ts` (data real do aceite), `recorded_by_membership_id! FK tenant_user`, `method! str(32)` (e-mail, pedido de compra, telefone, escrito, outro), `authorized_by_name? str(255)`, `reference? str(255)`, `evidence_file_id? FK stored_files`, `notes? text`. `IDX(tenant_id,proposal_revision_id,decided_at)`. Decisão tardia preserva data efetiva e data do registro. Aceite válido e revisão comercial utilizável devem ser validados antes de abrir OS. Alterar aceite requer novo evento autorizado; não editar fato histórico.
 
 ### Implementação DEV-031 — decisão e conversão
 
-`proposal_decisions` possui unicidade por revisão, FKs compostas, `content_hash` e `pdf_sha256` da versão formalizada. A decisão altera o estado para `approved` ou `rejected` e preserva o snapshot. A evidência, quando anexada, possui finalidade privada `proposal_decision_evidence`. `work_orders.source_proposal_id` é único por empresa e proposta; `source_proposal_revision_id` conserva a primeira revisão aprovada. `customer_request` é o texto opcional de solicitação. `work_order_revision_items.source_proposal_item_id` identifica a linha comercial incorporada. `work_order_commercial_acceptances` registra cada aceite e hash do planejamento; `work_order_commercial_applications` registra sua aplicação às revisões da mesma OS. Ambos são append-only e usam FKs compostas. `operational_authorizations.commercial_acceptance_id` vincula a autorização comercial à liberação. `tenant_settings.requires_approved_proposal` é configurável, com exigência inicial para a SEND.
+`proposal_decisions` possui unicidade por revisão, FKs compostas, `content_hash` e `pdf_sha256` da versão formalizada. A decisão altera o estado para `approved` ou `rejected` e preserva o snapshot. A evidência, quando anexada, possui finalidade privada `proposal_decision_evidence`. `work_orders.source_proposal_id` é único por empresa e proposta; `source_proposal_revision_id` conserva a primeira revisão aprovada. `customer_request` é o texto opcional de solicitação. `work_order_revision_items.source_proposal_item_id` identifica a linha comercial incorporada. `work_order_commercial_acceptances` registra cada aceite e hash do planejamento; `work_order_commercial_applications` registra sua aplicação às revisões da mesma OS. Ambos são append-only e usam FKs compostas. `operational_authorizations.commercial_acceptance_id` vincula a autorização comercial à liberação. `tenant_settings.requires_approved_proposal` rege criação, vínculo manual e liberação, com exigência inicial para a SEND.
 
 ## 8. Ordens de serviço — planejamento
 
@@ -346,7 +391,7 @@ As autorizações admitem `revision_release` e o evento de divergência `revised
 
 ### 9.3 `asset_custody_events` — recebimento/devolução (condicional)
 
-`work_order_id! FK`, `customer_id! FK`, `asset_id! FK`, `execution_item_id? FK` (quando já houver item de execução correspondente), `event_type! str(32)` (`received`,`condition_checked`,`released`,`returned`), `occurred_at! ts`, `recorded_by_membership_id! FK`, `external_person_name? str(255)`, `condition_notes? text`, `evidence_file_id? FK stored_files`. Append-only; `IDX(tenant_id,work_order_id,occurred_at)`, `IDX(tenant_id,asset_id,occurred_at)`. A OS, ativo e item de execução indicado devem pertencer ao mesmo tenant e cliente; o item também deve corresponder à OS e ao ativo. O recebimento pode ser registrado com OS em rascunho e sem item de execução ou proposta. Múltiplos ativos recebidos juntos podem compartilhar evidência, mantendo evento por ativo. A identificação do vínculo posterior à execução deve preservar a trilha original de custódia. Recebimento não é pré-requisito de atendimento em campo.
+`work_order_id? FK`, `customer_request_id? FK`, `customer_id! FK`, `asset_id! FK`, `execution_item_id? FK` (quando já houver item de execução correspondente), `event_type! str(32)` (`received`,`condition_checked`,`released`,`returned`), `occurred_at! ts`, `recorded_by_membership_id! FK`, `external_person_name? str(255)`, `condition_notes? text`, `evidence_file_id? FK stored_files`. Append-only; `IDX(tenant_id,work_order_id,occurred_at)`, `IDX(tenant_id,asset_id,occurred_at)`. A OS, ativo e item de execução indicado devem pertencer ao mesmo tenant e cliente; o item também deve corresponder à OS e ao ativo. A migração 000054 exige exatamente uma origem por evento, com FK composta por empresa e cliente. Sem OS o item de execução deve ser nulo. O vínculo fica no cabeçalho da solicitação, independente das linhas comerciais. A visão `asset_custody_history` resolve `related_request_id` e `related_order_id` pelo vínculo único da proposta e pela OS de origem `proposal`. A última situação por atendimento e ativo usa o maior ID de evento dessa combinação. Eventos antigos mantêm a OS original. Nenhum evento é copiado ou alterado no aceite. Múltiplos ativos recebidos juntos podem compartilhar evidência, mantendo evento por ativo. A identificação do vínculo posterior à execução deve preservar a trilha original de custódia. Recebimento não é pré-requisito de atendimento em campo.
 
 **Implementação DEV-017.** A migration 000026 acrescenta o contexto físico descrito acima, com FKs compostas para OS, cliente, equipamento, ocorrência opcional, autor e evidência privada. Cada evento guarda `asset_snapshot`, o instante real e `created_at` do registro. A chave UUID de submissão e o identificador do ativo são únicos por tenant. A situação atual é derivada do último evento registrado para a OS e o equipamento. O vínculo com a execução pode ser identificado pela mesma OS e ativo, preservando o evento original. Um novo evento pode referenciar uma ocorrência correspondente existente.
 

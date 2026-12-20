@@ -43,8 +43,8 @@ final readonly class SaveCertificateDraft
                 return $existing;
             }
 
-            if (! CertificateDraftEligibility::eligible($item)) {
-                throw ValidationException::withMessages(['execution_item_id' => 'Selecione um serviço executado com classificação confirmada e documento esperado configurado.']);
+            if ($reason = (new CertificateDraftEligibility)->blockingReason($item)) {
+                throw ValidationException::withMessages(['execution_item_id' => $reason]);
             }
 
             $default = CertificateDraftEligibility::documentDefault($item);

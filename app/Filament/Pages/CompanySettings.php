@@ -55,6 +55,7 @@ class CompanySettings extends Page
         $this->form->fill($tenant->only(['legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'timezone', 'address']) + [
             'accreditation_profile' => $settings?->accreditation_profile ?? [],
             'document_defaults' => $settings?->document_defaults ?? [],
+            'allow_message_customization' => $settings?->allow_message_customization ?? false,
             'requires_approved_proposal' => app(CommercialPolicy::class)->requiresApprovedProposal(),
         ]);
         $this->rememberData();
@@ -128,9 +129,13 @@ class CompanySettings extends Page
                     Textarea::make('accreditation_profile.reference')->label('Referências')->rows(2)->maxLength(500)->columnSpanFull(),
                     Textarea::make('accreditation_profile.approved_text')->label('Texto aprovado de acreditação')->rows(3)->maxLength(3000)->columnSpanFull(),
                 ]),
+            Section::make('Comunicação')->schema([
+                Toggle::make('allow_message_customization')->label('Permitir que os usuários editem as mensagens antes do envio')
+                    ->helperText('Ao desativar, os envios personalizados ainda pendentes serão bloqueados.'),
+            ]),
             Section::make('Política comercial')->schema([
-                Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para liberar uma OS')
-                    ->helperText('O recebimento físico e o registro da solicitação continuam disponíveis em rascunho.'),
+                Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para criar uma OS')
+                    ->helperText('Antes do aceite, registre a entrega dos equipamentos na Solicitação do Cliente. O primeiro aceite cria a OS em rascunho.'),
             ]),
             Section::make('Configurações documentais')->schema([
                 Textarea::make('document_defaults.footer')->label('Rodapé padrão')->rows(3)->maxLength(3000),

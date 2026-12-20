@@ -5,6 +5,7 @@ namespace Tests\Feature\Custody;
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Custody\RecordAssetCustody;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
@@ -13,6 +14,7 @@ use App\Enums\AssetCustodyEventType;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvents;
+use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Models\Asset;
@@ -70,6 +72,100 @@ class AssetCustodyTest extends AuthorizationTestCase
         return app(RecordAssetCustody::class)->execute($this->receiver->user, $this->order, $key ?? (string) Str::uuid(), $type, $data + [
             'asset_ids' => [$this->asset->id], 'occurred_at' => '2025-01-03 09:00:00',
         ], $evidence);
+    }
+
+    public function test_request_drawer_uses_its_customer_without_prices_and_cancelled_request_stays_returnable(): void
+    {
+        $this->activate($this->manager);
+        $this->roleFor($this->manager, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
+        $requests = app(ManageCustomerRequests::class);
+        $service = Service::factory()->create(['active' => true, 'suggested_price' => '98765.44']);
+        $request = $requests->save($this->manager->user, ['customer_id' => $this->order->customer_id, 'items' => [
+            ['service_id' => $service->id, 'quantity' => 1, 'tag' => 'SOMENTE TEXTO'],
+        ]]);
+        $this->assertFalse($this->manager->user->can('recordCustody', $request));
+        $this->activate($this->receiver);
+        $this->assertFalse($this->receiver->user->can('recordCustody', $request));
+        $this->roleFor($this->receiver, PermissionKey::CustomerRequestsView);
+        $this->actingAs($this->receiver->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->receiver->tenant);
+        $this->assertSame(0, $request->custodyEvents()->count());
+        DB::enableQueryLog();
+        $page = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionHidden('edit')->mountAction('receive');
+        $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'ENTREGA-REAL'])
+            ->assertHasNoActionErrors()->set('mountedActions.0.data.occurred_at', '2026-01-01 09:00:00')
+            ->callMountedAction()->assertHasNoActionErrors()->assertSee('ENTREGA-REAL')->assertSee('Recebido');
+        $list = Livewire::withQueryParams(['filters' => ['customer_request_id' => ['value' => $request->id]]])->test(ListAssetCustodyEvents::class);
+        $list->assertCountTableRecords(1)->mountAction('receive')->assertSet('mountedActions.0.data.customer_request_id', $request->id)
+            ->set('mountedActions.0.data.asset_ids', [$this->asset->id])->set('mountedActions.0.data.occurred_at', '2026-01-01 10:00:00')
+            ->callMountedAction()->assertHasNoActionErrors()->assertCountTableRecords(2);
+        DB::disableQueryLog();
+        foreach ([$page, $list] as $rendered) {
+            $this->assertDoesNotMatchRegularExpression('/98765\.44|98\.765,44|suggested_price|unit_price|payment_terms/', $rendered->html(false).json_encode([$rendered->snapshot, $rendered->effects]));
+        }
+        $this->assertDoesNotMatchRegularExpression('/suggested_price|unit_price|select \* from .proposal_revisions./i', implode("\n", array_column(DB::getQueryLog(), 'query')));
+        $this->invalidReceiptAcrossContexts();
+        $this->activate($this->manager);
+        $edited = $requests->save($this->manager->user, ['customer_id' => $request->customer_id, 'items' => []], $request, 1);
+        $requests->cancel($this->manager->user, $edited, 2, 'Desistência');
+        $this->activate($this->receiver);
+        $event = $request->custodyEvents()->where('asset_id', $this->asset->id)->sole();
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertSee('Cancelada')->assertSee('ENTREGA-REAL')->assertActionHidden('receive');
+        Livewire::test(ListAssetCustodyEvents::class)->callAction(TestAction::make('returned')->table($event), ['occurred_at' => '2026-01-02 09:00:00'])->assertHasNoActionErrors();
+        $this->assertSame(3, $request->custodyEvents()->count());
+        $this->record(AssetCustodyEventType::Received, ['occurred_at' => '2026-01-03 09:00:00']);
+        $this->assertSame(3, AssetCustodyEvent::query()->latestPerAssetAndOrder()->count());
+    }
+
+    private function invalidReceiptAcrossContexts(): void
+    {
+        try {
+            $this->record(AssetCustodyEventType::Received, ['occurred_at' => '2026-01-02 09:00:00']);
+            $this->fail('Entrada simultânea em OS aceita.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('asset_ids', $failure->errors());
+        }
+    }
+
+    public function test_request_event_constraints_and_evidence_are_scoped_to_origin_and_customer(): void
+    {
+        Storage::fake('private');
+        $this->activate($this->manager);
+        $this->roleFor($this->manager, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
+        $other = app(ManageCustomers::class)->save($this->manager->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente fictício']);
+        $otherAsset = app(SaveAsset::class)->execute($this->manager->user, null, ['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $request = app(ManageCustomerRequests::class)->save($this->manager->user, ['customer_id' => $other->id, 'items' => []]);
+        $this->activate($this->receiver);
+        $this->roleFor($this->receiver, PermissionKey::CustomerRequestsView);
+        $file = $this->record(AssetCustodyEventType::Received, evidence: UploadedFile::fake()->image('outra.png'))->sole()->evidence;
+        $input = ['asset_ids' => [$otherAsset->id], 'occurred_at' => '2026-01-01 09:00:00'];
+        $record = fn ($data, $image = null) => app(RecordAssetCustody::class)->execute($this->receiver->user, $request, (string) Str::uuid(), AssetCustodyEventType::Received, $data, $image);
+        foreach (['asset_ids' => [$this->asset->id], 'evidence_file_id' => $file->id, 'work_order_id' => $this->order->id] as $field => $value) {
+            try {
+                $record([$field => $value] + $input);
+                $this->fail('Vínculo indevido aceito.');
+            } catch (ValidationException $failure) {
+                $this->assertArrayHasKey($field, $failure->errors());
+            }
+        }
+        $event = $record($input, UploadedFile::fake()->image('recebido.png'))->sole();
+        $this->assertSame($event->evidence_file_id, app(PrivateFiles::class)->read($this->receiver->user, $event->evidence->identifier)[0]->id);
+        foreach ([['customer_request_id' => null], ['work_order_id' => $this->order->id], ['evidence_file_id' => $file->id]] as $changes) {
+            try {
+                DB::table('asset_custody_events')->where('id', $event->id)->update($changes);
+                $this->fail('Vínculo inválido persistido.');
+            } catch (QueryException $failure) {
+                $this->assertContains($failure->errorInfo[1], [3819, 1452]);
+            }
+        }
+        $this->activate($this->manager);
+        $this->assertFalse($this->manager->user->can('download', $event->evidence));
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::CustomerRequestsView, PermissionKey::CustodyRecord);
+        $this->assertFalse($foreign->user->can('download', $event->evidence));
+        $this->assertDenied(fn () => app(RecordAssetCustody::class)->execute($foreign->user, $request, (string) Str::uuid(), AssetCustodyEventType::Received, $input));
     }
 
     public function test_receive_before_release_preserves_order_and_tracks_individual_events(): void

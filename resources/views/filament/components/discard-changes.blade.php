@@ -31,6 +31,9 @@
         function hasUnsavedChanges() {
             if ($wire.__instance.effects.redirect) return false;
 
+            const drawer = $wire.$el.querySelector('[data-local-credential]');
+            if (drawer) return drawer.dataset.pending === 'yes';
+
             return window.jsMd5(JSON.stringify($wire.data).replace(/\\/g, '')) !== $wire.savedDataHash ||
                 ($wire.mountedActions ?? []).some(action => action.hasUnsavedChangesAlert ?? true);
         }

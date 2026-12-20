@@ -1,10 +1,16 @@
 <?php
 
+use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\Proposals\RecordProposalDecision;
+use App\Actions\Proposals\ShareProposal;
+use App\Enums\AssetCustodyEventType;
+use App\Models\CustomerRequest;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
@@ -19,22 +25,46 @@ if (! app()->environment('testing') || $connection->getDriverName() !== 'mysql'
     throw new RuntimeException('Customer request concurrency worker requires the dedicated MySQL test database.');
 }
 
-[$script, $tenantSlug, $actorId, $requestId] = $argv;
+[$script, $tenantSlug, $actorId, $requestId, $operation, $value] = $argv;
 if (! str_starts_with($tenantSlug, 'test-requests-')) {
     throw new RuntimeException('Customer request worker requires a fictitious test tenant.');
 }
 $actor = User::query()->findOrFail($actorId);
 app(TenantContext::class)->activate($actor, $tenantSlug);
 
-$converter = app(ConvertCustomerRequest::class);
-$data = $converter->prepare($actor, (int) $requestId) + ['model_type' => 'commercial'];
+config(['filesystems.disks.private.root' => storage_path('framework/testing/'.$tenantSlug)]);
+$request = CustomerRequest::query()->findOrFail($requestId);
+if ($operation === 'convert') {
+    $converter = app(ConvertCustomerRequest::class);
+    $data = array_replace($converter->prepare($actor, $request->id), [
+        'model_type' => 'commercial', 'technical_scope' => 'Inspeção', 'payment_terms' => '30 dias', 'delivery_terms' => 'Uma semana',
+        'issue_date' => now()->subDay()->toDateString(), 'valid_until' => now()->addWeek()->toDateString(),
+    ]);
+}
 echo 'READY:'.$server->connection_id.PHP_EOL;
 flush();
 try {
-    $converter->execute($actor, (int) $requestId, $data);
-    $outcome = 'created';
+    if ($operation === 'copy') {
+        config(['services.proposal_origin' => 'https://localhost']);
+        $proposal = $request->proposals()->sole();
+        $outcome = hash('sha256', app(ShareProposal::class)->copy($actor, $proposal->id, $proposal->current_revision_id));
+    } elseif ($operation === 'approve') {
+        $proposal = $request->proposals()->sole();
+        $decision = app(RecordProposalDecision::class)->execute($actor, $proposal, $proposal->current_revision_id, $proposal->currentRevision->content_hash, [
+            'decision' => 'approved', 'decided_at' => $value, 'method' => 'email', 'authorized_by_name' => 'Cliente', 'reference' => 'Teste',
+        ]);
+        $outcome = $decision->decision;
+    } elseif ($operation === 'receipt') {
+        app(RecordAssetCustody::class)->execute($actor, $request, (string) Str::uuid(), AssetCustodyEventType::Received, [
+            'asset_ids' => [(int) $value], 'occurred_at' => '2026-01-02 13:00:00',
+        ]);
+        $outcome = 'created';
+    } else {
+        $converter->execute($actor, $request->id, $data);
+        $outcome = 'created';
+    }
 } catch (ValidationException $failure) {
-    if (! isset($failure->errors()['source'])) {
+    if (! isset($failure->errors()[$operation === 'receipt' ? 'asset_ids' : 'source'])) {
         throw $failure;
     }
     $outcome = 'rejected';

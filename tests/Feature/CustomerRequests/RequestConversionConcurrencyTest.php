@@ -2,20 +2,28 @@
 
 namespace Tests\Feature\CustomerRequests;
 
+use App\Actions\Assets\SaveAsset;
+use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\Proposals\IssueProposalRevision;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
+use App\Models\AssetCustodyEvent;
+use App\Models\CommunicationBatch;
 use App\Models\Customer;
 use App\Models\DocumentNumber;
 use App\Models\Permission;
 use App\Models\Proposal;
+use App\Models\ProposalShareLink;
 use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
 use App\Models\TenantUserRole;
 use App\Models\WorkOrder;
+use App\Services\Documents\PdfRenderer;
 use App\Services\Tenancy\TenantContext;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +33,7 @@ use Tests\TestCase;
 
 class RequestConversionConcurrencyTest extends TestCase
 {
-    public function test_two_concurrent_submissions_create_one_proposal(): void
+    public function test_concurrent_receipts_conversions_and_acceptances_keep_one_physical_entry_and_order(): void
     {
         // Committed test-only fixture so independent processes can see it.
         // The isolated tenant is deactivated at the end, preserving the audit trail.
@@ -35,7 +43,7 @@ class RequestConversionConcurrencyTest extends TestCase
         $context = app(TenantContext::class);
         $context->activate($member->user, $tenant);
         $role = Role::factory()->create();
-        foreach ([PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage] as $key) {
+        foreach ([PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsRecordDecision, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CustodyRecord] as $key) {
             RolePermission::query()->create(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->sole()->id]);
         }
         TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $member->id]);
@@ -46,6 +54,41 @@ class RequestConversionConcurrencyTest extends TestCase
         $requests = app(ManageCustomerRequests::class);
         $request = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [['service_id' => $service->id, 'quantity' => 2]]]);
         $requests->submit($member->user, $request, 1);
+        try {
+            TenantSetting::query()->create(['requires_approved_proposal' => true]);
+            $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Instrumento fictício', 'active' => true, 'fields' => []]);
+            $asset = app(SaveAsset::class)->execute($member->user, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+            $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'receipt', (string) $asset->id));
+            $this->assertSame(1, AssetCustodyEvent::count());
+            $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'convert'));
+            $this->assertSame(Proposal::sole()->id, $request->proposals()->sole()->id);
+            $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $tenant->id)->where('action', 'customer_request.converted')->count());
+            $this->assertSame(0, WorkOrder::count() + DocumentNumber::count());
+
+            config(['filesystems.disks.private.root' => storage_path('framework/testing/'.$tenant->slug)]);
+            $pdf = new \FPDF;
+            $pdf->AddPage();
+            $this->mock(PdfRenderer::class, fn ($mock) => $mock->shouldReceive('renderProposal')->andReturn($pdf->Output('S')));
+            $proposal = Proposal::sole();
+            app(IssueProposalRevision::class)->execute($member->user, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
+            $links = $this->race($tenant, $member, $request->id, 'copy');
+            $this->assertSame($links[0], $links[1]);
+            $this->assertSame(1, ProposalShareLink::count());
+            $this->assertSame(0, CommunicationBatch::count());
+            $time = now($tenant->timezone)->format('Y-m-d H:i:s');
+            $this->assertSame(['approved', 'approved'], $this->race($tenant, $member, $request->id, 'approve', $time));
+            $order = WorkOrder::sole();
+            $this->assertSame(1, $order->commercialAcceptances()->count());
+            $this->assertSame(AssetCustodyEvent::sole()->id, $order->custodyEvents()->sole()->id);
+        } finally {
+            $context->clear();
+            $member->user->update(['disabled_at' => now()]);
+            $tenant->update(['status' => TenantStatus::Inactive]);
+        }
+    }
+
+    private function race(Tenant $tenant, TenantMembership $member, int $requestId, string $operation, string $value = ''): array
+    {
         $processes = [];
         try {
             DB::beginTransaction();
@@ -53,14 +96,14 @@ class RequestConversionConcurrencyTest extends TestCase
             for ($i = 0; $i < 2; $i++) {
                 $process = new Process([
                     PHP_BINARY, base_path('tests/Fixtures/request-conversion-worker.php'), $tenant->slug,
-                    (string) $member->user_id, (string) $request->id,
+                    (string) $member->user_id, (string) $requestId, $operation, $value,
                 ], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
                 $process->start();
                 $processes[] = $process;
             }
 
             // Workers establish their separate DB connections before the lock
-            // is released. None can finish conversion while it is held.
+            // is released. None can finish the operation while it is held.
             $deadline = microtime(true) + 15;
             do {
                 $ready = collect($processes)->every(fn (Process $process) => str_contains($process->getOutput(), 'READY:'));
@@ -85,10 +128,8 @@ class RequestConversionConcurrencyTest extends TestCase
             }
 
             $this->assertCount(2, array_unique(array_column($results, 'connection')));
-            $this->assertEqualsCanonicalizing(['created', 'rejected'], array_column($results, 'outcome'));
-            $this->assertSame(Proposal::sole()->id, $request->proposals()->sole()->id);
-            $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $tenant->id)->where('action', 'customer_request.converted')->count());
-            $this->assertSame(0, WorkOrder::count() + DocumentNumber::count());
+
+            return array_column($results, 'outcome');
         } finally {
             if (DB::transactionLevel() > 0) {
                 DB::rollBack();
@@ -98,9 +139,6 @@ class RequestConversionConcurrencyTest extends TestCase
                     $process->stop(1);
                 }
             }
-            $context->clear();
-            $member->user->update(['disabled_at' => now()]);
-            $tenant->update(['status' => TenantStatus::Inactive]);
         }
     }
 }

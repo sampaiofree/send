@@ -8,11 +8,6 @@
         $fields = ['technical_scope' => 'Escopo dos serviços', 'payment_terms' => 'Condições de pagamento', 'delivery_terms' => 'Prazo de execução ou entrega', 'freight_terms' => 'Logística e frete', 'billing_instructions' => 'Instruções de faturamento', 'purchase_order_reference' => 'Referência do pedido ou solicitação', 'commercial_conditions' => 'Outras condições comerciais', 'notes' => 'Observações'] + ($terms['model_type'] === 'technical' ? ['supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente'] : []);
         $visibleTerms = array_filter($fields, fn ($key) => filled($terms[$key] ?? null), ARRAY_FILTER_USE_KEY);
     @endphp
-    @can('viewAny', \App\Models\CustomerRequest::class)
-        @if($origin = $proposal->customerRequests()->first())
-            <x-filament::link :href="\App\Filament\Resources\CustomerRequestResource::getUrl('view', ['record' => $origin])">Solicitação de origem #{{ $origin->id }}</x-filament::link>
-        @endif
-    @endcan
     <div class="flex flex-wrap items-center gap-3">
         <x-filament::badge :color="$revision->statusColor()">{{ $revision->statusLabel() }}</x-filament::badge>
         <span class="text-sm text-gray-500">{{ \App\Enums\ProposalModelType::from($terms['model_type'])->getLabel() }} · Revisão {{ $revision->displayNumber() }}</span>
@@ -22,6 +17,11 @@
             <x-filament::badge color="gray">Revisão anterior</x-filament::badge>
         @endif
     </div>
+    @if($warning = $revision->reviewWarning())
+        <div role="alert" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
+            {{ $warning }}
+        </div>
+    @endif
     @if($draft && $proposal->current_revision_id)
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
             <div><p class="font-medium">Revisão {{ $revision->displayNumber() }} em elaboração</p><p class="text-gray-600 dark:text-gray-300">{{ $revision->change_reason }}</p></div>
@@ -42,13 +42,13 @@
         </x-filament::section>
     @endif
     @if($decision = $revision->decision)
-        <x-filament::section heading="Decisão comercial">
+        <x-filament::section heading="Resposta do cliente">
             <div class="grid gap-4 sm:grid-cols-3">
                 <div><p class="text-sm text-gray-500">Decisão</p><p class="font-semibold">{{ $revision->statusLabel() }}</p><p class="text-sm">{{ $decision->authorized_by_name }}</p></div>
-                <div><p class="text-sm text-gray-500">Data e hora reais</p><p class="font-medium">{{ $decision->decided_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
+                <div><p class="text-sm text-gray-500">Data e hora da resposta ({{ app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone }})</p><p class="font-medium">{{ $decision->decided_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
                 <div><p class="text-sm text-gray-500">Registrada por</p><p class="font-medium">{{ $decision->actor->user->name }}</p></div>
-                <div><p class="text-sm text-gray-500">Meio e referência</p><p>{{ \App\Actions\Proposals\RecordProposalDecision::METHODS[$decision->method] }}{{ $decision->reference ? ' · '.$decision->reference : '' }}</p>
-                    @if($decision->evidence)<x-filament::link icon="heroicon-o-paper-clip" :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $decision->evidence->identifier])">Baixar evidência</x-filament::link>@endif
+                <div><p class="text-sm text-gray-500">Meio e referência da resposta</p><p>{{ \App\Actions\Proposals\RecordProposalDecision::METHODS[$decision->method] }}{{ $decision->reference ? ' · '.$decision->reference : '' }}</p>
+                    @if($decision->evidence)<x-filament::link icon="heroicon-o-paper-clip" :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $decision->evidence->identifier])">Baixar comprovante</x-filament::link>@endif
                 </div>
                 @if($decision->notes)<div class="sm:col-span-2"><p class="text-sm text-gray-500">Observações</p><p>{{ $decision->notes }}</p></div>@endif
             </div>
@@ -106,6 +106,7 @@
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
                             <strong>Revisão {{ $version->displayNumber() }}</strong>
+                            <span class="text-gray-500">{{ $version->model_type->getLabel() }}</span>
                             @if($version->decision)<x-filament::badge :color="$version->statusColor()">{{ $version->statusLabel() }}</x-filament::badge>@endif
                             @if($version->id === $revision->id)<x-filament::badge color="primary">Em consulta</x-filament::badge>@endif
                             <x-filament::badge :color="$version->status === 'draft' ? 'warning' : ($proposal->current_revision_id === $version->id ? 'success' : 'gray')">{{ $version->status === 'draft' ? 'Rascunho' : ($proposal->current_revision_id === $version->id ? 'Vigente' : 'Anterior') }}</x-filament::badge>
@@ -125,4 +126,12 @@
             @endforeach
         </div>
     </x-filament::section>
+    @can('share', $proposal)
+        @if(! $this->canSend() && $this->activeLink())
+            <div class="flex justify-end">{{ $this->revokeLinkAction }}</div>
+        @endif
+    @endcan
+    @can('deliveryHistory', $proposal)
+        @include('filament.proposals.history')
+    @endcan
 </x-filament-panels::page>

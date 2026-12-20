@@ -17,7 +17,7 @@
             <li class="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-white/10 dark:bg-white/5">
                     <div>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">Data real do serviço</p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Data de execução do serviço</p>
                         <p class="mt-0.5 text-sm font-semibold tabular-nums text-gray-950 dark:text-white">{{ $item->performed_on?->format('d/m/Y') ?? 'Não definida' }}</p>
                     </div>
                     <x-filament::badge :color="$item->status->getColor()">{{ $item->status->getLabel() }}</x-filament::badge>

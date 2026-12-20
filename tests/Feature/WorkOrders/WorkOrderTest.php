@@ -26,6 +26,7 @@ use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Models\Asset;
 use App\Models\Customer;
+use App\Models\CustomerLocationType;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
@@ -403,7 +404,7 @@ class WorkOrderTest extends AuthorizationTestCase
         $location = TestAction::make('registerLocation')->schemaComponent('default_location_id');
         $itemLocation = TestAction::make('registerLocation')->schemaComponent('items.0.customer_location_id');
 
-        $page = Livewire::test(CreateWorkOrder::class)->assertDontSee('Cadastrar novo contato')->assertDontSee('Cadastrar novo endereço')
+        $page = Livewire::test(CreateWorkOrder::class)->assertDontSee('Cadastrar novo contato')->assertDontSee('Cadastrar unidade ou instalação')
             ->set('data.customer_id', $this->plan['customer_id'])
             ->set('data.direct_reason', 'Contrato fictício')
             ->set('data.items.0.service_id', $this->service->id)
@@ -422,11 +423,17 @@ class WorkOrderTest extends AuthorizationTestCase
             ->assertSet('data.items.0.customer_location_id', null)
             ->callAction($contact, ['name' => 'Ana Fictícia', 'position' => 'Gerente', 'email' => 'ana@example.test'])
             ->assertHasNoActionErrors()->assertSet('data.customer_contact_id', $new->contacts()->sole()->id)
-            ->callAction($location, ['name' => 'Sede demo', 'address' => ['city' => 'Santos']])->assertHasNoActionErrors();
+            ->mountAction($location)->assertMountedActionModalSee('Salvar e selecionar')->assertMountedActionModalSee('mesmo se você descartar o formulário')
+            ->fillForm(['name' => 'Sede demo', 'address' => ['city' => 'Santos']])->callMountedAction()
+            ->assertHasNoActionErrors()->assertNotified('Instalação cadastrada e selecionada');
         $site = $new->locations()->sole();
         $this->assertSame('Santos', $site->address['city']);
-        $page->callAction($itemLocation, ['type' => 'vessel', 'name' => 'Barco demo'])->assertHasNoActionErrors();
+        $page->callAction($itemLocation, [
+            'customer_location_type_id' => CustomerLocationType::query()->where('code', 'vessel')->sole()->id,
+            'name' => 'Barco demo',
+        ])->assertHasNoActionErrors();
         $boat = $new->locations()->where('name', 'Barco demo')->sole();
+        $this->assertSame('vessel', $boat->type->value);
         $this->assertSame(0, WorkOrder::count());
         $this->assertSame(4, DB::table('activity_logs')->where('tenant_id', $new->tenant_id)->where('customer_id', $new->id)
             ->whereIn('action', ['customer.created', 'customer_contact.created', 'customer_location.created'])->count());
@@ -451,7 +458,7 @@ class WorkOrderTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
         $page = Livewire::test(EditWorkOrder::class, ['record' => $order->id])->assertDontSee('Cadastrar novo cliente')
-            ->assertSee('Cadastrar novo contato')->assertSee('Cadastrar novo endereço')->assertSee('Cadastrar novo serviço');
+            ->assertSee('Cadastrar novo contato')->assertSee('Cadastrar unidade ou instalação')->assertSee('Cadastrar novo serviço');
         [$first, $second] = array_keys($page->get('data.items'));
         $action = TestAction::make('registerService')->schemaComponent("items.$first.service_id");
         $typeId = $this->plan['items'][0]['asset_type_id'];
@@ -541,7 +548,7 @@ class WorkOrderTest extends AuthorizationTestCase
             ->set('data.items.0.kind', 'asset')
             ->assertSee('Equipamentos do cliente')->assertDontSee('Cadastrar novo equipamento')
             ->assertDontSee('Cadastrar novo cliente')->assertDontSee('Cadastrar novo contato')
-            ->assertDontSee('Cadastrar novo endereço')->assertDontSee('Cadastrar novo serviço');
+            ->assertDontSee('Cadastrar unidade ou instalação')->assertDontSee('Cadastrar novo serviço');
         $this->activate($member);
         $this->release->execute($member->user, $order, $order->fingerprint(), $this->approval);
         $this->assertDenied(fn () => $register->asset($member->user, $draft, $order->customer_id, $this->service->id, $data));
@@ -568,7 +575,7 @@ class WorkOrderTest extends AuthorizationTestCase
         Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertSee('Conferir rascunho')->callAction('release', $this->approval)->assertHasNoActionErrors()->assertRedirect();
         $order->refresh();
         $this->service->update(['name' => 'Outro nome']);
-        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertSee($order->number->display_number)->assertSee('Serviço fictício')->assertDontSee('Outro nome')->assertActionHidden('release');
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertSee($order->number->display_number)->assertSee('Serviço fictício')->assertDontSee('Responsabilidades das partes')->assertDontSee('Outro nome')->assertActionHidden('release');
         Livewire::test(ListWorkOrders::class)->filterTable('operational_status', 'draft')->assertCanNotSeeTableRecords([$order]);
         Livewire::test(EditWorkOrder::class, ['record' => $order->id])->assertForbidden();
     }

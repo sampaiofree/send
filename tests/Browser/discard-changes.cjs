@@ -15,7 +15,7 @@ const contentTypes = {
 };
 
 async function testViewport(browser, width, form, html) {
-    const input = form === 'visit' ? 'textarea' : (form === 'preview' ? 'input[id="form.title"]' : 'input[id="form.legal_name"]');
+    const input = form === 'proposal' ? 'textarea[id="form.technical_scope"]' : form === 'visit' ? 'textarea' : (form === 'preview' ? 'input[id="form.title"]' : 'input[id="form.legal_name"]');
     const cancelButton = form === 'visit' || form === 'preview' ? 'form a.fi-btn' : '[data-cancel-form]';
     const page = await browser.newPage();
     const dialogs = [];
@@ -57,6 +57,23 @@ async function testViewport(browser, width, form, html) {
         ]);
         await page.waitForSelector(input, { visible: true });
         await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
+        if (form === 'proposal') {
+            const supplier = 'textarea[id="form.supplier_responsibilities"]';
+            const toggle = '.fi-section:has(' + supplier + ') > .fi-section-header .fi-section-collapse-btn';
+            await page.waitForSelector(toggle, { visible: true });
+            assert.equal(await page.$eval(toggle, button => button.getAttribute('aria-expanded')), 'false');
+            await page.focus(toggle);
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(supplier, { visible: true });
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(supplier, { hidden: true });
+            // The static fixture has no backend. Simulate Filament reporting an error in this section.
+            await page.$eval(supplier, field => {
+                field.setAttribute('data-validation-error', '');
+                window.dispatchEvent(new CustomEvent('form-validation-error', { detail: {} }));
+            });
+            await page.waitForSelector(supplier, { visible: true });
+        }
         await page.type(input, ' alterado');
         const editedValue = await page.$eval(input, field => field.value);
         await page.waitForFunction(selector => {

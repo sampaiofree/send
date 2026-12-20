@@ -2,6 +2,7 @@
 
 namespace App\Actions\Proposals;
 
+use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
@@ -18,9 +19,10 @@ final readonly class SaveProposalDraft
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolveProposalDraft $resolver) {}
 
-    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null): Proposal
+    /** @param array<int, CustomerRequestItem> $origins Authorized source items supplied by ConvertCustomerRequest. */
+    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, array $origins = [], array $displayedLocations = []): Proposal
     {
-        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint) {
+        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $origins, $displayedLocations) {
             $gate = Gate::forUser($actor);
             $gate->authorize('create', Proposal::class);
             $memberId = $this->context->membership()->id;
@@ -36,6 +38,8 @@ final readonly class SaveProposalDraft
                     throw ValidationException::withMessages(['revision' => 'O rascunho mudou. Reabra a proposta antes de salvar.']);
                 }
                 $before = $proposal->draftData();
+                // Omitted fields must not silently erase legacy text. Explicit blanks clear it.
+                $input += Arr::only($before, ['supplier_responsibilities', 'customer_responsibilities']);
             } else {
                 Validator::make($input, ['registration_key' => 'required|uuid'])->validate();
             }
@@ -71,6 +75,10 @@ final readonly class SaveProposalDraft
             $kept = [];
             $nextLine = (int) $current->max('line_no') + 1;
             foreach ($plan['items'] as $index => $line) {
+                if ($line['asset_location_hash'] && isset($displayedLocations[$line['asset_id']])
+                    && $line['asset_location_hash'] !== $displayedLocations[$line['asset_id']]) {
+                    throw ValidationException::withMessages(["items.$index.asset_id" => 'A localização mudou durante a edição. Confira o local atualizado e salve novamente.']);
+                }
                 $item = filled($line['id'] ?? null) ? $current->get($line['id']) : null;
                 if (filled($line['id'] ?? null) && ! $item) {
                     throw ValidationException::withMessages(["items.$index.service_id" => 'O item pertence a outro rascunho ou foi removido.']);
@@ -79,7 +87,7 @@ final readonly class SaveProposalDraft
                 if ($item) {
                     $item->fill($values)->save();
                 } else {
-                    $item = $revision->items()->create($values + ['customer_id' => $proposal->customer_id, 'line_no' => $nextLine++]);
+                    $item = $revision->items()->create($values + ['customer_id' => $proposal->customer_id, 'line_no' => $nextLine++, 'source_request_item_id' => $origins[$index]->id ?? null]);
                 }
                 $kept[] = $item->id;
             }

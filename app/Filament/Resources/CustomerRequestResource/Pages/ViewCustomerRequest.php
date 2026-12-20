@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Filament\Resources\AssetCustodyEventResource\ReceiveEquipment;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Support\DrawerDiscard;
@@ -46,13 +47,16 @@ class ViewCustomerRequest extends ViewRecord
 
     protected function getViewData(): array
     {
-        $request = $this->record->load(['customer', 'attendant.user', 'contact', 'location', 'items.service', 'items.assetType', 'items.asset', 'files']);
+        $request = $this->record->load(['customer', 'attendant.user', 'contact', 'location', 'items.service', 'items.assetType', 'items.asset:id,internal_code,tag,name,serial_number', 'items.schemaVersion', 'files']);
         $history = DB::table('activity_logs as log')->join('users', 'users.id', '=', 'log.actor_user_id')
             ->where('log.tenant_id', $request->tenant_id)->where('log.customer_id', $request->customer_id)
             ->where('log.subject_type', 'customer_request')->where('log.subject_id', $request->id)
             ->orderByDesc('log.id')->get(['log.action', 'log.occurred_at', 'users.name']);
 
-        return ['request' => $request, 'history' => $history, 'timezone' => Filament::getTenant()->timezone];
+        $custody = Gate::allows('recordCustody', $request)
+            ? $request->custodyEvents()->with(['workOrder.number', 'recordedBy.user', 'evidence'])->latest('id')->get()->groupBy('asset_id') : null;
+
+        return ['request' => $request, 'custody' => $custody, 'history' => $history, 'timezone' => Filament::getTenant()->timezone];
     }
 
     protected function getHeaderActions(): array
@@ -68,6 +72,7 @@ class ViewCustomerRequest extends ViewRecord
             Action::make('convert')->label('Gerar proposta')->icon('heroicon-o-document-plus')
                 ->authorize(fn () => Gate::allows('convert', $this->record))
                 ->url(fn () => ProposalResource::getUrl('create', ['source_request' => $this->record->id])),
+            ReceiveEquipment::make($this->record),
             EditAction::make()->label('Editar rascunho')->color('gray'),
             DrawerDiscard::protect(Action::make('attach')->label('Anexar arquivo')->icon('heroicon-o-paper-clip')->color('gray')->slideOver()
                 ->authorize(fn () => Gate::allows('update', $this->record))->modalSubmitActionLabel('Anexar')

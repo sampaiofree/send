@@ -46,9 +46,9 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 | RF-02 | Clientes | Cadastro de clientes PF/PJ, contatos, solicitantes, endereços e unidades/instalações (inclusive embarcações). Consulta e histórico. |
 | RF-03 | Equipamentos e instrumentos | Base permanente de equipamentos dos clientes (`assets`), com cliente, tipo, identificador interno automático, TAG, série, fabricante, modelo, unidade/local, situação e observações. Cadastro básico independente das especificações, que ficam em seção própria para usuários autorizados. Schemas configuráveis e versionados por tenant; valores preenchidos validados em JSON (`specifications`). Exigir as informações técnicas aplicáveis na conferência e aprovação. Permitir cadastrar ou selecionar equipamento durante o recebimento ou a execução em campo. |
 | RF-04 | Serviços | Categorias, código, nome, descrição, preço sugerido, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
-| RF-05 | Propostas | Modelos comercial simples e técnico-comercial em PDF, com itens, quantidades, preços negociados, descontos, escopo, responsabilidades quando aplicáveis, prazos, condições, validade e revisão. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Aprovação registrada manualmente com evidências quando aplicáveis. |
-| RF-06 | Ordens de serviço | Criar a partir de proposta aprovada ou diretamente com permissão, justificativa e autorização aplicável. Admitir OS em rascunho quando o recebimento físico preceder a liberação. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
-| RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. O recebimento físico é evento operacional vinculado à OS, inclusive em rascunho, sem necessidade de proposta. Recebimento e devolução são registrados quando aplicáveis e facultativos em campo. Permitir selecionar/cadastrar equipamento durante recebimento ou execução e complementar especificações durante a execução por técnico autorizado. Registrar técnico, datas, ativos identificados, serviços, resultados metrológicos da execução, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
+| RF-05 | Propostas | Formulário único com itens, quantidades, preços negociados, descontos, escopo, instruções técnicas, prazos, condições, validade e revisão. Sem responsabilidades, o PDF se intitula “Proposta comercial”. Com responsabilidades da empresa, do cliente ou de ambos, o PDF se intitula “Proposta técnico-comercial” e mostra as partes preenchidas. A equipe autorizada consulta na OS as responsabilidades aceitas e aplicadas à revisão exibida. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Em campo, usar a unidade do equipamento identificado, inclusive quando ausente. Nos demais itens em campo, aceitar escolha opcional ou herdar o local geral. Em laboratório, planejar o laboratório próprio. Permitir movimentação permanente e autorizada pelo formulário. Aprovação registrada manualmente com evidências quando aplicáveis. |
+| RF-06 | Ordens de serviço | Com exigência comercial ativa, o primeiro aceite válido gera uma OS em rascunho ou aproveita um vínculo legado válido. Permitir OS direta somente quando a política da empresa permitir, com permissão, justificativa e autorização aplicável. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
+| RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. Antes do aceite, vincular a custódia à solicitação salva e aos equipamentos entregues. Após o aceite, continuar pela OS sem duplicar entradas ou anexos. Recebimento e devolução são registrados quando aplicáveis e facultativos em campo. Permitir selecionar/cadastrar equipamento durante recebimento ou execução e complementar especificações durante a execução por técnico autorizado. Registrar técnico, datas, ativos identificados, serviços, resultados metrológicos da execução, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
 | RF-08 | Divergências | Comparar planejado e executado, sinalizar diferenças por item e quantidade, registrar motivo, autorização/evidência, responsável e resolução. Revisar a OS quando necessário, preservando versões anteriores e sem alterar os fatos registrados na execução. |
 | RF-09 | Documentos técnicos | Geração nativa de dois modelos Blade para manômetros: acreditado e não acreditado. Reutilizar dados da empresa, cliente, ativo, OS e execução; preencher manualmente resultados, padrões utilizados, rastreabilidade, procedimento, condições ambientais e observações. Importação de PDF para demais certificados/laudos. Modelos controlados e versionados, sem editor visual. |
 | RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Exigir a completude das informações técnicas aplicáveis na conferência e aprovação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
@@ -59,20 +59,30 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 | RF-15 | Auditoria | Registrar ações críticas, autoria, data/hora, alterações, aprovações, revisões, cancelamentos e conciliações. Proteger o histórico contra alterações e exclusões indevidas. |
 | RF-16 | Interface | Web responsiva para computador, tablet e celular; sem funcionamento offline. Interface operacional simplificada para técnicos. Painel inicial básico, sem análises avançadas. |
 
+### DEV-INT-01 · Integrações por empresa (20/12/2026)
+
+O administrador com `company.manage` pode cadastrar e testar uma conta SMTP e um webhook externo do Chait em **Configurações → Integrações**. As empresas podem operar com zero, um ou dois canais. Habilitar permite o teste manual. O aceite SMTP indica que o servidor aceitou a mensagem para a conta do administrador. A captura no Chait confirma o recebimento da amostra fictícia em modo Teste. O teste não comprova a entrega ao destinatário. O compartilhamento manual de propostas segue a DEV-INT-02. Ver [roteiro de homologação](evidencias/DEV-INT-01/README.md).
+
+### DEV-INT-02 · Compartilhar proposta emitida
+
+Em **Comercial → Propostas → Detalhes**, a equipe autorizada pode copiar um link ou confirmar o envio por e-mail, WhatsApp ou ambos. O cliente consulta o PDF original da revisão vigente sem login. A empresa mantém modelos por canal e pode liberar a edição pontual. Reenvios são individuais e exigem nova confirmação. A abertura do PDF é independente da decisão comercial, que continua manual. Emissão, recebimento, aceite, OS e publicação de certificado não enviam mensagens. Permanecem fora do escopo os avisos automáticos e o acesso público ao PDF de certificados.
+
+Ver [RF-COM-01 a 09 e critérios de aceite](SEND-PRD-DEV-INT-02-Envio-de-Propostas.md) e [homologação local](evidencias/DEV-INT-02/README.md).
+
 ## 5. Fluxos principais
 
 ### 5.1 Comercial e operacional
 
 ```text
-Cliente → Proposta (opcional) → OS (rascunho ou liberada)
-        → Recebimento físico quando aplicável (inclusive em rascunho)
+Cliente → Solicitação (opcional, com recebimento se houver entrega antecipada)
+        → Proposta → Primeiro aceite válido → OS em rascunho
         → OS liberada (revisão inicial) → Execução real (uma ou mais visitas)
         → Registro e conciliação de divergências, quando houver
         → Conferência / aprovação técnica por documento
         → Publicação → Portal do cliente
 ```
 
-O recebimento registra a custódia e identifica os equipamentos, inclusive antes da liberação da OS. A execução continua sujeita à autorização aplicável. O técnico pode complementar especificações do cadastro permanente durante o atendimento; os resultados metrológicos são mantidos na ocorrência de execução. A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
+Sem entrega antecipada, a proposta pode ser criada diretamente. Se a entrega ocorrer depois, iniciar uma solicitação vinculada à proposta existente. A custódia não reserva número, não define o escopo e permanece consultável, mesmo sem aceite. A execução continua sujeita à autorização aplicável. O técnico pode complementar especificações do cadastro permanente durante o atendimento; os resultados metrológicos são mantidos na ocorrência de execução. A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
 
 **Cenário de campo:** OS prevê dois manômetros A e B. No local, A é atendido, B não é localizado, C o substitui e D é adicionado. O técnico registra os fatos, justificativas e autorizações aplicáveis. O sistema sinaliza as diferenças. O responsável concilia e revisa a mesma OS, preservando a versão original. A e os demais itens aptos podem ter certificados liberados separadamente.
 
@@ -132,9 +142,9 @@ Os registros de padrões usados no certificado serão preenchidos manualmente e 
 |---|---|
 | CA-01 | Duas empresas podem ter o mesmo número de OS sem compartilhar dados; usuários de uma não acessam registros, PDFs ou exportações da outra. |
 | CA-02 | Um cliente autenticado não consulta documentos de outro cliente, inclusive tentando acessar IDs ou URLs diretamente. |
-| CA-03 | Comercial gera proposta sem identificar todos os ativos e cria OS a partir da aprovação; usuário autorizado também cria OS direta com justificativa. |
+| CA-03 | Comercial gera proposta sem identificar todos os ativos e cria OS a partir da aprovação; a empresa pode permitir criação direta com permissão e justificativa. |
 | CA-04 | Técnico registra equipamento adicional, substituição ou item ausente sem sobrescrever planejamento; divergência e revisão ficam auditáveis. |
-| CA-05 | Atendimento em campo não exige recebimento físico; no laboratório, registra-se recebimento/devolução conforme aplicável, podendo receber com OS em rascunho e sem proposta. |
+| CA-05 | Campo dispensa recebimento físico. No laboratório, receber e devolver por equipamento na solicitação antes do aceite, sem OS. Após o aceite, continuar pela mesma OS, inclusive para devolver instrumentos fora do escopo. |
 | CA-06 | Um certificado apto é publicado enquanto outros itens da OS permanecem pendentes; documento com pendência impeditiva não é publicado. |
 | CA-07 | Manômetro gera certificado pelos dois modelos nativos com dados técnicos manuais; demais modelos podem ser importados e publicados após aprovação. |
 | CA-08 | QR Code identifica a revisão correta; a página pública informa situação sem permitir download do PDF. Revisões substituídas/canceladas são sinalizadas. |

@@ -22,7 +22,7 @@ final readonly class ResolvePlanning
 {
     public function __construct(private TenantContext $context) {}
 
-    public function execute(array $input, bool $release): array
+    public function execute(array $input, bool $release, ?WorkOrderRevision $existing = null): array
     {
         $required = $release ? 'required' : 'nullable';
         $id = ['nullable', 'integer', 'min:1'];
@@ -36,7 +36,7 @@ final readonly class ResolvePlanning
             'purchase_order_reference' => 'nullable|string|max:120', 'notes' => $text,
             'items' => [$release ? 'required' : 'sometimes', 'array', 'list'],
             'items.*' => 'array', 'items.*.id' => [...$id, 'distinct'], 'items.*.service_id' => 'required|integer|min:1',
-            'items.*.asset_id' => $id, 'items.*.asset_type_id' => $id, 'items.*.customer_location_id' => $id, 'items.*.location_kind' => 'nullable|in:inherit,own_laboratory,customer_location,other', 'items.*.location_name' => 'nullable|string|max:255',
+            'items.*.asset_id' => $id, 'items.*.asset_type_id' => $id, 'items.*.customer_location_id' => $id, 'items.*.location_kind' => 'nullable|in:inherit,asset_unlocated,own_laboratory,customer_location,other', 'items.*.location_name' => 'nullable|string|max:255',
             'items.*.description' => $text, 'items.*.notes' => $text,
             'items.*.quantity' => ['required', 'regex:/^[0-9]{1,9}(\.[0-9]{1,3})?$/D', 'numeric', 'gt:0'],
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
@@ -78,8 +78,13 @@ final readonly class ResolvePlanning
 
             return $line;
         });
-        $locations = $customer->locations()->where('active', true)->with('customer.primaryLocation')->whereKey($lines->pluck('customer_location_id')->push($revision['default_location_id'])->filter()->all())->lockForUpdate()->get()->keyBy('id');
+        $commercial = $existing?->exists && $existing->workOrder->source_proposal_id;
+        $previous = $commercial ? $existing->items->keyBy('id') : null;
+        $locations = $customer->locations()->with('customer.primaryLocation')->whereKey($lines->pluck('customer_location_id')->push($revision['default_location_id'])->filter()->all())->lockForUpdate()->get()->keyBy('id');
         $location = $revision['default_location_id'] ? ($locations->get($revision['default_location_id']) ?? $this->invalid('default_location_id')) : null;
+        if ($location && ! $location->active && (! $commercial || $existing->default_location_id !== $location->id)) {
+            $this->invalid('default_location_id');
+        }
         $defaultSnapshot = ExecutionLocation::snapshot($revision['default_location_kind'], $location, $revision['default_location_name'], $this->context->tenant(), 'default_location_kind');
         $services = Service::query()->where('active', true)->whereKey($lines->pluck('service_id')->all())->with(['assetTypeLinks' => fn ($q) => $q->lockForUpdate()])->lockForUpdate()->get()->keyBy('id');
         $assets = Asset::query()->where('customer_id', $customer->id)->where('status', AssetStatus::Active)->whereKey($lines->pluck('asset_id')->filter()->all())->lockForUpdate()->get()->keyBy('id');
@@ -107,6 +112,14 @@ final readonly class ResolvePlanning
             }
             $local = $line['customer_location_id'] ? ($locations->get($line['customer_location_id']) ?? $this->invalid("items.$i.customer_location_id")) : null;
             $kind = $line['location_kind'];
+            $original = $previous?->get($line['id'] ?? null);
+            if ($local && ! $local->active && ($original?->customer_location_id !== $local->id || $original->asset_id !== $asset?->id)) {
+                $this->invalid("items.$i.customer_location_id");
+            }
+            if ($kind === 'asset_unlocated' && (! $asset || $line['planned_mode'] !== 'field'
+                || $original?->location_kind !== $kind || $original->asset_id !== $asset->id)) {
+                $this->invalid("items.$i.location_kind", 'Selecione um local previsto para este item.');
+            }
             $localSnapshot = $kind === 'inherit' || ($kind === null && ! $local)
                 ? $defaultSnapshot
                 : ExecutionLocation::snapshot($kind, $local, $line['location_name'], $this->context->tenant(), "items.$i.location_kind");

@@ -13,12 +13,17 @@ use App\Http\Controllers\PortalSessionController;
 use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\ProposalDocumentController;
 use App\Http\Controllers\PublicCertificateVerificationController;
+use App\Http\Controllers\SharedProposalController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
+
+Route::get('/p/{token}', SharedProposalController::class)
+    ->name('proposals.shared')->middleware('throttle:shared-proposal')
+    ->withoutMiddleware([EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class]);
 
 Route::redirect('/', '/app');
 

@@ -3,9 +3,12 @@
 namespace App\Policies;
 
 use App\Enums\PermissionKey;
+use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Models\WorkOrder;
 use App\Services\Authorization\PermissionResolver;
+use App\Services\Proposals\SharedProposalPdf;
 use App\Services\Tenancy\TenantContext;
 
 final readonly class ProposalPolicy
@@ -15,13 +18,23 @@ final readonly class ProposalPolicy
     public function viewAny(User $actor): bool
     {
         return $this->permissions->activeMembership($actor) !== null
-            && (app()->runningUnitTests() || (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($this->context->tenant()->slug, 'ui-preview-')))
+            && SharedProposalPdf::permitted($this->context->tenant()->slug)
             && ($this->permissions->allows($actor, PermissionKey::ProposalsManage) || $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision));
     }
 
     public function view(User $actor, Proposal $proposal): bool
     {
         return $this->viewAny($actor) && $proposal->tenant_id === $this->context->tenantId();
+    }
+
+    public function share(User $actor, Proposal $proposal): bool
+    {
+        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsShare);
+    }
+
+    public function deliveryHistory(User $actor, Proposal $proposal): bool
+    {
+        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsDeliveryHistory);
     }
 
     public function create(User $actor): bool
@@ -31,7 +44,7 @@ final readonly class ProposalPolicy
 
     public function update(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal) && $proposal->draftRevision()->exists();
+        return $this->create($actor) && $this->view($actor, $proposal) && ($proposal->draft_revision_exists ?? $proposal->draftRevision()->exists());
     }
 
     public function issue(User $actor, Proposal $proposal): bool
@@ -49,9 +62,14 @@ final readonly class ProposalPolicy
         return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision);
     }
 
+    public function startReceipt(User $actor, Proposal $proposal): bool
+    {
+        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', CustomerRequest::class);
+    }
+
     public function linkDraft(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::WorkOrdersManage);
+        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', WorkOrder::class);
     }
 
     public function delete(User $actor, Proposal $proposal): bool

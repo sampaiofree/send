@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -43,6 +44,7 @@ final readonly class ConvertCustomerRequest
                 }
 
                 return $item->only('asset_id', 'asset_type_id') + [
+                    'source_request_item_id' => $item->id,
                     'kind' => $item->asset_id ? 'asset' : ($item->asset_type_id || ! $service || $service->requires_asset ? 'type' : 'none'),
                     'service_id' => $service?->id,
                     'quantity' => rtrim(rtrim($item->quantity, '0'), '.'),
@@ -71,7 +73,19 @@ final readonly class ConvertCustomerRequest
             }
             // A browser-supplied registration key must never attach an unrelated existing draft.
             $input['registration_key'] = (string) Str::uuid();
-            $proposal = $this->drafts->execute($actor, $input);
+            Validator::make($input, [
+                'items' => 'required|array|max:100',
+                'items.*.source_request_item_id' => 'nullable|integer|min:1|distinct',
+            ])->validate();
+            $origins = [];
+            $allowed = $request->items->keyBy('id');
+            foreach (array_values($input['items']) as $index => $line) {
+                if (isset($line['source_request_item_id'])) {
+                    $origins[$index] = $allowed->get($line['source_request_item_id'])
+                        ?? throw ValidationException::withMessages(["items.$index.service_id" => 'Item de origem indisponível nesta solicitação.']);
+                }
+            }
+            $proposal = $this->drafts->execute($actor, $input, origins: $origins);
             $request->proposals()->attach($proposal->id, $request->only('tenant_id', 'customer_id'));
             $request->status = CustomerRequestStatus::Converted;
             $request->version++;

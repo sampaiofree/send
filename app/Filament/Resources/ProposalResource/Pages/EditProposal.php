@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -20,7 +21,16 @@ class EditProposal extends EditRecord
     protected static ?string $title = 'Editar proposta';
 
     #[Locked]
+    public string $openedAssetLocation = '';
+
+    #[Locked]
+    public array $displayedLocations = [];
+
+    #[Locked]
     public string $fingerprint;
+
+    #[Locked]
+    public ?int $originRequestId = null;
 
     public function getTitle(): string
     {
@@ -31,9 +41,20 @@ class EditProposal extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $this->fingerprint = $this->record->fingerprint();
-        $data = $this->record->draftData();
+        $draft = DraftEditor::prepare($this->record);
+        if ($draft === null) {
+            $this->redirect(ProposalResource::getUrl('index'));
+
+            return [];
+        }
+
+        $this->fingerprint = $draft['fingerprint'];
+        $this->originRequestId = $draft['originRequestId'];
+        $data = $draft['data'];
+        unset($data['model_type']);
+        $origins = $this->record->draftRevision->items->pluck('source_request_item_id', 'id');
         foreach ($data['items'] as &$item) {
+            $item['source_request_item_id'] = $this->originRequestId ? $origins->get($item['id']) : null;
             $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
             $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
         }
@@ -54,7 +75,7 @@ class EditProposal extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ProposalResource::normalize($data), $record, $this->fingerprint);
+            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ProposalResource::normalize($data), $record, $this->fingerprint, displayedLocations: $this->displayedLocations);
         } catch (ValidationException $failure) {
             if (isset($failure->errors()['revision'])) {
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->getMessage())->send();

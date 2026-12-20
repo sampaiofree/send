@@ -65,10 +65,10 @@ Os tickets iniciaram como **pendentes de verificação**. DEV-001 aprovada em 17
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-014 | OS direta, revisão inicial e liberação | 009/011/012/013, G03 | OS sem proposta só com permissão, motivo e autorização aplicável; admitir rascunho apto a vínculo de recebimento futuro; itens genéricos permitidos; planejamento formalizado imutável; CT-04 |
+| DEV-014 | OS direta, revisão inicial e liberação | 009/011/012/013, G03 | OS sem proposta só com política permissiva, permissão, motivo e autorização aplicável; admitir rascunho apto a vínculo de recebimento futuro; itens genéricos permitidos; planejamento formalizado imutável; CT-04 |
 | DEV-015 | Central da OS e visita técnica | 014 | OS-02/EXE-01; múltiplas visitas, indicadores de planejamento e execução; atendimento em campo não exige recebimento; CT-08 |
 | DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, selecionar/cadastrar ativo, complementar especificações permanentes por técnico autorizado, guardar resultados metrológicos manuais na execução e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
-| DEV-017 | Custódia condicional e destinação | 016 | REC-01; recebimento/devolução como eventos operacionais por equipamento e OS, inclusive em rascunho e sem proposta; selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
+| DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar o legado e o modo direto. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
 | DEV-018 | Registro estruturado de próxima intervenção | 016 | Prazo opcional por ativo + serviço; origem, histórico; não presumir 12 meses nem sobrescrever com registro antigo; CT-20/21 |
 
 ### F04 — Primeira jornada completa (demonstração)
@@ -114,7 +114,7 @@ Na aba **Comparativo**, um usuário com permissão de conciliação avalia cada 
 - Ao encaminhar para revisão, manter a revisão liberada e o histórico intactos. Ao reabrir, exigir motivo, preservar a decisão anterior e voltar a impedir a publicação afetada enquanto a avaliação estiver pendente.
 - Impedir decisão sem permissão, vínculo com item de outra OS e acesso a evidência de outro cliente ou empresa. Revalidar as pendências aplicáveis antes de efetivar a publicação.
 
-**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A solicitação do cliente é opcional e pode ser registrada sem acesso a preços. A análise crítica permanece externa. A empresa configura se exige proposta aprovada na liberação da OS. Para a SEND, iniciar com a exigência ativa. O recebimento físico continua possível em rascunho. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Preservar os números próprios de proposta, OS e certificados e os vínculos históricos. Não implementar rateio entre várias OS no MVP.
+**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A solicitação do cliente é opcional e pode ser registrada sem acesso a preços. A análise crítica permanece externa. A empresa configura se exige proposta aprovada para criar e liberar a OS. Para a SEND, iniciar com a exigência ativa, sem criação direta ou novo vínculo manual. Registrar a custódia antecipada na solicitação salva. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Preservar os números próprios de proposta, OS e certificados e os vínculos históricos. Não implementar rateio entre várias OS no MVP.
 
 Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, RN-NUM-001 a 008, CT-06, CT-07, CT-10 e CT-11.
 
@@ -122,11 +122,12 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento sem preços, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
+| DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento e recebimento sem preços, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
 | DEV-029A.1 | Instruções técnicas por item | 029A/029/030/031 | **Implementada localmente, em homologação.** [Roteiro e evidências](evidencias/DEV-029A.1/README.md) do pedido à execução, incluindo revisões e sigilo comercial. |
-| DEV-029 | Proposta e itens | 009/012/013 | Modelo comercial e técnico, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
+| DEV-029A.2 | Campos do equipamento na solicitação | 010/011/029A/029A.1 | **Implementada localmente, em homologação.** [Roteiro e evidências](evidencias/DEV-029A.2/README.md) da configuração por tipo, histórico por item e conversão. |
+| DEV-029 | Proposta e itens | 009/012/013 | Formulário único, PDF comercial ou técnico-comercial automático, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
 | DEV-030 | PDFs comerciais e revisões | 029/008 | PDF por modelo, snapshot, preços originais e histórico preservados; CT-05 |
-| DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS por proposta, reaproveitamento de rascunho vinculado, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
+| DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS no primeiro aceite, reaproveitamento de vínculo legado e continuidade da custódia, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
 
 #### DEV-029A — Solicitação do Cliente
 
@@ -163,6 +164,7 @@ Permitir anexar fotos, documentos e solicitações recebidas do cliente. Reutili
 |---|---|
 | Rascunho | O atendimento pode salvar e editar. Para encaminhar ao comercial, exigir cliente e pelo menos um item, com todos os itens válidos. |
 | Aguardando proposta | Disponível na fila do comercial para consulta e para a ação **Gerar proposta** por usuário autorizado. |
+| Vinculada à proposta | Solicitação de recebimento iniciada na proposta direta. Preservar a revisão e impedir conversão. |
 | Convertida em proposta | Preservar a solicitação original, os anexos, o histórico e o vínculo com a proposta. Impedir edição e nova conversão. |
 | Cancelada | Permitir cancelar um rascunho ou uma solicitação aguardando proposta com justificativa obrigatória. Preservar o registro para consulta, sem edição ou conversão. |
 
@@ -172,7 +174,7 @@ Permitir anexar fotos, documentos e solicitações recebidas do cliente. Reutili
 2. Permitir ao comercial identificar serviços pendentes, complementar e corrigir a cópia antes da formalização. Carregar preços sugeridos do catálogo somente no ambiente comercial autorizado. Aplicar as validações de `ResolveProposalDraft` ao salvar a proposta, mantendo o relato livre válido na solicitação.
 3. Na gravação do rascunho com `SaveProposalDraft`, revalidar a situação sob bloqueio, salvar a proposta, vincular a origem e registrar a conversão na mesma transação. Garantir unicidade por empresa e solicitação no banco. A solicitação permanece em **Aguardando proposta** até a gravação bem-sucedida, inclusive em caso de abandono do formulário ou falha de validação.
 
-A criação direta de propostas continua independente. A análise crítica permanece externa. A solicitação não autoriza execução, não gera OS e não reserva numeração oficial de propostas, OS ou certificados. Preservar o texto opcional `work_orders.customer_request` e os registros existentes, sem migração automática.
+A criação direta de propostas continua independente. [Recebimento na solicitação](SEND-recebimento-na-solicitacao.txt) atualiza DEV-017/029A/031. Validar entregas parciais, devolução antes ou depois do aceite, cancelamento, recusa, vencimento, simultaneidade, sigilo e encerramento com equipamento fora do escopo. A análise crítica permanece externa. A solicitação não autoriza execução, não gera OS e não reserva numeração oficial de propostas, OS ou certificados. Preservar o texto opcional `work_orders.customer_request` e os registros existentes, sem migração automática.
 
 **Diretrizes da implementação**
 
@@ -197,6 +199,12 @@ Referências aplicáveis à solicitação e à integração comercial incluem RN
 O aceite transfere as instruções para o planejamento. Mudanças técnicas seguem o processo de revisão e liberação da OS. Valores, descontos, pagamento, faturamento e observações comerciais ficam fora da execução. O técnico consulta a instrução da linha liberada. A observação operacional manual é independente. Se não for possível identificar seu destino com segurança, a aplicação do aceite aguarda conferência.
 
 Ver [cenário MAN-001 e testes](evidencias/DEV-029A.1/README.md). Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-PRO-005/009, RN-OS-007, RN-EXE-002 e UX-16. A decisão sobre permissões financeiras globais continua pendente.
+
+#### DEV-029A.2 — Campos do equipamento na solicitação
+
+**Implementada localmente em 19/12/2026, em homologação.** Cada laboratório escolhe os atributos básicos e técnicos opcionais do primeiro contato por tipo. O pedido preserva valores e versão por item. O comercial consulta a linha original ao elaborar ou revisar a proposta. A capacidade informada permanece separada da faixa de serviço pedida. Ver [testes e evidências](evidencias/DEV-029A.2/README.md).
+
+Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/009, RN-OS-007, RN-EXE-002, CA-01/03/13, CT-01/03/26 e UX-16.
 
 ### F07 — Complementação documental
 
@@ -405,6 +413,8 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 
 **DEV-039 — visão geral e auditoria implementadas e conferidas em 19/12/2026.** Indicadores e atalhos por autorização e consulta administrativa escopada, com projeção de metadados e alterações de estado em leitura. [Relatório e evidências](evidencias/DEV-039/README.md).
 
+**DEV-039.1 — ajustes da Visão geral e filas de trabalho implementados localmente em 19/12/2026.** APP-01 agrupa Solicitações, Propostas e Ordens de serviço em um cartão por módulo, com acesso direto a cada segmento autorizado. As OS com divergências são parte do total de ordens liberadas ou em execução (RN-OS-013 e RN-DIV-003). Dois cartões completam a linha de cinco no desktop. Certificados não publicados reúne seis situações por item executado, com devolvidos em primeiro lugar, motivo e reabertura explícita. Certificados publicados mostra o total vigente e o recorte de 30 dias. A fila específica de elaboração permanece disponível. A conferência, aprovação e publicação mantêm o fluxo vigente. RF-05/09/16, CA-01/03/06/07/10. [Cenários e evidências](evidencias/DEV-039.1/README.md).
+
 **DEV-040 — revisão transversal e correções implementadas em 19/12/2026.** Inventário, fluxos principais e navegação desktop/mobile conferidos. CFG-04 recebeu interface administrativa de equipe, papéis, convites locais e autorizações técnicas por meio de RBAC existente. ACC-01 e POR-07 passaram a permitir alteração de senha com confirmação da atual. [Relatório e evidências](evidencias/DEV-040/README.md).
 
 **DEV-041 — regressão de segurança e integridade local concluída em 19/12/2026.** Matriz CA-01–13 e CT-01–26 rastreada, com isolamento, numeração concorrente, jobs Redis, ZIP misto/cancelado, revisão, aprovação e arquivos privados. Resultado integrado final de **259 testes, 3470 asserções, aprovados** (PHP 8.5.1, MySQL 8.4, Redis e Chromium). [Relatório](evidencias/DEV-041/README.md).
@@ -412,3 +422,15 @@ A dependência de autorizações técnicas (DEV-004) foi resolvida com a identid
 **DEV-042 — desempenho e verificação operacional local concluídos em 19/12/2026.** Fixture de 1202 equipamentos, 601 ocorrências e 1500 eventos adicionais de auditoria. Consultas por página de equipamentos reduzidas de 616 para 10 em 50 registros; filtro sem N+1 por registro. Backup lógico e restauração isolada local validados em 70 tabelas, 244 FKs e 35 arquivos privados. Staging externo, TLS válido, workers/scheduler supervisionados, backup externo e restauração no destino aguardam infraestrutura e autorização G07. [Relatório](evidencias/DEV-042/README.md).
 
 **DEV-043 — homologação consolidada preparada em 19/12/2026.** Roteiro, contas de demonstração para administrador empresarial, conferência/aprovação e cliente, cenários pré-carregados e evidências reunidas. A homologação de usuários-chave e responsável técnico, decisões PV/G03–G07 e liberação oficial permanecem pendentes. DEV-044/045 aguardam os insumos e autorizações previstos. [Roteiro de homologação](evidencias/DEV-043/README.md).
+
+**Proposta única e responsabilidades na OS — decisão aprovada em 19/12/2026, em homologação local.** A [especificação](SEND-proposta-unica.txt) atualiza DEV-029 a DEV-031. Consultar o [roteiro de homologação e as verificações](evidencias/Proposta-unica/README.md). Validar o preenchimento direto e por solicitação, os dois títulos automáticos, a conferência dos rascunhos anteriores e a consulta da versão aceita e aplicada na OS. Comparar alteração e remoção de texto com mudança apenas de preço. Verificar o sigilo financeiro com perfil técnico, inclusive no Livewire. RF-05/06, RN-PRO-001/004/005/009, RN-OS-006/007, CA-01/03, CT-05 e UX-16.
+
+**Localização do equipamento na proposta — 19/12/2026, em homologação local.** [Decisão e cinco cenários de aceite](SEND-localizacao-na-proposta.txt) para DEV-029 a DEV-031 e DEV-048/049. Validar cadastro rápido, conversão, painel de movimentação, rascunhos divergentes, persistência na OS e mudança exclusiva da unidade em revisão. RF-05/06, RN-PRO-002/005/009, RN-MOV, RN-LOC-001, CA-01/03 e CT-05. [Verificações locais](evidencias/Localizacao-na-proposta/README.md).
+
+### DEV-INT-01 · Configurações → Integrações (20/12/2026)
+
+Implementação local do PRD de integrações v1.0, RF-INT-01 a 06, RN-INT-01 a 07 e CA-INT-01 a 14. Inclui persistência criptografada, auditoria, habilitação por empresa e testes manuais com confirmação. A homologação externa requer ambiente autorizado, administrador fictício e webhook dedicado em modo Teste. O envio manual de propostas segue a DEV-INT-02. Ver [roteiro e evidências](evidencias/DEV-INT-01/README.md).
+
+### DEV-INT-02 · Envio manual de propostas por e-mail e WhatsApp
+
+Implementação local do [PRD DEV-INT-02](SEND-PRD-DEV-INT-02-Envio-de-Propostas.md), dependente de DEV-030/031 e DEV-INT-01. RF-COM-01 a 09 e RN-COM-01 a 03 abrangem painel, modelos, permissões, link, fila, auditoria e histórico. [Resultados por critério e operação](evidencias/DEV-INT-02/README.md). A homologação externa com contas controladas, incluindo CA-COM-23, e a liberação produtiva seguem pendentes.

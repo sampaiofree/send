@@ -3,8 +3,8 @@
 namespace App\Policies;
 
 use App\Enums\FilePurpose;
-use App\Models\AssetCustodyEvent;
 use App\Models\CertificateRevisionFile;
+use App\Models\CustodyHistory;
 use App\Models\CustomerRequest;
 use App\Models\DiscrepancyEvent;
 use App\Models\ExecutionAttachment;
@@ -53,7 +53,7 @@ class StoredFilePolicy
         }
 
         if ($membership && $file->tenant_id === $membership->tenant_id && $file->status === 'ready' && $file->purpose === FilePurpose::CustodyEvidence) {
-            $event = AssetCustodyEvent::query()->where('customer_id', $file->customer_id)->where('evidence_file_id', $file->id)->first();
+            $event = CustodyHistory::query()->where('customer_id', $file->customer_id)->where('evidence_file_id', $file->id)->first();
 
             return $event && $actor->can('view', $event);
         }

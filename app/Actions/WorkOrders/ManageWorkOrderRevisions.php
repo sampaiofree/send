@@ -9,6 +9,7 @@ use App\Models\WorkOrderRevisionItem;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\ProposalOperationalPlan;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -66,7 +67,7 @@ final readonly class ManageWorkOrderRevisions
                 $this->invalid('customer_id', 'O cliente e a identidade da OS são permanentes.');
             }
             $before = $revision->planningData() + ['change_reason' => $revision->change_reason, 'difference_ids' => $revision->discrepancyLinks()->pluck('discrepancy_id')->all()];
-            $plan = $this->planning->execute($input, false);
+            $plan = $this->planning->execute($input, false, $revision);
             $coordinator = $plan['coordinator_membership_id'];
             $member = $this->context->membership()->id;
             if ($coordinator !== $revision->coordinator_membership_id && $coordinator !== $member && ! ($coordinator === null && $revision->coordinator_membership_id === $member)) {
@@ -119,6 +120,9 @@ final readonly class ManageWorkOrderRevisions
 
     public function snapshot(WorkOrderRevision $revision, array $plan): array
     {
+        if ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($revision)) {
+            $plan['responsibilities'] = $responsibilities;
+        }
         foreach ($revision->items as $index => $item) {
             $plan['items'][$index] = array_replace($plan['items'][$index], $item->planningData(), $item->only('classification_hint', 'line_no', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'));
         }

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
+use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerRequestResource;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -22,7 +23,26 @@ class EditCustomerRequest extends EditRecord
     {
         $this->version = $this->record->version;
 
-        return $this->record->draftData();
+        $this->record->load('items.schemaVersion');
+        $data = $this->record->draftData();
+        foreach ($this->record->items as $index => $item) {
+            if ($version = $item->schemaVersion) {
+                $this->equipmentVersions[$version->id] = $version->asset_type_id;
+            }
+            if (filled($item->measurement_range)) {
+                $this->legacyRanges[] = $item->id;
+            }
+            $data['items'][$index]['equipment_data'] = AssetResource::formSpecifications($item->equipment_data ?? []);
+        }
+
+        return $data;
+    }
+
+    protected function afterFill(): void
+    {
+        foreach ($this->data['items'] as $key => $row) {
+            $this->savedItemIds[$key] = $row['id'];
+        }
     }
 
     protected function getSavedNotificationTitle(): string

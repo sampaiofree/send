@@ -2,13 +2,14 @@
 
 namespace App\Filament\Pages;
 
+use App\Enums\CustomerRequestStatus;
 use App\Enums\PermissionKey;
-use App\Enums\WorkOrderStatus;
-use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CertificateResource;
+use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\WorkOrderResource;
-use App\Services\Tenancy\TenantContext;
+use App\Filament\Support\RendersPermissionSnapshot;
+use App\Services\Certificates\CertificateWorkQueue;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Panel;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Gate;
 
 class Overview extends Page
 {
+    use RendersPermissionSnapshot;
+
     protected static ?string $slug = 'overview';
 
     protected static ?string $title = 'Visão geral';
@@ -39,46 +42,123 @@ class Overview extends Page
     public function indicators(): array
     {
         $cards = [];
-        if (ProposalResource::canViewAny() && Gate::allows(PermissionKey::ProposalsRecordDecision->value)) {
-            $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
-            $cards[] = ['label' => 'Propostas aguardando aceite', 'count' => ProposalResource::getEloquentQuery()->whereHas('latestRevision', fn ($revision) => $revision->where('status', 'awaiting_approval')->where('valid_until', '>=', $today))->count(), 'url' => ProposalResource::getUrl('index', ['filters' => ['status' => ['value' => 'awaiting_approval']]]), 'icon' => 'heroicon-o-document-currency-dollar'];
+        if (CustomerRequestResource::canViewAny()) {
+            $cards[] = $this->requestCard();
+        }
+        if (ProposalResource::canViewAny() && ($statuses = ProposalResource::workStatuses())) {
+            $cards[] = $this->proposalCard($statuses);
         }
         if (WorkOrderResource::canViewAny()) {
-            $orders = WorkOrderResource::getEloquentQuery();
-            $cards[] = ['label' => 'OS liberadas ou em execução', 'count' => (clone $orders)->whereIn('operational_status', [WorkOrderStatus::Open->value, WorkOrderStatus::InProgress->value])->count(), 'url' => WorkOrderResource::getUrl('index', ['filters' => ['active_orders' => ['isActive' => true]]]), 'icon' => 'heroicon-o-clipboard-document-list'];
-            if (Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
-                $cards[] = ['label' => 'OS com divergências pendentes', 'count' => (clone $orders)->whereHas('executionDiscrepancies', fn ($query) => $query->where('status', '<>', 'resolved'))->count(), 'url' => WorkOrderResource::getUrl('index', ['filters' => ['pending_discrepancies' => ['isActive' => true]]]), 'icon' => 'heroicon-o-exclamation-triangle'];
-            }
+            $cards[] = $this->workOrderCard();
         }
         if (CertificateResource::canViewAny()) {
-            foreach ([
-                [PermissionKey::CertificatesDraft, 'draft', 'Certificados em elaboração'],
-                [PermissionKey::CertificatesReview, 'to_check', 'Certificados para conferir'],
-                [PermissionKey::CertificatesApprove, 'my_approval', 'Certificados para aprovar'],
-                [PermissionKey::CertificatesPublish, 'approved', 'Certificados para publicar'],
-            ] as [$permission, $state, $label]) {
-                if (filament()->auth()->user()->hasPermission($permission)) {
-                    $cards[] = ['label' => $label, 'count' => CertificateResource::filterWorkflow(CertificateResource::getEloquentQuery(), $state)->count(), 'url' => CertificateResource::getUrl('index', ['filters' => ['workflow' => ['value' => $state]]]), 'icon' => 'heroicon-o-document-check'];
-                }
+            $queue = new CertificateWorkQueue(filament()->auth()->user());
+            if ($queue->states) {
+                $cards[] = $this->unpublishedCard($queue);
             }
-            $cards[] = ['label' => 'Publicações vigentes nos últimos 30 dias', 'count' => CertificateResource::getEloquentQuery()->whereHas('publishedRevision', fn ($revision) => $revision->where('status', 'published')->where('published_at', '>=', now()->subDays(30)))->count(), 'url' => CertificateResource::getUrl('index', ['filters' => ['recent_publications' => ['isActive' => true]]]), 'icon' => 'heroicon-o-check-badge'];
+            $cards[] = $this->publishedCard();
         }
 
         return $cards;
     }
 
-    public function shortcuts(): array
+    private function requestCard(): array
     {
-        $links = [];
-        foreach ([ProposalResource::class => 'Propostas', WorkOrderResource::class => 'Ordens de serviço', CertificateResource::class => 'Certificados', AssetResource::class => 'Equipamentos e instrumentos'] as $resource => $label) {
-            if ($resource::canViewAny()) {
-                $links[] = ['label' => $label, 'url' => $resource::getUrl('index')];
-            }
-        }
-        if (AuditHistory::canAccess()) {
-            $links[] = ['label' => 'Auditoria', 'url' => AuditHistory::getUrl()];
+        $counts = CustomerRequestResource::getEloquentQuery()->whereIn('status', CustomerRequestStatus::PENDING)
+            ->selectRaw('status, COUNT(*) AS total')->groupBy('status')->toBase()->pluck('total', 'status');
+        $segments = [];
+        foreach (CustomerRequestStatus::PENDING as $status) {
+            $segments[$status->value] = [
+                'label' => $status === CustomerRequestStatus::Draft ? 'Rascunhos' : $status->getLabel(),
+                'count' => $counts->get($status->value, 0),
+                'url' => CustomerRequestResource::getUrl('index', ['tab' => $status->value]),
+            ];
         }
 
-        return $links;
+        return [
+            'label' => 'Solicitações', 'count' => $counts->sum(), 'segments' => $segments,
+            'url' => CustomerRequestResource::getUrl('index', ['tab' => 'pending']), 'icon' => 'heroicon-o-inbox',
+        ];
+    }
+
+    private function proposalCard(array $statuses): array
+    {
+        $segments = [];
+        foreach ($statuses as $status => $label) {
+            $segments[$status] = [
+                'label' => $label,
+                'count' => ProposalResource::filterStatus(ProposalResource::getEloquentQuery(), $status)->count(),
+                'url' => $this->proposalUrl($status),
+            ];
+        }
+
+        return [
+            'label' => 'Propostas', 'count' => array_sum(array_column($segments, 'count')), 'segments' => $segments,
+            'url' => $this->proposalUrl(count($segments) > 1 ? 'pending' : array_key_first($segments)),
+            'icon' => 'heroicon-o-document-currency-dollar',
+        ];
+    }
+
+    private function workOrderCard(): array
+    {
+        $active = WorkOrderResource::activeOrders(WorkOrderResource::getEloquentQuery());
+        $count = $active->count();
+        $url = WorkOrderResource::getUrl('index', ['filters' => ['active_orders' => ['isActive' => true]]]);
+        $segments = [
+            'active_orders' => ['label' => 'Liberadas ou em execução', 'count' => $count, 'url' => $url],
+        ];
+        if (Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
+            // An order with one or more unresolved discrepancies is already in the active total.
+            $segments['pending_discrepancies'] = [
+                'label' => 'Com divergências pendentes', 'subset' => true,
+                'count' => WorkOrderResource::withPendingDiscrepancies($active)->count(),
+                'url' => WorkOrderResource::getUrl('index', ['filters' => [
+                    'active_orders' => ['isActive' => true], 'pending_discrepancies' => ['isActive' => true],
+                ]]),
+            ];
+        }
+
+        return [
+            'label' => 'Ordens de serviço', 'count' => $count, 'segments' => $segments,
+            'url' => $url, 'icon' => 'heroicon-o-clipboard-document-list',
+        ];
+    }
+
+    private function unpublishedCard(CertificateWorkQueue $queue): array
+    {
+        $counts = $queue->counts();
+        $segments = [];
+        foreach ($queue->states as $state => $label) {
+            $segments[$state] = [
+                'label' => $label, 'count' => $counts[$state], 'priority' => $state === 'returned',
+                'url' => CertificateResource::getUrl('unpublished', ['filters' => ['state' => ['value' => $state]]]),
+            ];
+        }
+
+        return [
+            'label' => 'Certificados não publicados', 'count' => array_sum($counts), 'segments' => $segments,
+            'url' => CertificateResource::getUrl('unpublished'), 'icon' => 'heroicon-o-document-check',
+        ];
+    }
+
+    private function publishedCard(): array
+    {
+        $published = CertificateResource::publishedQuery();
+
+        return [
+            'label' => 'Certificados publicados', 'count' => $published->count(),
+            'url' => CertificateResource::getUrl('published'), 'icon' => 'heroicon-o-check-badge',
+            'segments' => [
+                'recent_publications' => [
+                    'label' => 'Nos últimos 30 dias', 'count' => CertificateResource::recentPublications($published)->count(),
+                    'url' => CertificateResource::getUrl('published', ['filters' => ['recent_publications' => ['isActive' => true]]]),
+                ],
+            ],
+        ];
+    }
+
+    private function proposalUrl(string $status): string
+    {
+        return ProposalResource::getUrl('index', ['filters' => ['status' => ['value' => $status]]]);
     }
 }

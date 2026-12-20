@@ -148,14 +148,14 @@ final readonly class SaveAsset
                 'movement_reason' => 'nullable|string|max:10000',
             ])->validate();
             $location = filled($validated['customer_location_id'] ?? null)
-                ? CustomerLocation::query()->where('customer_id', $assets->first()->customer_id)->where('active', true)->find($validated['customer_location_id']) : null;
+                ? CustomerLocation::query()->where('customer_id', $assets->first()->customer_id)->find($validated['customer_location_id']) : null;
             if (filled($validated['customer_location_id'] ?? null) && ! $location) {
                 $this->fail('customer_location_id', 'Selecione uma instalação ativa deste cliente.');
             }
             foreach ($assets as $asset) {
                 Gate::forUser($actor)->authorize('update', $asset);
-                if ($location && ! $location->locationType->active && $asset->customer_location_id !== $location->id) {
-                    $this->fail('customer_location_id', 'O tipo da instalação está inativo.');
+                if ($location && (! $location->active || ! $location->locationType->active) && $asset->customer_location_id !== $location->id) {
+                    $this->fail('customer_location_id', 'A instalação ou o tipo da instalação está inativo.');
                 }
                 $before = $locations->snapshot($asset);
                 $sector = $locations->sector($location, isset($validated['sector_catalog_id']) ? (int) $validated['sector_catalog_id'] : null, null, $asset);

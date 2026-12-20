@@ -78,7 +78,7 @@ class AssetResource extends Resource
     {
         return $schema->components([
             Section::make('Identificação')->schema([
-                TextEntry::make('internal_code')->label('Identificação interna')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerada ao salvar'),
+                TextEntry::make('internal_code')->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
                 Select::make('status')->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
                 Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled(fn (?Asset $record) => $customerId !== null || $record !== null)->dehydrated()
                     ->options(fn (?Asset $record) => Customer::query()->when($customerId, fn (Builder $query) => $query->whereKey($customerId))->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
@@ -95,12 +95,12 @@ class AssetResource extends Resource
                 Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
                 TextInput::make('name')->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
-                TextInput::make('tag')->label('TAG')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
+                TextInput::make('tag')->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
                 TextInput::make('serial_number')->label('Número de série')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
                 Callout::make('Possíveis equipamentos duplicados')->warning()->extraAttributes(['role' => 'alert'])
                     ->description(fn (Get $get, ?Asset $record) => new HtmlString(view('filament.assets.duplicates', ['matches' => self::duplicates($get, $record)])->render()))
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
-                Checkbox::make('confirm_duplicates')->label('Conferi as coincidências e desejo salvar este equipamento.')->default(false)
+                Checkbox::make('confirm_duplicates')->label('Verifiquei os possíveis duplicados e quero salvar o equipamento.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
                 TextInput::make('manufacturer')->label('Fabricante')->maxLength(160),
                 TextInput::make('model')->label('Modelo')->maxLength(160),
@@ -149,13 +149,13 @@ class AssetResource extends Resource
         }
 
         return [
-            Select::make('customer_location_id')->label('Endereço ou instalação')->searchable()->live()
+            Select::make('customer_location_id')->label('Unidade ou instalação do equipamento')->searchable()->live()
                 ->afterStateUpdated(fn (Set $set) => $set('sector_catalog_id', null))
                 ->options(fn (Get $get, ?Asset $record) => CustomerLocation::query()->where('customer_id', $customerId ?? $get('customer_id'))
                     ->where(fn (Builder $query) => $query->where(fn ($q) => $q->where('active', true)->whereHas('locationType', fn ($t) => $t->where('active', true)))->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_location_id)))
                     ->with('locationType')->orderBy('name')->get()->mapWithKeys(fn (CustomerLocation $location) => [$location->id => $location->name.($location->active && $location->locationType->active ? '' : ' (inativa)')])),
             $sector,
-            TextInput::make('location_detail')->label('Detalhamento da localização')->maxLength(255),
+            TextInput::make('location_detail')->label('Local exato do equipamento')->placeholder('Painel 3, ao lado da bomba 2.')->maxLength(255),
         ];
     }
 
@@ -164,11 +164,11 @@ class AssetResource extends Resource
         return array_map(fn ($value) => is_bool($value) ? ($value ? '1' : '0') : $value, $values);
     }
 
-    public static function technicalFields(array $fields): array
+    public static function technicalFields(array $fields, string $path = 'specifications'): array
     {
         $components = [];
         foreach ($fields as $field) {
-            $name = 'specifications.'.$field['key'];
+            $name = $path.'.'.$field['key'];
             $component = match (SpecificationType::from($field['type'])) {
                 SpecificationType::Date => DatePicker::make($name),
                 SpecificationType::Integer => TextInput::make($name)->inputMode('numeric')->suffix($field['unit'] ?? null),
@@ -178,7 +178,7 @@ class AssetResource extends Resource
                 SpecificationType::Text => TextInput::make($name)->maxLength($field['max_length'] ?? 10000),
             };
             $components[] = $component->label($field['label'])
-                ->helperText($field['required'] ? 'Obrigatório na conferência e aprovação, quando aplicável.' : null);
+                ->helperText($path === 'specifications' && $field['required'] ? 'Obrigatório na conferência e aprovação, quando aplicável.' : null);
         }
 
         return $components;
@@ -202,20 +202,20 @@ class AssetResource extends Resource
     {
         return $schema->components([
             Section::make('Identificação')->schema([
-                TextEntry::make('internal_code')->label('Identificação interna')->copyable(),
+                TextEntry::make('internal_code')->label('Código do equipamento no SEND')->copyable(),
                 TextEntry::make('status')->label('Situação')->badge(),
                 TextEntry::make('customer.legal_name')->label('Cliente'),
                 TextEntry::make('assetType.name')->label('Tipo'),
                 TextEntry::make('name')->label('Nome ou descrição')->placeholder('—'),
-                TextEntry::make('tag')->label('TAG')->placeholder('—'),
+                TextEntry::make('tag')->label('TAG do equipamento')->placeholder('—'),
                 TextEntry::make('serial_number')->label('Número de série')->placeholder('—'),
                 TextEntry::make('manufacturer')->label('Fabricante')->placeholder('—'),
                 TextEntry::make('model')->label('Modelo')->placeholder('—'),
             ])->columns(3)->columnSpanFull(),
             Section::make('Localização')->schema([
-                TextEntry::make('location.name')->label('Endereço ou instalação')->placeholder('—')->helperText(fn (Asset $record) => $record->location && (! $record->location->active || ! $record->location->locationType->active) ? 'Vínculo inativo preservado' : null),
+                TextEntry::make('location.name')->label('Unidade ou instalação do equipamento')->placeholder('—')->helperText(fn (Asset $record) => $record->location && (! $record->location->active || ! $record->location->locationType->active) ? 'Vínculo inativo preservado' : null),
                 TextEntry::make('locationSector.catalog.name')->label('Setor')->placeholder('—')->helperText(fn (Asset $record) => $record->locationSector && ! $record->locationSector->catalog->active ? 'Setor inativo' : null),
-                TextEntry::make('location_detail')->label('Detalhamento da localização')->placeholder('—'),
+                TextEntry::make('location_detail')->label('Local exato do equipamento')->placeholder('—'),
             ])->columns(2)->columnSpanFull(),
             Section::make('Histórico de movimentações')->collapsible()->collapsed()->schema([
                 View::make('filament.assets.location-movements')->viewData(fn (Asset $record) => [

@@ -69,6 +69,11 @@ class Asset extends Model
         return $this->hasMany(ServiceExecutionItem::class);
     }
 
+    public function locationFingerprint(): string
+    {
+        return hash('sha256', json_encode($this->only('id', 'customer_location_id', 'customer_location_sector_id', 'location_detail'), JSON_THROW_ON_ERROR));
+    }
+
     public function locationMovements(): HasMany
     {
         return $this->hasMany(AssetLocationMovement::class);

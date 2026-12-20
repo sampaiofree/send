@@ -261,6 +261,20 @@ Ver [Mapa de telas e navegação](Mapa_Telas_Navegacao_MVP.md) para os tokens, p
 - Validação local: 66 testes e 380 asserções no MySQL real; Pint, Composer e build Vite aprovados. [Capturas reais](evidencias/DEV-006/README.md) em desktop e celular. Entrega de e-mail validada por simulação de transporte; entrega externa ainda requer configuração e homologação.
 
 
+### 8.3 Configurações → Integrações · DEV-INT-01
+
+`IntegrationSettings` e `ManageIntegrations` reutilizam o Gate `company.manage`, `TenantContext`, `AuthorizationTransaction` e `ActivityRecorder`. A credencial usa entrada local sem vínculo com o estado público do Livewire. A edição exige HTTPS. Configuração e auditoria são gravadas juntas. A conexão fica entre duas transações curtas que revalidam o acesso e a versão. Uma trava de 30 s e uma janela móvel de três tentativas em 60 s compartilham o cache Redis por empresa e canal.
+
+`PublicDestination` verifica todos os endereços A e AAAA. A conexão usa um IP validado e o nome DNS original para TLS. O SMTP exclusivo usa Symfony Mailer com autenticação obrigatória, STARTTLS obrigatório ou TLS implícito e 5 s por operação. DNS e SMTP usam processos PHP CLI síncronos via Symfony Process, com entrada por stdin e um prazo total de 20 s incluindo o DNS. O ambiente web precisa de `proc_open` e PHP CLI 8.5 acessível. O POST HTTPS do Chait usa cURL sem proxy nem redirecionamentos, com 3 s para conectar, 5 s no total e resposta de até 16 KiB.
+
+`CHAIT_ALLOWED_HOSTS` recebe nomes DNS exatos da instalação separados por vírgulas. Sem domínio autorizado, o Chait só permite consulta e desativação. O SMTP administrativo da plataforma, os convites, as filas e os fluxos de negócio permanecem independentes. Ver [operação e validações](evidencias/DEV-INT-01/README.md).
+
+### 8.4 Compartilhamento de propostas · DEV-INT-02
+
+`ShareProposal` e `SendProposal` aplicam a Policy de proposta no contexto empresarial. A confirmação compara a prévia, bloqueia a proposta, grava o lote e agenda `DeliverProposal` após o commit. A fila `communications` transporta IDs. O worker usa `WithTenantContext`, revalida as condições, assume a pendência uma única vez e libera as travas do MySQL antes do SMTP ou POST HTTPS. O Chait tem trava adicional por empresa e destino. A recuperação de resultado incerto exige conferência comercial.
+
+A consulta sem sessão `GET /p/{token}` é exclusiva da proposta compartilhada no ambiente autorizado. A origem HTTPS vem da configuração. A projeção mínima resolve o digest, confere titularidade, hashes, prazo e vigência e lê o arquivo original com `PrivateFileContents`. Nunca redirecionar ao storage. A rota de certificados continua sem PDF. Omitir URL, consultas sensíveis, corpos e credenciais no proxy, nos logs e no monitoramento. Ver [operação e recuperação](evidencias/DEV-INT-02/README.md).
+
 ## 9. Campos técnicos e templates
 
 - `asset_type_versions` e `certificate_template_versions` preservam schemas com chaves estáveis e tipos permitidos (`text`, decimal, integer, date, enum, boolean, etc.). Especificações e resultados são JSON validados no servidor contra a versão associada.
@@ -274,7 +288,7 @@ Ver [Mapa de telas e navegação](Mapa_Telas_Navegacao_MVP.md) para os tokens, p
 
 `CreateProposal` → `IssueProposalRevision` → `RecordProposalDecision` → `CreateWorkOrderFromProposal`; alternativa `CreateDirectWorkOrder` exige autorização e motivo. Revisões e itens planejados não são linhas da execução. Quantidades planejadas podem não identificar individualmente os ativos; registrar ocorrências reais vinculadas quando possível.
 
-`RegisterExecutionItem` permite adicionais, substituições e diferenças de quantidade; sinaliza divergência e registra fato, motivo e evidência aplicável. Não confundir registro com autorização para executar fora de escopo. Recebimento e devolução são eventos de custódia associados à OS e ao ativo; o recebimento pode ocorrer antes de existir execução ou liberação do planejamento, inclusive sem proposta. Custódia física em campo é opcional. `ReconcileDiscrepancy` registra evento e nova revisão quando necessário, sem apagar ou reescrever execução anterior. Pendências impeditivas são vinculadas aos itens afetados.
+`RegisterExecutionItem` permite adicionais, substituições e diferenças de quantidade; sinaliza divergência e registra fato, motivo e evidência aplicável. Não confundir registro com autorização para executar fora de escopo. Recebimento e devolução são eventos por ativo vinculados à solicitação antes do aceite e à OS quando disponível. O planejamento continua independente da custódia. Custódia física em campo é opcional. `ReconcileDiscrepancy` registra evento e nova revisão quando necessário, sem apagar ou reescrever execução anterior. Pendências impeditivas são vinculadas aos itens afetados.
 
 Manter status operacionais, comerciais, técnicos e documentais separados conforme modelo. Encerramento deriva dos itens e disposições válidas, não de um botão que altera `status` arbitrariamente. Não implementar motor de regras genérico nem conciliação comercial de saldo antes de PV-01/02/10. Autorizações técnicas e comerciais são distintas.
 
@@ -490,10 +504,10 @@ RF-06, RN-OS-001–010, RN-NUM, RN-ACL, RN-AUD e ADR-01 a ADR-04. A aplicação 
 
 ### DEV-017 — Custódia física por equipamento
 
-- `RecordAssetCustody` valida a permissão efetiva, a OS, os ativos do cliente e a sequência dos eventos sob bloqueio transacional do tenant e da OS. A chave UUID permite repetir a submissão de um lote sem duplicação. A gravação e a auditoria de todos os eventos são atômicas. Cada evento preserva a identificação disponível no momento do registro.
-- `AssetCustodyEventPolicy` controla consulta e registro conforme o contexto autorizado. A permissão `asset_custody.record` admite consulta da OS em rascunho para recebimento. As permissões de gestão, liberação e execução da OS são independentes. A execução em campo permanece possível sem custódia.
+- `RecordAssetCustody` valida a permissão efetiva, a solicitação ou OS, os ativos do cliente e as transições sob bloqueio do tenant, da origem e dos ativos em ordem de ID. Uma entrada aberta bloqueia qualquer nova entrada do ativo. A chave UUID permite repetir a submissão de um lote sem duplicação. A gravação e a auditoria de todos os eventos são atômicas. Cada evento preserva a identificação disponível no momento do registro.
+- `AssetCustodyEventPolicy` controla consulta e registro conforme o contexto autorizado. A permissão `asset_custody.record` permite a custódia antes do aceite em conjunto com `customer_requests.view`, sem exigir preços. O cadastro de ativo exige a permissão própria. A OS admite consulta em rascunho e devolução mesmo no legado. As permissões de gestão, liberação e execução da OS são independentes. A execução em campo permanece possível sem custódia.
 - `PrivateFiles::recordCustodyEvidence` permite evidência privada compartilhada pelos equipamentos de uma submissão, com validação de tipo, cliente, hash e vínculo. O download revalida a autorização de consulta do evento.
-- REC-01 utiliza os painéis laterais de cadastro rápido e a proteção de descarte compartilhada. A consulta do estado na execução usa a mesma identidade OS e ativo. O fluxo operacional mantém o isolamento e a restrição a testes e demonstrações locais conforme G02/G03.
+- REC-01 utiliza os painéis laterais de cadastro rápido e a proteção de descarte compartilhada. A listagem, a execução, os históricos e o encerramento usam `CustodyHistory`, projeção da origem e do vínculo aceito por empresa e cliente. O fluxo operacional mantém o isolamento e a restrição a testes e demonstrações locais conforme G02/G03.
 
 ### DEV-018 — Previsões de próxima intervenção
 
@@ -575,6 +589,12 @@ Catálogo e movimentações seguem AuthorizationTransaction, contexto explícito
 
 Os dados históricos de localização do equipamento vêm da ocorrência de execução. Correção controlada no rascunho recalcula o hash e é auditada. O renderizador de demonstração é versionado, com v3 para prévia e v4 para numeração/QR. Os modelos de referência disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração, devem orientar o desenvolvimento acreditado e não acreditado. PV-04/G04 mantêm validações e homologações para uso oficial; o desenvolvimento dos modelos pode prosseguir.
 
+### Localização de equipamentos na proposta — 19/12/2026
+
+`MoveProposalAsset` revalida o contexto comercial, a origem da solicitação quando aplicável, o cliente, o serviço e a permissão de edição do equipamento dentro de `AuthorizationTransaction`. O painel usa os campos de `AssetResource` e delega a movimentação individual a `SaveAsset::move`. A versão conferida ao abrir o painel impede substituir uma movimentação concorrente.
+
+`ResolveProposalDraft` obtém a unidade e a versão de localização do equipamento sob bloqueio. A conferência ocorre antes da prévia e nas duas verificações da emissão, antes e depois de renderizar. `ProposalSnapshot` fornece a mesma projeção à consulta e ao modelo PDF v2. `ProposalOperationalPlan` lê a unidade congelada. Snapshots sem `location_source` conservam a regra anterior de herança. `ResolvePlanning` preserva a ausência explícita apenas no item comercial de origem. O local efetivo permanece sob responsabilidade da execução.
+
 ### DEV-029A — Atendimento e origem da proposta
 
 - O recurso interno de solicitações segue a mesma restrição de demonstração local das propostas. A Policy exige vínculo ativo e `customer_requests.view`. Para registrar, editar rascunhos, anexar, encaminhar e cancelar, exige também `customer_requests.manage`. Para gerar proposta, exige `customer_requests.convert` e autorização de criação pela `ProposalPolicy`. Os papéis padrão novos separam Atendimento e Comercial. Papéis já configurados conservam as concessões existentes.
@@ -588,10 +608,22 @@ Os dados históricos de localização do equipamento vêm da ocorrência de exec
 - `ApplyCommercialAcceptance` preserva observações manuais ao reconhecer a linha pela identidade operacional e, em repetições, pela numeração do item na proposta. Se uma observação ficaria sem correspondência, a aplicação é revertida e o aceite permanece pendente de conferência. O bloqueio de liberação e as permissões vigentes continuam aplicáveis.
 - `ResolvePlanning` ignora instruções enviadas pelo formulário de OS. A liberação lê o valor persistido. `ServiceExecutionItemPage` consulta o snapshot da linha na revisão liberada da OS ou o vínculo histórico da execução existente. A tela não carrega a proposta.
 
+### DEV-029A.2 — Campos do equipamento na solicitação
+
+- A versão do tipo define os dados do primeiro contato. `AssetTypeVersion::requestFields()` reúne os atributos básicos selecionados e os campos técnicos visíveis em ordem. A obrigatoriedade da conferência continua no schema integral. O atendimento usa `SpecificationValidator::values` com preenchimento parcial.
+- A seleção de equipamento exige cliente compatível e empresa ativa. A busca é limitada e os rótulos selecionados são consultados em lote. `RequestEquipment` sugere valores pela chave estável, tipo e unidade e os valida contra os limites e opções vigentes. A edição de um rascunho lê os valores salvos, inclusive respostas omitidas.
+- `ManageCustomerRequests` resolve e valida as linhas sob a transação de autorização. Compara a versão da solicitação e a versão técnica aplicável. A gravação usa o ID do item vinculado à solicitação e o cast do modelo também na inclusão em lote. As versões preservadas permitem ler valores antigos após mudanças na configuração. O formulário verifica também as chaves brutas do Livewire antes da gravação.
+- A conversão associa cada linha à origem validada na solicitação bloqueada. A revisão copia esse vínculo interno fora dos dados contratuais. A OS continua referenciando o item da proposta e a execução consulta as instruções aprovadas conforme DEV-029A.1. A consulta ao pedido original passa pela autorização de solicitações.
+
 ### DEV-029 — Propostas e itens comerciais
 
 - `SaveProposalDraft` grava identidade da proposta, revisão 00 e itens numa transação autorizada. `ResolveProposalDraft` valida cliente, contato, locais, serviço, tipo/ativo, modalidade e preços sob contexto da empresa. `ProposalTotals` centraliza o cálculo monetário decimal, com arredondamento por linha de metade para cima, desconto absoluto por item e totais do documento calculados a partir das linhas. A prévia interativa utiliza o mesmo cálculo.
 - `ProposalPolicy` exige `proposals.manage` no contexto autorizado de demonstração. As referências usam FKs compostas. A edição preserva a identidade das linhas mantidas, valida fingerprint do rascunho e registra auditoria. Chave de criação evita duplicação por reenvio. A numeração e o ponteiro da revisão comercial corrente serão atribuídos na formalização na DEV-030; decisões e integração com a OS seguem DEV-031.
+
+### Proposta única — decisão de 19/12/2026
+
+- RF-05 e RN-PRO-001/004 usam `ProposalModelType::forResponsibilities` no editor, na resolução do rascunho e na conferência do tipo salvo. A prévia e a emissão verificam a divergência sob bloqueio antes de renderizar ou reservar número. A cópia parte dos termos congelados. Os templates e PDFs históricos mantêm a apresentação original.
+- RN-PRO-005/009 e RN-OS-006/007 vinculam o texto visível ao template e aos termos congelados do aceite aplicado. `ProposalOperationalPlan` projeta apenas as responsabilidades impressas. Na liberação vale o aceite da autorização. Revisões operacionais manuais herdam o acordo da base liberada. O servidor compara os planos das duas revisões comerciais sob a mesma regra, inclusive para aceites antigos cujo hash ignorava as responsabilidades. Preservar os hashes históricos e restringir os dados financeiros ao comercial.
 
 ### DEV-030 — Formalização e revisões comerciais
 
@@ -603,8 +635,8 @@ Os dados históricos de localização do equipamento vêm da ocorrência de exec
 ### DEV-031 — Decisão comercial e integração ao planejamento
 
 - `RecordProposalDecision` exige `proposals.record_decision`, revisão corrente formalizada, snapshot e PDF íntegros. A decisão append-only registra data real na zona da empresa, responsável externo, responsável interno, método e referência ou evidência privada. O reenvio idêntico retorna a decisão existente. A validade é calculada na zona da empresa. Em homologação, o aceite e seu registro devem ocorrer dentro da validade (PV-10).
-- `LinkProposalDraft` exige permissão comercial e de gestão da OS e valida mesmo cliente, rascunho e ausência de vínculo concorrente. `CreateWorkOrderFromProposal` cria ou adota a OS na transação da decisão, mantendo sua identidade e recebimentos. `ProposalOperationalPlan` extrai o escopo e os itens sem valores comerciais. O prazo comercial fica disponível para orientar o planejamento operacional.
-- Aceites e aplicações preservam vínculos por revisão comercial e operacional. `ApplyCommercialAcceptance` reutiliza o fluxo de elaboração de revisão existente. Alteração somente comercial mantém o planejamento; alterações operacionais aguardam aplicação quando falta autorização ou existe rascunho concorrente. A liberação explícita usa a autorização comercial registrada quando aplicável. `CommercialReleaseGuard` verifica vínculo e conformidade do planejamento. Configuração `requires_approved_proposal` determina a exigência para OS diretas; o recebimento físico em rascunho permanece disponível.
+- `StartReceiptRequest` inicia uma solicitação vinculada sem alterar a proposta direta nem registrar conversão. Exige gestão da proposta e criação de solicitação. `LinkProposalDraft` só está disponível quando a política admite OS direta. Exige permissão comercial e de gestão da OS e valida mesmo cliente, rascunho e ausência de vínculo concorrente. `CreateWorkOrderFromProposal` cria ou adota a OS na transação da decisão, mantendo sua identidade e recebimentos. `ProposalOperationalPlan` extrai o escopo e os itens sem valores comerciais. O prazo comercial fica disponível para orientar o planejamento operacional.
+- Aceites e aplicações preservam vínculos por revisão comercial e operacional. `ApplyCommercialAcceptance` reutiliza o fluxo de elaboração de revisão existente. Alteração somente comercial mantém o planejamento; alterações operacionais aguardam aplicação quando falta autorização ou existe rascunho concorrente. A liberação explícita usa a autorização comercial registrada quando aplicável. `CommercialReleaseGuard` verifica vínculo e conformidade do planejamento. A configuração `requires_approved_proposal` impede criação direta e vínculo manual desde o rascunho. A gestão da OS aceita e as revisões mantêm autorizações independentes.
 
 ### DEV-032 — Modelos de manômetro baseados nas referências SEND
 

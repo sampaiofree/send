@@ -21,6 +21,7 @@
         @if($revision->abandon_reason)<p class="mt-3 text-sm whitespace-pre-line wrap-anywhere"><strong>Motivo do abandono</strong><br>{{ $revision->abandon_reason }}</p>@endif
     </x-filament::section>
     @if($tab === 'planning')
+        @include('filament.work-orders.responsibilities', ['responsibilities' => $snapshot['responsibilities'] ?? []])
         @if($editable)
             <form novalidate wire:submit="save" class="space-y-6">
                 {{ $this->form }}
@@ -32,7 +33,7 @@
         @elseif($snapshot)
             <x-filament::section heading="Planejamento registrado">
                 <dl class="grid gap-3 text-sm sm:grid-cols-2">
-                    @foreach(['Cliente' => $snapshot['customer']['legal_name'], 'Responsável' => $snapshot['coordinator'], 'Contato' => $snapshot['contact']['name'] ?? null, 'Local' => $snapshot['location']['name'] ?? null, 'Início previsto' => $snapshot['expected_start_date'], 'Entrega prevista' => $snapshot['expected_delivery_date'], 'Pedido' => $snapshot['purchase_order_reference'], 'Escopo' => $snapshot['scope'], 'Observações' => $snapshot['notes']] as $label => $value)
+                    @foreach(['Cliente' => $snapshot['customer']['legal_name'], 'Coordenador da OS' => $snapshot['coordinator'], 'Solicitante' => $snapshot['contact']['name'] ?? null, 'Local previsto para os serviços' => $snapshot['location']['name'] ?? null, 'Início previsto' => $snapshot['expected_start_date'], 'Entrega prevista' => $snapshot['expected_delivery_date'], 'Nº ou referência do pedido do cliente' => $snapshot['purchase_order_reference'], 'Escopo' => $snapshot['scope'], 'Observações' => $snapshot['notes']] as $label => $value)
                         <div><dt class="text-gray-500">{{ $label }}</dt><dd class="whitespace-pre-line wrap-anywhere">{{ $value ?? '—' }}</dd></div>
                     @endforeach
                 </dl>
