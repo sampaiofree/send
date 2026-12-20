@@ -16,7 +16,7 @@
         @if($request->cancellation_reason)<p class="mt-4 text-sm break-words"><strong>Justificativa do cancelamento</strong> · {{ $request->cancellation_reason }}</p>@endif
     </x-filament::section>
     @if ($custody?->isNotEmpty())
-        <x-filament::section heading="Recebimento de equipamentos">
+        <x-filament::section heading="Recebimento de equipamentos" icon="heroicon-o-inbox-arrow-down">
             <x-slot name="afterHeader">
                 <x-filament::link :href="\App\Filament\Resources\AssetCustodyEventResource::getUrl('index', ['filters' => ['customer_request_id' => ['value' => $request->id]]])">Consultar e devolver</x-filament::link>
             </x-slot>
@@ -66,7 +66,7 @@
     </x-filament::section>
     @endif
     <div class="grid gap-6 lg:grid-cols-2">
-        <x-filament::section heading="Anexos">
+        <x-filament::section heading="Anexos" icon="heroicon-o-paper-clip">
             <div class="space-y-3 text-sm">
                 @forelse($request->files as $file)
                     <div class="break-all"><x-filament::link icon="heroicon-o-arrow-down-tray" :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $file->identifier])">{{ $file->original_name }}</x-filament::link></div>
@@ -75,7 +75,7 @@
                 @endforelse
             </div>
         </x-filament::section>
-        <x-filament::section heading="Histórico">
+        <x-filament::section heading="Histórico" icon="heroicon-o-clock" collapsible collapsed>
             <ol class="space-y-3 text-sm">
                 @foreach($history as $event)
                     <li><p class="font-medium">{{ $events[$event->action] ?? 'Atualização' }}</p><p class="text-gray-500">{{ $event->name }} · {{ \Carbon\CarbonImmutable::parse($event->occurred_at)->timezone($timezone)->format('d/m/Y H:i') }}</p></li>

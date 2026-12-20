@@ -7,6 +7,7 @@ use App\Enums\AssetCustodyEventType;
 use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvents;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
 use App\Models\AssetCustodyEvent;
 use App\Models\CustodyHistory;
 use App\Models\Customer;
@@ -100,7 +101,9 @@ class AssetCustodyEventResource extends Resource
                 ->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s'))->required(),
             TextInput::make('external_person_name')->label($type === AssetCustodyEventType::Returned ? 'Entregue a' : ($type === AssetCustodyEventType::Received ? 'Entregue por' : 'Pessoa de contato'))->maxLength(255),
             Textarea::make('condition_notes')->label('Identificação, condição e observações')->maxLength(10000)->rows(3)->required($type === AssetCustodyEventType::ConditionChecked)->columnSpanFull(),
-            FileUpload::make('evidence')->label('Evidência (opcional)')->acceptedFileTypes(['image/png', 'image/jpeg', 'application/pdf'])->maxSize(10240)->storeFiles(false)->columnSpanFull(),
+            OptionalSection::make('Anexar evidência', 'heroicon-o-paper-clip', ['evidence'])->schema([
+                FileUpload::make('evidence')->label('Evidência (opcional)')->helperText('Foto em JPG ou PNG, ou documento PDF de até 10 MB.')->acceptedFileTypes(['image/png', 'image/jpeg', 'application/pdf'])->maxSize(10240)->storeFiles(false)->columnSpanFull(),
+            ]),
         ];
     }
 

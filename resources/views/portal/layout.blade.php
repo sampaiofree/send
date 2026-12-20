@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="{{ asset('fonts/filament/filament/inter/index.css') }}">
     <style>body { font-family: "Inter Variable", ui-sans-serif, sans-serif; }</style>
 </head>
-<body class="min-h-screen bg-[#F5F7FA] text-[#172B3A] antialiased">
+<body class="send-portal min-h-screen bg-[#F5F8FB] text-[#172B3A] antialiased">
     <header class="border-b border-slate-200 bg-white">
         <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
             <div class="min-w-0">
@@ -28,9 +28,9 @@
         </div>
         @isset($link)
             <nav aria-label="Navegação do portal" class="mx-auto flex max-w-6xl flex-wrap gap-1 px-5 sm:px-8">
-                <a href="{{ route('portal.certificates', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.certificates', 'portal.documents', 'portal.certificate-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Certificados</a>
-                <a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.assets', 'portal.asset-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Equipamentos</a>
-                <a href="{{ route('portal.account', ['tenant' => $company->slug]) }}" class="border-b-2 px-4 py-3 text-sm font-medium {{ request()->routeIs('portal.account') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}">Minha conta</a>
+                <a href="{{ route('portal.certificates', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.certificates', 'portal.documents', 'portal.certificate-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-document-check" class="size-4 shrink-0"/> Certificados</a>
+                <a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.assets', 'portal.asset-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-cube" class="size-4 shrink-0"/> Equipamentos</a>
+                <a href="{{ route('portal.account', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.account') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-user-circle" class="size-4 shrink-0"/> Minha conta</a>
             </nav>
         @endisset
     </header>

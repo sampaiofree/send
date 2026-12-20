@@ -65,7 +65,10 @@ final class ReceiveEquipment
                 Select::make('work_order_id')->label('Ordem de serviço')->options(fn () => Receipts::orderOptions(true))
                     ->visible(fn (Get $get) => ! $request && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
                     ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
-                Select::make('asset_ids')->label('Equipamentos recebidos')->multiple()->searchable()->required()->maxItems(100)
+                Select::make('asset_ids')->label('Equipamentos recebidos')
+                    ->placeholder('Buscar por código, nome, TAG ou série')
+                    ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
+                    ->multiple()->searchable()->required()->maxItems(100)
                     ->disabled(fn (Get $get) => ! $context($get))
                     ->options(function (Get $get) use ($context) {
                         $source = $context($get);

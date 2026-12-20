@@ -11,6 +11,7 @@ use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
 use App\Models\Certificate;
@@ -143,7 +144,7 @@ class ServiceExecutionItemPage extends Page
         $sections = [];
         if (! $this->itemId) {
             $registrations = new RegistrationActions(new ExecutionRegistration($this->record));
-            $sections[] = Section::make('Equipamento e serviço')->columns(2)->schema([
+            $sections[] = Section::make('Equipamento e serviço')->icon('heroicon-o-wrench-screwdriver')->columns(2)->schema([
                 Hidden::make('customer_id')->dehydrated(false),
                 Hidden::make('repeated_from_item_id'),
                 Select::make('planned_item_id')->label('Item previsto na OS')->placeholder('Equipamento ou serviço adicional')->searchable()->live()
@@ -167,7 +168,7 @@ class ServiceExecutionItemPage extends Page
                     ->readOnly(fn (Get $get) => filled($get('asset_id'))),
                 Textarea::make('difference_reason')->label('Motivo da alteração ou do serviço adicional')->placeholder('O cliente pediu a inclusão de um manômetro no local.')->maxLength(10000)->rows(2)->columnSpanFull(),
             ]);
-            $sections[] = Section::make('Local e responsável')->columns(2)->schema([
+            $sections[] = Section::make('Local e responsável')->icon('heroicon-o-map-pin')->columns(2)->schema([
                 Select::make('mode')->label('Modalidade')->options(['field' => 'Campo', 'laboratory' => 'Laboratório'])->required()->live()
                     ->afterStateUpdated(function (Set $set, $state) {
                         $set('customer_location_id', null);
@@ -180,7 +181,7 @@ class ServiceExecutionItemPage extends Page
                         ->when(Gate::denies(PermissionKey::WorkOrdersAssign->value), fn ($q) => $q->whereKey(app(TenantContext::class)->membership()->id))
                         ->with('user')->get()->mapWithKeys(fn ($member) => [$member->id => $member->user->name]))
                     ->disabled(fn () => Gate::denies(PermissionKey::WorkOrdersAssign->value))->dehydrated(),
-                Select::make('location_kind')->label('Onde ocorreu o atendimento?')->options(fn (Get $get) => $get('mode') === 'laboratory'
+                Select::make('location_kind')->label('Onde ocorreu o atendimento?')->hintIcon('heroicon-o-map-pin', tooltip: 'Confira o local real. Se for diferente do planejado, informe a alteração.')->options(fn (Get $get) => $get('mode') === 'laboratory'
                     ? ['own_laboratory' => 'Laboratório próprio', 'other' => 'Outro local']
                     : ['customer_location' => 'Instalação do cliente', 'other' => 'Outro local'])->live()
                     ->afterStateUpdated(function (Set $set) {
@@ -196,22 +197,24 @@ class ServiceExecutionItemPage extends Page
             ]);
 
         }
-        $sections[] = Section::make('Situação do serviço')->columns(2)->schema([
+        $sections[] = Section::make('Situação do serviço')->icon('heroicon-o-clipboard-document-check')->columns(2)->schema([
             Select::make('status')->label('Situação')->options(collect(ExecutionItemStatus::cases())->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live(),
             Select::make('classification')->label('Acreditação do serviço')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
-            DatePicker::make('performed_on')->label('Data de execução do serviço')->required(fn (Get $get) => $get('status') === 'performed'),
+            DatePicker::make('performed_on')->label('Data de execução do serviço')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Informe quando o serviço foi realizado, mesmo se estiver registrando depois.')->required(fn (Get $get) => $get('status') === 'performed'),
             DateTimePicker::make('started_at')->label('Início real')->required(fn (Get $get) => $get('status') === 'in_progress')->seconds(false)->format('Y-m-d H:i:s'),
             DateTimePicker::make('ended_at')->label('Término real')->seconds(false)->format('Y-m-d H:i:s'),
             Select::make('non_execution_kind')->label('Situação encontrada')->options(['not_performed' => 'Serviço não realizado por outro motivo', 'not_found' => 'Equipamento não localizado'])
                 ->default('not_performed')->required()->validationMessages(['required' => 'Selecione a situação encontrada.'])->visible(fn (Get $get) => $get('status') === 'not_performed')
                 ->disabled(fn () => $this->itemId && $this->item()?->status->final())->columnSpanFull(),
             Textarea::make('non_execution_reason')->label('Motivo de não realização ou interrupção')->visible(fn (Get $get) => in_array($get('status'), ['not_performed', 'interrupted'], true))->required()->validationMessages(['required' => 'Informe o motivo da não realização ou interrupção.'])->maxLength(10000)->columnSpanFull(),
-            Textarea::make('notes')->label('Observações')->maxLength(10000)->columnSpanFull(),
+            OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->schema([
+                Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(2)->maxLength(10000)->columnSpanFull(),
+            ]),
         ]);
-        $sections[] = Section::make('Registro técnico')->schema([
+        $sections[] = OptionalSection::make('Registro técnico', 'heroicon-o-document-text', ['technical'])->schema([
             ...collect(RecordExecutionItem::TECHNICAL_FIELDS)->map(fn ($label, $key) => Textarea::make('technical.'.$key)->label($label)->maxLength(20000)->rows(2))->values()->all(),
-        ])->collapsible()->collapsed();
-        $sections[] = Section::make('Próxima intervenção')->description('Previsão opcional deste equipamento e serviço, sujeita à confirmação técnica aplicável.')
+        ]);
+        $sections[] = OptionalSection::make('Próxima intervenção', 'heroicon-o-calendar-days', ['next_intervention'])->description('Previsão opcional deste equipamento e serviço, sujeita à confirmação técnica aplicável.')
             ->visible(fn (Get $get) => $get('status') === 'performed' && filled($this->itemId ? $this->item()?->asset_id : $get('asset_id')))
             ->columns(2)->schema([
                 DatePicker::make('next_intervention.next_due_date')->label('Data prevista')->placeholder('Não definida'),

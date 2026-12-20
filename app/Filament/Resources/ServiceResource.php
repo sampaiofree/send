@@ -60,7 +60,7 @@ class ServiceResource extends Resource
         }
 
         return $schema->components([
-            Section::make('Identificação e atendimento')->schema([
+            Section::make('Identificação e atendimento')->icon('heroicon-o-wrench-screwdriver')->schema([
                 TextInput::make('code')->label('Código interno')->disabled()->dehydrated(false)->visibleOn('edit')->columnSpanFull(),
                 TextInput::make('name')->label('Nome')->required()->maxLength(200)->columnSpanFull(),
                 Select::make('service_category_id')->label('Categoria')->required()->searchable()
@@ -70,11 +70,11 @@ class ServiceResource extends Resource
                 Select::make('execution_modes')->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false),
                 TextInput::make('suggested_price')->label('Preço sugerido')->prefix('R$')->inputMode('decimal')->placeholder('0,00')
                     ->helperText('Valor de referência para negociação. Use até duas casas decimais.'),
-                TextInput::make('billing_unit')->label('Unidade de cobrança')->default('unidade')->required()->maxLength(32),
+                TextInput::make('billing_unit')->label('Unidade de cobrança')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indica como o serviço é cobrado, por exemplo, por unidade ou por hora.')->default('unidade')->required()->maxLength(32),
                 Textarea::make('commercial_description')->label('Descrição comercial do serviço')->rows(3)->maxLength(10000)->columnSpanFull(),
                 Toggle::make('active')->label('Ativo')->default(true)->visibleOn('create'),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Equipamentos compatíveis')->schema([
+            Section::make('Equipamentos compatíveis')->icon('heroicon-o-cube')->schema([
                 Toggle::make('requires_asset')->label('Exige equipamento')->default(true),
                 Select::make('compatibility_mode')->label('Compatibilidade')->options(ServiceCompatibility::class)->required()
                     ->default('all')->selectablePlaceholder(false)->live()
@@ -85,7 +85,7 @@ class ServiceResource extends Resource
                         ->orderBy('name')->get()->mapWithKeys(fn (AssetType $type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')])->all())
                     ->visible(fn (Get $get) => in_array($get('compatibility_mode'), ['specific', ServiceCompatibility::Specific], true))->required()->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Documentação técnica')->schema([
+            Section::make('Documentação técnica')->icon('heroicon-o-document-check')->schema([
                 Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
                     ->placeholder('A confirmar')->helperText('Indicação inicial. A classificação efetiva depende da confirmação e autorização técnica.')->columnSpanFull(),
                 Toggle::make('requires_document')->label('Exige certificado ou laudo')->default(true)->live(),

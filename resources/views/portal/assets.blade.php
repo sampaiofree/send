@@ -4,8 +4,22 @@
 <main class="mx-auto max-w-6xl space-y-5 px-5 py-8 sm:px-8 sm:py-10">
     <div><p class="text-sm text-slate-600">{{ $link->customer_name }}</p><h1 class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Equipamentos</h1></div>
     <form method="get" action="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="rounded-xl border border-slate-200 bg-white p-4">
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">@foreach(['q' => 'Busca', 'tag' => 'TAG', 'serial' => 'Número de série', 'location' => 'Unidade ou endereço'] as $key => $label)<label class="text-sm font-medium">{{ $label }}<input name="{{ $key }}" value="{{ $filters[$key] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" @if($key === 'q')placeholder="Nome, TAG ou código"@endif></label>@endforeach</div>
-        <details class="mt-3 border-t border-slate-200 pt-3" @if(\App\Services\Interventions\DueDateFilter::active($filters)) open @endif>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label class="grow text-sm font-medium">Buscar equipamento
+                <input type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Nome, TAG ou código" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+            </label>
+            <button class="rounded-lg bg-[#203B56] px-5 py-2.5 text-sm font-medium text-white">Buscar</button>
+            <a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm text-slate-600">Limpar</a>
+        </div>
+        <details class="mt-3 border-t border-slate-200 pt-3" @if($errors->any() || collect($filters)->only(['tag', 'serial', 'location'])->contains(fn ($value) => filled($value))) open @endif>
+            <summary class="cursor-pointer text-sm font-medium text-[#203B56]">TAG, número de série e unidade</summary>
+            <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                @foreach(['tag' => 'TAG', 'serial' => 'Número de série', 'location' => 'Unidade ou endereço'] as $key => $label)
+                    <label class="text-sm font-medium">{{ $label }}<input name="{{ $key }}" value="{{ $filters[$key] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></label>
+                @endforeach
+            </div>
+        </details>
+        <details class="mt-3 border-t border-slate-200 pt-3" @if($errors->any() || \App\Services\Interventions\DueDateFilter::active($filters)) open @endif>
             <summary class="cursor-pointer text-sm font-medium text-[#203B56]">Próximas intervenções por serviço</summary>
             <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <label class="text-sm font-medium">Serviço<input name="service" value="{{ $filters['service'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></label>
@@ -14,7 +28,6 @@
                 <label class="text-sm font-medium">Até<input type="date" name="due_to" value="{{ $filters['due_to'] ?? '' }}" class="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></label>
             </div>
         </details>
-        <div class="mt-3 flex gap-2"><button class="rounded-lg bg-[#203B56] px-5 py-2.5 text-sm font-medium text-white">Buscar</button><a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600">Limpar</a></div>
         @if($errors->any())<p class="mt-3 text-sm text-red-700">{{ $errors->first() }}</p>@endif
     </form>
     <section class="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

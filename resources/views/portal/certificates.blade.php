@@ -20,7 +20,7 @@
             <button class="rounded-lg bg-[#203B56] px-5 py-2.5 text-sm font-medium text-white">Buscar</button>
             <a href="{{ route('portal.certificates', ['tenant' => $company->slug, 'view' => $history ? 'history' : 'current']) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm text-slate-600 hover:bg-slate-50">Limpar</a>
         </div>
-        <details class="mt-3 border-t border-slate-200 pt-3" @if(collect($filters)->except(['view', 'q'])->filter()->isNotEmpty()) open @endif>
+        <details class="mt-3 border-t border-slate-200 pt-3" @if($errors->any() || collect($filters)->except(['view', 'q'])->contains(fn ($value) => filled($value))) open @endif>
             <summary class="cursor-pointer text-sm font-medium text-[#203B56]">Mais filtros</summary>
             <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 @foreach(['tag' => 'TAG', 'serial' => 'Número de série', 'location' => 'Unidade ou endereço', 'os' => 'Ordem de serviço'] as $key => $label)

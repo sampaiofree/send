@@ -18,7 +18,7 @@
         </div>
     </x-filament::section>
     @if($revisions->count() > 1)
-        <x-filament::section heading="Revisões do documento">
+        <x-filament::section heading="Revisões do documento" icon="heroicon-o-clock" collapsible collapsed>
             <div class="divide-y divide-gray-200 dark:divide-white/10">
                 @foreach($revisions as $version)
                     <div class="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
@@ -81,7 +81,7 @@
         </x-filament::section>
     @endif
     @if($revision->checkedEvent || $revision->approvedEvent)
-        <x-filament::section heading="Conferência e aprovação">
+        <x-filament::section heading="Conferência e aprovação" icon="heroicon-o-check-badge">
             <div class="grid gap-4 text-sm sm:grid-cols-2">
                 @if($revision->checkedEvent)
                     <div><p class="text-gray-500 dark:text-gray-400">Conferido por</p><p class="font-medium">{{ $revision->checkedEvent->actor->user->name }}</p>
@@ -103,7 +103,7 @@
         </x-filament::section>
     @endif
     @if($returnEvent)
-        <x-filament::section heading="Correções solicitadas">
+        <x-filament::section heading="Correções solicitadas" icon="heroicon-o-arrow-uturn-left" icon-color="warning">
             <div class="space-y-2 text-sm">
                 <p class="text-gray-500 dark:text-gray-400">{{ $returnEvent->actor->user->name }} · {{ $returnEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
                 <p class="whitespace-pre-wrap break-words">{{ $returnEvent->reason }}</p>
@@ -114,11 +114,21 @@
         <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">A aprovação exige autorização técnica vigente para este serviço e classificação.</div>
     @endif
     @if($issues !== [])
-        <x-filament::section :heading="'Pendências do certificado salvo ('.count($issues).')'" collapsible collapsed icon="heroicon-o-exclamation-triangle" icon-color="warning">
-            <ul class="list-disc space-y-1 pl-5 text-sm">
-                @foreach($issues as $issue)<li>{{ $issue }}</li>@endforeach
-            </ul>
-        </x-filament::section>
+        <section aria-labelledby="certificate-pending" class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
+            <h2 id="certificate-pending" class="flex items-center gap-2 font-semibold">
+                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-5 shrink-0"/>
+                Pendências do certificado salvo ({{ count($issues) }})
+            </h2>
+            <p class="mt-2 wrap-anywhere">{{ head($issues) }}</p>
+            @if(count($issues) > 1)
+                <details class="mt-1">
+                    <summary class="cursor-pointer py-2 font-medium">Ver demais pendências ({{ count($issues) - 1 }})</summary>
+                    <ul class="list-disc space-y-1 ps-5">
+                        @foreach(array_slice($issues, 1) as $issue)<li class="wrap-anywhere">{{ $issue }}</li>@endforeach
+                    </ul>
+                </details>
+            @endif
+        </section>
     @endif
     <form novalidate wire:submit="save" class="space-y-6">
         {{ $this->form }}

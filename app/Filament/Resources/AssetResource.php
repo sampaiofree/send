@@ -13,6 +13,7 @@ use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
@@ -77,7 +78,7 @@ class AssetResource extends Resource
     public static function basicForm(Schema $schema, ?int $customerId = null, ?array $compatibleTypes = null, ?int $preferredType = null): Schema
     {
         return $schema->components([
-            Section::make('Identificação')->schema([
+            Section::make('Identificação')->icon('heroicon-o-cube')->compact()->schema([
                 TextEntry::make('internal_code')->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
                 Select::make('status')->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
                 Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled(fn (?Asset $record) => $customerId !== null || $record !== null)->dehydrated()
@@ -96,20 +97,22 @@ class AssetResource extends Resource
                     ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
                 TextInput::make('name')->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
                 TextInput::make('tag')->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
-                TextInput::make('serial_number')->label('Número de série')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
+                TextInput::make('serial_number')->label('Número de série')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Use o número gravado pelo fabricante. O SEND gera o código interno ao salvar.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
                 Callout::make('Possíveis equipamentos duplicados')->warning()->extraAttributes(['role' => 'alert'])
                     ->description(fn (Get $get, ?Asset $record) => new HtmlString(view('filament.assets.duplicates', ['matches' => self::duplicates($get, $record)])->render()))
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
                 Checkbox::make('confirm_duplicates')->label('Verifiquei os possíveis duplicados e quero salvar o equipamento.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
-                TextInput::make('manufacturer')->label('Fabricante')->maxLength(160),
-                TextInput::make('model')->label('Modelo')->maxLength(160),
+                OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->columns(2)->schema([
+                    TextInput::make('manufacturer')->label('Fabricante')->maxLength(160),
+                    TextInput::make('model')->label('Modelo')->maxLength(160),
+                ]),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Localização')->schema([
+            OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'sector_catalog_id', 'location_detail', 'movement_reason'])->schema([
                 ...self::locationFields($customerId),
                 Textarea::make('movement_reason')->label('Motivo da movimentação (opcional)')->visible(fn (?Asset $record) => $record !== null)->maxLength(10000),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Observações')->schema([
+            OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->schema([
                 Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(3)->maxLength(10000),
             ])->columnSpanFull(),
         ]);

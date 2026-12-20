@@ -12,6 +12,7 @@ use App\Filament\Resources\CustomerResource\RelationManagers\AssetsRelationManag
 use App\Filament\Resources\CustomerResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationManager;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
 use App\Filament\Support\PhoneFields;
 use App\Models\Customer;
 use App\Models\CustomerLocationType;
@@ -22,6 +23,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
@@ -52,33 +54,39 @@ class CustomerResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Identificação')->schema(self::identificationFields())->columns(2)->columnSpanFull(),
-            Section::make('Endereço principal')->schema([
-                Group::make(self::addressFields())->statePath('primary_address')->columns(2),
-            ])->columnSpanFull(),
-            Section::make('Adicionar contatos')->schema([
+            Section::make('Identificação')->icon('heroicon-o-user')->compact()->schema(self::identificationFields())->columns(2)->columnSpanFull(),
+            OptionalSection::make('Endereço principal', 'heroicon-o-map-pin', ['primary_address'])
+                ->description(fn (Get $get) => self::addressSummary((array) $get('primary_address')))->schema([
+                    Group::make(self::addressFields())->statePath('primary_address')->columns(2),
+                ])->columnSpanFull(),
+            OptionalSection::make('Pessoas de contato', 'heroicon-o-users', ['new_contacts'])->schema([
                 Repeater::make('new_contacts')->hiddenLabel()->schema(self::contactFields())
                     ->columns(2)->defaultItems(0)->addActionLabel('Adicionar contato')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
-            ])->collapsible()->collapsed()->columnSpanFull(),
-            Section::make('Adicionar unidades e instalações')->schema([
+            ]),
+            OptionalSection::make('Unidades e instalações', 'heroicon-o-building-office-2', ['new_locations'])->schema([
                 Repeater::make('new_locations')->hiddenLabel()->schema(self::locationFields())
                     ->columns(2)->defaultItems(0)->addActionLabel('Adicionar unidade ou instalação')->addActionAlignment(Alignment::Start)->reorderable(false)
                     ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
-            ])->collapsible()->collapsed()->columnSpanFull(),
+            ]),
         ]);
     }
 
     public static function identificationFields(): array
     {
         return [
-            Select::make('person_type')->label('Tipo de pessoa')->options(CustomerPersonType::class)->default(CustomerPersonType::Company->value)->required()->live(),
+            ToggleButtons::make('person_type')->label('Tipo de pessoa')->options([
+                CustomerPersonType::Company->value => CustomerPersonType::Company->getLabel(),
+                CustomerPersonType::Individual->value => CustomerPersonType::Individual->getLabel(),
+            ])->icons(['company' => 'heroicon-o-building-office-2', 'individual' => 'heroicon-o-user'])->inline()->columnSpanFull()->default(CustomerPersonType::Company->value)->required()->live(),
             TextInput::make('legal_name')->label(fn (Get $get) => self::isIndividual($get) ? 'Nome completo' : 'Razão social')->required()->maxLength(255),
-            TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
             self::taxIdentifierField(),
-            TextInput::make('email')->label('E-mail')->email()->maxLength(255),
+            TextInput::make('email')->label('E-mail')->placeholder('contato@empresa.com.br')->email()->maxLength(255)->columnSpanFull(),
             PhoneFields::make(),
-            Textarea::make('notes')->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
+            OptionalSection::make('Nome fantasia e observações', 'heroicon-o-pencil-square', ['trade_name', 'notes'])->schema([
+                TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
+                Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000)->columnSpanFull(),
+            ]),
         ];
     }
 
@@ -93,7 +101,7 @@ class CustomerResource extends Resource
 
         return TextInput::make('tax_id')
             ->label(fn (Get $get) => self::isIndividual($get) ? 'CPF' : 'CNPJ')
-            ->inputMode('numeric')
+            ->hintIcon('heroicon-o-question-mark-circle', tooltip: 'O documento ajuda a distinguir clientes com nomes parecidos.')->inputMode('numeric')
             ->mask(fn (Get $get, ?Customer $record) => ! self::isIndividual($get) && $legacyCompanyDocument($record) !== null
                 ? null : str_repeat('9', self::isIndividual($get) ? 11 : 14))
             ->length(fn (Get $get) => self::isIndividual($get) ? 11 : 14)
@@ -147,13 +155,13 @@ class CustomerResource extends Resource
                         : 'Ex.: Matriz, Filial Vitória, Unidade Industrial ou nome da embarcação.')
                     ->required()->maxLength(255),
             ]),
-            Section::make('Dados da embarcação')->compact()->columnSpanFull()->columns(2)->visible($isVessel)->schema([
+            Section::make('Dados da embarcação')->icon('heroicon-o-lifebuoy')->compact()->columnSpanFull()->columns(2)->visible($isVessel)->schema([
                 TextInput::make('vessel_type')->label('Tipo de embarcação')->maxLength(160),
                 TextInput::make('imo_number')->label('Número IMO da embarcação')->maxLength(160),
             ]),
-            Section::make('Endereço da instalação (opcional)')->compact()->columnSpanFull()->columns(2)
+            OptionalSection::make('Endereço da instalação (opcional)', 'heroicon-o-map-pin', ['address'])->columnSpanFull()->columns(2)
                 ->statePath('address')->schema(self::addressFields()),
-            Section::make('Contato no local (opcional)')->compact()->columnSpanFull()->columns(2)->schema([
+            OptionalSection::make('Contato no local (opcional)', 'heroicon-o-user', ['responsible_name', 'phone', 'email'])->columnSpanFull()->columns(2)->schema([
                 TextInput::make('responsible_name')->label('Nome do responsável no local')->maxLength(160)->columnSpanFull(),
                 TextInput::make('phone')->label('Telefone de contato')->tel()->maxLength(160),
                 TextInput::make('email')->label('E-mail de contato')->email()->maxLength(255),

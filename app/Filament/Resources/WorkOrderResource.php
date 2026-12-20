@@ -7,6 +7,7 @@ use App\Enums\PermissionKey;
 use App\Enums\ServiceExecutionMode;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
+use App\Filament\Support\OptionalSection;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\TenantMembership;
@@ -74,7 +75,7 @@ class WorkOrderResource extends Resource
 
         return $schema->components([
             ...$prefix,
-            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Homologação com dados fictícios. Salvar o rascunho não autoriza a execução.')->schema([
+            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->icon('heroicon-o-clipboard-document-list')->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Homologação com dados fictícios. Salvar o rascunho não autoriza a execução.')->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())
                     ->searchable()->required()->live()->disabled(fn (?WorkOrder $record) => $record !== null)->dehydrated()
                     ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord()))
@@ -90,7 +91,7 @@ class WorkOrderResource extends Resource
                             $set("items.$key.asset_ids", []);
                         }
                     }),
-                Select::make('coordinator_membership_id')->label('Coordenador da OS')->searchable()
+                Select::make('coordinator_membership_id')->label('Coordenador da OS')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indique quem coordena o atendimento antes de liberar a OS.')->searchable()
                     ->options(fn (?WorkOrder $record) => self::coordinators(! Gate::allows('assign', WorkOrder::class), $revision ? ($record?->draftRevision?->coordinator_membership_id ?? $record?->coordinator_membership_id) : $record?->coordinator_membership_id)),
                 Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
                     ->belowContent($registrations->contact())
@@ -108,12 +109,14 @@ class WorkOrderResource extends Resource
                 Textarea::make('direct_reason')->label(fn (?WorkOrder $record) => $record?->source_proposal_id ? 'Origem do atendimento' : 'Motivo do atendimento direto')->disabled($revision)->dehydrated()->required()->maxLength(10000)->rows(2)->columnSpanFull(),
                 Textarea::make('customer_request')->label('Descrição ou referência da solicitação (opcional)')->rows(2)->maxLength(10000)->columnSpanFull()->visible(! $revision)->helperText('Registre a solicitação ou referência recebida antes da proposta comercial.'),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Planejamento')->schema([
+            Section::make('Planejamento')->icon('heroicon-o-calendar-days')->schema([
                 DatePicker::make('expected_start_date')->label('Início previsto'),
                 DatePicker::make('expected_delivery_date')->label('Entrega prevista'),
                 TextInput::make('purchase_order_reference')->label('Nº ou referência do pedido do cliente')->maxLength(120),
                 Textarea::make('scope')->label('Escopo do serviço')->rows(2)->maxLength(10000)->columnSpanFull(),
-                Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000)->columnSpanFull(),
+                OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->schema([
+                    Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(2)->maxLength(10000)->columnSpanFull(),
+                ]),
             ])->columns(3)->columnSpanFull(),
             self::items($registrations, $commercialDraft?->items->pluck('customer_location_id', 'id')->all() ?? []),
         ]);
@@ -124,7 +127,7 @@ class WorkOrderResource extends Resource
         $services = $registrations->services();
         $compatible = fn (Get $get) => $registrations->compatibleTypes((int) $get('service_id'));
 
-        return Section::make('Itens e serviços')->description('Escolha o serviço e informe quais equipamentos serão atendidos.')
+        return Section::make('Itens e serviços')->icon('heroicon-o-queue-list')->description('Escolha o serviço e informe quais equipamentos serão atendidos.')
             ->schema([Repeater::make('items')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar item')->reorderable(false)
                 ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null)?->name ?? 'Novo item')
                 ->schema([
@@ -178,8 +181,10 @@ class WorkOrderResource extends Resource
                         ->visible(fn (Get $get) => blank($get('location_kind')) || $get('location_kind') === 'customer_location')
                         ->belowContent($registrations->location('../../customer_id'))
                         ->options(fn (Get $get) => $registrations->locations($get('../../customer_id'), $existingLocations[$get('id')] ?? null)),
-                    TextInput::make('description')->label('Descrição')->placeholder('Usar nome do serviço')->maxLength(10000),
-                    Textarea::make('notes')->label('Observações do item')->maxLength(10000)->rows(1),
+                    OptionalSection::make('Descrição e observações', 'heroicon-o-pencil-square', ['description', 'notes'])->columns(2)->schema([
+                        TextInput::make('description')->label('Descrição')->placeholder('Usar nome do serviço')->maxLength(10000),
+                        Textarea::make('notes')->label('Observações do item')->maxLength(10000)->rows(2),
+                    ]),
                 ])->columns(2)])->columnSpanFull();
     }
 

@@ -43,14 +43,35 @@
                 </div>
             </div>
         @endif
-        <x-filament::tabs label="Central da OS" class="flex-wrap justify-center gap-y-1">
-            @foreach (['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções', 'comparison' => 'Comparativo', 'revisions' => 'Revisões', 'closure' => 'Encerramento'] + ($canAudit ? ['history' => 'Histórico'] : []) as $key => $label)
-                <x-filament::tabs.item :active="$tab === $key" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</x-filament::tabs.item>
-            @endforeach
-        </x-filament::tabs>
+        @php
+            $mainTabs = ['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções'];
+            $moreTabs = ['comparison' => 'Comparativo', 'revisions' => 'Revisões', 'closure' => 'Encerramento']
+                + ($canAudit ? ['history' => 'Histórico'] : []);
+        @endphp
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <x-filament::tabs label="Central da OS" class="max-w-full flex-wrap gap-y-1">
+                @foreach ($mainTabs as $key => $label)
+                    <x-filament::tabs.item :active="$tab === $key" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</x-filament::tabs.item>
+                @endforeach
+            </x-filament::tabs>
+            <x-filament::dropdown placement="bottom-end">
+                <x-slot name="trigger">
+                    <x-filament::button icon="heroicon-o-chevron-down" icon-position="after" :color="isset($moreTabs[$tab]) ? 'primary' : 'gray'">
+                        {{ $moreTabs[$tab] ?? 'Mais opções' }}
+                    </x-filament::button>
+                </x-slot>
+                <x-filament::dropdown.list>
+                    @foreach ($moreTabs as $key => $label)
+                        <x-filament::dropdown.list.item wire:click="$set('tab', '{{ $key }}')" :icon="$tab === $key ? 'heroicon-o-check' : null">
+                            {{ $label }}
+                        </x-filament::dropdown.list.item>
+                    @endforeach
+                </x-filament::dropdown.list>
+            </x-filament::dropdown>
+        </div>
         <div wire:loading.delay wire:target="tab" class="text-sm text-gray-500">Carregando...</div>
         @if($tab === 'summary')
-            <x-filament::section heading="Execuções por equipamento e serviço">
+            <x-filament::section heading="Execuções por equipamento e serviço" icon="heroicon-o-clipboard-document-check">
                 <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
                     @foreach (['Execuções registradas' => $itemCounts->sum(), 'Pendentes' => $itemCounts->get('pending', 0), 'Em execução' => $itemCounts->get('in_progress', 0), 'Executados' => $itemCounts->get('performed', 0)] as $label => $count)
                         <div><div class="text-sm text-gray-500">{{ $label }}</div><div class="text-2xl font-semibold">{{ $count }}</div></div>
@@ -61,7 +82,7 @@
                     <x-filament::button color="gray" size="sm" wire:click="$set('tab', 'comparison')">Comparar planejado e executado</x-filament::button>
                 </div>
             </x-filament::section>
-            <x-filament::section heading="Quantidades planejadas">
+            <x-filament::section heading="Quantidades planejadas" icon="heroicon-o-queue-list">
                 <div class="divide-y divide-gray-200">
                     @foreach($planned as $line)
                         <div class="py-2 flex flex-wrap justify-between gap-2 text-sm"><span>{{ $line['service'] }} · {{ $line['unit'] }}</span><strong>{{ $quantity($line['quantity']) }}</strong></div>
@@ -70,7 +91,7 @@
             </x-filament::section>
         @endif
         @if($tab === 'executions')
-            <x-filament::section heading="Itens planejados">
+            <x-filament::section heading="Itens planejados" icon="heroicon-o-clipboard-document-list">
                 <div class="divide-y divide-gray-200">
                     @foreach($plannedLines as $line)
                         @php
@@ -99,7 +120,7 @@
                 </div>
                 {{ $plannedLines->links() }}
             </x-filament::section>
-            <x-filament::section heading="Execuções registradas">
+            <x-filament::section heading="Execuções registradas" icon="heroicon-o-check-circle">
                 @can('recordExecution', $this->record)
                     <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-m-plus" :href="\App\Filament\Resources\WorkOrderResource::getUrl('execution-item', ['record' => $this->record])">Adicionar equipamento ou serviço</x-filament::button>
                 @endcan
@@ -150,7 +171,7 @@
             @include('filament.work-orders.closure')
         @endif
         @if($tab === 'history')
-            <x-filament::section heading="Histórico operacional">
+            <x-filament::section heading="Histórico operacional" icon="heroicon-o-clock">
                 <div class="divide-y divide-gray-200">
                     @forelse($history as $event)
                         <div class="py-3 text-sm">
@@ -226,7 +247,7 @@
     </x-filament::section>
     @unless($draft)
         @php($approval = $plan['authorization'])
-        <x-filament::section heading="Autorização operacional">
+        <x-filament::section heading="Autorização operacional" icon="heroicon-o-shield-check">
             <p class="text-sm wrap-anywhere">{{ $approval['authorized_by_name'] }} · {{ \App\Actions\WorkOrders\ReleaseWorkOrder::METHODS[$approval['method']] }} · {{ $approval['reference'] }}</p>
             <p class="mt-1 text-sm text-gray-500">Autorização em {{ \Carbon\CarbonImmutable::parse($approval['occurred_at'])->setTimezone($plan['tenant']['timezone'])->format('d/m/Y H:i') }} para o escopo desta revisão.</p>
         </x-filament::section>

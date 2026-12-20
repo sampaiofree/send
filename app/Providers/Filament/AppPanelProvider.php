@@ -29,6 +29,7 @@ use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Tenant;
 use Filament\Http\Middleware\IdentifyTenant;
 use Filament\Navigation\NavigationBuilder;
+use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\View\PanelsRenderHook;
@@ -73,7 +74,7 @@ class AppPanelProvider extends PanelProvider
                     $operations = [...$operations, ...CertificateResource::getNavigationItems()];
                 }
                 if ($operations !== []) {
-                    $builder->group('Operacional', $operations);
+                    $builder->group('Operações', $operations);
                 }
                 $registries = [];
                 if (CustomerResource::canViewAny()) {
@@ -114,10 +115,6 @@ class AppPanelProvider extends PanelProvider
                 if (AuditHistory::canAccess()) {
                     $settings = [...$settings, ...AuditHistory::getNavigationItems()];
                 }
-                if ($settings !== []) {
-                    $builder->group('Configurações', $settings);
-                }
-
                 $previewItems = [];
                 foreach ($previewPages as $page) {
                     if ($page::canAccess()) {
@@ -125,7 +122,16 @@ class AppPanelProvider extends PanelProvider
                     }
                 }
 
-                return $builder->group('Homologação visual', $previewItems);
+                if ($previewItems !== []) {
+                    $builder->group(NavigationGroup::make('Homologação visual')->items($previewItems)->collapsed());
+                }
+                if ($settings !== []) {
+                    $builder->group(NavigationGroup::make('Configurações')->items($settings)
+                        ->icon('heroicon-o-cog-6-tooth')->collapsed()
+                        ->extraSidebarAttributes(['class' => 'send-settings']));
+                }
+
+                return $builder;
             })
             ->resources([CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
             ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])

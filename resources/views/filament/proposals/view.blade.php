@@ -68,7 +68,7 @@
             </div>
         </div>
     </x-filament::section>
-    <x-filament::section heading="Itens da proposta">
+    <x-filament::section heading="Itens da proposta" icon="heroicon-o-queue-list">
         <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach($snapshot['items'] as $item)
                 <div class="grid gap-3 py-4 md:grid-cols-5">
@@ -90,7 +90,7 @@
             <div class="sm:text-right"><p class="text-sm text-gray-500">Valor total</p><p class="text-xl font-semibold text-primary-600">{{ $money($snapshot['totals']['grand_total']) }}</p></div>
         </div>
     </x-filament::section>
-    <x-filament::section heading="Escopo e condições">
+    <x-filament::section heading="Escopo e condições" icon="heroicon-o-clipboard-document-list">
         <div class="grid gap-5 sm:grid-cols-2">
             @forelse($visibleTerms as $key => $label)
                 <div class="min-w-0 {{ $key === 'technical_scope' ? 'sm:col-span-2' : '' }}"><p class="text-sm font-medium text-gray-500">{{ $label }}</p><p class="mt-1 whitespace-pre-line break-words">{{ $terms[$key] }}</p></div>
@@ -99,7 +99,7 @@
             @endforelse
         </div>
     </x-filament::section>
-    <x-filament::section heading="Histórico de revisões">
+    <x-filament::section heading="Histórico de revisões" icon="heroicon-o-clock" collapsible collapsed>
         <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach($revisions as $version)
                 <div class="flex flex-wrap items-center justify-between gap-3 py-3">

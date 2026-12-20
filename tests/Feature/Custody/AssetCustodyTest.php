@@ -93,6 +93,9 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->assertSame(0, $request->custodyEvents()->count());
         DB::enableQueryLog();
         $page = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionHidden('edit')->mountAction('receive');
+        $drawer = $page->instance()->mountedActionSchema0->toHtml();
+        $this->assertStringContainsString('A observação e o anexo valem para todos os selecionados.', $drawer);
+        $this->assertStringContainsString('Cadastrar novo equipamento', $drawer);
         $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'ENTREGA-REAL'])
             ->assertHasNoActionErrors()->set('mountedActions.0.data.occurred_at', '2026-01-01 09:00:00')
             ->callMountedAction()->assertHasNoActionErrors()->assertSee('ENTREGA-REAL')->assertSee('Recebido');

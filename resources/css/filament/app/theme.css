@@ -98,3 +98,87 @@
         @apply text-sm;
     }
 }
+
+/* Painel empresarial. Os componentes nativos mantêm foco, teclado e estado. */
+.fi-panel-app {
+    --send-line: #dce4ed;
+    background: #f5f8fb;
+    color: #142539;
+}
+.fi-panel-app .fi-sidebar-nav-groups {
+    flex-grow: 1;
+    gap: 1.1rem;
+}
+.fi-panel-app .fi-sidebar-nav { padding-block: 1.25rem; }
+.fi-panel-app .fi-sidebar-group-label {
+    @apply text-xs font-semibold tracking-wide text-gray-600 uppercase;
+}
+.fi-panel-app .fi-sidebar-group.send-settings {
+    margin-block-start: auto;
+    padding-block-start: .65rem;
+    border-top: 1px solid var(--send-line);
+}
+.fi-panel-app .send-settings .fi-sidebar-group-label {
+    @apply text-sm font-semibold tracking-normal text-primary-700 normal-case;
+}
+.fi-panel-app .fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background-color: #eaf2fb;
+}
+.fi-panel-app .fi-sidebar-item-btn,
+.fi-panel-app .fi-sidebar-group-btn {
+    border-radius: .55rem;
+    min-height: 2.65rem;
+}
+.fi-panel-app .fi-ta-ctn,
+.fi-panel-app .fi-section {
+    @apply rounded-xl;
+}
+.fi-panel-app .fi-section .fi-section { @apply rounded-lg shadow-none; }
+.fi-panel-app .fi-fo-field-label,
+.fi-panel-app .fi-section-header-heading { overflow-wrap: anywhere; }
+.fi-panel-app [data-field-wrapper] { scroll-margin-top: 6rem; }
+.fi-panel-app .fi-input-wrp:focus-within {
+    outline: 2px solid #86a7c3;
+    outline-offset: 2px;
+}
+.fi-panel-app .fi-input-wrp.fi-invalid:focus-within { outline-color: var(--color-danger-600); }
+.fi-panel-app .fi-btn:focus-visible,
+.fi-panel-app summary:focus-visible,
+.fi-panel-app .fi-sidebar-item-btn:focus-visible {
+    outline: 2px solid #36546e;
+    outline-offset: 2px;
+}
+@media (max-width: 767px) {
+    .fi-panel-app :is(.fi-btn, .fi-sidebar-item-btn, .fi-sidebar-group-btn, .fi-section-collapse-btn, .fi-tabs-item) {
+        min-height: 44px;
+    }
+    .fi-panel-app .fi-section-collapse-btn { min-width: 44px; }
+    .fi-panel-app :is(.fi-input, .fi-select-input, .fi-fo-textarea textarea) { font-size: 1rem; }
+}
+
+/* Keep single-company navigation clear without removing the switcher for other memberships. */
+.fi-panel-app .fi-sidebar-header-controls:has(.fi-tenant-menu):not(:has(.fi-tenant-menu-item, .fi-dropdown-list-item)) {
+    display: none;
+}
+.fi-panel-app .send-optional > .fi-section {
+    border-radius: .625rem;
+    box-shadow: 0 0 0 1px var(--send-line);
+}
+.fi-panel-app .send-optional > .fi-section > .fi-section-header {
+    padding: .625rem .875rem;
+    gap: .65rem;
+}
+.fi-panel-app .send-optional > .fi-section > .fi-section-header:hover {
+    background-color: #f5f8fb;
+    border-radius: .625rem;
+}
+.fi-panel-app .send-optional > .fi-section > .fi-section-header .fi-section-header-heading {
+    font-size: .875rem;
+    font-weight: 550;
+    color: #203b56;
+}
+.fi-panel-app .send-optional > .fi-section > .fi-section-header > .fi-icon {
+    width: 1.125rem;
+    height: 1.125rem;
+    color: #526d86;
+}

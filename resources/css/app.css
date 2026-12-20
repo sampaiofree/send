@@ -7,3 +7,22 @@
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+.send-portal :is(a, button, input, select, summary):focus-visible {
+    outline: 2px solid #36546e;
+    outline-offset: 3px;
+}
+.send-portal details[open] > summary {
+    color: #142539;
+    font-weight: 600;
+}
+.send-portal summary { padding-block: .35rem; }
+@media (max-width: 639px) {
+    .send-portal :is(summary, button) { min-height: 44px; }
+    .send-portal :is(input:not([type="checkbox"]), select) { font-size: 1rem; }
+    .send-portal header nav { justify-content: space-between; padding-inline: .65rem; }
+    .send-portal header nav a { font-size: .8125rem; padding-inline: .25rem; }
+}
+@media (max-width: 380px) {
+    .send-portal header nav a svg { display: none; }
+}

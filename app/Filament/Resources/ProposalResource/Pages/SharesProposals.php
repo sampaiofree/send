@@ -308,10 +308,10 @@ trait SharesProposals
         }
 
         return [
-            Section::make('Documento')->schema([View::make('filament.proposals.share-document')->viewData(['revision' => $revision, 'prior' => $prior, 'active' => $this->activeLink()])]),
-            Section::make('Canais e destinatários')->schema($fields),
-            Section::make('Mensagem')->description($editable ? 'Personalize somente este envio. Mantenha {link_proposta} no corpo.' : 'O texto segue o modelo da empresa. Selecione os destinos e clique em Conferir envio para ver as mensagens.')->schema($messages),
-            Section::make('Conferência')->schema([View::make('filament.proposals.review')->viewData(fn () => ['rows' => $this->reviewRows])]),
+            Section::make('Documento')->compact()->icon('heroicon-o-document-text')->schema([View::make('filament.proposals.share-document')->viewData(['revision' => $revision, 'prior' => $prior, 'active' => $this->activeLink()])]),
+            Section::make('Canais e destinatários')->compact()->icon('heroicon-o-users')->schema($fields),
+            Section::make('Mensagem')->compact()->icon('heroicon-o-chat-bubble-left-ellipsis')->description($editable ? 'Personalize somente este envio. Mantenha {link_proposta} no corpo.' : 'O texto segue o modelo da empresa. Selecione os destinos e clique em Conferir envio para ver as mensagens.')->schema($messages),
+            Section::make('Conferência')->compact()->icon('heroicon-o-clipboard-document-check')->schema([View::make('filament.proposals.review')->viewData(fn () => ['rows' => $this->reviewRows])]),
         ];
     }
 }

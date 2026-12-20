@@ -11,6 +11,7 @@ use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\RendersPermissionSnapshot;
 use App\Services\Certificates\CertificateWorkQueue;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Illuminate\Support\Facades\Gate;
@@ -34,9 +35,12 @@ class Overview extends Page
         return '/';
     }
 
-    public function getSubheading(): ?string
+    protected function getHeaderActions(): array
     {
-        return 'Acompanhe as atividades da empresa selecionada.';
+        return CustomerRequestResource::canCreate() ? [
+            Action::make('newRequest')->label('Nova solicitação')->icon('heroicon-o-plus')
+                ->url(CustomerRequestResource::getUrl('create')),
+        ] : [];
     }
 
     public function indicators(): array

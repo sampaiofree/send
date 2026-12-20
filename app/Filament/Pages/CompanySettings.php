@@ -6,6 +6,7 @@ use App\Actions\Company\UpdateCompanySettings;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
 use App\Models\TenantSetting;
 use App\Services\Files\PrivateFiles;
 use App\Services\Tenancy\TenantContext;
@@ -101,7 +102,7 @@ class CompanySettings extends Page
     public function form(Schema $schema): Schema
     {
         return $schema->statePath('data')->components([
-            Section::make('Identidade e contato')->columns(2)->schema([
+            Section::make('Identidade e contato')->icon('heroicon-o-building-office-2')->columns(2)->schema([
                 TextInput::make('legal_name')->label('Razão social')->required()->maxLength(255),
                 TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
                 TextInput::make('tax_id')->label('CNPJ')->maxLength(20),
@@ -109,7 +110,7 @@ class CompanySettings extends Page
                 TextInput::make('email')->label('E-mail')->email()->maxLength(255),
                 TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
             ]),
-            Section::make('Endereço')->columns(2)->schema([
+            OptionalSection::make('Endereço', 'heroicon-o-map-pin', ['address'])->columns(2)->schema([
                 TextInput::make('address.street')->label('Logradouro')->maxLength(255),
                 TextInput::make('address.number')->label('Número')->maxLength(40),
                 TextInput::make('address.complement')->label('Complemento')->maxLength(120),
@@ -119,7 +120,7 @@ class CompanySettings extends Page
                 TextInput::make('address.postal_code')->label('CEP')->maxLength(20),
                 TextInput::make('address.country')->label('País')->maxLength(80),
             ]),
-            Section::make('Acreditação e responsabilidade técnica')
+            OptionalSection::make('Acreditação e responsabilidade técnica', 'heroicon-o-check-badge', ['accreditation_profile'])
                 ->description('Informações cadastrais da empresa. A competência dos signatários permanece sujeita às autorizações técnicas.')
                 ->columns(2)->schema([
                     TextInput::make('accreditation_profile.organization')->label('Organismo de acreditação')->maxLength(160),
@@ -129,15 +130,15 @@ class CompanySettings extends Page
                     Textarea::make('accreditation_profile.reference')->label('Referências')->rows(2)->maxLength(500)->columnSpanFull(),
                     Textarea::make('accreditation_profile.approved_text')->label('Texto aprovado de acreditação')->rows(3)->maxLength(3000)->columnSpanFull(),
                 ]),
-            Section::make('Comunicação')->schema([
+            Section::make('Comunicação')->icon('heroicon-o-envelope')->schema([
                 Toggle::make('allow_message_customization')->label('Permitir que os usuários editem as mensagens antes do envio')
                     ->helperText('Ao desativar, os envios personalizados ainda pendentes serão bloqueados.'),
             ]),
-            Section::make('Política comercial')->schema([
+            Section::make('Política comercial')->icon('heroicon-o-document-text')->schema([
                 Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para criar uma OS')
                     ->helperText('Antes do aceite, registre a entrega dos equipamentos na Solicitação do Cliente. O primeiro aceite cria a OS em rascunho.'),
             ]),
-            Section::make('Configurações documentais')->schema([
+            OptionalSection::make('Configurações documentais', 'heroicon-o-document-duplicate', ['document_defaults'])->schema([
                 Textarea::make('document_defaults.footer')->label('Rodapé padrão')->rows(3)->maxLength(3000),
                 Textarea::make('document_defaults.conditions')->label('Condições padrão')->rows(3)->maxLength(3000),
             ]),
