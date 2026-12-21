@@ -34,7 +34,7 @@ class GeneratePdfDemo extends Command
             try {
                 Gate::forUser($actor)->authorize('generateDemoPdf', StoredFile::class);
                 foreach ([1, 2] as $variant) {
-                    $job = new RenderDemoPdf($context->tenantId(), $actor->id, new DemoDocument($variant));
+                    $job = new RenderDemoPdf($context->tenantId(), $actor->id, new DemoDocument($variant), actingRoleId: $context->actingRoleId());
                     dispatch($job)->onConnection('redis')->onQueue('pdf-demo')->afterCommit();
                     $this->info('Solicitação: '.$job->requestId);
                 }
@@ -48,7 +48,7 @@ class GeneratePdfDemo extends Command
         File::ensureDirectoryExists(base_path('output/pdf'));
         foreach ([1, 2] as $variant) {
             $start = hrtime(true);
-            $bytes = $renderer->render('pdf.demo-v1', new DemoDocument($variant));
+            $bytes = $renderer->render('pdf.demo-v1', new DemoDocument($variant), actingRoleId: $context->actingRoleId());
             $path = base_path('output/pdf/demo-'.$variant.'.pdf');
             file_put_contents($path, $bytes);
             $this->info(sprintf('%s | %d bytes | %.2f s | peak PHP %.2f MiB | SHA-256 %s', basename($path), strlen($bytes), (hrtime(true) - $start) / 1e9, memory_get_peak_usage(true) / 1048576, hash('sha256', $bytes)));

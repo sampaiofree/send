@@ -38,7 +38,7 @@ final class DeliveryOutcome
         DB::transaction(function () use ($tenant, $id, $actor, $status, $reason, $receipt, $expected) {
             $row = DB::table('communication_deliveries as d')->join('communication_batches as b', 'b.id', '=', 'd.batch_id')
                 ->where('d.tenant_id', $tenant)->where('b.tenant_id', $tenant)->where('d.id', $id)->where('d.status', $expected)
-                ->lockForUpdate()->first(['b.membership_id', 'b.customer_id', 'd.channel']);
+                ->lockForUpdate()->first(['b.membership_id', 'b.customer_id', 'b.acting_role_id', 'd.channel']);
             if (! $row) {
                 return;
             }
@@ -50,6 +50,9 @@ final class DeliveryOutcome
                     ->update(['result' => $status->value, 'reason' => $reason, 'finished_at' => now(), 'updated_at' => now(), 'receipt' => $receipt ? Crypt::encryptString(json_encode($receipt, JSON_THROW_ON_ERROR)) : null]);
             }
             $context = ['channel' => $row->channel, 'status' => $status->value, 'reason' => $reason];
+            if ($row->acting_role_id !== null) {
+                $context += ['mode' => 'profile', 'acting_role_id' => $row->acting_role_id];
+            }
             app(ActivityRecorder::class)->internal($member->user, $member->tenant, $member, 'proposal.delivery_result', 'communication_delivery', $id, context: $context, customerId: $row->customer_id);
             if ($reason) {
                 Log::warning('proposal.delivery_result', $context + ['tenant_id' => $tenant, 'delivery_id' => $id]);

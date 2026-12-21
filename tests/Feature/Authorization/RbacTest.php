@@ -203,14 +203,14 @@ class RbacTest extends AuthorizationTestCase
         $this->activate($membership);
         $this->seed([PermissionSeeder::class, TenantRoleSeeder::class]);
         $this->assertSame(count(Key::cases()), Permission::query()->count());
-        $this->assertSame(7, Role::query()->count());
+        $this->assertSame(3, Role::query()->count());
         $this->assertSame(0, TenantUserRole::query()->count());
         $role = Role::query()->where('name', 'Comercial')->firstOrFail();
         RolePermission::query()->where('role_id', $role->id)->delete();
 
         $this->seed([PermissionSeeder::class, TenantRoleSeeder::class]);
         $this->assertSame(count(Key::cases()), Permission::query()->count());
-        $this->assertSame(7, Role::query()->count());
+        $this->assertSame(3, Role::query()->count());
         $this->assertSame(0, RolePermission::query()->where('role_id', $role->id)->count());
         $this->assertFalse(Gate::forUser($membership->user)->allows(Key::RolesManage->value));
     }

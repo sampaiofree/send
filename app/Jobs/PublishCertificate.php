@@ -21,11 +21,12 @@ final class PublishCertificate implements ShouldQueueAfterCommit
         public readonly int $actorId,
         public readonly int $requestId,
         public readonly string $requestKey,
+        public readonly ?int $actingRoleId = null,
     ) {}
 
     public function middleware(): array
     {
-        return [new WithTenantContext($this->tenantId, $this->actorId)];
+        return [new WithTenantContext($this->tenantId, $this->actorId, $this->actingRoleId ?? null)];
     }
 
     public function handle(PublishCertificateRevision $publish, TenantContext $context): void

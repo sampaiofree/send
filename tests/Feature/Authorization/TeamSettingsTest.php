@@ -107,14 +107,14 @@ class TeamSettingsTest extends AuthorizationTestCase
         $this->activate($admin);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($admin->tenant);
-        Livewire::test(TeamSettings::class)->assertCanSeeTableRecords([$member])->call('selectTab', 'roles')->assertSee('Novo papel')->call('selectTab', 'technical')->assertSee('Conceder autorização');
+        Livewire::test(TeamSettings::class)->assertCanSeeTableRecords([$member])->call('selectTab', 'roles')->assertSee('Novo perfil')->call('selectTab', 'technical')->assertSee('Conceder autorização');
         $this->get('/app/profile')->assertOk()->assertSee('Nova senha');
         $this->activate($admin);
         Filament::setTenant($admin->tenant);
         Livewire::test(TeamSettings::class)->call('selectTab', 'roles')
-            ->callAction(TestAction::make('createRole')->table(), data: ['name' => 'Papel fictício', 'active' => true, 'permissions' => [PermissionKey::UsersManage->value]])
-            ->assertHasNoActionErrors()->assertSee('Papel fictício');
-        $role = Role::where('name', 'Papel fictício')->sole();
+            ->callAction(TestAction::make('createRole')->table(), data: ['name' => 'Perfil fictício', 'active' => true, 'permissions' => [PermissionKey::UsersManage->value]])
+            ->assertHasNoActionErrors()->assertSee('Perfil fictício');
+        $role = Role::where('name', 'Perfil fictício')->sole();
         Livewire::test(TeamSettings::class)->callAction(TestAction::make('assignRole')->table($member), data: ['role_id' => $role->id])->assertHasNoActionErrors();
         $this->assertDatabaseHas('tenant_user_role', ['tenant_user_id' => $member->id, 'role_id' => $role->id]);
         $this->assertDatabaseMissing('activity_logs', ['action' => 'employee_invite.claimed', 'context' => $token]);

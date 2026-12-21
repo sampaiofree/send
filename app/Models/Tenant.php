@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use App\Enums\TenantStatus;
+use App\Models\Builders\CompanyBuilder;
 use App\Services\Locations\LocationCatalogDefaults;
 use Database\Factories\TenantFactory;
 use Filament\Models\Contracts\HasName;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -28,8 +30,19 @@ class Tenant extends Model implements HasName
         return ['address' => 'array', 'status' => TenantStatus::class];
     }
 
+    public function newEloquentBuilder($query): CompanyBuilder
+    {
+        return new CompanyBuilder($query);
+    }
+
     protected static function booted(): void
     {
+        static::saving(function (Tenant $tenant): void {
+            if ($tenant->isDirty('owner_membership_id')) {
+                throw new AuthorizationException;
+            }
+        });
+
         static::created(function (Tenant $tenant): void {
             LocationCatalogDefaults::provisionTypes($tenant->id);
             LocationCatalogDefaults::provisionSectors($tenant->id);

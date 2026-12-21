@@ -3,8 +3,10 @@
 namespace Tests\Feature\Proposals;
 
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Authorization\SwitchActingMode;
 use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Platform\DefineTenantOwner;
 use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\RecordProposalDecision;
@@ -27,6 +29,7 @@ use App\Models\Service;
 use App\Models\TenantIntegration;
 use App\Models\TenantMembership;
 use App\Models\TenantSetting;
+use App\Models\User;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Integrations\CommercialChait;
 use App\Services\Integrations\ProbeProcess;
@@ -441,6 +444,36 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->assertSame(DeliveryStatus::Cancelled, $this->runDelivery($row));
         $this->assertSame('access', $row->reason);
         $this->assertSame([], $this->process->sent);
+    }
+
+    public function test_recovered_delivery_keeps_the_owners_original_profile_and_rechecks_its_grants(): void
+    {
+        $this->channels();
+        $context = app(TenantContext::class);
+        $member = $this->member;
+        $context->clear();
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(),
+            $member->tenant, $member->id, 'Teste de envio', 'password');
+        $this->activate($member);
+        $role = $this->roleWith([PermissionKey::ProposalsManage, PermissionKey::ProposalsShare]);
+        $switch = app(SwitchActingMode::class);
+        $switch->execute($member->user, $role->id, $context->modeStamp());
+        [$row] = $this->batch($this->input);
+        $switch->execute($member->user, null, $context->modeStamp());
+        $role->update(['active' => false]);
+        $this->travel(3)->minutes();
+        $this->artisan('send:recover-proposals', ['tenant' => $member->tenant->slug])->assertSuccessful();
+        $jobs = Queue::pushed(DeliverProposal::class, fn ($job) => $job->deliveryId === $row->id);
+        $this->assertGreaterThanOrEqual(1, $jobs->count());
+        $job = $jobs->last();
+        $this->assertSame($role->id, $job->actingRoleId);
+        $job->middleware()[0]->handle($job, fn () => app()->call([$job, 'handle']));
+        $this->activate($member);
+        $this->assertSame(DeliveryStatus::Cancelled, $row->refresh()->status);
+        $this->assertSame('access', $row->reason);
+        $this->assertSame([], $this->process->sent);
+        $this->assertDatabaseHas('activity_logs', ['tenant_id' => $member->tenant_id, 'action' => 'proposal.delivery_result',
+            'subject_id' => $row->id, 'context->acting_role_id' => $role->id]);
     }
 
     public function test_stale_processing_never_retransmits_and_pending_requeues(): void

@@ -93,7 +93,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | ID | Tela / rota conceitual | Objetivo | Requisito |
 |---|---|---|---|
 | AUT-01 | Login / seleção autorizada de empresa | Autenticar e resolver contexto; recuperar acesso conforme mecanismo de autenticação | RF-01,15 |
-| ADM-01 | `/admin/tenants` | Lista de empresas, criar/ativar/desativar, detalhes básicos | RF-01 |
+| ADM-01 | `/admin/empresas` | Empresas, status, Convidar proprietário, Aguardando aceite, Proprietário pendente, Definir proprietário, recuperação e histórico | RF-01 |
 | APP-01 | `/` | Visão geral com filas de trabalho por perfil | RF-16 |
 | CLI-01 | `/customers` | Listar clientes, buscar e abrir cadastro | RF-02 |
 | CLI-02 | `/customers/:id` | Dados, contatos, endereços, equipamentos, histórico e acesso ao portal | RF-02,13 |
@@ -119,7 +119,7 @@ Rotas abaixo relativas a `/app/{tenant}`, exceto quando indicado; IDs são conce
 | CFG-03 | `/settings/company` | Identidade, dados da empresa, acreditação e configurações | RF-01 |
 | DEV-INT-02 | `/settings/message-templates` | Modelos de mensagens por canal e prévia fictícia | RF-COM-05 |
 | DEV-INT-01 | `/settings/integrations` | Integrações por empresa e testes manuais de SMTP e Chait | RF-INT-01 a 06 |
-| CFG-04 | `/settings/users` | Funcionários, papéis, permissões e autorizações técnicas | RF-01,15 |
+| CFG-04 | `/app/{empresa}/settings/users` | Equipe e permissões, selo Proprietário, perfis, atribuições, convites e autorizações técnicas | RF-01,15 |
 | CFG-05 | `/settings/numbering` | Sequência de numeração por documento, prévias e separação opcional por acreditação | RF-14 |
 | AUD-01 | `/settings/audit` | Consulta restrita à trilha de eventos | RF-15 |
 | ACC-01 | `/account` | Perfil e alteração de credenciais | RF-15 |
@@ -528,4 +528,6 @@ Em APP-01, cada cartão abre a fila correspondente ao total. O menu lateral dá 
 
 Em CER-01, **Certificados a elaborar** abre `/certificates/queue` para o elaborador. A pesquisa aceita cliente, OS, equipamento, TAG, série e serviço. Cada execução realizada com obrigação documental e sem destinação final ativa ocupa no máximo uma linha. Os devolvidos aparecem primeiro, destacados em vermelho. **Iniciar correções** mostra o motivo completo e exige confirmação. A reabertura move a linha para **Em elaboração**. O envio para conferência retira a linha da fila. **Elaborar** inicia um documento da execução selecionada e **Continuar** abre seu rascunho. Um impedimento fica visível na linha não iniciada e desabilita a criação. **Todos os certificados** retorna à consulta geral e ao histórico.
 
-DEV-040: CFG-04 concentra usuários, papéis, autorizações técnicas e convites em abas contextuais, com ações sob demanda. ACC-01 usa o perfil nativo adaptado em `/app/profile`; POR-07 permite mudança de senha por autenticação atual, sem retenção dos campos credenciais. Ativação interna é local de demonstração, com convite individual de curta validade. Recuperação global de senha depende da configuração segura de entrega.
+**CFG-04 e atuação.** Listas em abas com edição sob demanda. A exclusão de perfil exibe o impacto e pede confirmação. Convites internos usam e-mail configurado ou link local restrito à demonstração. ACC-01 usa `/app/profile` e POR-07 exige autenticação atual para mudar a senha.
+
+No topo do painel empresarial, o proprietário escolhe Acesso total ou um perfil ativo. Um aviso persistente identifica operações reais e oferece Voltar ao acesso total. Alterações pendentes exigem uma confirmação de descarte. A navegação conserva a página autorizada ou volta à visão geral. Portal, painel SaaS e funcionários não exibem o seletor.

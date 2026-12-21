@@ -36,7 +36,7 @@ final class DeliverProposal implements ShouldQueueAfterCommit
 
     public bool $failOnTimeout = true;
 
-    public function __construct(public readonly int $tenantId, public readonly int $actorId, public readonly int $deliveryId)
+    public function __construct(public readonly int $tenantId, public readonly int $actorId, public readonly int $deliveryId, public readonly ?int $actingRoleId = null)
     {
         $this->onQueue('communications');
     }
@@ -52,7 +52,7 @@ final class DeliverProposal implements ShouldQueueAfterCommit
 
     public function middleware(): array
     {
-        return [new WithTenantContext($this->tenantId, $this->actorId)];
+        return [new WithTenantContext($this->tenantId, $this->actorId, $this->actingRoleId ?? null)];
     }
 
     public function failed(?Throwable $failure): void
@@ -69,6 +69,9 @@ final class DeliverProposal implements ShouldQueueAfterCommit
         $pending = CommunicationDelivery::where('status', 'pending')->find($this->deliveryId);
         if (! $pending || $pending->batch->membership_id !== $context->membership()->id) {
             return;
+        }
+        if ($pending->batch->acting_role_id !== $context->actingRoleId()) {
+            throw new AuthorizationException;
         }
         $process = function () use ($context, $transaction, $share, $transport, $pending) {
             $reason = 'document';

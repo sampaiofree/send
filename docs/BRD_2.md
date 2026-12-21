@@ -18,6 +18,10 @@ Este documento traduz o PRD em regras verificáveis para implementação, modela
 
 ## 2. Multiempresa e acesso (RF-01, RF-15)
 
+As regras [EQ-01 a EQ-07](SEND-PRD-Equipe-e-Permissoes-v1.0.md) complementam RN-TEN-002/003/006/007 e RN-ACL-001/002. O vínculo de proprietário é único, permanente e independente dos papéis. O aceite inicial ou a resolução auditada de pendência pelo Super Admin exige um vínculo interno elegível fora da administração SaaS. Recuperação administrativa preserva a titularidade.
+
+Somente o titular em acesso total gerencia os próprios papéis. Terceiros não podem alterar suas atribuições ou desativá-lo. Ao atuar por perfil, valem exclusivamente as permissões atuais do perfil escolhido e as restrições comuns de delegação. Perfil inválido bloqueia ações até nova escolha. Permanecem as exigências de habilitação, autoria, isolamento e integridade documental.
+
 | ID | Regra de negócio |
 |---|---|
 | RN-TEN-001 | Cada tenant representa uma única empresa prestadora/emissora no MVP. CNPJs alternativos para faturamento serão tratados manualmente; não haverá módulo fiscal nem múltiplos emissores no mesmo tenant. |
@@ -36,12 +40,13 @@ Este documento traduz o PRD em regras verificáveis para implementação, modela
 
 ### 2.1 Matriz inicial de responsabilidades
 
-A matriz é uma sugestão de papéis padrão, não uma hierarquia fixa. Permissões efetivas e autorização técnica prevalecem.
+A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técnico são criados no primeiro aceite. Permissões efetivas e autorização técnica prevalecem.
 
 | Ação | Perfil sugerido |
 |---|---|
 | Gerenciar tenants | Superadministrador SaaS |
-| Configurar empresa, usuários, papéis, modelos habilitados e sequências | Administrador da empresa |
+| Configurar empresa, usuários e papéis | Proprietário em acesso total ou gestor com delegação suficiente |
+| Configurar modelos habilitados e sequências | Proprietário em acesso total ou usuário com as permissões correspondentes |
 | Clientes, propostas e registro de autorização comercial | Comercial |
 | Liberar/revisar OS, distribuir trabalho e conciliar divergências | Comercial/coordenador, conforme permissão |
 | Registrar atendimento, ativos, resultados e anexos | Técnico |

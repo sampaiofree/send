@@ -28,13 +28,14 @@ final class RenderDemoPdf implements ShouldQueueAfterCommit
         public readonly int $actorId,
         public readonly DemoDocument $document,
         ?string $requestId = null,
+        public readonly ?int $actingRoleId = null,
     ) {
         $this->requestId = $requestId ?? (string) Str::uuid();
     }
 
     public function middleware(): array
     {
-        return [new WithTenantContext($this->tenantId, $this->actorId)];
+        return [new WithTenantContext($this->tenantId, $this->actorId, $this->actingRoleId ?? null)];
     }
 
     public function handle(GenerateDemoPdf $generate, TenantContext $context): void

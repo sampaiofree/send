@@ -62,6 +62,13 @@ class TenantMembership extends Model
         return $this->hasMany(TechnicalAuthorization::class, 'tenant_user_id');
     }
 
+    public function scopeEligibleOwner(Builder $query): Builder
+    {
+        // Legacy ownership may be identified while the company remains suspended.
+        return $query->where('status', MembershipStatus::Active)->whereNull('disabled_at')
+            ->whereHas('user', fn (Builder $users) => $users->whereNull('disabled_at')->where('is_platform_admin', false));
+    }
+
     public function scopeAuthorizedFor(Builder $query, User $user): Builder
     {
         return $query->where('user_id', $user->getKey())

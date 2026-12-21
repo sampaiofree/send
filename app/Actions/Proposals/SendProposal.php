@@ -123,12 +123,12 @@ final readonly class SendProposal
                 self::invalid('Os dados mudaram. Atualize a prévia e confira novamente.');
             }
             $link = $this->share->obtain($actor, $document);
-            $batch = CommunicationBatch::create(['customer_id' => $record->customer_id, 'event' => ProposalMessage::EVENT, 'operation' => $operation, 'request_hash' => $hash, 'membership_id' => $membership]);
+            $batch = CommunicationBatch::create(['acting_role_id' => $this->context->actingRoleId(), 'customer_id' => $record->customer_id, 'event' => ProposalMessage::EVENT, 'operation' => $operation, 'request_hash' => $hash, 'membership_id' => $membership]);
             $batch->document()->create($link->only('customer_id', 'proposal_id', 'revision_id', 'pdf_file_id') + ['link_id' => $link->id]);
             foreach ($preview['rows'] as $row) {
                 $delivery = $batch->deliveries()->create($row + ['resent_from' => $previous, 'event_id' => (string) Str::uuid(),
                     'destination_hash' => $this->digest([$row['channel'], $row['payload']['address']])]);
-                $job = new DeliverProposal($record->tenant_id, $actor->id, $delivery->id);
+                $job = new DeliverProposal($record->tenant_id, $actor->id, $delivery->id, $batch->acting_role_id);
                 DB::afterCommit(fn () => $job->enqueue());
             }
             $this->audit->current($actor, $previous ? 'proposal.resent' : 'proposal.send_requested', 'communication_batch', $batch->id,

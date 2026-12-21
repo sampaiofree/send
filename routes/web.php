@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActingModeController;
 use App\Http\Controllers\AdministratorAccessController;
 use App\Http\Controllers\CertificateDraftPreviewController;
 use App\Http\Controllers\CertificateQrController;
@@ -28,6 +29,9 @@ Route::get('/p/{token}', SharedProposalController::class)
 Route::redirect('/', '/app');
 
 Route::get('/administrator-access', [AdministratorAccessController::class, 'show'])->name('administrator-access.show');
+Route::post('/app/{tenant}/acting-mode', ActingModeController::class)
+    ->middleware(['auth:web', 'tenant.context'])->name('acting.switch');
+
 Route::post('/administrator-access', [AdministratorAccessController::class, 'claim'])->middleware('throttle:10,1')->name('administrator-access.claim');
 
 Route::middleware(['auth:web', 'tenant.context'])->prefix('private-files/{tenant}')->group(function () {

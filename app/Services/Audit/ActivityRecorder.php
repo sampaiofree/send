@@ -30,7 +30,16 @@ final class ActivityRecorder
 
     public function internal(User $actor, Tenant $tenant, TenantMembership $membership, string $action, string $subject, int $subjectId, array $before = [], array $after = [], array $context = [], ?int $customerId = null): void
     {
+        $current = app(TenantContext::class);
+        if ($current->isOwner() && $current->membership()->id === $membership->id) {
+            $context += ['mode' => $current->hasFullAccess() ? 'full' : 'profile', 'acting_role_id' => $current->actingRoleId()];
+        }
         $this->record($actor, $tenant, $membership, 'internal', $action, $subject, $subjectId, $before, $after, $context, $customerId);
+    }
+
+    public function ownerIdentified(Tenant $tenant, TenantMembership $member): void
+    {
+        $this->record(null, $tenant, null, 'system', 'tenant.owner_defined', 'tenant_user', $member->id, [], [], ['source' => 'backfill']);
     }
 
     public function bootstrap(User $actor): void

@@ -442,3 +442,30 @@
         & :is(th, td) { padding: .375rem; }
     }
 }
+
+@layer components {
+    .fi-topbar:has(#acting-mode) .send-active-context {
+        @apply flex-1 overflow-hidden;
+    }
+
+    .fi-topbar:has(#acting-mode) .fi-topbar-end {
+        @apply shrink-0 gap-2 sm:gap-4;
+    }
+
+    .send-acting-notice {
+        @apply sticky z-20 flex items-center justify-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950;
+        top: var(--topbar-height);
+    }
+
+    .send-acting-notice button {
+        @apply min-h-9 shrink-0;
+        max-width: 42%;
+    }
+
+    @media (min-width: 1024px) {
+        .fi-body:has(.send-acting-notice) .fi-sidebar {
+            top: calc(var(--topbar-height) + 3.375rem);
+            height: calc(100dvh - var(--topbar-height) - 3.375rem);
+        }
+    }
+}

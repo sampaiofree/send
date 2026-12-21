@@ -9,7 +9,7 @@ use Closure;
 
 final class WithTenantContext
 {
-    public function __construct(private int $tenantId, private int $actorId) {}
+    public function __construct(private int $tenantId, private int $actorId, private ?int $actingRoleId = null) {}
 
     public function handle(object $job, Closure $next): mixed
     {
@@ -17,7 +17,7 @@ final class WithTenantContext
         $context->clear();
 
         try {
-            $context->activate(User::query()->findOrFail($this->actorId), Tenant::query()->findOrFail($this->tenantId));
+            $context->activate(User::query()->findOrFail($this->actorId), Tenant::query()->findOrFail($this->tenantId), $this->actingRoleId);
 
             return $next($job);
         } finally {

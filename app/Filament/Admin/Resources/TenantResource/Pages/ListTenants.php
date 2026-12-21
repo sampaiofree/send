@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\TenantResource\Pages;
 
 use App\Actions\Platform\ChangeTenantStatus;
+use App\Actions\Platform\DefineTenantOwner;
 use App\Actions\Platform\IssueAdministratorInvite;
 use App\Actions\Platform\RevokeAdministratorInvites;
 use App\Actions\Platform\SaveTenant;
@@ -14,6 +15,7 @@ use App\Models\Tenant;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -59,7 +61,7 @@ class ListTenants extends ListRecords
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->withExists(['memberships', 'administratorInvites as has_pending_invite' => fn ($invites) => $invites
+            ->modifyQueryUsing(fn ($query) => $query->withExists(['memberships', 'memberships as has_candidate' => fn ($q) => $q->eligibleOwner(), 'administratorInvites as has_pending_invite' => fn ($invites) => $invites
                 ->whereNull('claimed_at')->whereNull('revoked_at')->where('expires_at', '>', now())]))
             ->columns([
                 TextColumn::make('legal_name')->label('Empresa')->description(fn (Tenant $record) => $record->slug)->searchable(['legal_name', 'trade_name', 'slug'])->sortable()->wrap(),
@@ -68,6 +70,15 @@ class ListTenants extends ListRecords
                 TextColumn::make('status')->label('Situação')->badge()
                     ->formatStateUsing(fn (TenantStatus $state) => $state === TenantStatus::Active ? 'Ativa' : 'Inativa')
                     ->color(fn (TenantStatus $state) => $state === TenantStatus::Active ? 'success' : 'gray'),
+                TextColumn::make('ownership')->label('Propriedade')->badge()
+                    ->state(fn (Tenant $record) => match (true) {
+                        $record->owner_membership_id !== null => 'Proprietário definido',
+                        $record->memberships_exists => 'Proprietário pendente',
+                        $record->has_pending_invite => 'Aguardando aceite',
+                        default => 'Sem convite',
+                    })->color(fn (Tenant $record) => $record->owner_membership_id ? 'success' : 'warning')
+                    ->description(fn (Tenant $record) => ! $record->owner_membership_id && $record->memberships_exists && ! $record->has_candidate
+                        ? 'Nenhum funcionário elegível' : null),
                 TextColumn::make('created_at')->label('Cadastro')->date('d/m/Y')->visibleFrom('lg')->sortable(),
             ])
             ->filters([SelectFilter::make('status')->label('Situação')->options(['active' => 'Ativa', 'inactive' => 'Inativa'])])
@@ -93,6 +104,7 @@ class ListTenants extends ListRecords
                         }),
                     $this->inviteAction(AdministratorInvitePurpose::Provision),
                     $this->inviteAction(AdministratorInvitePurpose::Recovery),
+                    $this->defineOwnerAction(),
                     Action::make('revokeInvites')->label('Cancelar convite pendente')->icon('heroicon-o-x-circle')->color('danger')
                         ->authorize('inviteAdministrator')->visible(fn (Tenant $record) => $record->has_pending_invite)
                         ->requiresConfirmation()->modalDescription('O convite deixará de permitir acesso à empresa.')
@@ -138,10 +150,35 @@ class ListTenants extends ListRecords
             });
     }
 
+    private function defineOwnerAction(): Action
+    {
+        return Action::make('defineOwner')->label('Definir proprietário')->icon('heroicon-o-key')
+            ->authorize('inviteAdministrator')
+            ->visible(fn (Tenant $record) => ! $record->owner_membership_id && $record->has_candidate)
+            ->requiresConfirmation()->modalHeading(fn (Tenant $record) => 'Definir proprietário de '.$record->getFilamentName().'?')
+            ->modalDescription('A pessoa escolhida terá acesso total à empresa. Esta definição é permanente.')
+            ->modalSubmitActionLabel('Definir proprietário')
+            ->schema([
+                Select::make('membership_id')->label('Funcionário')->required()->searchable()
+                    ->options(fn (Tenant $record) => $record->memberships()->with('user')->eligibleOwner()
+                        ->get()->mapWithKeys(fn ($m) => [$m->id => $m->user->name.' — '.$m->user->email])),
+                Textarea::make('reason')->label('Justificativa')->required()->maxLength(500),
+                TextInput::make('current_password')->label('Confirme sua senha administrativa')->password()->required()->maxLength(72)->autocomplete('current-password'),
+            ])->action(function (Tenant $record, array $data, DefineTenantOwner $owners): void {
+                try {
+                    $owners->resolve(Filament::auth()->user(), $record, (int) $data['membership_id'], $data['reason'], $data['current_password']);
+                } catch (ValidationException $failure) {
+                    $this->mountedActions[0]['data']['current_password'] = null;
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
+                Notification::make()->success()->title('Proprietário definido')->send();
+            });
+    }
+
     private function inviteAction(AdministratorInvitePurpose $purpose): Action
     {
         $provision = $purpose === AdministratorInvitePurpose::Provision;
-        $label = $provision ? 'Convidar primeiro administrador' : 'Recuperar administração';
+        $label = $provision ? 'Convidar proprietário' : 'Recuperar administração';
 
         return Action::make($purpose->value.'Administrator')->label($label)->icon('heroicon-o-envelope')
             ->authorize('inviteAdministrator')
@@ -151,8 +188,8 @@ class ListTenants extends ListRecords
             ->modalDescription('O destinatário receberá um convite individual, de uso único, válido por 30 minutos. Contas existentes confirmam a senha atual.')
             ->modalSubmitActionLabel('Enviar convite')
             ->schema([
-                TextInput::make('recipient_name')->label('Nome do administrador')->required()->maxLength(255),
-                TextInput::make('recipient_email')->label('E-mail do administrador')->email()->required()->maxLength(255),
+                TextInput::make('recipient_name')->label($provision ? 'Nome do proprietário' : 'Nome do administrador')->required()->maxLength(255),
+                TextInput::make('recipient_email')->label($provision ? 'E-mail do proprietário' : 'E-mail do administrador')->email()->required()->maxLength(255),
                 Textarea::make('reason')->label('Justificativa')->required()->maxLength(500)->rows(3)->helperText('Não inclua senhas, tokens ou outras credenciais.'),
                 TextInput::make('current_password')->label('Confirme sua senha administrativa')->password()->required()->maxLength(72)->autocomplete('current-password'),
             ])

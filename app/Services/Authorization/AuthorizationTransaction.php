@@ -16,7 +16,8 @@ final class AuthorizationTransaction
         return DB::transaction(function () use ($action) {
             // Serialize permission and technical-authorization mutations for
             // the tenant; authorization is rechecked inside this transaction.
-            Tenant::query()->whereKey($this->context->tenantId())->lockForUpdate()->firstOrFail();
+            $tenant = Tenant::query()->whereKey($this->context->tenantId())->lockForUpdate()->firstOrFail();
+            $this->context->membership()->setRelation('tenant', $tenant);
 
             return $action();
         });

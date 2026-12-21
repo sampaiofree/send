@@ -25,10 +25,13 @@ A prioridade do MVP é emitir, aprovar, localizar e disponibilizar certificados 
 
 ## 3. Usuários e acesso
 
-| Perfil inicial | Responsabilidade |
+O [PRD de equipe e permissões](SEND-PRD-Equipe-e-Permissoes-v1.0.md) distingue titularidade, perfil e autorização técnica. O aceite inicial define um único proprietário por empresa e cria os perfis editáveis Administrativo, Comercial e Técnico. Os demais exemplos abaixo descrevem responsabilidades que a empresa pode distribuir. Empresas existentes conservam seus papéis.
+
+| Participante ou função | Responsabilidade |
 |---|---|
 | Superadministrador SaaS | Administrar empresas e configurações da plataforma; acesso a dados operacionais apenas quando expressamente autorizado e auditado |
-| Administrador da empresa | Configurações, usuários, permissões e gestão empresarial |
+| Proprietário | Acesso total ao catálogo da empresa, mesmo sem papéis. Pode atuar com apenas um perfil ativo e retornar ao acesso total |
+| Administrativo | Configurações, usuários, perfis e auditoria conforme delegação |
 | Comercial | Clientes, propostas e abertura/conciliação comercial de OS |
 | Coordenador operacional | Planejamento, acompanhamento e distribuição de serviços |
 | Técnico | Registro de execução, equipamentos, anexos e dados técnicos |

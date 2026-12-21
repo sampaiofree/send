@@ -65,7 +65,11 @@ php artisan migrate
 php artisan send:bootstrap-platform-admin
 ```
 
-Acesse `http://send.test/admin/login`. A conta SaaS usa autenticação separada e não recebe vínculos operacionais. A listagem permite cadastrar empresas, editar o cadastro, ativar/desativar, convidar o primeiro administrador, recuperar administração e consultar o histórico. Convites exigem justificativa e a senha atual do operador.
+Acesse `http://send.test/admin/login`. A conta SaaS usa autenticação separada e não recebe vínculos operacionais. A listagem permite cadastrar empresas, editar o cadastro, ativar/desativar, convidar o proprietário, resolver titularidades pendentes, recuperar a administração e consultar o histórico. Convites exigem justificativa e a senha atual do operador.
+
+Depois das migrations, execute `php artisan send:identify-owners` para revisar as empresas. A opção `--apply` registra somente os aceites iniciais inequívocos. O Super Admin resolve as pendências em **Empresas → Definir proprietário**. A titularidade é permanente. Veja [validação e reversão segura](docs/evidencias/Equipe-e-perfis/README.md).
+
+O proprietário começa com **Acesso total** e gerencia perfis em **Configurações → Equipe e permissões**. No topo, pode escolher um perfil ativo para trabalhar com as permissões dele. As operações são reais e ficam em nome do proprietário.
 
 Configure o transporte real de e-mail e a origem confiável `APP_URL` antes de emitir convites (HTTPS obrigatório fora do ambiente local). Transportes log/array são recusados para impedir exposição ou perda dos tokens. O link é único, expira em 30 minutos e pode ser cancelado. Contas existentes confirmam sua senha; administradores substitutos podem criar identidade própria ao aceitar o convite. A recuperação administrativa não redefine senhas globais.
 

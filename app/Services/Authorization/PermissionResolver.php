@@ -21,6 +21,11 @@ final class PermissionResolver
     public function __construct(private TenantContext $context) {}
 
     /** A list render projects the same permissions for every row. Mutations and downloads use fresh checks. */
+    public function isRendering(): bool
+    {
+        return $this->rendering;
+    }
+
     public function beginListRender(): void
     {
         $this->endListRender();
@@ -69,10 +74,10 @@ final class PermissionResolver
         }
 
         if ($this->rendering) {
-            return $this->renderKeys[$membership->id] ??= $this->membershipKeys($membership);
+            return $this->renderKeys[$membership->id] ??= $this->membershipKeys($membership, true);
         }
 
-        return $this->membershipKeys($membership);
+        return $this->membershipKeys($membership, true);
     }
 
     public function allowsMembership(TenantMembership $membership, PermissionKey $permission): bool
@@ -88,22 +93,31 @@ final class PermissionResolver
             && in_array($permission->value, $this->membershipKeys($membership), true);
     }
 
-    private function membershipKeys(TenantMembership $membership): array
+    private function membershipKeys(TenantMembership $membership, bool $acting = false): array
     {
+        $owner = $acting ? $this->context->isOwner() : $membership->tenant()->where('owner_membership_id', $membership->id)->exists();
+        if ($owner && (! $acting || $this->context->actingRoleId() === null)) {
+            return array_column(PermissionKey::cases(), 'value');
+        }
+
         // Every join across tenant-owned tables includes the tenant column.
         // Fresh lookup for mutations, downloads, and each new rendering snapshot.
-        return DB::table('tenant_user_role as assignment')
-            ->join('roles as role', function (JoinClause $join) {
+        $roles = DB::table('roles as role')->where('role.tenant_id', $membership->tenant_id);
+        if ($owner) {
+            $roles->where('role.id', $this->context->actingRoleId());
+        } else {
+            $roles->join('tenant_user_role as assignment', function (JoinClause $join) {
                 $join->on('role.id', '=', 'assignment.role_id')
                     ->on('role.tenant_id', '=', 'assignment.tenant_id');
-            })
+            })->where('assignment.tenant_user_id', $membership->id);
+        }
+
+        return $roles
             ->join('role_permission as grant', function (JoinClause $join) {
                 $join->on('grant.role_id', '=', 'role.id')
                     ->on('grant.tenant_id', '=', 'role.tenant_id');
             })
             ->join('permissions as permission', 'permission.id', '=', 'grant.permission_id')
-            ->where('assignment.tenant_id', $membership->tenant_id)
-            ->where('assignment.tenant_user_id', $membership->id)
             ->where('role.active', true)
             ->distinct()->pluck('permission.key')
             ->filter(fn (string $key) => PermissionKey::tryFrom($key) !== null)->values()->all();

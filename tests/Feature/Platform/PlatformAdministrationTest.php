@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\Platform\AdministratorInvitationDelivery;
 use App\Services\Tenancy\TenantContext;
 use Database\Seeders\PermissionSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -133,6 +134,21 @@ class PlatformAdministrationTest extends TestCase
 
         $this->actingAs($membership->user, 'web')
             ->get('/app/'.$membership->tenant->slug.'/settings/company')->assertForbidden();
+    }
+
+    public function test_saas_list_resolves_pending_ownership_once_without_an_operational_selector(): void
+    {
+        $member = TenantMembership::factory()->create();
+        $actor = User::factory()->platformAdmin()->create();
+        $this->actingAs($actor, 'platform');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->get('/admin/empresas')->assertOk()->assertDontSee('id="acting-mode"', false);
+        $action = TestAction::make('defineOwner')->table($member->tenant);
+        Livewire::test(ListTenants::class)->call('loadTable')->searchTable($member->tenant->slug)
+            ->assertSee('Proprietário pendente')->assertActionVisible($action)
+            ->callAction($action, data: ['membership_id' => $member->id, 'reason' => 'Início da gestão', 'current_password' => 'password'])
+            ->assertHasNoActionErrors()->assertSee('Proprietário definido')->assertActionHidden($action);
+        $this->assertSame($member->id, $member->tenant->fresh()->owner_membership_id);
     }
 
     public function test_saas_list_action_creates_tenant_using_backend_authorization(): void

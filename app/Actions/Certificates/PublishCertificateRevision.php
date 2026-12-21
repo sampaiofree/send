@@ -75,7 +75,7 @@ final readonly class PublishCertificateRevision
         });
         if ($dispatch) {
             try {
-                PublishCertificate::dispatch($this->context->tenantId(), $actor->id, $request->id, $request->request_key)->onQueue('certificates');
+                PublishCertificate::dispatch($this->context->tenantId(), $actor->id, $request->id, $request->request_key, $this->context->actingRoleId())->onQueue('certificates');
             } catch (Throwable $failure) {
                 report($failure);
                 $this->recordFailure($actor, $request->id, $request->request_key, 'Não foi possível encaminhar a publicação. Tente novamente.');

@@ -120,5 +120,26 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Livewire::addPersistentMiddleware([ResolveTenantContext::class]);
+
+        // Livewire signs this memo with the component. Check it before any property update or action.
+        \Livewire\on('dehydrate', function ($component, $context) {
+            $tenant = app(TenantContext::class);
+            if ($tenant->isOwner()) {
+                $context->addMemo('actingMode', $tenant->modeStamp());
+            }
+        });
+        \Livewire\before('hydrate', function ($component, $memo) {
+            $tenant = app(TenantContext::class);
+            if ($tenant->isOwner()) {
+                abort_unless(($memo['actingMode'] ?? null) === $tenant->modeStamp(), 409);
+            } elseif (isset($memo['actingMode'])) {
+                abort(403);
+            }
+        });
+        Event::listen(Logout::class, function (Logout $event) {
+            if ($event->guard === 'web' && $event->user) {
+                session()->forget('acting.'.$event->user->getAuthIdentifier());
+            }
+        });
     }
 }

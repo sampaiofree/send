@@ -19,13 +19,9 @@ class TenantRoleSeeder extends Seeder
     public function run(AuthorizationTransaction $transaction): void
     {
         $templates = [
-            'Administrador da empresa' => Key::cases(),
-            'Atendimento' => [Key::CustomerRequestsView, Key::CustomerRequestsManage],
+            'Administrativo' => [Key::CompanyManage, Key::UsersManage, Key::RolesManage, Key::RolesAssign, Key::AuditView],
             'Comercial' => [Key::CustomerRequestsView, Key::CustomerRequestsConvert, Key::CustomersManage, Key::ProposalsManage, Key::ProposalsShare, Key::ProposalsDeliveryHistory, Key::ProposalsRecordDecision, Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersReconcile],
-            'Coordenador operacional' => [Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersRevise, Key::WorkOrdersAssign, Key::WorkOrdersReconcile, Key::WorkOrdersClose, Key::CustodyRecord],
             'Técnico' => [Key::AssetsManage, Key::ExecutionsRecord, Key::CustodyRecord, Key::CertificatesDraft],
-            'Conferente' => [Key::CertificatesReview],
-            'Signatário autorizado' => [Key::CertificatesApprove, Key::CertificatesPublish],
         ];
 
         $transaction->run(function () use ($templates) {

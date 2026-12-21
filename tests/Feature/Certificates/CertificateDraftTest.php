@@ -1460,7 +1460,8 @@ class CertificateDraftTest extends AuthorizationTestCase
         }
         $this->post($login, ['email' => $email, 'password' => 'senha incorreta'])->assertStatus(422);
         $this->post($login, ['email' => $email, 'password' => $password])->assertRedirect($portalUrl);
-        $this->get($portalUrl)->assertOk()->assertSee($number)->assertSee('MAN-DOC')->assertDontSee('Procedimento fictício');
+        $this->get($portalUrl)->assertOk()->assertSee($number)->assertSee('MAN-DOC')
+            ->assertDontSee('Procedimento fictício')->assertDontSee('id="acting-mode"', false);
         $assetUrl = route('portal.asset-detail', ['tenant' => $tenant->slug, 'asset' => $this->asset->id]);
         $detailUrl = route('portal.certificate-detail', ['tenant' => $tenant->slug, 'revision' => $revision->id]);
         $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'tag' => 'MAN-DOC']))->assertOk()->assertSee('MAN-DOC');

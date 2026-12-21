@@ -35,6 +35,8 @@
                         notify('Sua sessão expirou. Preserve os dados preenchidos e atualize a página.');
                     } else if (response.status === 403 || response.status === 404) {
                         notify('O acesso a esta operação não está disponível. Verifique a sessão e as permissões.');
+                    } else if (response.status === 409) {
+                        notify('O modo de atuação mudou. Atualize a página antes de continuar. A ação não foi repetida.');
                     } else if (response.status === 429) {
                         notify('Muitas tentativas. Aguarde alguns instantes e tente novamente.');
                     } else {

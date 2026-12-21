@@ -14,11 +14,51 @@ final class TenantContext
 
     private ?int $tenantId = null;
 
+    private ?int $actingRoleId = null;
+
+    private string $modeRevision = 'initial';
+
+    public function sessionKey(): string
+    {
+        return "acting.{$this->membership()->user_id}.{$this->tenantId()}";
+    }
+
+    public function resumeMode(): void
+    {
+        if ($this->isOwner()) {
+            $state = session($this->sessionKey());
+            if ($state !== null) {
+                $this->actingRoleId = $state['role_id'];
+                $this->modeRevision = $state['revision'];
+            }
+        }
+    }
+
+    public function modeStamp(): string
+    {
+        return hash('sha256', implode(':', [session()->getId(), $this->membership()->id, $this->modeRevision, $this->actingRoleId]));
+    }
+
+    public function actingRoleId(): ?int
+    {
+        return $this->actingRoleId;
+    }
+
+    public function isOwner(): bool
+    {
+        return $this->membership !== null && $this->tenant()->owner_membership_id === $this->membership->id;
+    }
+
+    public function hasFullAccess(): bool
+    {
+        return $this->isOwner() && $this->actingRoleId === null;
+    }
+
     /**
      * Establish an operational context from an authenticated actor and an
      * explicit tenant selection. Selection alone grants no authority.
      */
-    public function activate(User $actor, Tenant|string $selection): void
+    public function activate(User $actor, Tenant|string $selection, ?int $actingRoleId = null): void
     {
         $previousMembershipId = $this->membership?->getKey();
         $this->clear();
@@ -43,6 +83,11 @@ final class TenantContext
 
         $this->membership = $membership;
         $this->tenantId = $membership->tenant_id;
+        if ($actingRoleId !== null && ! $this->isOwner()) {
+            $this->clear();
+            throw new AuthorizationException;
+        }
+        $this->actingRoleId = $actingRoleId;
     }
 
     public function membership(): TenantMembership
@@ -69,5 +114,7 @@ final class TenantContext
     {
         $this->membership = null;
         $this->tenantId = null;
+        $this->actingRoleId = null;
+        $this->modeRevision = 'initial';
     }
 }

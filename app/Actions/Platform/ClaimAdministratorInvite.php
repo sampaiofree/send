@@ -63,7 +63,7 @@ final class ClaimAdministratorInvite
                 $this->deny();
             }
 
-            if ($invite->purpose === AdministratorInvitePurpose::Provision && $tenant->memberships()->exists()) {
+            if ($invite->purpose === AdministratorInvitePurpose::Provision && ($tenant->owner_membership_id !== null || $tenant->memberships()->exists())) {
                 $this->deny();
             }
 
@@ -96,21 +96,29 @@ final class ClaimAdministratorInvite
                 $membership->update(['status' => MembershipStatus::Active, 'disabled_at' => null]);
             }
 
+            $invite->claimed_membership_id = $membership->id;
+            $invite->claimed_at = now();
+            $invite->save();
+
+            if ($invite->purpose === AdministratorInvitePurpose::Provision) {
+                app(DefineTenantOwner::class)->provision($tenant, $membership);
+            }
+
             // The verified recipient, never the SaaS operator, temporarily
             // establishes their own authorized context for role provisioning.
             $this->context->activate($recipient, $tenant);
             try {
                 app(PermissionSeeder::class)->run();
-                app(TenantRoleSeeder::class)->run($this->transaction);
-                $role = $this->administratorRole($invite);
-                TenantUserRole::query()->firstOrCreate(['tenant_user_id' => $membership->id, 'role_id' => $role->id]);
-
-                $invite->claimed_membership_id = $membership->id;
-                $invite->claimed_at = now();
-                $invite->save();
+                $role = null;
+                if ($invite->purpose === AdministratorInvitePurpose::Provision) {
+                    app(TenantRoleSeeder::class)->run($this->transaction);
+                } elseif ($tenant->owner_membership_id !== $membership->id) {
+                    $role = $this->recoveryRole($invite);
+                    TenantUserRole::query()->firstOrCreate(['tenant_user_id' => $membership->id, 'role_id' => $role->id]);
+                }
 
                 $this->audit->internal($recipient, $tenant, $membership, 'administrator_invite.claimed', 'administrator_invite', $invite->id,
-                    context: ['purpose' => $invite->purpose->value, 'requested_by_user_id' => $invite->requested_by_user_id, 'role_id' => $role->id]);
+                    context: ['purpose' => $invite->purpose->value, 'requested_by_user_id' => $invite->requested_by_user_id, 'role_id' => $role?->id]);
             } finally {
                 $this->context->clear();
             }
@@ -119,14 +127,14 @@ final class ClaimAdministratorInvite
         RateLimiter::clear($rateKey);
     }
 
-    private function administratorRole(AdministratorInvite $invite): Role
+    private function recoveryRole(AdministratorInvite $invite): Role
     {
-        $role = Role::query()->where('name', 'Administrador da empresa')->firstOrFail();
         $catalog = Permission::query()->whereIn('key', array_column(PermissionKey::cases(), 'value'))->pluck('id')->all();
-        $grants = $role->permissionAssignments()->pluck('permission_id')->all();
-
-        if ($role->active && array_diff($catalog, $grants) === []) {
-            return $role;
+        foreach (Role::where('active', true)->with('permissionAssignments')->get() as $existing) {
+            $ids = $existing->permissionAssignments->pluck('permission_id')->all();
+            if (count($catalog) === count($ids) && ! array_diff($catalog, $ids)) {
+                return $existing;
+            }
         }
 
         // Preserve configured roles, including intentionally revoked grants.

@@ -4,6 +4,7 @@ namespace Tests\Feature\Platform;
 
 use App\Actions\Platform\ChangeTenantStatus;
 use App\Actions\Platform\ClaimAdministratorInvite;
+use App\Actions\Platform\DefineTenantOwner;
 use App\Actions\Platform\IssueAdministratorInvite;
 use App\Actions\Platform\RevokeAdministratorInvites;
 use App\Enums\AdministratorInvitePurpose as Purpose;
@@ -12,6 +13,7 @@ use App\Enums\TenantStatus;
 use App\Mail\AdministratorInvitationMail;
 use App\Models\ActivityLog;
 use App\Models\AdministratorInvite;
+use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
@@ -36,7 +38,7 @@ class AdministratorInvitationTest extends TestCase
         Mail::fake();
     }
 
-    public function test_provision_requires_recipient_acceptance_and_creates_only_the_tenant_administrator(): void
+    public function test_provision_requires_recipient_acceptance_and_creates_only_the_tenant_owner(): void
     {
         $operator = User::factory()->platformAdmin()->create();
         $tenant = Tenant::factory()->create();
@@ -46,6 +48,7 @@ class AdministratorInvitationTest extends TestCase
 
         $this->assertSame(hash('sha256', $token), $invite->token_hash);
         $this->assertStringNotContainsString($token, $invite->toJson());
+        Mail::sent(AdministratorInvitationMail::class)->last()->assertSeeInHtml('A titularidade é única e permanente.');
         $this->assertStringContainsString('/administrator-access#', Mail::sent(AdministratorInvitationMail::class)->last()->acceptUrl);
         $this->assertDatabaseMissing('users', ['email' => 'first-admin@example.test']);
         $this->assertSame(0, $tenant->memberships()->count());
@@ -70,6 +73,9 @@ class AdministratorInvitationTest extends TestCase
 
         $context = app(TenantContext::class);
         $context->activate($recipient, $tenant);
+        $this->assertSame($membership->id, $tenant->fresh()->owner_membership_id);
+        $this->assertSame(0, $membership->roleAssignments()->count());
+        $this->assertEqualsCanonicalizing(['Administrativo', 'Comercial', 'Técnico'], Role::pluck('name')->all());
         $this->assertTrue(Gate::forUser($recipient)->allows(PermissionKey::CompanyManage->value));
         $this->assertFalse(Gate::forUser($recipient)->allows(PermissionKey::CertificatesApprove->value));
         $context->clear();
@@ -89,6 +95,7 @@ class AdministratorInvitationTest extends TestCase
         $originalHash = $user->password;
 
         $invite = $this->issue($operator, $tenant, Purpose::Recovery, $user->email);
+        Mail::sent(AdministratorInvitationMail::class)->last()->assertSeeInHtml('A titularidade da empresa permanece a mesma.');
         $token = $this->tokenForLastMail();
 
         $this->assertDenied(fn () => app(ClaimAdministratorInvite::class)->execute($token, $user->email, 'incorrect'));
@@ -169,7 +176,7 @@ class AdministratorInvitationTest extends TestCase
         $this->assertDenied(fn () => $this->issue($operator, $new, Purpose::Recovery));
         $this->assertDenied(fn () => $this->issue($operator, $established, Purpose::Provision));
         $this->assertDenied(fn () => $this->issue($operator, $new, Purpose::Provision, $operator->email));
-        $this->assertSame(0, AdministratorInvite::query()->count());
+        $this->assertSame(0, AdministratorInvite::whereIn('tenant_id', [$new->id, $established->id])->count());
         Mail::assertNothingSent();
     }
 
@@ -223,6 +230,96 @@ class AdministratorInvitationTest extends TestCase
         $this->assertSame($membership->id, $invite->fresh()->claimed_membership_id);
         $this->assertTrue($user->canAccessTenant($membership->tenant));
         $this->assertSame($before, $user->fresh()->password);
+    }
+
+    public function test_legacy_identification_uses_only_a_unique_initial_claim_and_never_replaces_an_owner(): void
+    {
+        $operator = User::factory()->platformAdmin()->create();
+        $tenant = Tenant::factory()->create();
+        $owners = app(DefineTenantOwner::class);
+        $this->assertSame('empty', $owners->inspect($tenant));
+        $claim = $this->issue($operator, $tenant, Purpose::Provision);
+        $member = TenantMembership::factory()->for($tenant)->for(User::factory()->create(['email' => $claim->recipient_email]))->create();
+        $claim->forceFill(['claimed_at' => now(), 'claimed_membership_id' => $member->id])->save();
+        $other = TenantMembership::factory()->for($tenant)->create();
+        $recovery = $this->issue($operator, $tenant, Purpose::Recovery, $other->user->email);
+        $recovery->forceFill(['claimed_at' => now(), 'claimed_membership_id' => $other->id])->save();
+        $this->assertSame('eligible', $owners->inspect($tenant));
+        $this->assertNull($tenant->fresh()->owner_membership_id);
+        $this->assertDenied(fn () => $owners->resolve($operator, $tenant, $other->id, 'Empresa legada', 'password'));
+        $this->assertSame('eligible', $owners->inspect($tenant, true));
+        $this->assertSame('defined', $owners->inspect($tenant, true));
+        $this->assertSame($member->id, $tenant->fresh()->owner_membership_id);
+        $this->assertDatabaseMissing('roles', ['tenant_id' => $tenant->id]);
+        $this->assertSame(1, ActivityLog::where('tenant_id', $tenant->id)->where('action', 'tenant.owner_defined')->count());
+    }
+
+    public function test_legacy_resolution_is_permanent_scoped_and_requires_an_eligible_member_and_operator(): void
+    {
+        $operator = User::factory()->platformAdmin()->create();
+        $member = TenantMembership::factory()->create();
+        $tenant = $member->tenant;
+        $owners = app(DefineTenantOwner::class);
+        $other = TenantMembership::factory()->create();
+        $this->assertSame('pending', $owners->inspect($tenant, true));
+        foreach ([$other, TenantMembership::factory()->for($tenant)->inactive()->create(), TenantMembership::factory()->for($tenant)->for($operator)->create()] as $invalid) {
+            $this->assertDenied(fn () => $owners->resolve($operator, $tenant, $invalid->id, 'Empresa legada', 'password'));
+        }
+        $this->assertDenied(fn () => $owners->resolve($member->user, $tenant, $member->id, 'Teste', 'password'));
+        $this->assertDenied(fn () => $owners->resolve($operator, $tenant, $member->id, 'Teste', 'wrong'));
+        $this->assertDenied(fn () => $owners->resolve($operator, $tenant, $member->id, '', 'password'));
+        try {
+            DB::table('tenants')->where('id', $tenant->id)->update(['owner_membership_id' => $other->id]);
+            $this->fail('Expected composite foreign key violation.');
+        } catch (QueryException $error) {
+            $this->assertSame(1452, $error->errorInfo[1]);
+        }
+        $owners->resolve($operator, $tenant, $member->id, 'Empresa legada', 'password');
+        $this->assertDenied(fn () => $owners->resolve($operator, $tenant, $member->id, 'Teste', 'password'));
+        $this->assertDenied(fn () => Tenant::whereKey($tenant->id)->update(['owner_membership_id' => null]));
+        $this->assertDenied(fn () => $tenant->fresh()->forceFill(['owner_membership_id' => null])->save());
+        $this->assertDatabaseHas('activity_logs', ['tenant_id' => $tenant->id, 'actor_user_id' => $operator->id, 'action' => 'tenant.owner_defined', 'subject_id' => $member->id]);
+    }
+
+    public function test_inactive_or_ambiguous_initial_claims_stay_pending_even_when_another_member_is_active(): void
+    {
+        $operator = User::factory()->platformAdmin()->create();
+        $tenant = Tenant::factory()->create();
+        $invite = $this->issue($operator, $tenant, Purpose::Provision);
+        $member = TenantMembership::factory()->for($tenant)->for(User::factory()->create(['email' => $invite->recipient_email]))->inactive()->create();
+        $other = TenantMembership::factory()->for($tenant)->create();
+        $invite->forceFill(['claimed_at' => now(), 'claimed_membership_id' => $member->id])->save();
+        $owners = app(DefineTenantOwner::class);
+        $this->assertSame('pending', $owners->inspect($tenant, true));
+        $member->update(['status' => 'active', 'disabled_at' => null]);
+        $invite->replicate()->forceFill(['claimed_membership_id' => $other->id, 'recipient_email' => $other->user->email,
+            'token_hash' => hash('sha256', random_bytes(32))])->save();
+        $this->assertSame('pending', $owners->inspect($tenant, true));
+        $this->assertNull($tenant->fresh()->owner_membership_id);
+    }
+
+    public function test_recoveries_do_not_reseed_or_transfer_ownership(): void
+    {
+        $operator = User::factory()->platformAdmin()->create();
+        $tenant = Tenant::factory()->create();
+        $user = User::factory()->create();
+        $this->issue($operator, $tenant, Purpose::Provision, $user->email);
+        app(ClaimAdministratorInvite::class)->execute($this->tokenForLastMail(), $user->email, 'password');
+        $owner = $user->memberships()->sole();
+        $context = app(TenantContext::class);
+        $context->activate($user, $tenant);
+        Role::where('name', 'Administrativo')->sole()->update(['name' => 'Diretoria']);
+        $context->clear();
+        foreach ([$user, User::factory()->create()] as $recipient) {
+            $this->issue($operator, $tenant, Purpose::Recovery, $recipient->email);
+            app(ClaimAdministratorInvite::class)->execute($this->tokenForLastMail(), $recipient->email, 'password');
+            $this->assertSame($owner->id, $tenant->fresh()->owner_membership_id);
+            $context->activate($recipient, $tenant);
+            $this->assertTrue($recipient->hasPermission(PermissionKey::RolesManage));
+            $this->assertFalse(Role::where('name', 'Administrativo')->exists());
+            $this->assertSame(0, $owner->roleAssignments()->count());
+            $context->clear();
+        }
     }
 
     private function issue(User $actor, Tenant $tenant, Purpose $purpose, string $email = 'first-admin@example.test'): AdministratorInvite

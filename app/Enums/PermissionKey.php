@@ -46,8 +46,8 @@ enum PermissionKey: string
         return match ($this) {
             self::CompanyManage => 'Configurar a empresa',
             self::UsersManage => 'Gerenciar o acesso de usuários',
-            self::RolesManage => 'Criar e editar papéis',
-            self::RolesAssign => 'Atribuir e revogar papéis',
+            self::RolesManage => 'Gerenciar perfis',
+            self::RolesAssign => 'Atribuir e revogar perfis',
             self::TechnicalAuthorizationsManage => 'Gerenciar autorizações técnicas',
             self::AssetTypesManage => 'Gerenciar tipos de equipamento',
             self::ServicesManage => 'Gerenciar o catálogo de serviços',
@@ -88,8 +88,8 @@ enum PermissionKey: string
         return match ($this) {
             self::CompanyManage => 'Altera dados cadastrais, logotipo, configurações e integrações da empresa.',
             self::UsersManage => 'Convida pessoas, revoga convites e ativa ou desativa o acesso à empresa.',
-            self::RolesManage => 'Define permissões e ativa ou desativa papéis para todos que os utilizam.',
-            self::RolesAssign => 'Adiciona ou remove papéis de outros usuários. Só pode delegar permissões que já possui.',
+            self::RolesManage => 'Cria, edita, desativa e exclui perfis. Para excluir um perfil em uso, também é preciso poder revogá-lo.',
+            self::RolesAssign => 'Adiciona ou remove perfis de outros usuários. Só pode delegar permissões que já possui.',
             self::TechnicalAuthorizationsManage => 'Concede e revoga autorizações de outros profissionais por serviço, classificação e período.',
             self::AssetTypesManage => 'Define os tipos de equipamento e os campos das especificações técnicas de cada tipo.',
             self::ServicesManage => 'Cadastra serviços e categorias, define preços sugeridos e modalidades de atendimento.',

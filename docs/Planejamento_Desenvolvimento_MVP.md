@@ -11,6 +11,8 @@ Fontes normativas do projeto (preservar versões originais): `PRD_1.md` (RF/CA),
 
 ## 2. Estratégia
 
+**21/12/2026 · Complemento de DEV-004, DEV-006 e DEV-040.** [Equipe e permissões](SEND-PRD-Equipe-e-Permissoes-v1.0.md) implementado localmente em três etapas. O aceite e a identificação de titulares precedem a gestão de perfis e a atuação restrita. Antes da implantação, revisar pendências por empresa, validar o transporte de e-mail e coordenar versão web e workers. Ver [critérios, evidências e reversão](evidencias/Equipe-e-perfis/README.md).
+
 - Monólito modular; fatias verticais com banco, domínio, interface, autorização e testes na mesma entrega. Usar convenções Laravel e código existente; sem abstrações artificiais.
 - Um ticket ativo por vez. Cada ticket deve ser pequeno, testável, revisável e referenciar regras/documentos. Subdividir quando necessário, mantendo dependências.
 - Entregar primeiro uma jornada integrada em ambiente de testes, usando OS direta e certificado nativo de manômetro não acreditado com dados fictícios. A escolha do modelo inicial reduz risco de uso indevido de marca de acreditação, não constitui homologação de layout.

@@ -22,13 +22,13 @@ final class RecoverProposalDeliveries extends Command
         }
         DB::table('communication_deliveries as d')->join('communication_batches as b', 'b.id', '=', 'd.batch_id')
             ->join('tenant_user as m', 'm.id', '=', 'b.membership_id')->where('d.tenant_id', $tenant)->where('b.tenant_id', $tenant)->where('m.tenant_id', $tenant)
-            ->whereIn('d.status', ['pending', 'processing'])->where('d.updated_at', '<', now()->subMinutes(2))->select(['d.id', 'd.status', 'm.user_id'])
+            ->whereIn('d.status', ['pending', 'processing'])->where('d.updated_at', '<', now()->subMinutes(2))->select(['d.id', 'd.status', 'm.user_id', 'b.acting_role_id'])
             ->lazyById(100, 'd.id', 'id')->each(function ($row) use ($tenant) {
                 if ($row->status === 'processing') {
                     DeliveryOutcome::record($tenant, $row->id, $row->user_id, DeliveryStatus::Unknown, 'interrupted');
                     $this->warn("Entrega #{$row->id} sem confirmação. Confira o provedor.");
                 } else {
-                    (new DeliverProposal($tenant, $row->user_id, $row->id))->enqueue();
+                    (new DeliverProposal($tenant, $row->user_id, $row->id, $row->acting_role_id))->enqueue();
                 }
             });
 

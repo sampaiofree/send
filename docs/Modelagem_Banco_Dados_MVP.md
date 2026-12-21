@@ -81,6 +81,7 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 |---|---|
 | `id` | id! PK |
 | `slug` | str(100)! UQ global, identificador de contexto |
+| `owner_membership_id` | bigint unsigned opcional até o aceite inicial ou resolução do legado. FK restritiva `(id, owner_membership_id) → tenant_user(tenant_id, id)` |
 | `legal_name`, `trade_name` | str(255)! / str(255)? |
 | `tax_id` | str(20)? CNPJ normalizado; não é a chave do tenant |
 | `email`, `phone` | str(255)? / str(40)? |
@@ -115,7 +116,7 @@ A configuração independe dos dados da empresa e de `tenant_settings.document_d
 
 ### 4.4 `tenant_user` — vínculo de funcionário
 
-`user_id! FK users`, `status! str(32)` (`active`, `inactive`), `joined_at! ts`, `disabled_at? ts`. `UQ(tenant_id,user_id)` e `UQ(tenant_id,id)`. É a identidade operacional do funcionário para autoria e papéis. Não excluir vínculo usado historicamente.
+`user_id! FK users`, `status! str(32)` (`active`, `inactive`), `joined_at! ts`, `disabled_at? ts`. `UQ(tenant_id,user_id)` e `UQ(tenant_id,id)`. É a identidade operacional do funcionário para autoria e papéis. Não excluir vínculo usado historicamente. A definição de proprietário bloqueia a empresa e grava somente quando a referência ainda está vazia. O servidor protege o vínculo contra troca de usuário ou empresa. O modo de atuação fica na sessão, separado por vínculo, sem escrita em `tenant_user_role`.
 
 **Convites administrativos (DEV-006)** — `administrator_invites`: tenant obrigatório, UQ(tenant_id,id), emissor global, destinatário por e-mail normalizado e identidade global opcional vinculada, propósito provision/recovery, motivo, hash único, expiração, aceite e revogação. FK composta para vínculo que aceitou o convite. Convites pendentes são serializados por lock no tenant; aceites exigem identidade ativa e vinculam somente a empresa indicada.
 
@@ -295,7 +296,7 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 |---|---|
 | `message_templates` | Versões por empresa, evento e canal. Assunto e corpo cifrados, autor vinculado, padrão inicial v1. |
 | `proposal_share_links` | Digest exclusivo, token cifrado até a revogação, hash do snapshot e SHA-256 do PDF. A coluna gerada `active_slot` limita a uma URL não revogada por revisão. |
-| `communication_batches` | Funcionário, cliente, operação UUID única por empresa e HMAC da solicitação. |
+| `communication_batches` | Funcionário, cliente, operação UUID única por empresa e HMAC da solicitação. `acting_role_id` opcional guarda o perfil original para revalidar entregas. Identificador histórico sem FK para permitir exclusão do perfil e negar novas tentativas nesse modo. |
 | `proposal_communications` | Uma linha por lote. FKs compostas conferem o cliente do lote e a identidade completa do link, revisão e arquivo. |
 | `communication_deliveries` | Evento UUID único, HMAC por empresa e canal para deduplicação no lote, versões, estado e referência de reenvio. Destino, origem, cabeçalhos e mensagem ficam cifrados sem token. |
 | `communication_attempts` | Sequência única por entrega, início e conclusão, código controlado e recibos cifrados. Tentativas concluídas permanecem intactas. |

@@ -28,6 +28,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
             $status = $response->getStatusCode();
 
+            if (in_array($status, [403, 404], true) && $request->isMethod('GET') && $request->is('app/*')
+                && $request->hasSession() && $request->session()->get('acting_destination') === $request->getPathInfo()) {
+                return redirect('/app/'.$request->segment(2));
+            }
+
             if ($request->hasHeader('X-Livewire') && $status >= 400) {
                 $response->setContent(json_encode(['message' => 'Não foi possível concluir a operação.'], JSON_THROW_ON_ERROR));
                 $response->headers->set('Content-Type', 'application/json');

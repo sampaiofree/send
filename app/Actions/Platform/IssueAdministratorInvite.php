@@ -56,7 +56,7 @@ final class IssueAdministratorInvite
             }
 
             $hasMemberships = $tenant->memberships()->exists();
-            if ($tenant->status !== TenantStatus::Active || ($purpose === AdministratorInvitePurpose::Provision && $hasMemberships)
+            if ($tenant->status !== TenantStatus::Active || ($purpose === AdministratorInvitePurpose::Provision && ($hasMemberships || $tenant->owner_membership_id !== null))
                 || ($purpose === AdministratorInvitePurpose::Recovery && ! $hasMemberships)) {
                 throw ValidationException::withMessages(['recipient_email' => 'O estado atual da empresa não permite este tipo de convite.']);
             }
