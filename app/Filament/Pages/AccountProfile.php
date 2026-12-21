@@ -6,6 +6,8 @@ use App\Services\Audit\ActivityRecorder;
 use Filament\Auth\Pages\EditProfile;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rules\Password;
 
@@ -19,6 +21,21 @@ class AccountProfile extends EditProfile
     {
         parent::mount();
         $this->rememberData();
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('Dados pessoais')->compact()->icon('heroicon-o-user')->schema([
+                $this->getNameFormComponent(),
+                $this->getEmailFormComponent(),
+            ]),
+            Section::make('Alterar senha')->compact()->icon('heroicon-o-lock-closed')->schema([
+                $this->getPasswordFormComponent(),
+                $this->getPasswordConfirmationFormComponent(),
+                $this->getCurrentPasswordFormComponent(),
+            ]),
+        ]);
     }
 
     protected function getEmailFormComponent(): Component

@@ -221,7 +221,7 @@ class ViewWorkOrder extends ViewRecord
 
     public function createRevisionAction(): Action
     {
-        return Action::make('createRevision')->label('Criar revisão')->icon('heroicon-o-document-duplicate')
+        return Action::make('createRevision')->label('Criar revisão')->color('gray')->icon('heroicon-o-document-duplicate')
             ->visible(fn () => Gate::allows('revise', $this->record) && ! $this->record->draftRevision()->exists())
             ->authorize(fn () => Gate::allows('revise', $this->record))->slideOver()->unsavedChangesAlert()
             ->modalHeading('Criar nova revisão da OS')->modalDescription('O planejamento vigente será copiado para uma nova revisão em elaboração. A numeração da OS será preservada.')

@@ -1,19 +1,14 @@
 <x-filament-panels::page>
-    @if (filled($technicalInstructions))
-        <x-filament::section heading="Instruções técnicas" icon="heroicon-o-clipboard-document-list" icon-color="primary" compact>
-            <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $technicalInstructions }}</p>
-        </x-filament::section>
-    @endif
     @if ($executionItem)
-        <x-filament::section>
+        <x-filament::section compact>
             <x-slot name="heading">{{ $executionItem->service_snapshot['name'] }}</x-slot>
             <x-slot name="afterHeader"><x-filament::badge :color="$executionItem->status->getColor()">{{ $executionItem->status->getLabel() }}</x-filament::badge></x-slot>
             <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div><dt class="text-gray-500">Equipamento</dt><dd class="font-medium">{{ $executionItem->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($executionItem->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</dd></div>
+                <div><dt class="text-gray-500">Local previsto para este item</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
+                <div><dt class="text-gray-500">Modalidade e local de atendimento registrados</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
                 <div><dt class="text-gray-500">Técnico</dt><dd>{{ $executionItem->responsible->user->name }}</dd></div>
                 <div><dt class="text-gray-500">Localização permanente registrada</dt><dd>{{ implode(' · ', array_filter([$executionItem->asset_snapshot['installation']['name'] ?? null, $executionItem->asset_snapshot['sector']['name'] ?? null, $executionItem->asset_snapshot['location_detail'] ?? null])) ?: 'Não informada' }}</dd></div>
-                <div><dt class="text-gray-500">Local previsto para este item</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
-                <div><dt class="text-gray-500">Modalidade e local de atendimento</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
                 <div><dt class="text-gray-500">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
                 <div><dt class="text-gray-500">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
             </dl>
@@ -59,10 +54,15 @@
             @endforelse
         </x-filament::section>
     @endif
-    @unless($executionItem)<p class="text-sm text-gray-500">Registre o serviço efetivamente realizado. Diferenças e serviços adicionais serão encaminhados para avaliação da autorização aplicável.</p>@endunless
+    @if (filled($technicalInstructions))
+        <x-filament::section heading="Instruções técnicas" icon="heroicon-o-clipboard-document-list" icon-color="primary" compact>
+            <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $technicalInstructions }}</p>
+        </x-filament::section>
+    @endif
+    @unless($executionItem)<p class="text-sm text-gray-500">Registre o serviço efetivamente realizado. O registro de diferenças ou serviços adicionais não autoriza a execução. A autorização será avaliada separadamente.</p>@endunless
     <form novalidate wire:submit="save" class="space-y-6">
         {{ $this->form }}
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="send-form-actions flex flex-wrap items-center gap-3">
             @if (!$executionItem || auth()->user()->can('record', $executionItem))
                 <x-filament::button type="submit" wire:target="save">Salvar execução</x-filament::button>
             @endif

@@ -6,6 +6,7 @@ use App\Enums\SpecificationType;
 use App\Filament\Resources\AssetTypeResource\Pages\CreateAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\EditAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\ListAssetTypes;
+use App\Filament\Support\Progressive;
 use App\Models\AssetType;
 use App\Models\AssetTypeVersion;
 use BackedEnum;
@@ -48,12 +49,12 @@ class AssetTypeResource extends Resource
         $numeric = fn (Get $get) => in_array($get('type'), ['integer', 'decimal'], true);
 
         return $schema->components([
-            Section::make('Identificação')->schema([
+            Section::make('Identificação')->compact()->icon('heroicon-o-cube')->schema([
                 TextInput::make('name')->label('Nome do tipo de equipamento')->placeholder('Manômetro')->required()->maxLength(160),
                 Toggle::make('active')->label('Ativo')->default(true),
-                Textarea::make('description')->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
+                Textarea::make('description')->tap(Progressive::after('name'))->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Campos técnicos')->schema([
+            Section::make('Campos técnicos')->tap(Progressive::after('name'))->compact()->icon('heroicon-o-adjustments-horizontal')->schema([
                 CheckboxList::make('request_attributes')->label('Dados básicos na solicitação')
                     ->options(AssetTypeVersion::REQUEST_ATTRIBUTES)->columns(2)
                     ->helperText('Selecione os dados do cadastro que deseja consultar no primeiro contato. Todos os campos são opcionais na solicitação.'),
@@ -62,15 +63,19 @@ class AssetTypeResource extends Resource
                         Hidden::make('key'),
                         TextInput::make('label')->label('Nome do campo')->placeholder('Faixa de medição')->required()->maxLength(160)->live(onBlur: true),
                         Select::make('type')->label('Tipo de campo')->options(collect(SpecificationType::cases())->mapWithKeys(fn (SpecificationType $type) => [$type->value => $type->getLabel()])->all())->default('string')->required()->live(),
-                        Toggle::make('required')->label('Obrigatório na conferência e aprovação')->default(false),
-                        Toggle::make('show_in_customer_request')->label('Exibir na solicitação')->default(false),
                         TextInput::make('unit')->label('Unidade de medida')->maxLength(80)->visible($numeric),
+                        Toggle::make('required')->tap(Progressive::after('type'))->label('Obrigatório na conferência e aprovação')->default(false),
+                        Toggle::make('show_in_customer_request')->tap(Progressive::after('type'))->label('Exibir na solicitação')->default(false),
                         TextInput::make('min')->label('Valor mínimo')->visible($numeric),
                         TextInput::make('max')->label('Valor máximo')->visible($numeric),
                         TextInput::make('max_length')->label('Limite de caracteres')->integer()->minValue(1)->maxValue(10000)->visible(fn (Get $get) => $get('type') === 'string'),
                         Repeater::make('options')->label('Opções permitidas')->simple(TextInput::make('option')->label('Opção')->required()->maxLength(160))
                             ->defaultItems(0)->addActionLabel('Adicionar opção')->visible(fn (Get $get) => $get('type') === 'select')->columnSpanFull(),
-                    ])->columns(2)->collapsible()->reorderableWithButtons()->itemLabel(fn (array $state) => $state['label'] ?? 'Novo campo')
+                    ])->columns(2)->collapsible()->reorderableWithButtons()->itemLabel(fn (array $state) => implode(' · ', array_filter([
+                        $state['label'] ?? 'Novo campo',
+                        SpecificationType::tryFrom($state['type'] ?? '')?->getLabel(),
+                        ($state['required'] ?? false) ? 'Obrigatório na conferência' : null,
+                    ])))
                     ->maxItems(100),
             ])->columnSpanFull()->headerActions([
                 Action::make('preview')->label('Prévia do formulário')->icon('heroicon-o-eye')
@@ -127,7 +132,7 @@ class AssetTypeResource extends Resource
     {
         return $table->modifyQueryUsing(fn ($query) => $query->with('currentVersion'))
             ->columns([
-                TextColumn::make('name')->label('Tipo')->searchable()->sortable()->wrap()->description(fn (AssetType $record) => 'Versão '.$record->currentVersion?->version_no.($record->description ? ' · '.$record->description : '')),
+                TextColumn::make('name')->weight('semibold')->label('Tipo')->searchable()->sortable()->wrap()->description(fn (AssetType $record) => 'Versão '.$record->currentVersion?->version_no.($record->description ? ' · '.$record->description : '')),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->filters([SelectFilter::make('active')->label('Situação')->options(['1' => 'Ativo', '0' => 'Inativo'])])
             ->recordActions([EditAction::make()->label('Configurar')->iconButton()->tooltip('Configurar')])->defaultSort('name')->loadingSkeleton()

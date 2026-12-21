@@ -1,4 +1,4 @@
-<x-filament::section heading="Planejado × executado" description="Quantidades por item da revisão liberada. Serviços correspondentes concluídos reduzem o saldo. Diferenças aguardam avaliação.">
+<x-filament::section heading="Planejado × executado" icon="heroicon-o-arrows-right-left" description="Quantidades por item da revisão liberada. Serviços correspondentes concluídos reduzem o saldo. Diferenças aguardam avaliação.">
     <div class="divide-y divide-gray-200 dark:divide-white/10">
         @foreach($plannedLines as $line)
             @php
@@ -28,7 +28,7 @@
                             </x-filament::badge>
                         </div>
                     </div>
-                    <dl class="grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-white/5 sm:grid-cols-4 sm:gap-4">
+                    <dl class="grid grid-cols-1 gap-3 rounded-lg bg-gray-50 p-3 dark:bg-white/5 sm:grid-cols-4 sm:gap-4">
                         @foreach(['Previsto' => $progress['planned'], ($progress['identified'] !== null ? 'Identificados' : 'Vinculado') => $progress['identified'] ?? $progress['allocated'], 'Executado' => $progress['executed'], 'Saldo a executar' => $progress['outstanding']] as $label => $value)
                             <div class="min-w-0">
                                 <dt class="text-xs text-gray-500 dark:text-gray-400">{{ $label }}</dt>
@@ -51,7 +51,7 @@
     {{ $plannedLines->links() }}
 </x-filament::section>
 
-<x-filament::section heading="Divergências registradas" description="Avalie o impacto, a autorização e as revisões necessárias para cada diferença.">
+<x-filament::section heading="Divergências registradas" icon="heroicon-o-exclamation-triangle" description="Avalie o impacto, a autorização e as revisões necessárias para cada diferença.">
     <div class="divide-y divide-gray-200 dark:divide-white/10">
         @forelse($discrepancies as $difference)
             @php

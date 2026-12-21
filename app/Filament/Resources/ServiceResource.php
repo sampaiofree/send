@@ -8,6 +8,8 @@ use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ServiceResource\Pages\ListServices;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\OptionalSection;
+use App\Filament\Support\Progressive;
 use App\Models\AssetType;
 use App\Models\Service;
 use App\Models\ServiceCategory;
@@ -59,22 +61,26 @@ class ServiceResource extends Resource
                 ->default('certificate')->required()->selectablePlaceholder(false)->live();
         }
 
+        $named = Progressive::after('name');
+
         return $schema->components([
-            Section::make('Identificação e atendimento')->icon('heroicon-o-wrench-screwdriver')->schema([
+            Section::make('Identificação e atendimento')->icon('heroicon-o-wrench-screwdriver')->compact()->schema([
                 TextInput::make('code')->label('Código interno')->disabled()->dehydrated(false)->visibleOn('edit')->columnSpanFull(),
                 TextInput::make('name')->label('Nome')->required()->maxLength(200)->columnSpanFull(),
-                Select::make('service_category_id')->label('Categoria')->required()->searchable()
+                Select::make('service_category_id')->tap($named)->label('Categoria')->required()->searchable()
                     ->options(fn (?Service $record) => ServiceCategory::query()
                         ->where(fn ($query) => $query->where('active', true)->orWhereKey($record?->service_category_id))
                         ->orderBy('name')->get()->mapWithKeys(fn (ServiceCategory $category) => [$category->id => $category->name.($category->active ? '' : ' (inativa)')])->all()),
-                Select::make('execution_modes')->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false),
-                TextInput::make('suggested_price')->label('Preço sugerido')->prefix('R$')->inputMode('decimal')->placeholder('0,00')
+                Select::make('execution_modes')->tap($named)->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false),
+                TextInput::make('suggested_price')->tap($named)->label('Preço sugerido')->prefix('R$')->inputMode('decimal')->placeholder('0,00')
                     ->helperText('Valor de referência para negociação. Use até duas casas decimais.'),
-                TextInput::make('billing_unit')->label('Unidade de cobrança')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indica como o serviço é cobrado, por exemplo, por unidade ou por hora.')->default('unidade')->required()->maxLength(32),
-                Textarea::make('commercial_description')->label('Descrição comercial do serviço')->rows(3)->maxLength(10000)->columnSpanFull(),
-                Toggle::make('active')->label('Ativo')->default(true)->visibleOn('create'),
+                TextInput::make('billing_unit')->tap($named)->label('Unidade de cobrança')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indica como o serviço é cobrado, por exemplo, por unidade ou por hora.')->default('unidade')->required()->maxLength(32),
+                OptionalSection::make('Descrição comercial do serviço', 'heroicon-o-document-text', ['commercial_description'])->tap($named)->schema([
+                    Textarea::make('commercial_description')->label('Descrição comercial do serviço')->hiddenLabel()->rows(3)->maxLength(10000)->columnSpanFull(),
+                ]),
+                Toggle::make('active')->tap($named)->label('Ativo')->default(true)->visibleOn('create'),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Equipamentos compatíveis')->icon('heroicon-o-cube')->schema([
+            Section::make('Equipamentos compatíveis')->tap($named)->icon('heroicon-o-cube')->compact()->schema([
                 Toggle::make('requires_asset')->label('Exige equipamento')->default(true),
                 Select::make('compatibility_mode')->label('Compatibilidade')->options(ServiceCompatibility::class)->required()
                     ->default('all')->selectablePlaceholder(false)->live()
@@ -85,7 +91,7 @@ class ServiceResource extends Resource
                         ->orderBy('name')->get()->mapWithKeys(fn (AssetType $type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')])->all())
                     ->visible(fn (Get $get) => in_array($get('compatibility_mode'), ['specific', ServiceCompatibility::Specific], true))->required()->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Documentação técnica')->icon('heroicon-o-document-check')->schema([
+            Section::make('Documentação técnica')->tap($named)->icon('heroicon-o-document-check')->compact()->schema([
                 Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
                     ->placeholder('A confirmar')->helperText('Indicação inicial. A classificação efetiva depende da confirmação e autorização técnica.')->columnSpanFull(),
                 Toggle::make('requires_document')->label('Exige certificado ou laudo')->default(true)->live(),
@@ -122,7 +128,7 @@ class ServiceResource extends Resource
     {
         return $table->modifyQueryUsing(fn ($query) => $query->with('category')->withCount('assetTypeLinks'))
             ->columns([
-                TextColumn::make('name')->label('Serviço')->searchable()->sortable()->wrap()
+                TextColumn::make('name')->weight('semibold')->label('Serviço')->searchable()->sortable()->wrap()
                     ->description(fn (Service $record) => view('filament.services.mobile-description', ['record' => $record])),
                 TextColumn::make('code')->label('Código interno')->searchable()->toggleable(isToggledHiddenByDefault: true)->copyable(),
                 TextColumn::make('compatibility_mode')->label('Compatibilidade')->formatStateUsing(fn (Service $record) => $record->compatibility_mode === ServiceCompatibility::All ? 'Sem restrição' : ($record->asset_type_links_count === 1 ? '1 tipo' : $record->asset_type_links_count.' tipos'))->visibleFrom('lg'),

@@ -103,7 +103,7 @@ class TeamSettings extends Page implements HasTable
     {
         return $table->query($this->members()->with(['user', 'roleAssignments.role']))
             ->columns([
-                TextColumn::make('user.name')->label('Nome')->searchable()->wrap(),
+                TextColumn::make('user.name')->weight('semibold')->label('Nome')->searchable()->wrap(),
                 TextColumn::make('user.email')->label('E-mail')->searchable()->wrap(),
                 TextColumn::make('roles')->label('Papéis')->state(fn (TenantMembership $record) => $record->roleAssignments->pluck('role.name')->all())->listWithLineBreaks()->wrap(),
                 TextColumn::make('status')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state->value === 'active' ? 'Ativo' : 'Inativo'),
@@ -160,7 +160,7 @@ class TeamSettings extends Page implements HasTable
     private function invitesTable(Table $table): Table
     {
         return $table->query(EmployeeInvite::query()->select('id', 'tenant_id', 'recipient_name', 'recipient_email', 'created_at', 'expires_at', 'claimed_at', 'revoked_at'))
-            ->columns([TextColumn::make('recipient_name')->label('Nome')->searchable()->wrap(), TextColumn::make('recipient_email')->label('E-mail')->searchable()->wrap(), TextColumn::make('expires_at')->label('Expira em')->dateTime('d/m/Y H:i', app(TenantContext::class)->tenant()->timezone), TextColumn::make('status')->label('Situação')->state(fn (EmployeeInvite $record) => $record->statusLabel())->badge()])
+            ->columns([TextColumn::make('recipient_name')->weight('semibold')->label('Nome')->searchable()->wrap(), TextColumn::make('recipient_email')->label('E-mail')->searchable()->wrap(), TextColumn::make('expires_at')->label('Expira em')->dateTime('d/m/Y H:i', app(TenantContext::class)->tenant()->timezone), TextColumn::make('status')->label('Situação')->state(fn (EmployeeInvite $record) => $record->statusLabel())->badge()])
             ->headerActions([$this->inviteAction()])->recordActions([Action::make('revokeInvite')->label('Revogar convite')->color('danger')->requiresConfirmation()->modalDescription('O link ficará indisponível para ativação.')
             ->authorize(fn () => Gate::allows(PermissionKey::UsersManage->value))->visible(fn (EmployeeInvite $record) => $record->statusLabel() === 'Pendente')
             ->action(function (EmployeeInvite $record) {
@@ -188,7 +188,7 @@ class TeamSettings extends Page implements HasTable
     private function rolesTable(Table $table): Table
     {
         return $table->query(Role::query()->withCount(['permissionAssignments', 'membershipAssignments']))
-            ->columns([TextColumn::make('name')->label('Papel')->searchable()->wrap(), TextColumn::make('permission_assignments_count')->label('Permissões'), TextColumn::make('membership_assignments_count')->label('Usuários'), TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')])
+            ->columns([TextColumn::make('name')->weight('semibold')->label('Papel')->searchable()->wrap(), TextColumn::make('permission_assignments_count')->label('Permissões'), TextColumn::make('membership_assignments_count')->label('Usuários'), TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')])
             ->headerActions([$this->roleEditor('createRole')])->recordActions([$this->roleEditor('editRole')]);
     }
 
@@ -197,7 +197,7 @@ class TeamSettings extends Page implements HasTable
         $classifications = ['accredited' => 'Acreditada', 'non_accredited' => 'Não acreditada'];
 
         return $table->query(TechnicalAuthorization::query()->with(['membership.user', 'service']))
-            ->columns([TextColumn::make('membership.user.name')->label('Profissional')->searchable()->wrap(), TextColumn::make('service.name')->label('Serviço')->searchable()->wrap(), TextColumn::make('classification')->label('Classificação')->formatStateUsing(fn ($state) => $classifications[$state->value]), TextColumn::make('valid_from')->label('Início da autorização')->date('d/m/Y'), TextColumn::make('valid_until')->label('Fim da autorização')->date('d/m/Y')->placeholder('Sem data final'), TextColumn::make('revoked_at')->label('Revogação')->date('d/m/Y')->placeholder('—')])
+            ->columns([TextColumn::make('membership.user.name')->weight('semibold')->label('Profissional')->searchable()->wrap(), TextColumn::make('service.name')->label('Serviço')->searchable()->wrap(), TextColumn::make('classification')->label('Classificação')->formatStateUsing(fn ($state) => $classifications[$state->value]), TextColumn::make('valid_from')->label('Início da autorização')->date('d/m/Y'), TextColumn::make('valid_until')->label('Fim da autorização')->date('d/m/Y')->placeholder('Sem data final'), TextColumn::make('revoked_at')->label('Revogação')->date('d/m/Y')->placeholder('—')])
             ->headerActions([Action::make('grant')->label('Conceder autorização')->icon('heroicon-o-plus')->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false)
                 ->authorize(fn () => Gate::allows('create', TechnicalAuthorization::class))->schema([
                     Select::make('membership_id')->label('Profissional')->required()->searchable()->options(fn () => $this->members()->where('status', 'active')->where('user_id', '<>', Filament::auth()->id())->with('user')->get()->pluck('user.name', 'id')),

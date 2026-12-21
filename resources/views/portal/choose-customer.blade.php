@@ -2,6 +2,7 @@
 @section('title', 'Selecionar cliente')
 @section('content')
 <main class="mx-auto max-w-xl px-5 py-10 sm:py-14">
+    <x-filament::icon icon="heroicon-o-building-office-2" class="mb-3 size-10 rounded-lg bg-slate-100 p-2 text-[#203B56]"/>
     <h1 class="text-2xl font-semibold tracking-tight">Selecione o cliente</h1>
     <p class="mt-2 text-sm text-slate-600">Escolha o cadastro que deseja consultar.</p>
     <div class="mt-6 space-y-3">

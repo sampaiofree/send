@@ -14,6 +14,7 @@ use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
+use App\Filament\Support\Progressive;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
@@ -37,6 +38,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -62,6 +64,8 @@ class AssetResource extends Resource
 
     protected static ?string $modelLabel = 'equipamento';
 
+    protected static bool $hasTitleCaseModelLabel = false;
+
     protected static ?string $pluralModelLabel = 'Equipamentos e Instrumentos';
 
     protected static ?string $navigationLabel = 'Equipamentos e Instrumentos';
@@ -77,10 +81,20 @@ class AssetResource extends Resource
 
     public static function basicForm(Schema $schema, ?int $customerId = null, ?array $compatibleTypes = null, ?int $preferredType = null): Schema
     {
+        $identification = $schema->getLivewire() instanceof ListAssets
+            ? Group::make()
+            : Section::make('Identificação')->icon('heroicon-o-cube')->compact();
+
+        $editing = $schema->getRecord() instanceof Asset;
+        $identified = Progressive::after('asset_type_id');
+        $codeAndStatus = [
+            TextEntry::make('internal_code')->tap($identified)->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
+            Select::make('status')->tap($identified)->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
+        ];
+
         return $schema->components([
-            Section::make('Identificação')->icon('heroicon-o-cube')->compact()->schema([
-                TextEntry::make('internal_code')->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
-                Select::make('status')->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
+            $identification->schema([
+                ...($editing ? $codeAndStatus : []),
                 Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled(fn (?Asset $record) => $customerId !== null || $record !== null)->dehydrated()
                     ->options(fn (?Asset $record) => Customer::query()->when($customerId, fn (Builder $query) => $query->whereKey($customerId))->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->afterStateUpdated(function (Set $set): void {
@@ -88,31 +102,32 @@ class AssetResource extends Resource
                         $set('sector_catalog_id', null);
                         $set('confirm_duplicates', false);
                     }),
-                Select::make('asset_type_id')->label('Tipo de equipamento')->required()->searchable()->live()
+                Select::make('asset_type_id')->tap(Progressive::after('customer_id'))->label('Tipo de equipamento')->required()->searchable()->live()
                     ->default(isset($compatibleTypes[$preferredType]) ? $preferredType : (count($compatibleTypes ?? []) === 1 ? array_key_first($compatibleTypes) : null))
                     ->options(fn (?Asset $record) => $compatibleTypes ?? AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
                     ->helperText(fn (?Asset $record) => $record ? 'A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.' : null)
                     ->afterStateUpdated(fn (Set $set) => $set('confirm_type_change', false)),
                 Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
-                TextInput::make('name')->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
-                TextInput::make('tag')->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
-                TextInput::make('serial_number')->label('Número de série')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Use o número gravado pelo fabricante. O SEND gera o código interno ao salvar.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
+                ...($editing ? [] : $codeAndStatus),
+                TextInput::make('name')->tap($identified)->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
+                TextInput::make('tag')->tap($identified)->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
+                TextInput::make('serial_number')->tap($identified)->label('Número de série')->helperText('Número gravado pelo fabricante.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
                 Callout::make('Possíveis equipamentos duplicados')->warning()->extraAttributes(['role' => 'alert'])
                     ->description(fn (Get $get, ?Asset $record) => new HtmlString(view('filament.assets.duplicates', ['matches' => self::duplicates($get, $record)])->render()))
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
                 Checkbox::make('confirm_duplicates')->label('Verifiquei os possíveis duplicados e quero salvar o equipamento.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
-                OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->columns(2)->schema([
+                OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->tap($identified)->columns(2)->schema([
                     TextInput::make('manufacturer')->label('Fabricante')->maxLength(160),
                     TextInput::make('model')->label('Modelo')->maxLength(160),
                 ]),
             ])->columns(2)->columnSpanFull(),
-            OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'sector_catalog_id', 'location_detail', 'movement_reason'])->schema([
+            OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'sector_catalog_id', 'location_detail', 'movement_reason'])->tap($identified)->schema([
                 ...self::locationFields($customerId),
                 Textarea::make('movement_reason')->label('Motivo da movimentação (opcional)')->visible(fn (?Asset $record) => $record !== null)->maxLength(10000),
             ])->columns(2)->columnSpanFull(),
-            OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->schema([
+            OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->tap($identified)->schema([
                 Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(3)->maxLength(10000),
             ])->columnSpanFull(),
         ]);
@@ -258,8 +273,11 @@ class AssetResource extends Resource
         return $table->modifyQueryUsing(fn (Builder $query, HasTable $livewire) => $query->with(['customer', 'assetType', 'location', 'locationSector.catalog'])
             ->when(DueDateFilter::active($livewire->getTableFilterState('interventions') ?? []), fn (Builder $q) => $q->with(['executionItems' => fn ($items) => $items->where(fn ($occurrences) => $occurrences->whereNotNull('performed_on')->orWhereNotNull('started_at'))->with(['currentTechnicalRecord', 'dueRecords.revision.certificate'])])))
             ->columns([
-                TextColumn::make('internal_code')->label('Identificação')->searchable(['internal_code', 'tag', 'serial_number'])->sortable()
-                    ->description(fn (Asset $record) => implode(' · ', array_filter([$record->tag, $record->serial_number], fn ($value) => filled($value))))->wrap()->visibleFrom('md'),
+                TextColumn::make('internal_code')->label('Identificação')->weight('semibold')->searchable(['internal_code', 'tag', 'serial_number'])->sortable()
+                    ->description(fn (Asset $record) => implode(' · ', array_filter([
+                        filled($record->tag) ? 'TAG '.$record->tag : null,
+                        filled($record->serial_number) ? 'Série '.$record->serial_number : null,
+                    ])))->wrap()->visibleFrom('md'),
                 TextColumn::make('name')->label('Equipamento')->state(fn (Asset $record) => filled($record->name) ? $record->name : $record->assetType->name)
                     ->searchable()->sortable()->wrap()
                     ->description(fn (Asset $record) => view('filament.assets.mobile-description', ['record' => $record])),

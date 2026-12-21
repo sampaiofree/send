@@ -59,18 +59,17 @@ class CertificateResource extends Resource
         $relation = $published ? 'publishedRevision' : 'workingRevision';
 
         return $table->columns([
-            TextColumn::make('document')->label('Certificado')->state(fn (Certificate $record) => $record->number?->display_number ?? ($record->document_kind === 'report' ? 'Laudo #' : 'Certificado #').$record->id)
+            TextColumn::make('document')->weight('semibold')->wrap()->label('Certificado')->state(fn (Certificate $record) => $record->number?->display_number ?? ($record->document_kind === 'report' ? 'Laudo #' : 'Certificado #').$record->id)
                 ->description(fn (Certificate $record) => view('filament.certificates.row-description', ['revision' => $record->{$relation}]))
                 ->searchable(query: fn (Builder $query, string $search) => $query->where(fn ($q) => $q->whereHas('number', fn ($number) => $number->where('display_number', 'like', '%'.$search.'%'))
                     ->orWhereHas($published ? 'publishedRevision' : 'draft', fn ($revision) => $revision->where('service_snapshot->work_order_number', 'like', '%'.$search.'%')))),
             TextColumn::make('customer_name')->label('Cliente')->state(fn (Certificate $record) => $record->{$relation}?->customer_snapshot['legal_name'] ?? null)->wrap()->visibleFrom('md')
                 ->searchable(query: fn (Builder $query, string $search) => $query->whereHas($relation, fn ($revision) => $revision->where('customer_snapshot->legal_name', 'like', '%'.$search.'%'))),
             TextColumn::make('equipment')->label('Equipamento')->state(fn (Certificate $record) => implode(' · ', array_filter([
-                $record->{$relation}?->asset_snapshot['tag'] ?? null, $record->{$relation}?->asset_snapshot['name'] ?? $record->{$relation}?->asset_snapshot['internal_code'] ?? null,
+                $record->{$relation}?->asset_snapshot['internal_code'] ?? null, $record->{$relation}?->asset_snapshot['tag'] ?? null, $record->{$relation}?->asset_snapshot['name'] ?? null,
             ])))->wrap()->visibleFrom('md')
                 ->searchable(query: fn (Builder $query, string $search) => $query->whereHas($relation, fn ($revision) => $revision->where(fn ($asset) => $asset->where('asset_snapshot->tag', 'like', '%'.$search.'%')->orWhere('asset_snapshot->serial_number', 'like', '%'.$search.'%')->orWhere('asset_snapshot->internal_code', 'like', '%'.$search.'%')->orWhere('asset_snapshot->name', 'like', '%'.$search.'%')))),
             TextColumn::make('classified')->label('Classificação')->state(fn (Certificate $record) => $record->{$relation}?->classification === 'accredited' ? 'Acreditado' : 'Não acreditado')->visibleFrom('lg'),
-            TextColumn::make($relation.'.revision_no')->label('Revisão')->formatStateUsing(fn ($state) => str_pad((string) $state, 2, '0', STR_PAD_LEFT))->visibleFrom('md'),
             TextColumn::make('workflow_status')->label('Situação')->state(fn (Certificate $record) => $record->{$relation}?->statusLabel())
                 ->badge()->color(fn (Certificate $record) => CertificateStatus::from($record->{$relation}->status)->color()),
             TextColumn::make($published ? 'publishedRevision.published_at' : 'workingRevision.performed_on')->label($published ? 'Publicação' : 'Data de execução do serviço')->date('d/m/Y')->visibleFrom('xl'),

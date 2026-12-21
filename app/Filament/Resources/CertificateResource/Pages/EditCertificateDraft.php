@@ -122,8 +122,9 @@ class EditCertificateDraft extends Page
     public function getSubheading(): string
     {
         $draft = $this->revision();
+        $number = (string) $draft->service_snapshot['work_order_number'];
 
-        return 'OS '.$draft->service_snapshot['work_order_number'].' · '.$draft->customer_snapshot['legal_name'];
+        return (str_starts_with($number, 'OS') ? $number : 'OS '.$number).' · '.$draft->customer_snapshot['legal_name'];
     }
 
     public function form(Schema $schema): Schema

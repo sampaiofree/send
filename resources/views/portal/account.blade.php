@@ -3,6 +3,7 @@
 @section('content')
 <main class="mx-auto max-w-6xl space-y-5 px-5 py-8 sm:px-8 sm:py-10">
     <h1 class="text-2xl font-semibold tracking-tight">Minha conta</h1>
+    <h2 class="text-lg font-semibold">Dados pessoais e acesso</h2>
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><dl class="grid gap-5 text-sm sm:grid-cols-2"><div><dt class="text-slate-500">Nome</dt><dd class="mt-1 break-words font-medium">{{ $actor->name }}</dd></div><div><dt class="text-slate-500">E-mail</dt><dd class="mt-1 break-words font-medium">{{ $actor->email }}</dd></div><div><dt class="text-slate-500">Cliente autorizado</dt><dd class="mt-1 break-words font-medium">{{ $link->customer_name }}</dd></div></dl><p class="mt-5 text-sm text-slate-600">Para suporte ao acesso, entre em contato com a empresa emissora.</p></section>
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <details @if($editingPassword ?? false) open @endif>

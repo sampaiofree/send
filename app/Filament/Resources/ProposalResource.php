@@ -10,6 +10,7 @@ use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ProposalResource\EquipmentLocation;
 use App\Filament\Resources\ProposalResource\Pages;
 use App\Filament\Support\OptionalSection;
+use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\Proposal;
@@ -29,6 +30,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -60,10 +62,12 @@ class ProposalResource extends Resource
     {
         $registrations = new RegistrationActions(new ProposalRegistration($schema->getRecord()));
 
+        $customerSelected = Progressive::after('customer_id');
+
         return $schema->components([
             Hidden::make('registration_key')->default(fn () => (string) Str::uuid())->dehydrated(fn (?Proposal $record) => $record === null),
-            Section::make('Dados da proposta')->icon('heroicon-o-document-text')->columns(2)->columnSpanFull()->schema([
-                Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
+            Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns(4)->columnSpanFull()->schema([
+                Select::make('customer_id')->columnSpan(2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
                     ->disabled(fn (?Proposal $record) => $record !== null || filled($schema->getLivewire()->sourceRequestId ?? null))->dehydrated()
                     ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord() && blank($schema->getLivewire()->sourceRequestId ?? null)))
                     ->afterStateUpdated(function (Set $set, Get $get) {
@@ -74,26 +78,26 @@ class ProposalResource extends Resource
                             $set("items.$key.customer_location_id", null);
                         }
                     }),
-                Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->options(fn (Get $get) => $registrations->contacts($get('customer_id')))->belowContent($registrations->contact()),
-                Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->options(fn (Get $get) => $registrations->locations($get('customer_id')))->belowContent($registrations->location()),
-                DatePicker::make('issue_date')->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
-                DatePicker::make('valid_until')->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
+                DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
+                DatePicker::make('valid_until')->tap($customerSelected)->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
+                OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap($customerSelected)->columns(2)->schema([
+                    Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+                        ->options(fn (Get $get) => $registrations->contacts($get('customer_id')))->belowContent($registrations->contact()),
+                    Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
+                        ->options(fn (Get $get) => $registrations->locations($get('customer_id')))->belowContent($registrations->location()),
+                ]),
             ]),
             Callout::make('Confira a localização dos itens')->warning()->columnSpanFull()
                 ->visible(fn (?Proposal $record) => filled($record?->draftRevision?->locationWarning()))
                 ->description(fn (?Proposal $record) => $record?->draftRevision?->locationWarning()),
-            self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations)),
-            Section::make('Resumo financeiro')->icon('heroicon-o-calculator')->columnSpanFull()->schema([
-                View::make('filament.proposals.totals')->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($get('items') ?? [])])->columnSpanFull(),
-            ]),
-            Section::make('Escopo e condições')->icon('heroicon-o-clipboard-document-list')->columns(2)->columnSpanFull()->schema([
+            View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($get('items') ?? [])])->columnSpanFull(),
+            self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations))->tap($customerSelected),
+            OptionalSection::make('Escopo e condições', 'heroicon-o-clipboard-document-list', ['technical_scope', 'payment_terms', 'delivery_terms'])->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
                 Textarea::make('technical_scope')->label('Escopo dos serviços')->rows(3)->maxLength(10000)->columnSpanFull(),
                 Textarea::make('payment_terms')->label('Condições de pagamento')->rows(2)->maxLength(10000),
                 Textarea::make('delivery_terms')->label('Prazo de execução ou entrega')->rows(2)->maxLength(10000),
             ]),
-            Section::make('Responsabilidades das partes')->icon('heroicon-o-users')->compact()->columns(2)->columnSpanFull()
+            Section::make('Responsabilidades das partes')->tap($customerSelected)->icon('heroicon-o-users')->compact()->columns(2)->columnSpanFull()
                 ->description(fn (Get $get) => 'Título do PDF · '.ProposalModelType::forResponsibilities(
                     $get('supplier_responsibilities'), $get('customer_responsibilities'),
                 )->pdfTitle())
@@ -111,7 +115,7 @@ class ProposalResource extends Resource
                     Textarea::make('supplier_responsibilities')->label('Responsabilidades da empresa')->rows(3)->maxLength(10000)->live(debounce: 400),
                     Textarea::make('customer_responsibilities')->label('Responsabilidades do cliente')->rows(3)->maxLength(10000)->live(debounce: 400),
                 ]),
-            OptionalSection::make('Condições adicionais', 'heroicon-o-adjustments-horizontal', ['freight_terms', 'billing_instructions', 'purchase_order_reference', 'commercial_conditions', 'notes'])->columns(2)->columnSpanFull()->schema([
+            OptionalSection::make('Condições adicionais', 'heroicon-o-adjustments-horizontal', ['freight_terms', 'billing_instructions', 'purchase_order_reference', 'commercial_conditions', 'notes'])->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
                 Textarea::make('freight_terms')->label('Logística e frete')->rows(2)->maxLength(10000),
                 Textarea::make('billing_instructions')->label('Instruções de faturamento')->rows(2)->maxLength(10000),
                 TextInput::make('purchase_order_reference')->label('Referência do pedido ou solicitação')->maxLength(120)->columnSpanFull(),
@@ -126,9 +130,12 @@ class ProposalResource extends Resource
         $services = $registrations->services();
         $types = fn (Get $get) => $registrations->compatibleTypes((int) $get('service_id'));
 
-        return Section::make('Itens e serviços')->icon('heroicon-o-queue-list')->columnSpanFull()->schema([
+        $serviceSelected = Progressive::after(['service_id', 'source_request_item_id']);
+
+        return Section::make('Itens e serviços')->icon('heroicon-o-queue-list')->compact()->columnSpanFull()->schema([
             Repeater::make('items')->hiddenLabel()->defaultItems(1)->minItems(1)->maxItems(100)->reorderable(false)->addActionLabel('Adicionar item')
-                ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null)?->name ?? 'Novo item')
+                ->collapsible()
+                ->itemLabel($registrations->serviceItemLabel(...))
                 ->schema([
                     Hidden::make('id'),
                     Hidden::make('source_request_item_id'),
@@ -183,26 +190,28 @@ class ProposalResource extends Resource
                         ->options(fn (Get $get) => $registrations->locations($get('../../customer_id')))
                         ->placeholder(fn (Get $get) => $registrations->locations($get('../../customer_id'))->get($get('../../customer_location_id')) ?? 'Usar o local geral da proposta')
                         ->visible(fn (Get $get) => filled($get('service_id')) && $get('planned_mode') === 'field' && in_array($get('kind'), ['type', 'none'], true)),
-                    TextInput::make('description')->label('Descrição comercial')->required()->maxLength(10000)->columnSpanFull(),
-                    TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
-                        ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                    TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
-                        ->helperText(fn (Get $get) => ($price = $services->get($get('service_id'))?->suggested_price) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
-                        ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                    TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
-                        ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
-                    OptionalSection::make('Instruções e observações do item', 'heroicon-o-pencil-square', ['technical_instructions', 'notes'])
+                    TextInput::make('description')->tap($serviceSelected)->label('Descrição comercial')->required()->maxLength(10000)->columnSpanFull(),
+                    Grid::make(4)->tap($serviceSelected)->columnSpanFull()->schema([
+                        TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
+                            ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+                        TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
+                            ->helperText(fn (Get $get) => ($price = $services->get($get('service_id'))?->suggested_price) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
+                            ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+                        TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
+                            ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
+                        Placeholder::make('line_amount')->label('Total do item')->content(function (Get $get): string {
+                            $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $get('unit_price'), 'discount' => $get('discount')]);
+
+                            return $line ? ProposalTotals::format($line['line_total']) : '—';
+                        }),
+                    ]),
+                    OptionalSection::make('Instruções e observações do item', 'heroicon-o-pencil-square', ['technical_instructions', 'notes'])->tap($serviceSelected)
                         ->description('O cliente verá os dois textos no PDF.')->schema([
                             Textarea::make('technical_instructions')->label('Instruções técnicas')->rows(3)->maxLength(10000)->columnSpanFull()
                                 ->helperText('Visíveis no PDF do cliente e na execução da OS. Não inclua valores ou condições comerciais.'),
                             Textarea::make('notes')->label('Observações comerciais')->rows(2)->maxLength(10000)->columnSpanFull()
                                 ->helperText('Visíveis no PDF do cliente. Não serão enviadas à OS.'),
                         ]),
-                    Placeholder::make('line_amount')->label('Total do item')->content(function (Get $get): string {
-                        $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $get('unit_price'), 'discount' => $get('discount')]);
-
-                        return $line ? ProposalTotals::format($line['line_total']) : '—';
-                    }),
                 ])->columns(3),
         ]);
     }
@@ -262,16 +271,15 @@ class ProposalResource extends Resource
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->with(['customer', 'number', 'latestRevision'])->withExists('draftRevision'))
             ->columns([
-                TextColumn::make('number.display_number')->label('Número')->placeholder('Rascunho')->searchable()->visibleFrom('md'),
-                TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->wrap()
+                TextColumn::make('number.display_number')->label('Número')->placeholder('Rascunho')->weight('semibold')->searchable()->visibleFrom('md'),
+                TextColumn::make('customer.legal_name')->label('Cliente')->weight('semibold')->searchable()->wrap()
                     ->description(fn (Proposal $record) => view('filament.proposals.mobile-description', [
-                        'number' => $record->number?->display_number, 'total' => ProposalTotals::format($record->latestRevision->grand_total),
+                        'revision' => $record->latestRevision, 'current' => $record->current_revision_id, 'number' => $record->number?->display_number, 'total' => ProposalTotals::format($record->latestRevision->grand_total),
                     ])),
-                TextColumn::make('latestRevision.model_type')->label('Modelo da proposta')->badge()->visibleFrom('md'),
-                TextColumn::make('latestRevision.issue_date')->label('Data')->date('d/m/Y')->placeholder('—')->visibleFrom('lg'),
+                TextColumn::make('latestRevision.model_type')->label('Modelo da proposta')->badge()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('latestRevision.issue_date')->label('Data')->date('d/m/Y')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('latestRevision.valid_until')->label('Validade')->date('d/m/Y')->placeholder('—')->visibleFrom('md'),
                 TextColumn::make('latestRevision.grand_total')->label('Valor')->formatStateUsing(fn ($state) => ProposalTotals::format($state))->weight('semibold')->alignEnd()->visibleFrom('md'),
-                TextColumn::make('latestRevision.revision_no')->label('Revisão')->formatStateUsing(fn ($state) => str_pad((string) $state, 2, '0', STR_PAD_LEFT))->visibleFrom('lg'),
                 TextColumn::make('latestRevision.status')->label('Situação')->badge()
                     ->formatStateUsing(fn (Proposal $record) => $record->latestRevision->statusLabel())->color(fn (Proposal $record) => $record->latestRevision->statusColor()),
             ])->filters([

@@ -2,7 +2,7 @@
 @section('title', 'Download em lote')
 @section('content')
 <main class="mx-auto max-w-2xl px-5 py-10 sm:px-8">
-    <section class="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+    <section role="status" class="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
         @if($failed ?? false)
             <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-9 text-amber-600"/>
             <h1 class="mt-4 text-xl font-semibold">Lote indisponível</h1>

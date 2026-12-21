@@ -33,20 +33,27 @@
             <h2 id="send-tasks" class="px-5 py-4 text-lg font-semibold tracking-tight">Pendências</h2>
             @forelse ($pending as $row)
                 @php
+                    $single = $row['count'] === 1;
+                    [$message, $action] = match ($row['key']) {
+                        'returned' => [$single ? 'certificado devolvido para correção' : 'certificados devolvidos para correção', 'Corrigir'],
+                        'pending_discrepancies' => ['OS com divergência pendente', 'Analisar'],
+                        'my_approval' => [$single ? 'documento para aprovar' : 'documentos para aprovar', 'Conferir fila'],
+                        'to_check' => [$single ? 'documento para conferir' : 'documentos para conferir', 'Conferir fila'],
+                        'approved' => [$single ? 'documento aprovado' : 'documentos aprovados', 'Ver aprovados'],
+                        'awaiting_proposal' => [$single ? 'solicitação aguardando proposta' : 'solicitações aguardando proposta', 'Ver solicitações'],
+                        'awaiting_approval' => [$single ? 'proposta aguardando aceite' : 'propostas aguardando aceite', 'Ver propostas'],
+                        'not_started' => [$single ? 'certificado a elaborar' : 'certificados a elaborar', 'Ver fila'],
+                    };
                     [$icon, $color] = match ($row['key']) {
                         'returned' => ['heroicon-o-arrow-uturn-left', 'bg-danger-50 text-danger-700'],
                         'pending_discrepancies' => ['heroicon-o-exclamation-triangle', 'bg-warning-50 text-warning-700'],
                         default => [$row['icon'], 'bg-primary-50 text-primary-600'],
                     };
                 @endphp
-                <a href="{{ $row['url'] }}" aria-label="{{ $row['group'] }} — {{ $row['label'] }} ({{ $row['count'] }})" class="flex items-center gap-3 border-t border-gray-100 px-5 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600">
+                <a href="{{ $row['url'] }}" aria-label="{{ $row['count'] }} {{ $message }} · {{ $action }} · {{ $row['label'] }}" class="flex items-center gap-3 border-t border-gray-100 px-3 py-4 sm:px-5 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600">
                     <span class="shrink-0 rounded-lg p-2.5 {{ $color }}"><x-filament::icon :icon="$icon" class="size-5" /></span>
-                    <div class="min-w-0 grow">
-                        <span class="block text-xs text-gray-600">{{ $row['group'] }}</span>
-                        <span class="text-sm font-semibold">{{ $row['label'] }}</span>
-                    </div>
-                    <span class="text-lg font-semibold tabular-nums">{{ $row['count'] }}</span>
-                    <x-filament::icon icon="heroicon-o-chevron-right" class="size-4 shrink-0 text-primary-500" />
+                    <span class="min-w-0 grow text-sm sm:text-base"><strong class="tabular-nums">{{ $row['count'] }}</strong> {{ $message }}</span>
+                    <span class="flex items-center gap-1 text-sm font-semibold text-primary-600">{{ $action }} <x-filament::icon icon="heroicon-o-arrow-right" class="size-4 shrink-0" /></span>
                 </a>
             @empty
                 <p class="px-5 pb-4 text-sm text-gray-600">Nenhuma pendência em destaque. Consulte as demais filas abaixo.</p>
@@ -74,7 +81,7 @@
                             <x-filament::icon :icon="$card['icon']" class="size-6" />
                             <x-filament::icon icon="heroicon-o-arrow-up-right" class="size-4 text-gray-500" />
                         </div>
-                        <strong class="block text-2xl font-semibold tabular-nums">{{ $card['count'] }}</strong>
+                        <strong class="block text-3xl font-semibold tabular-nums">{{ $card['count'] }}</strong>
                         <span class="text-sm text-gray-700">{{ $card['label'] }}</span>
                     </a>
                 @endforeach

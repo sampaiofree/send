@@ -55,6 +55,42 @@ async function testViewport(browser, width, form, html) {
             page.waitForNavigation(),
             page.evaluate(url => location.href = url, fixtureUrl),
         ]);
+        if (form === 'proposal' || form === 'request') {
+            await page.waitForSelector('button[id="form.customer_id"]', { visible: true });
+            await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
+            const line = form === 'request' ? 'textarea[id$=".description"]' : 'button[id$=".service_id"]';
+            assert.equal(await page.$eval(line, field => field.offsetWidth), 0);
+
+            // A static fixture has no Livewire endpoint. Model the return of a child registration locally.
+            await page.evaluate(() => {
+                const page = Livewire.all().find(component => component.$wire.$get('data.items'));
+                page.$wire.$set('data.customer_id', 1, false);
+            });
+            await page.waitForSelector(line, { visible: true });
+
+            if (form === 'request') {
+                const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
+                await page.type(line, '   ');
+                assert.equal(await page.$eval(instructions, section => section.offsetWidth), 0);
+                await page.keyboard.sendCharacter('Calibrar');
+                await page.waitForSelector(instructions, { visible: true });
+                assert.equal(await page.$eval(line, field => field === document.activeElement), true);
+                await page.$eval(line, field => {
+                    field.value = '';
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                });
+                await page.waitForSelector(instructions, { visible: true });
+                assert.deepEqual(errors, []);
+                return;
+            }
+        }
+        if (form === 'proposal') {
+            const scope = '.fi-section:has(' + input + ') > .fi-section-header .fi-section-collapse-btn';
+            await page.waitForSelector(scope, { visible: true });
+            assert.equal(await page.$eval(scope, button => button.getAttribute('aria-expanded')), 'false');
+            await page.focus(scope);
+            await page.keyboard.press('Enter');
+        }
         await page.waitForSelector(input, { visible: true });
         await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
         if (form === 'proposal') {

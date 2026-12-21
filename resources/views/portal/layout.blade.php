@@ -15,10 +15,19 @@
         <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
             <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span><span class="text-sm text-slate-600">Portal do cliente</span></div>
-                @isset($company)<p class="mt-1 break-words text-xs text-slate-500">{{ $company->getFilamentName() }}</p>@endisset
+                @isset($company)
+                    <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-600">
+                        <span>{{ $company->getFilamentName() }}</span>
+                        @isset($link)
+                            <strong class="inline-flex items-center gap-1.5 font-semibold text-[#203B56]">
+                                <x-filament::icon icon="heroicon-o-building-office-2" class="size-4 shrink-0"/> {{ $link->customer_name }}
+                            </strong>
+                        @endisset
+                    </div>
+                @endisset
             </div>
             @isset($actor)
-                <form method="post" action="{{ route('portal.logout', ['tenant' => $company->slug]) }}">
+                <form class="shrink-0" method="post" action="{{ route('portal.logout', ['tenant' => $company->slug]) }}">
                     @csrf
                     <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#203B56] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56]">
                         <x-filament::icon icon="heroicon-o-arrow-right-start-on-rectangle" class="size-4"/> Sair

@@ -8,6 +8,7 @@ use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvent
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
+use App\Filament\Support\Progressive;
 use App\Models\AssetCustodyEvent;
 use App\Models\CustodyHistory;
 use App\Models\Customer;
@@ -95,13 +96,16 @@ class AssetCustodyEventResource extends Resource
 
     public static function eventFields(AssetCustodyEventType $type): array
     {
+        $selected = Progressive::after('asset_ids', enabled: $type === AssetCustodyEventType::Received);
+
         return [
             Hidden::make('registration_key')->default(fn () => (string) Str::uuid())->required()->rule('uuid'),
-            DateTimePicker::make('occurred_at')->label(fn () => 'Data e hora da movimentação ('.app(TenantContext::class)->tenant()->timezone.')')->seconds(false)->format('Y-m-d H:i:s')
+            DateTimePicker::make('occurred_at')->tap($selected)->label(fn () => 'Data e hora da movimentação ('.app(TenantContext::class)->tenant()->timezone.')')->seconds(false)->format('Y-m-d H:i:s')
                 ->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s'))->required(),
-            TextInput::make('external_person_name')->label($type === AssetCustodyEventType::Returned ? 'Entregue a' : ($type === AssetCustodyEventType::Received ? 'Entregue por' : 'Pessoa de contato'))->maxLength(255),
-            Textarea::make('condition_notes')->label('Identificação, condição e observações')->maxLength(10000)->rows(3)->required($type === AssetCustodyEventType::ConditionChecked)->columnSpanFull(),
-            OptionalSection::make('Anexar evidência', 'heroicon-o-paper-clip', ['evidence'])->schema([
+            TextInput::make('external_person_name')->tap($selected)->label($type === AssetCustodyEventType::Returned ? 'Entregue a' : ($type === AssetCustodyEventType::Received ? 'Entregue por' : 'Pessoa de contato'))->maxLength(255),
+            Textarea::make('condition_notes')->tap($selected)->label('Identificação, condição e observações')
+                ->helperText($type === AssetCustodyEventType::Received ? 'Se a observação ou o anexo variar entre equipamentos, registre recebimentos separados.' : null)->maxLength(10000)->rows(3)->required($type === AssetCustodyEventType::ConditionChecked)->columnSpanFull(),
+            OptionalSection::make('Anexar evidência', 'heroicon-o-paper-clip', ['evidence'])->tap($selected)->schema([
                 FileUpload::make('evidence')->label('Evidência (opcional)')->helperText('Foto em JPG ou PNG, ou documento PDF de até 10 MB.')->acceptedFileTypes(['image/png', 'image/jpeg', 'application/pdf'])->maxSize(10240)->storeFiles(false)->columnSpanFull(),
             ]),
         ];
@@ -116,7 +120,10 @@ class AssetCustodyEventResource extends Resource
                 Notification::make()->danger()->persistent()->title('Evento indisponível')->body($failure->errors()['asset_ids'][0])->send();
                 $action->halt();
             }
-            throw FormErrors::forSchema($failure, $action->getLivewire()->getMountedActionSchema());
+            $livewire = $action->getLivewire();
+            // The action can reject a movement after the schema has already passed validation.
+            $livewire->dispatch('form-validation-error', livewireId: $livewire->getId());
+            throw FormErrors::forSchema($failure, $livewire->getSchema($livewire->getMountedActionSchemaName()));
         } catch (AuthorizationException|ModelNotFoundException $failure) {
             throw $failure;
         } catch (Throwable $failure) {
@@ -133,7 +140,7 @@ class AssetCustodyEventResource extends Resource
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->latestPerAssetAndOrder()->with(['workOrder.number', 'customerRequest:id,tenant_id,customer_id,status', 'customer', 'recordedBy.user']))
             ->columns([
-                TextColumn::make('equipment')->label('Equipamento')->state(fn (CustodyHistory $event) => implode(' · ', array_filter([$event->asset_snapshot['internal_code'], $event->asset_snapshot['name'] ?? null, $event->asset_snapshot['tag'] ?? null, $event->asset_snapshot['serial_number'] ?? null])))->wrap()->description(fn (CustodyHistory $event) => view('filament.custody.row-description', ['event' => $event]))
+                TextColumn::make('equipment')->label('Equipamento')->weight('semibold')->state(fn (CustodyHistory $event) => implode(' · ', array_filter([$event->asset_snapshot['internal_code'], $event->asset_snapshot['name'] ?? null], fn ($value) => filled($value))))->wrap()->description(fn (CustodyHistory $event) => view('filament.custody.row-description', ['event' => $event]))
                     ->searchable(query: fn (Builder $query, string $search) => $query->where(fn ($q) => $q->where('asset_snapshot->internal_code', 'like', '%'.$search.'%')
                         ->orWhere('asset_snapshot->name', 'like', '%'.$search.'%')->orWhere('asset_snapshot->tag', 'like', '%'.$search.'%')->orWhere('asset_snapshot->serial_number', 'like', '%'.$search.'%'))),
                 TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->wrap()->visibleFrom('md'),

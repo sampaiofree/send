@@ -28,6 +28,30 @@ class CustomerInterfaceTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
     }
 
+    public function test_list_drawers_preserve_filters_and_map_nested_errors_before_saving(): void
+    {
+        $member = TenantMembership::factory()->create();
+        $this->signIn($member);
+        $this->roleFor($member, PermissionKey::CustomersManage);
+        $page = Livewire::test(ListCustomers::class)->searchTable('Atlântico')->filterTable('person_type', 'company')
+            ->mountAction('create')->set('mountedActions.0.data.legal_name', 'Atlântico Demo')
+            ->set('mountedActions.0.data.primary_address.city', 'Niterói')
+            ->set('mountedActions.0.data.new_contacts.demo', ['name' => '', 'phones' => []])
+            ->callMountedAction()->assertHasErrors('mountedActions.0.data.new_contacts.demo.name')
+            ->assertSet('mountedActions.0.data.legal_name', 'Atlântico Demo');
+        $this->assertFalse(Customer::query()->exists());
+        $page->set('mountedActions.0.data.new_contacts.demo.name', 'Pessoa fictícia')
+            ->callMountedAction()->assertHasNoActionErrors()->assertSet('mountedActions', [])
+            ->assertSet('tableSearch', 'Atlântico')->assertSet('tableFilters.person_type.value', 'company');
+        $record = Customer::sole();
+        $page->assertCanSeeTableRecords([$record])->mountAction(TestAction::make('edit')->table($record))
+            ->assertSet('mountedActions.0.data.primary_address.city', 'Niterói')
+            ->set('mountedActions.0.data.notes', '0')->callMountedAction()->assertHasNoActionErrors()
+            ->assertSet('mountedActions', [])->assertSet('tableSearch', 'Atlântico');
+        $this->assertSame('0', $record->fresh()->notes);
+        $this->assertSame('Pessoa fictícia', $record->contacts()->sole()->name);
+    }
+
     public function test_real_filament_create_edit_list_and_nested_actions(): void
     {
         $member = TenantMembership::factory()->create();

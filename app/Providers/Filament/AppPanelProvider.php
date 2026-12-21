@@ -68,7 +68,9 @@ class AppPanelProvider extends PanelProvider
                     $operations = WorkOrderResource::getNavigationItems();
                 }
                 if (AssetCustodyEventResource::canViewAny()) {
-                    $operations = [...$operations, ...AssetCustodyEventResource::getNavigationItems()];
+                    foreach (AssetCustodyEventResource::getNavigationItems() as $item) {
+                        $operations[] = $item->label('Recebimentos')->extraAttributes(['aria-label' => AssetCustodyEventResource::getNavigationLabel()]);
+                    }
                 }
                 if (CertificateResource::canViewAny()) {
                     $operations = [...$operations, ...CertificateResource::getNavigationItems()];
@@ -81,7 +83,9 @@ class AppPanelProvider extends PanelProvider
                     $registries = CustomerResource::getNavigationItems();
                 }
                 if (AssetResource::canViewAny()) {
-                    $registries = [...$registries, ...AssetResource::getNavigationItems()];
+                    foreach (AssetResource::getNavigationItems() as $item) {
+                        $registries[] = $item->label('Equipamentos')->extraAttributes(['aria-label' => AssetResource::getNavigationLabel()]);
+                    }
                 }
                 if ($registries !== []) {
                     $builder->group('Cadastros', $registries);
@@ -137,6 +141,8 @@ class AppPanelProvider extends PanelProvider
             ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.components.active-context'))
+            ->renderHook(PanelsRenderHook::HEAD_END, fn () => view('filament.components.progressive'))
+            ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.components.validation-focus'))
             ->tenantMiddleware([ResolveTenantContext::class], isPersistent: true)
             ->persistentMiddleware([IdentifyTenant::class]);
     }

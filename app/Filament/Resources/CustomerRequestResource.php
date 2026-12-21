@@ -7,6 +7,7 @@ use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource\EquipmentOptions;
 use App\Filament\Resources\CustomerRequestResource\Pages;
 use App\Filament\Support\OptionalSection;
+use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
@@ -63,7 +64,7 @@ class CustomerRequestResource extends Resource
                     ->columnSpanFull()->disabled($record !== null)->dehydrated()->belowContent($options->customer()->visible(! $record))
                     ->afterStateUpdated($select),
                 OptionalSection::make('Contato, local, prazo e observações', 'heroicon-o-calendar-days',
-                    ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])->columns(2)->schema([
+                    ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])->tap(Progressive::after('customer_id'))->columns(2)->schema([
                         Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
                             ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()),
                         Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
@@ -72,7 +73,7 @@ class CustomerRequestResource extends Resource
                         Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull(),
                     ]),
             ]),
-            Section::make('Itens solicitados')->icon('heroicon-o-inbox')->compact()->description('Se não souber o serviço, descreva o que o cliente relatou. Você pode anexar arquivos após salvar o rascunho.')->columnSpanFull()->schema([
+            Section::make('Itens solicitados')->tap(Progressive::after('customer_id'))->icon('heroicon-o-inbox')->compact()->description('Se não souber o serviço, descreva o que o cliente relatou. Você pode anexar arquivos após salvar o rascunho.')->columnSpanFull()->schema([
                 Repeater::make('items')->label('Itens solicitados')->hiddenLabel()->defaultItems(1)->maxItems(100)->reorderable(false)->collapsible()->addActionLabel('Adicionar item')
                     ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null) ?? (filled($state['description'] ?? null) ? str($state['description'])->limit(70)->toString() : 'Necessidade do cliente'))
                     ->schema([
@@ -117,7 +118,7 @@ class CustomerRequestResource extends Resource
                                         return $inputs;
                                     }),
                             ]),
-                        OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'tag', 'execution_location', 'calibration_points', 'notes'])->columns(3)->schema([
+                        OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'tag', 'execution_location', 'calibration_points', 'notes'])->tap(Progressive::after(['description', 'service_id']))->columns(3)->schema([
                             TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
                                 ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
                             TextInput::make('tag')->label('TAG do equipamento')->maxLength(255),
@@ -138,9 +139,9 @@ class CustomerRequestResource extends Resource
             ->columns([
                 TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->wrap()->weight('semibold')
                     ->description(fn (CustomerRequest $record) => '#'.$record->id.' · '.$record->created_at->timezone($zone)->format('d/m/Y')),
-                TextColumn::make('attendant.user.name')->label('Registrado por')->visibleFrom('lg'),
-                TextColumn::make('items_count')->label('Itens')->alignCenter()->visibleFrom('md'),
-                TextColumn::make('desired_date')->label('Data desejada pelo cliente')->date('d/m/Y')->placeholder('—')->sortable()->visibleFrom('md'),
+                TextColumn::make('desired_date')->label('Data desejada')->date('d/m/Y')->placeholder('—')->sortable()->visibleFrom('md'),
+                TextColumn::make('attendant.user.name')->color('gray')->label('Registrado por')->visibleFrom('lg'),
+                TextColumn::make('items_count')->color('gray')->label('Itens')->alignCenter()->visibleFrom('md'),
                 TextColumn::make('status')->label('Situação')->badge()->wrap(),
             ])->filters([
                 SelectFilter::make('status')->label('Situação')->options(CustomerRequestStatus::class),

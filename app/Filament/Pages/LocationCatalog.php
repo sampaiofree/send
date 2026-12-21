@@ -61,7 +61,7 @@ class LocationCatalog extends Page implements HasTable
         return $table->query($type ? $type->sectors()->getQuery()->withCount('locationLinks') : CustomerLocationType::query()->withCount(['locations', 'sectors']))
             ->heading($type ? 'Setores · '.$type->name : 'Tipos de instalação')
             ->columns([
-                TextColumn::make('name')->label($type ? 'Nome do setor' : 'Nome do tipo de instalação')->searchable()->sortable(),
+                TextColumn::make('name')->weight('semibold')->label($type ? 'Nome do setor' : 'Nome do tipo de instalação')->searchable()->sortable(),
                 TextColumn::make($type ? 'location_links_count' : 'locations_count')->label('Instalações')->sortable(),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->defaultSort('name')->loadingSkeleton()

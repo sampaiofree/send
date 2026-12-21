@@ -26,3 +26,27 @@
 @media (max-width: 380px) {
     .send-portal header nav a svg { display: none; }
 }
+
+.send-portal {
+    overflow-wrap: anywhere;
+    & main { padding-block: 1.5rem; }
+    & :is(input, select) { min-width: 0; max-width: 100%; }
+    & input[aria-invalid=true] { border-color: var(--color-red-600); }
+    & .send-filters > details > summary { color: #203b56; }
+    & .send-filters > details[open] > summary { color: #142539; }
+    & .send-filters > details[open] { border-top-color: #becfdf; }
+    & .send-filters input[type=search] { background: #f5f8fb; }
+    & .send-filters input[type=search]:focus { background: white; }
+    & article:focus-within { background: #f5f8fb; }
+    & article > div { min-width: 0; }
+    & article input[type=checkbox] { width: 1.125rem; height: 1.125rem; accent-color: #203b56; }
+    @media (max-width: 639px) {
+        & :is(input:not([type=checkbox]), select, main a, #batch-form label) { min-height: 44px; }
+        & main a { display: inline-flex; align-items: center; }
+        & .send-filters a { justify-content: center; }
+        & .send-filters > div { display: grid; grid-template-columns: 1fr 1fr; }
+        & .send-filters > div > label { grid-column: 1 / -1; min-width: 0; }
+        & article input[type=checkbox] { width: 1.5rem; height: 1.5rem; margin: .625rem; vertical-align: middle; }
+        & article { padding: 1rem; gap: .5rem; }
+    }
+}

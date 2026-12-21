@@ -108,6 +108,16 @@ class AssetCustodyTest extends AuthorizationTestCase
             $this->assertDoesNotMatchRegularExpression('/98765\.44|98\.765,44|suggested_price|unit_price|payment_terms/', $rendered->html(false).json_encode([$rendered->snapshot, $rendered->effects]));
         }
         $this->assertDoesNotMatchRegularExpression('/suggested_price|unit_price|select \* from .proposal_revisions./i', implode("\n", array_column(DB::getQueryLog(), 'query')));
+        $selection = [$this->asset->id, $this->second->id];
+        $page->mountAction('receive')
+            ->set('mountedActions.0.data.asset_ids', $selection)
+            ->set('mountedActions.0.data.condition_notes', 'Manter a observação')
+            ->set('mountedActions.0.data.occurred_at', '2026-01-01 11:00:00')
+            ->callMountedAction()->assertHasActionErrors(['asset_ids'])
+            ->assertDispatched('form-validation-error')
+            ->assertSet('mountedActions.0.data.asset_ids', $selection)
+            ->assertSet('mountedActions.0.data.condition_notes', 'Manter a observação');
+        $this->assertSame(2, $request->custodyEvents()->count());
         $this->invalidReceiptAcrossContexts();
         $this->activate($this->manager);
         $edited = $requests->save($this->manager->user, ['customer_id' => $request->customer_id, 'items' => []], $request, 1);
@@ -278,6 +288,29 @@ class AssetCustodyTest extends AuthorizationTestCase
         $event = AssetCustodyEvent::sole();
         $page->assertCanSeeTableRecords([$event])->callAction(TestAction::make('returned')->table($event), ['occurred_at' => '2025-01-03 12:00:00'])->assertHasNoActionErrors();
         $this->assertSame(AssetCustodyEventType::Returned, $this->order->custodyEvents()->latest('id')->first()->event_type);
+    }
+
+    public function test_two_existing_assets_and_one_quick_registration_keep_individual_histories(): void
+    {
+        $this->actingAs($this->receiver->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->receiver->tenant);
+        $page = Livewire::test(ListAssetCustodyEvents::class)->mountAction('receive')
+            ->set('mountedActions.0.data.work_order_id', $this->order->id)
+            ->set('mountedActions.0.data.asset_ids', [$this->asset->id, $this->second->id])
+            ->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'CUST-C'])
+            ->assertHasNoActionErrors();
+        $this->assertStringContainsString('3 selecionados', $page->instance()->mountedActionSchema0->toHtml());
+        $assets = Asset::query()->orderBy('id')->get();
+        $this->assertCount(3, $assets->pluck('internal_code')->unique());
+        $page->assertSet('mountedActions.0.data.asset_ids', $assets->modelKeys())
+            ->set('mountedActions.0.data.condition_notes', 'Embalagens íntegras')
+            ->set('mountedActions.0.data.occurred_at', '2025-01-03 09:00:00')
+            ->callMountedAction()->assertHasNoActionErrors()->assertCountTableRecords(3);
+        foreach ($assets as $asset) {
+            $page->assertSee($asset->internal_code);
+            $this->assertSame('Embalagens íntegras', $this->order->custodyEvents()->where('asset_id', $asset->id)->sole()->condition_notes);
+        }
     }
 
     public function test_new_equipment_can_be_registered_inside_receipt_drawer(): void

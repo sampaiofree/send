@@ -1,8 +1,11 @@
 <x-filament-panels::page>
-    <x-filament::tabs label="Equipe e permissões">
+    <x-filament::tabs label="Equipe e permissões" class="flex-wrap">
         @foreach($this->tabs() as $key => $label)
             <x-filament::tabs.item :active="$this->tab === $key" wire:click="selectTab('{{ $key }}')">{{ $label }}</x-filament::tabs.item>
         @endforeach
     </x-filament::tabs>
+    @if($this->tab === 'technical')
+        <p class="text-sm text-gray-600">Confira o serviço, a classificação, a vigência e eventuais revogações. O papel do profissional por si só não autoriza uma aprovação técnica.</p>
+    @endif
     {{ $this->table }}
 </x-filament-panels::page>

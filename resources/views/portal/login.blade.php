@@ -3,6 +3,7 @@
 @section('content')
 <main class="mx-auto max-w-lg px-5 py-10 sm:py-16">
     <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <x-filament::icon icon="heroicon-o-lock-closed" class="mb-3 size-10 rounded-lg bg-slate-100 p-2 text-[#203B56]"/>
         <h1 class="text-2xl font-semibold tracking-tight">Acesse seus certificados</h1>
         <p class="mt-2 text-sm leading-relaxed text-slate-600">Entre com o e-mail e a senha da sua conta de cliente.</p>
         @if(session('portal_password_updated'))<p role="status" class="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">Senha alterada. Entre com a nova senha.</p>@endif

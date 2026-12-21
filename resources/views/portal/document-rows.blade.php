@@ -13,12 +13,12 @@
             <article class="grid items-start gap-3 border-b border-slate-200 px-5 py-5 last:border-b-0 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_8rem] lg:gap-4">
                 <div class="min-w-0">@if(($batchSelection ?? false) && $document->status === 'published')<input type="checkbox" form="batch-form" name="revisions[]" value="{{ $document->id }}" aria-label="Selecionar {{ $document->number }}" class="mr-2 rounded border-slate-300">@endif<a href="{{ route('portal.certificate-detail', ['tenant' => $company->slug, 'revision' => $document->id]) }}" class="break-words font-semibold text-[#203B56] underline-offset-2 hover:underline">{{ $document->number }}</a>
                     <p class="mt-1 text-xs text-slate-500">{{ $document->document_kind === 'report' ? 'Laudo' : 'Certificado' }} · Rev. {{ str_pad((string) $document->revision_no, 2, '0', STR_PAD_LEFT) }}</p>
-                    <p class="mt-1 text-xs text-slate-500">OS {{ $document->work_order_number }}</p>
+                    <p class="mt-1 text-xs text-slate-500">{{ str_starts_with((string) $document->work_order_number, 'OS') ? $document->work_order_number : 'OS '.$document->work_order_number }}</p>
                     @include('portal.document-status', ['status' => $document->status])
                 </div>
                 <div class="min-w-0 text-sm">
-                    @if($document->asset_id)<a href="{{ route('portal.asset-detail', ['tenant' => $company->slug, 'asset' => (int) $document->asset_id]) }}" class="break-words font-medium text-[#203B56] hover:underline">{{ $document->asset_name ?? $document->asset_code }}</a>@else<p class="text-slate-500">Sem equipamento</p>@endif
-                    @if($document->tag || $document->serial_number)<p class="mt-1 break-words text-xs text-slate-500">{{ implode(' · ', array_filter([$document->tag, $document->serial_number])) }}</p>@endif
+                    @if($document->asset_id)<a href="{{ route('portal.asset-detail', ['tenant' => $company->slug, 'asset' => (int) $document->asset_id]) }}" class="break-words font-medium text-[#203B56] hover:underline">{{ implode(' · ', array_filter([$document->asset_code, $document->asset_name], fn ($value) => filled($value))) }}</a>@else<p class="text-slate-500">Sem equipamento</p>@endif
+                    @if(filled($document->tag) || filled($document->serial_number))<p class="mt-1 break-words text-xs text-slate-500">@if(filled($document->tag)) TAG {{ $document->tag }} @endif @if(filled($document->serial_number)) Série {{ $document->serial_number }} @endif</p>@endif
                     @if($document->installation)<p class="mt-1 break-words text-xs text-slate-600">{{ $document->installation }}</p>@endif
                 </div>
                 <p class="break-words text-sm text-slate-700">{{ $document->service_name }}</p>

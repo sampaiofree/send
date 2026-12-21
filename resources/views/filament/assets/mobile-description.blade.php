@@ -1,7 +1,8 @@
 <div class="space-y-0.5 text-xs text-gray-500">
-    <div class="md:hidden font-medium">{{ $record->internal_code }}</div>
+    <div class="md:hidden font-semibold text-primary-600">{{ $record->internal_code }}</div>
     @if (filled($record->tag) || filled($record->serial_number))
-        <div class="md:hidden">{{ implode(' · ', array_filter([$record->tag, $record->serial_number], fn ($value) => filled($value))) }}</div>
+        <div class="md:hidden">@if(filled($record->tag)) TAG {{ $record->tag }} @endif
+            @if(filled($record->serial_number)) Série {{ $record->serial_number }} @endif</div>
     @endif
     <div class="md:hidden">{{ $record->customer->legal_name }}</div>
     <div class="lg:hidden">{{ $record->assetType->name }}</div>

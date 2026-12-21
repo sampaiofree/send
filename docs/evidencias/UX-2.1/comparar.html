@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEND · Comparação UX 2.1 e 2.2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142539;background:#f5f8fb;font:1rem/1.45 system-ui,sans-serif}
+header,main{padding:1.3rem clamp(1rem,3vw,3rem)}header{background:white;border-bottom:1px solid #dce4ed}
+h1{font-size:1.35rem;margin:0}p{margin:.3rem 0 0;color:#526d86}form{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem}
+label{display:grid;max-width:100%;min-width:0;gap:.3rem;font-weight:600;font-size:.875rem}select{font:inherit;min-width:0;max-width:100%;text-overflow:ellipsis;background:white;color:#203b56;border:1px solid #becfdf;border-radius:.5rem;padding:.75rem}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}figure{margin:0;text-align:center}
+a{display:block}img{display:block;width:100%;height:auto;margin:.5rem auto;border:1px solid #dce4ed;border-radius:.5rem}
+figcaption{font-weight:600}a:focus-visible,select:focus-visible{outline:3px solid #36546e;outline-offset:3px}
+@media(max-width:740px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header>
+<h1>SEND · Comparação UX 2.1 e 2.2</h1>
+<p>Compare a simplificação visual da UX 2.1 e os momentos de cada cadastro na UX 2.2. Dados fictícios. Abra cada imagem para conferir a captura no tamanho original.</p>
+<form>
+<label>Tela<select id="flow">
+<optgroup label="UX 2.2 · Exibição progressiva">
+<option value="ux22-request" data-start="depois/request" data-end="../UX-2.2/request" data-sizes="1366,390,820">Nova solicitação · abertura</option>
+<option value="ux22-cliente" data-start="../UX-2.2/request" data-end="../UX-2.2/cliente" data-sizes="1366,390,820">Solicitação · cliente selecionado</option>
+<option value="ux22-relato" data-start="../UX-2.2/cliente" data-end="../UX-2.2/relato" data-sizes="1366,390,820">Solicitação · relato preenchido</option>
+<option value="ux22-servico" data-start="../UX-2.2/relato" data-end="../UX-2.2/servico" data-sizes="1366,390,820">Solicitação · serviço sem relato</option>
+<option value="ux22-retorno" data-start="../UX-2.2/request" data-end="../UX-2.2/retorno" data-sizes="1366,390">Solicitação · cadastro rápido</option>
+<option value="ux22-equipamento-antes" data-start="../UX-2.2/cliente" data-end="../UX-2.2/equipamento-antes" data-sizes="1366,390">Solicitação · equipamento antes do serviço</option>
+<option value="ux22-ativo-sem-servico" data-start="../UX-2.2/cliente" data-end="../UX-2.2/ativo-sem-servico" data-sizes="1366,390">Solicitação · seleção pela TAG</option>
+<option value="ux22-cedo" data-start="../UX-2.2/request" data-end="../UX-2.2/cedo" data-sizes="1366,390">Solicitação · envio antecipado</option>
+<option value="ux22-troca" data-start="../UX-2.2/equipamento-antes" data-end="../UX-2.2/troca" data-sizes="1366,390">Solicitação · troca de cliente</option>
+<option value="ux22-linhas" data-start="../UX-2.2/request" data-end="../UX-2.2/linhas" data-sizes="1366">Solicitação · linhas após exclusão</option>
+<option value="ux22-customer" data-start="depois/customer" data-end="../UX-2.2/customer" data-sizes="1366,390">Cliente · identificação</option>
+<option value="ux22-embarcacao" data-start="../UX-2.2/customer" data-end="../UX-2.2/embarcacao" data-sizes="1366,390">Cliente · dados de embarcação</option>
+<option value="ux22-corrigido" data-start="../UX-2.2/erro-revelado" data-end="../UX-2.2/corrigido" data-sizes="1366,390">Cliente · validação de contato</option>
+<option value="ux22-salvo" data-start="../UX-2.2/corrigido" data-end="../UX-2.2/salvo" data-sizes="1366,390">Cliente · gravação após correção</option>
+<option value="ux22-asset" data-start="depois/asset" data-end="../UX-2.2/asset" data-sizes="1366,390">Equipamento · abertura</option>
+<option value="ux22-identificacao" data-start="../UX-2.2/asset" data-end="../UX-2.2/identificacao" data-sizes="1366,390">Equipamento · identificação após tipo</option>
+<option value="ux22-edicao-equipamento" data-start="../UX-2.2/asset" data-end="../UX-2.2/edicao-equipamento" data-sizes="1366,390">Equipamento · criação e edição</option>
+<option value="ux22-proposal" data-start="depois/proposal" data-end="../UX-2.2/proposal" data-sizes="1366,390,820">Proposta · abertura</option>
+<option value="ux22-proposta-cliente" data-start="../UX-2.2/proposal" data-end="../UX-2.2/proposta-cliente" data-sizes="1366,390,820">Proposta · cliente definido</option>
+<option value="ux22-proposta-servico" data-start="../UX-2.2/proposta-cliente" data-end="../UX-2.2/proposta-servico" data-sizes="1366,390,820">Proposta · serviço definido</option>
+<option value="ux22-os-direta" data-start="../UX-2.2/direct" data-end="../UX-2.2/os-direta" data-sizes="1366">OS direta · serviço</option>
+<option value="ux22-execucao-adicional" data-start="../UX-2.2/extra" data-end="../UX-2.2/execucao-adicional" data-sizes="1366">Execução adicional · serviço</option>
+<option value="ux22-origem-definida" data-start="../UX-2.2/origem" data-end="../UX-2.2/origem-definida" data-sizes="1366">Recebimento · escolha da origem</option>
+<option value="ux22-lote" data-start="../UX-2.2/receipt" data-end="../UX-2.2/lote" data-sizes="1366,390,820">Recebimento · três equipamentos</option>
+<option value="ux22-recebido" data-start="../UX-2.2/lote" data-end="../UX-2.2/recebido" data-sizes="1366,390,820">Recebimento · confirmação</option>
+<option value="ux22-recebimento-duplicado" data-start="../UX-2.2/receipt" data-end="../UX-2.2/recebimento-duplicado" data-sizes="1366,390">Recebimento · entrada em aberto</option>
+<option value="ux22-novo-servico" data-start="../UX-2.2/service" data-end="../UX-2.2/novo-servico" data-sizes="1366">Serviço · identificação</option>
+<option value="ux22-tipo-tecnico" data-start="../UX-2.2/type" data-end="../UX-2.2/tipo-tecnico" data-sizes="1366">Tipo de equipamento · novo campo</option>
+</optgroup>
+<optgroup label="UX 2.1 · Simplificação visual">
+<option value="request">Nova solicitação</option>
+<option value="overview">Visão geral</option>
+<option value="customers">Clientes</option>
+<option value="customer">Novo cliente</option>
+<option value="assets">Equipamentos</option>
+<option value="asset">Novo equipamento</option>
+<option value="proposal">Nova proposta</option>
+<option value="orders">Ordens de serviço</option>
+<option value="order">Central da OS</option>
+<option value="receipt">Recebimento</option>
+<option value="certificate">Certificado</option>
+<option value="portal-assets">Equipamentos no portal</option>
+<option value="portal-certificates">Certificados no portal</option>
+<option value="requests">Solicitações</option>
+<option value="execution">Execução</option>
+<option value="services">Serviços</option>
+<option value="company">Empresa</option>
+<option value="certificates">Lista de certificados</option>
+</optgroup></select></label>
+<label>Área do navegador<select id="size">
+<option value="1366">1366 × 768</option><option value="1702">1702 × 824</option>
+<option value="820">820 × 1040</option><option value="390">390 × 844</option>
+</select></label>
+</form>
+</header>
+<main aria-live="polite">
+<figure><figcaption>Antes</figcaption><a><img alt=""></a></figure>
+<figure><figcaption>Depois</figcaption><a><img alt=""></a></figure>
+</main>
+<script>
+const flow = document.querySelector('#flow')
+const size = document.querySelector('#size')
+function compare() {
+    const option = flow.selectedOptions[0]
+    const sizes = option.dataset.sizes?.split(',')
+    for (const width of size.options) {
+        width.disabled = !!sizes && !sizes.includes(width.value)
+    }
+    if (size.selectedOptions[0].disabled) size.value = sizes[0]
+    const steps = option.dataset.start
+        ? [option.dataset.start, option.dataset.end]
+        : ['antes/' + option.value, 'depois/' + option.value]
+    document.querySelectorAll('figure').forEach((figure, index) => {
+        const phase = figure.querySelector('figcaption')
+        phase.textContent = option.dataset.start
+            ? (steps[0].startsWith('depois/') ? ['UX 2.1', 'UX 2.2'] : ['Estado inicial', 'Resultado'])[index]
+            : ['Antes', 'Depois'][index]
+        const image = figure.querySelector('img')
+        image.alt = option.text + ' · ' + phase.textContent + ' · ' + size.selectedOptions[0].text
+        image.style.maxWidth = size.value + 'px'
+        image.closest('a').href = image.src = steps[index] + '-' + size.value + '.png'
+    })
+}
+document.querySelector('form').addEventListener('change', compare)
+compare()
+</script>
+</html>

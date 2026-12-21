@@ -6,6 +6,7 @@ use App\Actions\Custody\CustodyRegistration;
 use App\Enums\AssetCustodyEventType;
 use App\Filament\Resources\AssetCustodyEventResource as Receipts;
 use App\Filament\Support\DrawerDiscard;
+use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
 use App\Models\AssetCustodyEvent;
@@ -39,7 +40,7 @@ final class ReceiveEquipment
 
         return DrawerDiscard::protect(Action::make('receive')->label('Registrar recebimento')->icon('heroicon-m-plus')
             ->authorize(fn () => $request ? Gate::allows('receive', $request) : Gate::allows('create', AssetCustodyEvent::class))
-            ->slideOver()->modalWidth(Width::ThreeExtraLarge)->modalHeading('Registrar recebimento')
+            ->slideOver()->extraModalWindowAttributes(['novalidate' => true])->modalWidth(Width::TwoExtraLarge)->modalHeading('Registrar recebimento')
             ->modalDescription(fn () => $request ? 'Solicitação #'.$request->id.' · '.$request->customer->legal_name : 'Antes do aceite, use a solicitação.')
             ->modalSubmitActionLabel('Registrar recebimento'),
             'Descartar recebimento?', 'Os dados do recebimento ainda não salvo serão perdidos.', 'Descartar', 'discardReceipt')
@@ -65,17 +66,22 @@ final class ReceiveEquipment
                 Select::make('work_order_id')->label('Ordem de serviço')->options(fn () => Receipts::orderOptions(true))
                     ->visible(fn (Get $get) => ! $request && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
                     ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
-                Select::make('asset_ids')->label('Equipamentos recebidos')
+                Select::make('asset_ids')->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $request))->label('Equipamentos recebidos')
                     ->placeholder('Buscar por código, nome, TAG ou série')
                     ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
-                    ->multiple()->searchable()->required()->maxItems(100)
+                    ->multiple()->searchable()->required()->maxItems(100)->live()
+                    ->hint(function (Get $get): string {
+                        $count = count((array) $get('asset_ids'));
+
+                        return $count === 1 ? '1 selecionado' : $count.' selecionados';
+                    })
                     ->disabled(fn (Get $get) => ! $context($get))
                     ->options(function (Get $get) use ($context) {
                         $source = $context($get);
 
                         return $source ? Asset::query()->where('customer_id', $source->customer_id)->orderBy('internal_code')
                             ->get(['id', 'internal_code', 'name', 'tag', 'serial_number'])
-                            ->mapWithKeys(fn (Asset $asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number')))]) : [];
+                            ->mapWithKeys(fn (Asset $asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number'), fn ($value) => filled($value)))]) : [];
                     })
                     ->belowContent(function (Get $get) use ($context) {
                         $source = $context($get);

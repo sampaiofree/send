@@ -25,7 +25,7 @@
         @if($editable)
             <form novalidate wire:submit="save" class="space-y-6">
                 {{ $this->form }}
-                <div class="flex flex-wrap items-center gap-3">
+                <div class="send-form-actions flex flex-wrap items-center gap-3">
                     <x-filament::button type="submit" wire:target="save">Salvar e conferir revisão</x-filament::button>
                     <x-filament::button tag="a" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $this->record, 'tab' => 'revisions'])">Voltar à OS</x-filament::button>
                 </div>

@@ -3,6 +3,7 @@
 @section('content')
 <main class="mx-auto max-w-lg px-5 py-10 sm:py-16">
     <div class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <x-filament::icon icon="heroicon-o-key" class="mb-3 size-10 rounded-lg bg-slate-100 p-2 text-[#203B56]"/>
         <h1 class="text-2xl font-semibold tracking-tight">{{ ($employee ?? false) ? 'Ativar acesso à equipe' : 'Ativar acesso ao portal' }}</h1>
         @if($success)
             <div class="mt-5 flex items-start gap-3 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900" role="status">

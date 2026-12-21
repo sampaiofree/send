@@ -50,7 +50,7 @@ class AuditHistory extends Page implements HasTable
             ->select('activity_logs.id', 'activity_logs.tenant_id', 'activity_logs.actor_user_id', 'activity_logs.actor_type', 'activity_logs.action', 'activity_logs.subject_type', 'activity_logs.subject_id', 'activity_logs.customer_id', 'activity_logs.occurred_at', 'users.name as actor_name'))
             ->columns([
                 TextColumn::make('occurred_at')->label('Data e hora')->dateTime('d/m/Y H:i:s', app(TenantContext::class)->tenant()->timezone)->sortable(),
-                TextColumn::make('action')->label('Evento')->wrap()->searchable(),
+                TextColumn::make('action')->weight('semibold')->label('Evento')->wrap()->searchable(),
                 TextColumn::make('actor_name')->label('Responsável')->placeholder('Sistema')->wrap()->searchable(['users.name']),
                 TextColumn::make('subject_type')->label('Entidade')->description(fn (ActivityLog $record) => '#'.$record->subject_id)->wrap(),
             ])->filters([

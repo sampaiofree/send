@@ -102,13 +102,17 @@ class CompanySettings extends Page
     public function form(Schema $schema): Schema
     {
         return $schema->statePath('data')->components([
-            Section::make('Identidade e contato')->icon('heroicon-o-building-office-2')->columns(2)->schema([
+            Section::make('Identidade e contato')->compact()->icon('heroicon-o-building-office-2')->columns(2)->schema([
                 TextInput::make('legal_name')->label('Razão social')->required()->maxLength(255),
                 TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
                 TextInput::make('tax_id')->label('CNPJ')->maxLength(20),
                 Select::make('timezone')->label('Fuso horário')->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))->required()->searchable(),
                 TextInput::make('email')->label('E-mail')->email()->maxLength(255),
                 TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
+            ]),
+            Section::make('Política comercial')->compact()->description('Esta opção define quando a equipe pode criar a ordem de serviço.')->icon('heroicon-o-document-text')->schema([
+                Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para criar uma OS')
+                    ->helperText('Antes do aceite, registre a entrega dos equipamentos na Solicitação do Cliente. O primeiro aceite cria a OS em rascunho.'),
             ]),
             OptionalSection::make('Endereço', 'heroicon-o-map-pin', ['address'])->columns(2)->schema([
                 TextInput::make('address.street')->label('Logradouro')->maxLength(255),
@@ -130,13 +134,9 @@ class CompanySettings extends Page
                     Textarea::make('accreditation_profile.reference')->label('Referências')->rows(2)->maxLength(500)->columnSpanFull(),
                     Textarea::make('accreditation_profile.approved_text')->label('Texto aprovado de acreditação')->rows(3)->maxLength(3000)->columnSpanFull(),
                 ]),
-            Section::make('Comunicação')->icon('heroicon-o-envelope')->schema([
+            Section::make('Comunicação')->compact()->icon('heroicon-o-envelope')->schema([
                 Toggle::make('allow_message_customization')->label('Permitir que os usuários editem as mensagens antes do envio')
                     ->helperText('Ao desativar, os envios personalizados ainda pendentes serão bloqueados.'),
-            ]),
-            Section::make('Política comercial')->icon('heroicon-o-document-text')->schema([
-                Toggle::make('requires_approved_proposal')->label('Exigir proposta aprovada para criar uma OS')
-                    ->helperText('Antes do aceite, registre a entrega dos equipamentos na Solicitação do Cliente. O primeiro aceite cria a OS em rascunho.'),
             ]),
             OptionalSection::make('Configurações documentais', 'heroicon-o-document-duplicate', ['document_defaults'])->schema([
                 Textarea::make('document_defaults.footer')->label('Rodapé padrão')->rows(3)->maxLength(3000),

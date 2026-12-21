@@ -7,7 +7,7 @@
         $records = $this->overview();
         $timezone = app(TenantContext::class)->tenant()->timezone;
     @endphp
-    <x-filament::section>
+    <x-filament::section icon="heroicon-o-signal" compact>
         <x-slot name="heading">Canais da empresa</x-slot>
         <x-slot name="description">Habilitar um canal permite testes manuais. Nenhuma mensagem automática será enviada.</x-slot>
         <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:gap-y-0 md:divide-y md:divide-gray-200">

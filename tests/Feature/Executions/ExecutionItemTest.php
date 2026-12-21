@@ -982,7 +982,8 @@ class ExecutionItemTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
-        $fixture = $this->get('/app/'.$this->member->tenant->slug.'/work-orders/'.$this->order->id.'/itens-execucao')
+        $planned = $this->order->releasedRevision->items()->sole()->id;
+        $fixture = $this->get('/app/'.$this->member->tenant->slug.'/work-orders/'.$this->order->id.'/itens-execucao?planned='.$planned)
             ->assertOk()->assertSee('id="discard-changes"', false)->getContent();
         $process = new Process(
             ['node', base_path('tests/Browser/discard-changes.cjs')],

@@ -1,3 +1,7 @@
+<div class="flex flex-wrap gap-x-3">
+    @if(filled($event->asset_snapshot['tag'] ?? null))<span>TAG {{ $event->asset_snapshot['tag'] }}</span>@endif
+    @if(filled($event->asset_snapshot['serial_number'] ?? null))<span>Série {{ $event->asset_snapshot['serial_number'] }}</span>@endif
+</div>
 <div class="space-y-1 text-xs md:hidden">
     <div>{{ $event->customer->legal_name }}</div>
     @if ($event->related_request_id && \App\Filament\Resources\AssetCustodyEventResource::canSeeRequests())

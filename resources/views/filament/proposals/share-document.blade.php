@@ -1,7 +1,7 @@
 <div class="space-y-3 text-sm" data-share-document x-data="{ url: '', copied: false, loading: false }">
     <p class="font-semibold">{{ $revision->snapshot['number'] }} · Revisão {{ $revision->displayNumber() }} · {{ \App\Services\Proposals\ProposalMessage::company($revision->snapshot['customer']) }}</p>
     <p>{{ $revision->statusLabel() }} · Válida até {{ $revision->valid_until->format('d/m/Y') }}</p>
-    <p class="text-gray-600">Qualquer pessoa com este link pode consultar ou baixar o PDF até o vencimento. O link pode ser encaminhado. Abrir o documento não registra aceite.</p>
+    <p class="rounded-lg bg-warning-50 px-3 py-2 text-warning-900">Qualquer pessoa com este link pode consultar ou baixar o PDF até o vencimento. O link pode ser encaminhado. Abrir o documento não registra aceite.</p>
     @unless($active)
         <p class="text-gray-600">Ao copiar ou confirmar o envio, você criará um novo link para esta revisão.</p>
     @endunless

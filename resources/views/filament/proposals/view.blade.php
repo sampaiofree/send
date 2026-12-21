@@ -8,7 +8,9 @@
         $fields = ['technical_scope' => 'Escopo dos serviços', 'payment_terms' => 'Condições de pagamento', 'delivery_terms' => 'Prazo de execução ou entrega', 'freight_terms' => 'Logística e frete', 'billing_instructions' => 'Instruções de faturamento', 'purchase_order_reference' => 'Referência do pedido ou solicitação', 'commercial_conditions' => 'Outras condições comerciais', 'notes' => 'Observações'] + ($terms['model_type'] === 'technical' ? ['supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente'] : []);
         $visibleTerms = array_filter($fields, fn ($key) => filled($terms[$key] ?? null), ARRAY_FILTER_USE_KEY);
     @endphp
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4">
+        <strong class="wrap-anywhere">{{ $snapshot['customer']['legal_name'] }}</strong>
+        <strong class="ms-auto tabular-nums text-primary-600">{{ $money($snapshot['totals']['grand_total']) }}</strong>
         <x-filament::badge :color="$revision->statusColor()">{{ $revision->statusLabel() }}</x-filament::badge>
         <span class="text-sm text-gray-500">{{ \App\Enums\ProposalModelType::from($terms['model_type'])->getLabel() }} · Revisão {{ $revision->displayNumber() }}</span>
         @if($proposal->current_revision_id === $revision->id)

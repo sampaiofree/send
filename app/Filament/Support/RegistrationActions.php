@@ -6,6 +6,7 @@ use App\Actions\Registrations\RegisterFormOption;
 use App\Actions\Registrations\RegistrationContext;
 use App\Enums\AssetStatus;
 use App\Enums\ServiceCompatibility;
+use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ServiceResource;
@@ -59,6 +60,18 @@ final class RegistrationActions
     public function services(): Collection
     {
         return $this->services ??= Service::query()->where('active', true)->with('assetTypeLinks')->orderBy('name')->get()->keyBy('id');
+    }
+
+    public function serviceItemLabel(array $state, ?int $index): string
+    {
+        $service = $this->services()->get($state['service_id'] ?? null);
+
+        return implode(' · ', array_filter([
+            'Item '.($index + 1),
+            $service?->name ?? 'Serviço a definir',
+            ServiceExecutionMode::tryFrom($state['planned_mode'] ?? '')?->getLabel(),
+            filled($state['quantity'] ?? null) && ($state['kind'] ?? null) !== 'asset' ? 'Qtd. '.$state['quantity'] : null,
+        ]));
     }
 
     public function compatibleTypes(?int $serviceId): Collection

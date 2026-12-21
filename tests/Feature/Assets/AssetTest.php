@@ -478,6 +478,26 @@ class AssetTest extends AuthorizationTestCase
         $this->assertSame('Equipamento HTTP', $asset->name);
     }
 
+    public function test_basic_drawer_keeps_duplicate_confirmation_and_individual_codes(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member, $this->fields());
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $data = ['asset_type_id' => $type->id, 'customer_id' => $customer->id, 'tag' => 'MAN-025'];
+        $page = Livewire::test(ListAssets::class)->searchTable('MAN-025')
+            ->callAction('create', $data)->assertHasNoActionErrors()->assertSet('mountedActions', [])
+            ->mountAction('create')->fillForm($data, 'mountedActionSchema0');
+        $this->assertStringContainsString('Possíveis equipamentos duplicados', $page->instance()->mountedActionSchema0->toHtml());
+        $page->callMountedAction()->assertHasActionErrors(['confirm_duplicates']);
+        $this->assertSame(1, Asset::count());
+        $page->set('mountedActions.0.data.confirm_duplicates', true)->callMountedAction()
+            ->assertHasNoActionErrors()->assertSet('mountedActions', [])->assertSet('tableSearch', 'MAN-025');
+        $this->assertCount(2, Asset::pluck('internal_code')->unique());
+    }
+
     public function test_filament_dynamic_create_duplicate_warning_edit_detail_and_customer_context(): void
     {
         $member = $this->manager();
@@ -490,6 +510,8 @@ class AssetTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
         Livewire::withQueryParams(['customer' => $customer->id])->test(CreateAsset::class)
             ->assertSet('data.customer_id', $customer->id)
+            ->assertSee('x-send-after="data.asset_type_id"', false)
+            ->assertSeeInOrder(['Cliente', 'Tipo de equipamento', 'Código do equipamento no SEND', 'Situação', 'Nome ou descrição'])
             ->set('data.asset_type_id', $type->id)
             ->assertFormFieldDoesNotExist('specifications.'.$keys[0])
             ->fillForm(['name' => 'Instrumento XP', 'tag' => 'DEMO'])
@@ -501,6 +523,8 @@ class AssetTest extends AuthorizationTestCase
         $this->assertFalse($asset->fresh()->specifications[$keys[3]]);
         Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])->assertSet('data.specifications.'.$keys[3], '0');
         Livewire::test(EditAsset::class, ['record' => $asset->id])
+            ->assertSeeInOrder(['Código do equipamento no SEND', 'Situação', 'Cliente', 'Tipo de equipamento', 'Nome ou descrição'])
+            ->assertDontSee('x-send-after=', false)
             ->assertFormFieldDoesNotExist('specifications.'.$keys[3])
             ->fillForm(['name' => 'Instrumento editado'])->call('save')->assertHasNoFormErrors();
         Livewire::test(ViewAsset::class, ['record' => $asset->id])->assertSee('Instrumento editado')->assertSee('Não')->assertSee('Versão 1');

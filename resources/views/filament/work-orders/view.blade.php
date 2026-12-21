@@ -30,10 +30,26 @@
         </x-filament::section>
     @endif
     @unless($draft)
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
             <x-filament::badge :color="$this->record->operational_status->getColor()">{{ $this->record->operational_status->getLabel() }}</x-filament::badge>
-            <span class="text-sm text-gray-500">{{ $plan['customer']['legal_name'] }} · Revisão vigente {{ str_pad((string) $plan['revision_no'], 2, '0', STR_PAD_LEFT) }}</span>
+            <strong class="wrap-anywhere">{{ $plan['customer']['legal_name'] }}</strong>
+            <span class="text-sm text-gray-600">Revisão vigente {{ str_pad((string) $plan['revision_no'], 2, '0', STR_PAD_LEFT) }}</span>
+            @if($itemCounts->get('pending'))
+                <span class="text-sm font-medium text-warning-700">Execuções pendentes · {{ $itemCounts->get('pending') }}</span>
+            @endif
+            @if($tab !== 'comparison')
+                <x-filament::link tag="button" class="ms-auto" icon="heroicon-o-arrows-right-left" wire:click="$set('tab', 'comparison')">Comparar planejado e executado</x-filament::link>
+            @endif
         </div>
+        @php
+            // Only signal differences available on the current authorized page.
+            $differences = $discrepancies?->getCollection() ?? $executionItems?->getCollection()->flatMap->discrepancies ?? collect();
+        @endphp
+        @if($differences->contains(fn ($difference) => $difference->status !== 'resolved'))
+            <div role="status" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm text-warning-900">
+                Há divergências pendentes nesta página. Confira os impedimentos de cada item no comparativo.
+            </div>
+        @endif
         @if($draftRevision)
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
                 <div><p class="font-medium">Revisão {{ $draftRevision->displayNumber() }} em elaboração</p><p class="text-gray-600 dark:text-gray-300">{{ $draftRevision->change_reason }}</p></div>
@@ -79,7 +95,6 @@
                 </div>
                 <div class="mt-4 flex flex-wrap gap-2">
                     <x-filament::button color="gray" size="sm" wire:click="$set('tab', 'executions')">Consultar execuções</x-filament::button>
-                    <x-filament::button color="gray" size="sm" wire:click="$set('tab', 'comparison')">Comparar planejado e executado</x-filament::button>
                 </div>
             </x-filament::section>
             <x-filament::section heading="Quantidades planejadas" icon="heroicon-o-queue-list">

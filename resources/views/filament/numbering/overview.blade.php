@@ -4,7 +4,7 @@
 <x-filament-panels::page>
     @php($configured = $this->overview())
 
-    <x-filament::section>
+    <x-filament::section icon="heroicon-o-hashtag" compact>
         <x-slot name="heading">Sequência de numeração</x-slot>
         <x-slot name="description">Os formatos padrão estão prontos para uso. Edite apenas se precisar.</x-slot>
 
@@ -18,7 +18,7 @@
                                 @if ($sequence->issuance_scope !== IssuanceScope::Shared)
                                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ $sequence->issuance_scope === IssuanceScope::Accredited ? 'Acreditados' : 'Não acreditados' }}</p>
                                 @endif
-                                <p class="font-medium break-all tabular-nums">{{ $this->previewNumber($sequence) }}</p>
+                                <p class="font-semibold text-primary-700 wrap-anywhere tabular-nums">{{ $this->previewNumber($sequence) }}</p>
                                 @if ($sequence->active)
                                     <p class="text-xs text-gray-500 dark:text-gray-400">{{ $sequence->reset_annually ? 'A numeração reinicia a cada ano' : 'Numeração contínua' }}</p>
                                 @else

@@ -182,3 +182,61 @@
     height: 1.125rem;
     color: #526d86;
 }
+
+/* The expanded sidebar already names the current tenant when switching is available. */
+@media (min-width: 1024px) {
+    .fi-panel-app:has(.fi-sidebar-open .fi-tenant-menu-item) .send-active-context { display: none; }
+}
+.fi-panel-app .fi-sidebar-nav { overflow-y: auto; }
+.fi-panel-app .fi-page:not([wire\:name*="Preview"], .fi-resource-customer-requests.fi-resource-create-record-page) {
+    & .fi-ta-search-field { width: clamp(20rem, 27vw, 26rem); }
+    & .fi-ta-cell .fi-ta-text { overflow-wrap: anywhere; }
+    &.fi-resource-proposals .fi-sc-form .fi-sc { row-gap: 1rem; }
+    & .fi-fo-repeater-item-header { gap: .875rem; }
+    & .fi-fo-repeater-item-header-label { overflow-wrap: anywhere; white-space: normal; }
+    & [data-field-wrapper] { scroll-margin-block: 9rem 7rem; }
+    @media (max-width: 767px) {
+        & .fi-ta-header-toolbar { row-gap: 0; }
+        & .fi-ta-header-toolbar > .fi-ta-actions:not(:has(button, a)) { min-height: 0; }
+        & .fi-ta-header-toolbar > div:has(> .fi-ta-search-field) {
+            width: 100%;
+            min-width: 0;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+            gap: .5rem;
+        }
+        & .fi-ta-search-field { min-width: 0; flex: 1 1 17rem; }
+        & .fi-ta-header-toolbar > div:has(.fi-ta-col-manager-dropdown) .fi-ta-search-field {
+            flex-basis: 100%;
+        }
+        & .fi-ta-search-field .fi-input::placeholder { font-size: .875rem; }
+        & .fi-ta-header-toolbar .fi-dropdown-trigger { min-width: 44px; min-height: 44px; justify-content: center; }
+        & :is(.fi-input-wrp, .fi-icon-btn, .fi-select-input-btn) { min-height: 44px; }
+        & .fi-icon-btn { min-width: 44px; }
+    }
+}
+.fi-panel-app .send-registration {
+    & .fi-modal-footer-actions { justify-content: space-between; }
+    & .fi-modal-footer-actions button[type=submit] { order: 1; }
+    & .fi-modal-content .fi-sc { row-gap: 1rem; }
+    & .fi-modal-content .fi-sc:has(> .fi-grid-col > .fi-sc-component > .send-optional) { row-gap: .625rem; }
+    & .fi-section-header-description { overflow-wrap: anywhere; }
+}
+.fi-panel-app .fi-page[class*="fi-resource-"]:not(.fi-resource-customer-requests.fi-resource-create-record-page) .fi-sc-form > .fi-sc:has([id="content.form-actions"]),
+.fi-panel-app .send-form-actions:has(button[type=submit]) {
+    @media (min-height: 501px) { position: sticky; }
+    bottom: 0;
+    z-index: 5;
+    padding: .85rem 1rem;
+    background: white;
+    border: 1px solid var(--send-line);
+    border-radius: .75rem .75rem 0 0;
+}
+@media (min-width: 1024px) and (min-height: 640px) {
+    .fi-panel-app .fi-resource-proposals .fi-grid-col:has(> .fi-sc-component > .send-proposal-totals) {
+        position: sticky;
+        top: 4rem;
+        z-index: 5;
+    }
+}
+.fi-panel-app [data-send-waiting] { display: none !important; }

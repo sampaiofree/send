@@ -61,7 +61,7 @@ class ServiceCategoryResource extends Resource
     {
         return $table->modifyQueryUsing(fn ($query) => $query->withCount('services'))
             ->columns([
-                TextColumn::make('name')->label('Categoria')->searchable()->sortable()->wrap()->description(fn (ServiceCategory $record) => $record->description),
+                TextColumn::make('name')->weight('semibold')->label('Categoria')->searchable()->sortable()->wrap()->description(fn (ServiceCategory $record) => $record->description),
                 TextColumn::make('services_count')->label('Serviços')->sortable(),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativa' : 'Inativa')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->filters([

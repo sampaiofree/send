@@ -23,7 +23,7 @@ class ListCertificates extends AuthorizedListRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('queue')->label('Certificados a elaborar')->color('gray')
+            Action::make('queue')->label('Certificados a elaborar')->icon('heroicon-o-queue-list')->color('gray')
                 ->authorize(fn () => CertificateResource::canCreate())->url(CertificateResource::getUrl('queue')),
             Action::make('createDraft')->label('Elaborar certificado')->icon('heroicon-m-plus')
                 ->authorize(fn () => Gate::allows('create', Certificate::class))

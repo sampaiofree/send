@@ -1,10 +1,16 @@
 <x-filament-panels::page>
-    <x-filament::section>
+    <x-filament::section compact icon="heroicon-o-document-check">
         <x-slot name="heading">{{ $revision->certificate->number?->display_number ?? $revision->template?->name ?? ($revision->certificate->document_kind === 'report' ? 'Laudo importado' : 'Certificado importado') }}</x-slot>
-        <x-slot name="afterHeader"><x-filament::badge :color="\App\Enums\CertificateStatus::from($revision->status)->color()">{{ $revision->statusLabel() }} · Revisão {{ str_pad((string) $revision->revision_no, 2, '0', STR_PAD_LEFT) }}</x-filament::badge></x-slot>
+        <x-slot name="afterHeader"><x-filament::badge :color="\App\Enums\CertificateStatus::from($revision->status)->color()">{{ $revision->statusLabel() }} · Revisão {{ str_pad((string) $revision->revision_no, 2, '0', STR_PAD_LEFT) }}</x-filament::badge>
+            @if($revision->id === $currentPublishedId)
+                <x-filament::badge color="success">Vigente</x-filament::badge>
+            @elseif($currentPublishedId)
+                <x-filament::badge color="gray">Em consulta · Outra revisão vigente</x-filament::badge>
+            @endif
+        </x-slot>
         <div class="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
             <div><p class="text-gray-500 dark:text-gray-400">Cliente</p><p class="font-medium">{{ $revision->customer_snapshot['legal_name'] }}</p></div>
-            <div><p class="text-gray-500 dark:text-gray-400">Equipamento</p><p class="font-medium">{{ $revision->asset_snapshot['tag'] ?? $revision->asset_snapshot['internal_code'] ?? 'Sem equipamento' }} · {{ $revision->asset_snapshot['name'] ?? '' }}</p></div>
+            <div><p class="text-gray-500 dark:text-gray-400">Equipamento</p><p class="font-medium">{{ implode(' · ', array_filter([$revision->asset_snapshot['internal_code'] ?? null, $revision->asset_snapshot['tag'] ?? null, $revision->asset_snapshot['name'] ?? null], fn ($value) => filled($value))) ?: 'Sem equipamento' }}</p></div>
             <div><p class="text-gray-500 dark:text-gray-400">Serviço</p><p class="font-medium">{{ $revision->service_snapshot['name'] }}</p></div>
             <div><p class="text-gray-500 dark:text-gray-400">Data de execução do serviço</p><p class="font-medium">{{ $revision->performed_on->format('d/m/Y') }}</p></div>
             @if(! empty($revision->asset_snapshot['id']) && ($revision->generation_mode === 'imported' || \App\Services\Certificates\PressureGaugeTemplate::supportsLocation($revision->template)))
@@ -17,6 +23,42 @@
             <span>Modelo de demonstração. O fluxo técnico permanece restrito à homologação.</span>
         </div>
     </x-filament::section>
+    @if($cancellationEvent)
+        <x-filament::section compact heading="Cancelamento da revisão">
+            <div class="text-sm space-y-2">
+                <p class="text-gray-500">{{ $cancellationEvent->actor->user->name }} · {{ $cancellationEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ $cancellationEvent->reason }}</p>
+            </div>
+        </x-filament::section>
+    @endif
+    @if($returnEvent)
+        <x-filament::section compact heading="Correções solicitadas" icon="heroicon-o-arrow-uturn-left" icon-color="warning">
+            <div class="space-y-2 text-sm">
+                <p class="text-gray-500 dark:text-gray-400">{{ $returnEvent->actor->user->name }} · {{ $returnEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
+                <p class="whitespace-pre-wrap break-words">{{ $returnEvent->reason }}</p>
+            </div>
+        </x-filament::section>
+    @endif
+    @if($missingAuthorization)
+        <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">A aprovação exige autorização técnica vigente para este serviço e classificação.</div>
+    @endif
+    @if($issues !== [])
+        <section aria-labelledby="certificate-pending" class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
+            <h2 id="certificate-pending" class="flex items-center gap-2 font-semibold">
+                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-5 shrink-0"/>
+                Pendências do certificado salvo ({{ count($issues) }})
+            </h2>
+            <p class="mt-2 wrap-anywhere">{{ head($issues) }}</p>
+            @if(count($issues) > 1)
+                <details class="mt-1">
+                    <summary class="cursor-pointer py-2 font-medium">Ver demais pendências ({{ count($issues) - 1 }})</summary>
+                    <ul class="list-disc space-y-1 ps-5">
+                        @foreach(array_slice($issues, 1) as $issue)<li class="wrap-anywhere">{{ $issue }}</li>@endforeach
+                    </ul>
+                </details>
+            @endif
+        </section>
+    @endif
     @if($revisions->count() > 1)
         <x-filament::section heading="Revisões do documento" icon="heroicon-o-clock" collapsible collapsed>
             <div class="divide-y divide-gray-200 dark:divide-white/10">
@@ -94,45 +136,9 @@
             </div>
         </x-filament::section>
     @endif
-    @if($cancellationEvent)
-        <x-filament::section heading="Cancelamento da revisão">
-            <div class="text-sm space-y-2">
-                <p class="text-gray-500">{{ $cancellationEvent->actor->user->name }} · {{ $cancellationEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
-                <p class="whitespace-pre-wrap break-words">{{ $cancellationEvent->reason }}</p>
-            </div>
-        </x-filament::section>
-    @endif
-    @if($returnEvent)
-        <x-filament::section heading="Correções solicitadas" icon="heroicon-o-arrow-uturn-left" icon-color="warning">
-            <div class="space-y-2 text-sm">
-                <p class="text-gray-500 dark:text-gray-400">{{ $returnEvent->actor->user->name }} · {{ $returnEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
-                <p class="whitespace-pre-wrap break-words">{{ $returnEvent->reason }}</p>
-            </div>
-        </x-filament::section>
-    @endif
-    @if($missingAuthorization)
-        <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">A aprovação exige autorização técnica vigente para este serviço e classificação.</div>
-    @endif
-    @if($issues !== [])
-        <section aria-labelledby="certificate-pending" class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
-            <h2 id="certificate-pending" class="flex items-center gap-2 font-semibold">
-                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-5 shrink-0"/>
-                Pendências do certificado salvo ({{ count($issues) }})
-            </h2>
-            <p class="mt-2 wrap-anywhere">{{ head($issues) }}</p>
-            @if(count($issues) > 1)
-                <details class="mt-1">
-                    <summary class="cursor-pointer py-2 font-medium">Ver demais pendências ({{ count($issues) - 1 }})</summary>
-                    <ul class="list-disc space-y-1 ps-5">
-                        @foreach(array_slice($issues, 1) as $issue)<li class="wrap-anywhere">{{ $issue }}</li>@endforeach
-                    </ul>
-                </details>
-            @endif
-        </section>
-    @endif
     <form novalidate wire:submit="save" class="space-y-6">
         {{ $this->form }}
-        <div class="flex flex-wrap gap-3">
+        <div class="send-form-actions flex flex-wrap gap-3">
             @if($this->canEditRevision())
                 <x-filament::button type="submit" wire:target="save">Salvar rascunho</x-filament::button>
             @endif

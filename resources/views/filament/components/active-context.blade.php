@@ -1,6 +1,6 @@
 @if ($tenant = filament()->getTenant())
     <div @class([
-        'min-w-0 items-center gap-2',
+        'send-active-context min-w-0 items-center gap-2',
         'flex lg:hidden order-1' => $mobile ?? false,
         'hidden lg:flex border-s border-gray-200 ms-4 ps-4' => ! ($mobile ?? false),
     ])>

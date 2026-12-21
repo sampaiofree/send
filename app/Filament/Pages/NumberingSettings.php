@@ -130,7 +130,7 @@ class NumberingSettings extends Page
                 ->required()->selectablePlaceholder(false)->live(),
             Toggle::make('reset_annually')->label('Reiniciar a numeração a cada ano')->live()->disabled($used)
                 ->helperText($used ? 'O período fica fixo após o primeiro uso.' : 'Segue o fuso horário da empresa.'),
-            Section::make('Mais opções de formato')->compact()->collapsed()->columnSpanFull()->columns(2)->schema([
+            Section::make('Mais opções de formato')->icon('heroicon-o-adjustments-horizontal')->compact()->collapsed(fn (Get $get) => blank($get('suffix')))->columnSpanFull()->columns(2)->schema([
                 TextInput::make('padding')->label('Quantidade de dígitos')->integer()->minValue(1)->maxValue(19)->required()->live(debounce: 350),
                 TextInput::make('suffix')->label('Sufixo')->maxLength(40)->live(debounce: 350),
             ]),
