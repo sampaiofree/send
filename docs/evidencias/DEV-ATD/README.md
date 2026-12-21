@@ -106,3 +106,9 @@ Na edição, as capturas mostram a área visível da tabela. O [roteiro de naveg
 A bateria de sete testes de Atendimento com capturas passou com 175 asserções. O teste de navegador foi corrigido para encaminhar os POST do Livewire, aguardar o fechamento do modal e servir a resposta simulada em UTF-8. A revisão das capturas levou ao ajuste do resumo financeiro, da lista compacta e da largura do seletor de serviço na edição por celular.
 
 **Rodada final após o ajuste móvel.** O primeiro processo de captura de `liberada` excedeu 60 segundos. A repetição do build e de `CASE_SCREENSHOTS=true php -d memory_limit=768M vendor/bin/phpunit --filter 'test_case_|RequestConversionConcurrencyTest|PermissionGroupsTest|DatabaseEnvironmentTest'` passou com **10 testes e 269 asserções** em 59,765 s. As 18 imagens representam esta rodada. Esses testes se sobrepõem aos da regressão. Os totais não devem ser somados.
+
+### ATD-01 · Abertura de atendimento
+
+O teste unitário [ServiceCaseEntryTest](../../../tests/Unit/ServiceCaseEntryTest.php) verifica as ações da lista com decisões de acesso simuladas. Quem pode cadastrar pedidos abre o formulário de solicitação, inclusive quando também pode elaborar propostas. Quem só elabora propostas abre o formulário comercial. Quem apenas consulta não recebe a ação de criação. Permanecem as permissões das categorias Solicitações e Propostas comerciais. A OS direta conserva a regra da empresa.
+
+Execução local com PHP 8.5.1, sem banco de dados, de `vendor/bin/phpunit tests/Unit/ServiceCaseEntryTest.php`. Passaram 4 cenários e 10 asserções.

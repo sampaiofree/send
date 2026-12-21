@@ -2,6 +2,8 @@
 
 ## Atendimento centralizado · 21/12/2026
 
+A lista de Atendimentos reúne a abertura de solicitações e propostas em **Novo atendimento**. O formulário de destino depende das permissões existentes. A alteração é de navegação e dispensa migração.
+
 Implementação local condicionada à conciliação de cada empresa. Inclui identidade persistente, fila e ficha por acesso, alterações comerciais e de planejamento, preparo de revisões, links para operações especializadas e PDF privado de demonstração para novas liberações. O esquema de desenvolvimento descrito na revisão anterior não foi migrado nesta entrega. A validação usa a base isolada de teste.
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)

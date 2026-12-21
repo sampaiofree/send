@@ -2,6 +2,8 @@
 
 ## Atendimento centralizado · 21/12/2026
 
+Na lista, **Novo atendimento** abre o pedido para quem pode cadastrar solicitações. Se a pessoa puder criar propostas e não puder cadastrar solicitações, o mesmo botão abre o formulário comercial. Sem nenhuma dessas permissões, o botão fica oculto. O atalho separado **Proposta direta** foi removido. A ação **OS direta** continua condicionada à política da empresa e à permissão operacional.
+
 Para a empresa ativada, Comercial → Atendimentos substitui as listas de Solicitações, Propostas e Ordens de serviço. A lista `/app/{tenant}/atendimentos` conduz a `/{record}` com o parâmetro `aba`. Atendimento reúne cliente e solicitante, equipamentos e serviços, condições comerciais, informações operacionais, análise crítica e aprovação do cliente conforme etapa e acesso. Recebimento, Execução, Documentos e Histórico respeitam os mesmos vínculos. A ficha não exibe preços ao laboratório.
 
 As páginas privadas dos formulários e documentos ficam acessíveis como etapas da ficha. O editor comercial após emissão usa `/proposals/{record}/atendimento`. As listas anteriores redirecionam para a fila unificada na empresa ativada. Os demais caminhos descritos neste mapa continuam para empresas sem transição. A validação de UX-16 continua obrigatória.

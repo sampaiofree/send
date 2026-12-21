@@ -15,10 +15,15 @@ class ListServiceCases extends AuthorizedListRecords
 
     protected function getHeaderActions(): array
     {
+        $canStartRequest = CustomerRequestResource::canCreate();
+
         return [
-            Action::make('direct')->label('Proposta direta')->color('gray')->visible(ProposalResource::canCreate())->url(ProposalResource::getUrl('create')),
             Action::make('order')->label('OS direta')->color('gray')->visible(WorkOrderResource::canCreate())->url(WorkOrderResource::getUrl('create')),
-            Action::make('start')->label('Novo atendimento')->icon('heroicon-m-plus')->visible(CustomerRequestResource::canCreate())->url(CustomerRequestResource::getUrl('create')),
+            Action::make('start')
+                ->label('Novo atendimento')
+                ->icon('heroicon-m-plus')
+                ->visible($canStartRequest || ProposalResource::canCreate())
+                ->url(fn () => $canStartRequest ? CustomerRequestResource::getUrl('create') : ProposalResource::getUrl('create')),
         ];
     }
 
