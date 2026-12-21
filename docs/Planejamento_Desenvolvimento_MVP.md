@@ -260,6 +260,14 @@ Um ticket só pode ser marcado concluído quando:
 5. Testes relevantes executados, Pint/lint e build quando aplicável. Registrar comandos, resultado e limitações; MySQL para FKs/concorrência, não só SQLite.
 6. Auditoria quando aplicável, documentação atualizada e alterações revisadas. Sem dependência adicional não justificada ou segredo no Git.
 7. Pendências de homologação explicitadas; não marcar uma funcionalidade técnica como validada pela SEND apenas porque passou testes.
+8. Para módulos e funcionalidades empresariais novos ou alterados, concluir a verificação de permissões abaixo.
+
+### Verificação de permissões antes da entrega
+
+- [ ] Identificar as ações protegidas e registrar as permissões reutilizadas ou criadas conforme a [arquitetura, seção 7.2](Arquitetura_Laravel_MVP.md#72-permissões-de-novos-módulos-e-funcionalidades).
+- [ ] Para cada chave nova, conferir o cadastro em `PermissionKey`, a atualização do catálogo com `PermissionSeeder`, o rótulo e a descrição em português. Conferir a categoria em `PermissionGroups` e na criação e edição de perfis.
+- [ ] Verificar no servidor o acesso do proprietário em modo total, o modo restrito, o funcionário autorizado, a negativa sem permissão e o isolamento entre empresas. Preservar habilitações exigidas, perfis personalizados e atribuições existentes.
+- [ ] Registrar na entrega as categorias afetadas, a documentação atualizada e os resultados de `PermissionGroupsTest` e dos testes relevantes da funcionalidade.
 
 ## 6. Gates de decisão e riscos
 

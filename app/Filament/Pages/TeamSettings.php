@@ -22,6 +22,7 @@ use App\Services\Tenancy\TenantContext;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
@@ -31,18 +32,23 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Flex;
+use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 class TeamSettings extends Page implements HasTable
 {
-    use InteractsWithTable;
+    use InteractsWithTable {
+        getAllSelectableTableRecordKeys as private selectableKeys;
+    }
     use RendersPermissionSnapshot;
 
     protected static ?string $title = 'Equipe e permissões';
@@ -195,9 +201,11 @@ class TeamSettings extends Page implements HasTable
             ->authorize(fn (?Role $record) => $record ? Gate::allows('update', $record) : Gate::allows('create', Role::class))
             ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'description', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->all()] : ['active' => true])
             ->schema(fn () => [
-                TextInput::make('name')->label('Nome')->required()->maxLength(120),
-                Textarea::make('description')->label('Descrição')->rows(2)->maxLength(10000),
-                Toggle::make('active')->label('Ativo'),
+                Flex::make([
+                    TextInput::make('name')->label('Nome')->required()->maxLength(120),
+                    Toggle::make('active')->label('Ativo')->grow(false)->extraFieldWrapperAttributes(['class' => 'pb-2']),
+                ])->verticallyAlignEnd(),
+                Textarea::make('description')->label('Descrição')->afterLabel('(opcional)')->rows(1)->autosize()->maxLength(10000),
                 $this->permissionList(),
             ])
             ->action(function (?Role $record, array $data) {
@@ -217,8 +225,8 @@ class TeamSettings extends Page implements HasTable
             ->only(app(PermissionResolver::class)->effectiveKeys(Filament::auth()->user()));
 
         return CheckboxList::make('permissions')->label('Permissões')
-            ->belowLabel('Marque o que este perfil permite fazer. A lista inclui apenas permissões que você pode conceder.')
-            ->searchable()->searchPrompt('Buscar por nome ou descrição')
+            ->view('filament.components.role-permissions')->hiddenLabel()
+            ->searchable()->searchPrompt('Buscar permissão ou categoria')
             ->noSearchResultsMessage('Nenhuma permissão encontrada. Tente outro termo.')
             ->options($permissions->map->label())
             ->descriptions($permissions->map->description());
@@ -227,45 +235,104 @@ class TeamSettings extends Page implements HasTable
     private function rolesTable(Table $table): Table
     {
         return $table->query(Role::query()->with(['permissionAssignments.permission', 'membershipAssignments'])->withCount(['permissionAssignments', 'membershipAssignments']))
-            ->columns([TextColumn::make('name')->weight('semibold')->label('Perfil')->searchable()->wrap(), TextColumn::make('permission_assignments_count')->label('Permissões'), TextColumn::make('membership_assignments_count')->label('Usuários'), TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')])
+            ->columns([
+                TextColumn::make('name')->weight('semibold')->label('Perfil')->searchable()->wrap()
+                    ->extraCellAttributes(['class' => 'min-w-40']),
+                TextColumn::make('permission_assignments_count')->label('Permissões'),
+                TextColumn::make('membership_assignments_count')->label('Usuários'),
+                TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo'),
+            ])
+            ->trackDeselectedRecords(false)
+            ->checkIfRecordIsSelectableUsing(fn (Role $record) => Gate::allows('delete', $record))
+            ->toolbarActions([$this->deleteRoleAction(bulk: true)])
             ->headerActions([$this->roleEditor('createRole')])->recordActions([
                 ActionGroup::make([$this->roleEditor('editRole'), $this->deleteRoleAction()]),
             ]);
     }
 
-    private function deleteRoleAction(): Action
+    #[Exposed]
+    public function getAllSelectableTableRecordKeys(): array
     {
-        return Action::make('deleteRole')->label('Excluir perfil')->icon('heroicon-o-trash')->color('danger')
-            ->authorize(fn (Role $record) => Gate::allows('delete', $record))->requiresConfirmation()
-            ->mountUsing(function (Role $record, DeleteRole $delete): void {
-                $this->deletionImpact = $delete->impact(Filament::auth()->user(), $record);
+        if ($this->tab !== 'roles' || ! Gate::allows(PermissionKey::RolesManage->value)) {
+            return [];
+        }
+
+        // Filament resolves "select all" outside the table render. Reuse its read-only permission snapshot.
+        $permissions = app(PermissionResolver::class);
+        $permissions->beginListRender();
+        try {
+            return $this->selectableKeys();
+        } finally {
+            $permissions->endListRender();
+        }
+    }
+
+    private function deleteRoleAction(bool $bulk = false): Action
+    {
+        $action = $bulk
+            ? BulkAction::make('deleteRoles')->label('Excluir selecionados')->deselectRecordsAfterCompletion()
+                ->authorize(fn () => Gate::allows(PermissionKey::RolesManage->value))
+            : Action::make('deleteRole')->label('Excluir perfil')
+                ->authorize(fn (Role $record) => Gate::allows('delete', $record));
+
+        return $action->icon('heroicon-o-trash')->color('danger')->requiresConfirmation()
+            ->mountUsing(function (Action $action, ?Role $record, DeleteRole $delete) use ($bulk): void {
+                $this->deletionImpact = [];
+                try {
+                    $this->deletionImpact = $delete->impact(Filament::auth()->user(), $bulk ? $this->selectedTableRecords : $record);
+                } catch (AuthorizationException) {
+                    $this->unavailableRoles();
+                    $action->cancel();
+                }
             })
-            ->modalHeading(fn (Role $record) => 'Excluir o perfil '.$record->name.'?')
+            ->modalHeading(function (): string {
+                $names = $this->deletionImpact['names'] ?? [];
+
+                return count($names) === 1 ? 'Excluir o perfil '.$names[0].'?' : 'Excluir '.count($names).' perfis?';
+            })
             ->modalDescription(function (): string {
                 $count = $this->deletionImpact['count'] ?? 0;
                 $without = $this->deletionImpact['without'] ?? 0;
                 $impact = match ($count) {
-                    0 => 'Nenhum usuário tem este perfil.',
-                    1 => '1 usuário perderá este perfil.',
-                    default => "{$count} usuários perderão este perfil.",
+                    0 => 'Nenhum usuário será afetado.',
+                    1 => '1 usuário será afetado.',
+                    default => "{$count} usuários serão afetados.",
                 };
-                if ($without) {
+                if ($without && $without === $count) {
+                    $impact = $without === 1 ? '1 usuário ficará sem perfil ativo.' : "{$without} usuários ficarão sem perfil ativo.";
+                } elseif ($without) {
                     $impact .= $without === 1 ? ' 1 ficará sem perfil ativo.' : " {$without} ficarão sem perfil ativo.";
                 }
 
                 return $impact.' As contas, os demais perfis e o histórico serão mantidos.';
-            })->modalSubmitActionLabel('Excluir perfil')
-            ->action(function (Role $record, DeleteRole $delete): void {
+            })
+            ->modalContent(fn () => count($this->deletionImpact['names'] ?? []) > 1
+                ? view('filament.components.roles-to-delete', ['names' => $this->deletionImpact['names']]) : null)
+            ->modalSubmitActionLabel(fn () => count($this->deletionImpact['names'] ?? []) > 1 ? 'Excluir perfis' : 'Excluir perfil')
+            ->action(function (?Role $record, DeleteRole $delete) use ($bulk): void {
                 try {
-                    $delete->execute(Filament::auth()->user(), $record, $this->deletionImpact['fingerprint'] ?? '');
+                    $delete->execute(Filament::auth()->user(), $bulk ? $this->selectedTableRecords : $record, $this->deletionImpact['fingerprint'] ?? '');
+                } catch (AuthorizationException) {
+                    $this->unavailableRoles();
+
+                    return;
                 } catch (ValidationException $failure) {
-                    Notification::make()->warning()->title('Confirme o impacto atualizado')->body($failure->errors()['role'][0])->send();
+                    Notification::make()->warning()->persistent()->title('Confirme o impacto atualizado')->body($failure->errors()['role'][0])->send();
 
                     return;
                 }
+
+                $count = count($this->deletionImpact['names']);
+                $this->deletionImpact = [];
                 $this->dispatch('refresh-topbar');
-                $this->success('Perfil excluído');
+                $this->success($count === 1 ? 'Perfil excluído' : "{$count} perfis excluídos");
             });
+    }
+
+    private function unavailableRoles(): void
+    {
+        Notification::make()->warning()->persistent()->title('Seleção indisponível')
+            ->body('Atualize a lista e selecione apenas os perfis que você pode excluir.')->send();
     }
 
     private function technicalTable(Table $table): Table

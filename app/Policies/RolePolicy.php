@@ -9,6 +9,7 @@ use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
+use Illuminate\Database\Eloquent\Collection;
 
 class RolePolicy
 {
@@ -34,32 +35,49 @@ class RolePolicy
 
     public function update(User $actor, Role $role): bool
     {
-        $membership = $this->permissions->activeMembership($actor);
-
-        return $membership !== null
-            && $role->tenant_id === $membership->tenant_id
-            && $this->permissions->allows($actor, PermissionKey::RolesManage)
-            && ($this->context->hasFullAccess() || ($this->context->actingRoleId() !== $role->id
-                && ! in_array($membership->id, $this->assignedIds($role), true)))
-            && $this->canDelegateRole($actor, $role);
+        return $this->canManage($actor, new Collection([$role]), false);
     }
 
     public function delete(User $actor, Role $role): bool
     {
-        if (! $this->update($actor, $role)) {
-            return false;
-        }
-        $assigned = $this->assignedIds($role);
-
-        return $assigned === [] || ($this->permissions->allows($actor, PermissionKey::RolesAssign)
-            && ($this->context->hasFullAccess() || ! in_array($this->context->tenant()->owner_membership_id, $assigned, true)));
+        return $this->deleteMany($actor, new Collection([$role]));
     }
 
-    private function assignedIds(Role $role): array
+    /** @param Collection<int, Role> $roles */
+    public function deleteMany(User $actor, Collection $roles): bool
     {
-        return $this->permissions->isRendering() && $role->relationLoaded('membershipAssignments')
-            ? $role->membershipAssignments->pluck('tenant_user_id')->all()
-            : $role->membershipAssignments()->pluck('tenant_user_id')->all();
+        return $this->canManage($actor, $roles, true);
+    }
+
+    private function canManage(User $actor, Collection $roles, bool $deleting): bool
+    {
+        $membership = $this->permissions->activeMembership($actor);
+        if (! $membership || $roles->isEmpty() || ! $this->permissions->allows($actor, PermissionKey::RolesManage)
+            || $roles->contains(fn (Role $role) => $role->tenant_id !== $membership->tenant_id)) {
+            return false;
+        }
+
+        $relations = ['membershipAssignments', 'permissionAssignments.permission'];
+        if ($this->permissions->isRendering()) {
+            $roles->loadMissing($relations);
+        } else {
+            $roles->load($relations);
+        }
+
+        $assigned = $roles->flatMap(fn (Role $role) => $role->membershipAssignments->pluck('tenant_user_id'));
+        if (! $this->context->hasFullAccess() && ($roles->contains($this->context->actingRoleId())
+            || $assigned->containsStrict($membership->id)
+            || ($deleting && $assigned->containsStrict($this->context->tenant()->owner_membership_id)))) {
+            return false;
+        }
+
+        if ($deleting && $assigned->isNotEmpty() && ! $this->permissions->allows($actor, PermissionKey::RolesAssign)) {
+            return false;
+        }
+
+        $keys = $roles->flatMap(fn (Role $role) => $role->permissionAssignments->pluck('permission.key'));
+
+        return $this->permissions->canDelegate($actor, $keys->all());
     }
 
     public function manageAssignments(User $actor, TenantMembership $target): bool

@@ -6,6 +6,7 @@ use App\Actions\Authorization\ManageEmployeeAccess;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\AccountProfile;
 use App\Filament\Pages\TeamSettings;
+use App\Filament\Support\PermissionGroups;
 use App\Models\Role;
 use App\Models\TenantMembership;
 use App\Models\User;
@@ -14,8 +15,11 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\CheckboxList;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use Symfony\Component\Process\InputStream;
+use Symfony\Component\Process\Process;
 
 class TeamSettingsTest extends AuthorizationTestCase
 {
@@ -32,6 +36,7 @@ class TeamSettingsTest extends AuthorizationTestCase
             ->mountAction(TestAction::make('createRole')->table())
             ->assertFormFieldExists('permissions', function (CheckboxList $field) {
                 $options = $field->getOptions();
+                $this->assertEqualsCanonicalizing(array_column(PermissionKey::cases(), 'value'), array_keys($options));
                 foreach (PermissionKey::cases() as $permission) {
                     $this->assertSame($permission->label(), $options[$permission->value]);
                     $this->assertNotEmpty(trim($permission->description()));
@@ -66,8 +71,15 @@ class TeamSettingsTest extends AuthorizationTestCase
         $page = Livewire::test(TeamSettings::class)
             ->mountAction(TestAction::make('editRole')->table($role))
             ->assertSchemaStateSet(['permissions' => [PermissionKey::CertificatesReview->value]])
-            ->assertFormFieldExists('permissions', fn (CheckboxList $field) => $field->hasDescription(PermissionKey::CertificatesReview->value)
-                && ! $field->hasDescription($forbidden->value) && ! isset($field->getOptions()[$forbidden->value]))
+            ->assertFormFieldExists('permissions', function (CheckboxList $field) use ($forbidden) {
+                $groups = PermissionGroups::forOptions($field->getOptions());
+                $this->assertSame(['Certificados', 'Administração e equipe'], array_keys($groups));
+                $this->assertSame([PermissionKey::CertificatesReview->value], $groups['Certificados']['keys']);
+                $this->assertSame([PermissionKey::RolesManage->value], $groups['Administração e equipe']['keys']);
+
+                return $field->hasDescription(PermissionKey::CertificatesReview->value)
+                    && ! $field->hasDescription($forbidden->value) && ! isset($field->getOptions()[$forbidden->value]);
+            })
             ->setActionData(['permissions' => [$forbidden->value]])
             ->callMountedAction()->assertHasActionErrors(['permissions.0']);
 
@@ -75,6 +87,55 @@ class TeamSettingsTest extends AuthorizationTestCase
 
         $page->setActionData(['permissions' => []])->callMountedAction()->assertHasNoActionErrors();
         $this->assertFalse($role->permissionAssignments()->exists());
+    }
+
+    public function test_permission_categories_in_the_browser(): void
+    {
+        $admin = TenantMembership::factory()->create();
+        $admin->tenant->update(['trade_name' => 'Laboratório de demonstração']);
+        $admin->user->update(['name' => 'Administrador de teste']);
+        $this->activate($admin);
+        $this->roleFor($admin, ...PermissionKey::cases())->update(['name' => 'Gestão do laboratório']);
+        $this->actingAs($admin->user);
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+        $input = new InputStream;
+        $browser = new Process(['node', base_path('tests/Browser/role-permissions.cjs')], base_path(),
+            config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null, $input, 60);
+        $buffer = '';
+        $browser->run(function ($type, $chunk) use (&$buffer, $input, $admin) {
+            if ($type !== Process::OUT) {
+                return;
+            }
+            $buffer .= $chunk;
+            while (($end = strpos($buffer, "\n")) !== false) {
+                $line = substr($buffer, 0, $end);
+                $buffer = substr($buffer, $end + 1);
+                Livewire::flushState();
+                if ($line === 'fixture') {
+                    $this->activate($admin);
+                    $member = TenantMembership::factory()->for($admin->tenant)->create();
+                    foreach (['Auxiliar de campo', 'Auxiliar de laboratório'] as $name) {
+                        $this->roleFor($member)->update(['name' => $name]);
+                    }
+                    $html = $this->get('https://localhost/app/'.$admin->tenant->slug.'/settings/users')->assertOk()->getContent();
+                    $input->write(json_encode($html, JSON_THROW_ON_ERROR)."\n");
+                } else {
+                    $result = $this->postJson('https://localhost'.app('livewire')->getUpdateUri(), json_decode($line, true), ['X-Livewire' => 'true'])->assertOk();
+                    $input->write($result->getContent()."\n");
+                }
+            }
+        });
+        $this->assertTrue($browser->isSuccessful(), $browser->getErrorOutput());
+
+        $this->activate($admin);
+        $this->assertFalse(Role::where('name', 'like', 'Auxiliar%')->exists());
+        foreach (['Técnico de laboratório', 'Técnico de campo'] as $name) {
+            $role = Role::where('name', $name)->sole();
+            $this->assertEqualsCanonicalizing([
+                PermissionKey::CustodyRecord->value, PermissionKey::ExecutionsRecord->value,
+                PermissionKey::CertificatesDraft->value, PermissionKey::AssetsManage->value,
+            ], $role->permissionAssignments->pluck('permission.key')->all());
+        }
     }
 
     public function test_employee_invite_requires_current_authority_and_creates_unprivileged_membership(): void

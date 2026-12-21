@@ -469,3 +469,33 @@
         }
     }
 }
+
+.send-permissions {
+    & .fi-input::placeholder {
+        @apply text-gray-500;
+    }
+
+    & .send-permission-heading {
+        @apply flex min-h-12 w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-gray-900 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 sm:gap-3 sm:px-4;
+
+        &[aria-expanded="true"] {
+            @apply bg-primary-50 text-primary-700;
+        }
+    }
+
+    & .send-permission-count {
+        @apply shrink-0 rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 tabular-nums;
+
+        &.has-selection {
+            @apply bg-primary-100 font-semibold text-primary-700;
+        }
+    }
+
+    & .fi-fo-checkbox-list-option {
+        @apply cursor-pointer border-t border-gray-100 px-3 py-3 hover:bg-gray-50 sm:pr-5 sm:pl-12;
+    }
+
+    & .fi-fo-checkbox-list-option-description {
+        @apply text-[0.8125rem] leading-5 text-gray-600;
+    }
+}

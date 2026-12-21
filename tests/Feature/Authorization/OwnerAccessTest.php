@@ -10,6 +10,7 @@ use App\Actions\Platform\DefineTenantOwner;
 use App\Enums\PermissionKey as Key;
 use App\Filament\Pages\TeamSettings;
 use App\Mail\EmployeeInvitationMail;
+use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Models\TenantMembership;
 use App\Models\User;
@@ -59,6 +60,136 @@ class OwnerAccessTest extends AuthorizationTestCase
         $this->assertSame(0, $this->owner->roleAssignments()->count());
         $this->assertTrue($user->can('create', Role::class));
         $this->assertDatabaseHas('activity_logs', ['action' => 'role.deleted', 'subject_id' => $role->id, 'actor_user_id' => $user->id]);
+    }
+
+    public function test_bulk_deletion_counts_distinct_members_and_last_active_profiles_and_audits_each_role(): void
+    {
+        $member = TenantMembership::factory()->for($this->owner->tenant)->create();
+        $other = TenantMembership::factory()->for($this->owner->tenant)->create();
+        $first = $this->roleFor($member, Key::CustomersManage);
+        $second = $this->roleFor($member, Key::UsersManage);
+        app(ManageRoleAssignment::class)->assign($this->owner->user, $other, $second);
+        $kept = $this->roleFor($other, Key::AssetsManage);
+        $inactive = $this->roleFor($member, Key::RolesAssign);
+        $inactive->update(['active' => false]);
+
+        $this->actingAs($this->owner->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->owner->tenant);
+        $action = TestAction::make('deleteRoles')->table()->bulk();
+        $page = Livewire::test(TeamSettings::class)->call('selectTab', 'roles')
+            ->selectTableRecords([$second, $first])->mountAction($action)
+            ->assertSet('deletionImpact.count', 2)->assertSet('deletionImpact.without', 1)
+            ->assertMountedActionModalSee(['Excluir 2 perfis?', '1 ficará sem perfil ativo.'])
+            ->assertSet('deletionImpact.names', [$first->name, $second->name])->unmountAction();
+        $this->assertSame(4, Role::count());
+        $this->assertSame(2, $second->membershipAssignments()->count());
+
+        $page->selectTableRecords([$second, $first])->callAction($action)->assertHasNoActionErrors()
+            ->assertDispatched('refresh-topbar')->assertDispatched('deselectAllTableRecords')
+            ->assertCanNotSeeTableRecords([$first, $second])->assertCanSeeTableRecords([$kept, $inactive]);
+        $this->assertSame([$kept->id], $other->roleAssignments()->pluck('role_id')->all());
+        $this->assertSame([$inactive->id], $member->roleAssignments()->pluck('role_id')->all());
+        $this->assertTrue($this->owner->user->can('create', Role::class));
+        foreach ([$first, $second] as $role) {
+            $log = ActivityLog::where('tenant_id', $this->owner->tenant_id)->where('action', 'role.deleted')
+                ->where('subject_id', $role->id)->sole();
+            $this->assertSame($this->owner->user_id, $log->actor_user_id);
+            $this->assertSame(1, $log->before_data['without_active_role']);
+            $this->assertSame($role->name, $log->before_data['name']);
+            $this->assertDatabaseMissing('role_permission', ['role_id' => $role->id]);
+        }
+    }
+
+    public function test_bulk_confirmation_rejects_changed_selection_and_changed_assignments_without_partial_deletion(): void
+    {
+        $first = $this->roleWith([]);
+        $second = $this->roleWith([]);
+        $third = $this->roleWith([]);
+        $this->actingAs($this->owner->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->owner->tenant);
+        $action = TestAction::make('deleteRoles')->table()->bulk();
+        $page = Livewire::test(TeamSettings::class)->call('selectTab', 'roles')
+            ->selectTableRecords([$first, $second])->mountAction($action)
+            ->selectTableRecords([$first, $third])->callMountedAction()
+            ->assertNotified('Confirme o impacto atualizado');
+        $page->selectTableRecords([$first, $second])->mountAction($action);
+        app(ManageRoleAssignment::class)->assign($this->owner->user, $this->owner, $second);
+        $page->callMountedAction()->assertNotified('Confirme o impacto atualizado');
+        $this->assertSame(3, Role::count());
+        $this->assertTrue($second->membershipAssignments()->exists());
+        $this->assertDatabaseMissing('activity_logs', ['tenant_id' => $this->owner->tenant_id, 'action' => 'role.deleted']);
+    }
+
+    public function test_bulk_deletion_rejects_foreign_protected_and_non_delegable_profiles_and_rechecks_grants(): void
+    {
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $foreign = $this->roleWith([]);
+        $this->activate($this->owner);
+        $manager = TenantMembership::factory()->for($this->owner->tenant)->create();
+        $employee = TenantMembership::factory()->for($this->owner->tenant)->create();
+        $own = $this->roleFor($manager, Key::RolesManage);
+        $protected = $this->roleFor($this->owner);
+        $higher = $this->roleWith([Key::CompanyManage]);
+        $available = $this->roleWith([]);
+        $assigned = $this->roleFor($employee);
+        $this->activate($manager);
+        $delete = app(DeleteRole::class);
+        $user = $manager->user;
+        $ids = [$available->id, $assigned->id];
+        $this->assertDenied(fn () => $delete->impact($user, $ids));
+        $grant = $this->roleFor($manager, Key::RolesAssign);
+        foreach ([$foreign, $protected, $higher, $own] as $forbidden) {
+            $this->assertDenied(fn () => $delete->impact($user, [$available->id, $forbidden->id]));
+            $this->assertDenied(fn () => $delete->execute($user, [$available->id, $forbidden->id], 'invalid'));
+        }
+        $impact = $delete->impact($user, $ids);
+        $grant->update(['active' => false]);
+        $this->assertDenied(fn () => $delete->execute($user, $ids, $impact['fingerprint']));
+        $this->assertSame(2, Role::whereKey($ids)->count());
+        $grant->update(['active' => true]);
+        $delete->execute($user, $ids, $impact['fingerprint']);
+        $this->assertSame(0, Role::whereKey($ids)->count());
+        $this->assertDatabaseHas('roles', ['id' => $foreign->id, 'tenant_id' => $other->tenant_id]);
+    }
+
+    public function test_assignment_only_access_cannot_delete_and_a_forged_mixed_selection_is_blocked(): void
+    {
+        $manager = TenantMembership::factory()->for($this->owner->tenant)->create();
+        $this->roleFor($manager, Key::RolesAssign);
+        $target = $this->roleWith([]);
+        $protected = $this->roleFor($this->owner);
+        $ids = [$target->id, $protected->id];
+        $this->activate($manager);
+        $this->actingAs($manager->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($manager->tenant);
+        $action = TestAction::make('deleteRoles')->table()->bulk();
+        Livewire::test(TeamSettings::class)->call('selectTab', 'roles')->assertActionHidden($action);
+        $this->assertDenied(fn () => app(DeleteRole::class)->impact($manager->user, [$target->id]));
+
+        $this->roleFor($manager, Key::RolesManage);
+        Livewire::test(TeamSettings::class)->call('selectTab', 'roles')->assertActionVisible($action)
+            ->call('getAllSelectableTableRecordKeys')->assertReturned([(string) $target->id])
+            ->selectTableRecords($ids)->mountAction($action)->assertNotified('Seleção indisponível')
+            ->assertSet('deletionImpact', []);
+        $this->assertSame(2, Role::whereKey($ids)->count());
+    }
+
+    public function test_restricted_owner_cannot_bulk_delete_acting_role_or_exceed_delegation(): void
+    {
+        $acting = $this->roleWith([Key::RolesManage, Key::RolesAssign]);
+        $higher = $this->roleWith([Key::CompanyManage]);
+        $regular = $this->roleWith([]);
+        $user = $this->owner->user;
+        app(TenantContext::class)->activate($user, $this->owner->tenant, $acting->id);
+        $delete = app(DeleteRole::class);
+        foreach ([$acting, $higher] as $forbidden) {
+            $this->assertDenied(fn () => $delete->impact($user, [$regular->id, $forbidden->id]));
+        }
+        $this->assertSame(3, Role::count());
     }
 
     public function test_even_a_fully_delegated_manager_cannot_change_the_owner_or_delete_their_profile(): void

@@ -64,3 +64,19 @@ Sem alteração em produção, teste de SMTP externo ou validação do PHP-FPM d
 3. Se for indispensável voltar ao código anterior, antes da troca conferir os acessos necessários de cada titular. Com o código atual, o titular em acesso total pode criar e atribuir ao próprio vínculo um perfil temporário auditado com as permissões aprovadas. Registrar as atribuições anteriores e validar o acesso em ambiente controlado. Se algum titular ficar sem acesso, interromper a reversão.
 4. Preservar colunas, FKs, registros e auditoria. As duas migrations recusam reversão automática. Manter bloqueadas no código antigo as alterações de equipe, convites e titularidade. Não entregar a workers antigos operações iniciadas sob perfil restrito. Processar essas operações somente na versão compatível, com revalidação.
 5. Reimplantar aplicação e assets compatíveis em conjunto, renovar sessões e reiniciar workers de forma coordenada. Validar isolamento, acessos e filas antes de reabrir. Ao retornar à versão com titularidade, conferir os vínculos e retirar apenas as delegações temporárias autorizadas, com auditoria. O procedimento de reversão não foi executado.
+
+## CFG-04 · Permissões por categoria
+
+O [teste de navegador](../../../tests/Browser/role-permissions.cjs) abre o painel em [desktop](perfil-1440.png) e [celular](perfil-390.png) e salva quatro permissões em três categorias. Confere busca sem acentos, navegação por teclado, preservação das seleções, contadores na edição e descarte. Os dados de demonstração pertencem à transação de teste. Para gerar as capturas, defina `SEND_PERMISSION_SCREENSHOTS` com o caminho de um diretório local existente.
+
+O comando `vendor/bin/phpunit tests/Unit/PermissionGroupsTest.php tests/Feature/Authorization` passou com 37 testes e 420 asserções locais, incluindo os testes de integração em MySQL. O [teste do catálogo](../../../tests/Unit/PermissionGroupsTest.php) verifica rótulos, descrições e a presença de cada chave em uma única categoria. Gestores com acesso parcial recebem apenas as categorias correspondentes às permissões que podem delegar.
+
+Em cópias temporárias, a verificação indicou chaves sem categoria, duplicadas na mesma categoria ou entre categorias e sem rótulo ou descrição. Uma chave fictícia com textos e categoria passou sem alterar os totais nos testes. A adequação da categoria à tarefa é conferida na revisão funcional.
+
+## CFG-04 · Exclusão de vários perfis
+
+Na confirmação em [desktop](excluir-perfis-1440.png) e [celular](excluir-perfis-390.png), um funcionário fictício tem os dois perfis selecionados. A tela conta uma única pessoa que ficará sem perfil ativo. O teste de navegador marca as linhas com o teclado, cancela com Escape, confere a seleção e confirma a exclusão. O perfil do gestor permanece protegido.
+
+Os [testes de autorização](../../../tests/Feature/Authorization/OwnerAccessTest.php) cobrem CA-06/07/08 de Equipe e permissões, isolamento entre empresas, proteção do proprietário, atuação restrita, seleção adulterada, mudança de atribuições e perda de permissão antes de confirmar. Cada exclusão gera auditoria individual. A categoria **Administração e equipe** mantém as chaves existentes `roles.manage` e `roles.assign`.
+
+Com Chrome local via `PDF_CHROME_PATH`, PHP 8.5.1 e MySQL 8.4, `vendor/bin/phpunit --colors=never tests/Unit/PermissionGroupsTest.php tests/Feature/Authorization` passou com 42 testes e 495 asserções. `vendor/bin/pint --test` e `npm run build` também passaram.

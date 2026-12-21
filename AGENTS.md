@@ -43,6 +43,14 @@ PHP 8.5.x, Laravel 13.x, Filament 5.x, Livewire 4.x, Tailwind CSS 4.x, MySQL 8.4
 
 Usar monólito modular, Eloquent, Policies, Actions para casos de uso críticos, Enums PHP e services apenas para responsabilidades reutilizadas. CRUD simples sem camadas artificiais. Validação de formato na entrada e invariantes nas Actions. Proibir lógica crítica espalhada por callbacks de UI. Uma única fonte RBAC; conferir ADR-02 antes de instalar pacote. Transações curtas; jobs depois do commit, idempotentes, com contexto explícito e limpeza entre execuções. Arquivos privados, sem path fornecido pelo navegador. Usar tipos decimais para valores comerciais; não recalcular metrologia. Templates Blade allowlist, versionados, sem executar código fornecido por tenant.
 
+## Permissões de novos módulos e funcionalidades
+
+Ao criar ou alterar uma funcionalidade empresarial, identificar na implementação e na entrega as ações protegidas e as permissões que serão reutilizadas ou criadas. Seguir a seção 7.2 de `docs/Arquitetura_Laravel_MVP.md` e o checklist da seção 5 de `docs/Planejamento_Desenvolvimento_MVP.md`.
+
+- Para cada nova permissão, adicionar a chave, o rótulo amigável e a descrição em português em `app/Enums/PermissionKey.php`. Associá-la **uma única vez** à categoria adequada em `app/Filament/Support/PermissionGroups.php`, na tela Equipe e permissões → Perfis. Conferir a categoria também quando o alcance de uma permissão mudar.
+- Validar a autorização no servidor, o acesso total do proprietário e a atuação restrita. Preservar perfis personalizados, atribuições existentes e exigências técnicas.
+- Executar `vendor/bin/phpunit tests/Unit/PermissionGroupsTest.php` ao alterar o catálogo ou as categorias, além dos testes de acesso permitido e negado da funcionalidade. Atualizar a documentação afetada e informar a categoria na entrega.
+
 ## Interface
 
 Organizar a navegação empresarial nesta ordem: Visão geral, Comercial (Solicitações e Propostas), Operacional (Ordens de serviço, Recebimento de equipamentos e Certificados), Cadastros (Clientes, Equipamentos e Instrumentos) e Configurações. Exibir somente módulos efetivamente implementados e autorizados, omitindo grupos vazios. Manter a homologação visual restrita aos contextos de demonstração autorizados. Cadastro inicial do equipamento deve apresentar os dados básicos; a seção Especificações técnicas fica no detalhe com edição própria. Não transformar toda tabela em item do menu. Listas limpas, formulários abertos sob demanda, endereços/unidades gerenciados dentro do cadastro de cliente. Páginas próprias para propostas, OS, execução e certificados; painel lateral/modal só para cadastros e ações curtas. Telas responsivas, loading visível para operações demoradas, evitar N+1 e ações duplicadas. Não criar dashboard de vencimentos avançado no MVP.
