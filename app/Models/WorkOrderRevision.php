@@ -7,6 +7,7 @@ use App\Models\Concerns\BelongsToWorkOrderPlan;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class WorkOrderRevision extends Model
 {
@@ -19,6 +20,11 @@ class WorkOrderRevision extends Model
     protected function casts(): array
     {
         return ['snapshot' => 'array', 'preview_snapshot' => 'array', 'released_at' => 'immutable_datetime', 'abandoned_at' => 'immutable_datetime'];
+    }
+
+    public function document(): HasOne
+    {
+        return $this->hasOne(WorkOrderDocument::class);
     }
 
     public function items(): HasMany

@@ -4,6 +4,7 @@ namespace App\Actions\Proposals;
 
 use App\Enums\WorkOrderStatus;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
@@ -24,6 +25,9 @@ final readonly class LinkProposalDraft
             Gate::forUser($actor)->authorize('update', $order);
             if ($order->source_proposal_id === $proposal->id) {
                 return $order;
+            }
+            if (ServiceCase::enabled()) {
+                throw ValidationException::withMessages(['work_order_id' => 'Não é possível juntar atendimentos já numerados.']);
             }
             if ($proposal->workOrder()->exists() || $order->customer_id !== $proposal->customer_id
                 || $order->source_proposal_id || $order->operational_status !== WorkOrderStatus::Draft

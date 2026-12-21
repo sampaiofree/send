@@ -2,13 +2,16 @@
 
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\DraftForm;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 class CreateWorkOrder extends CreateRecord
 {
@@ -17,6 +20,14 @@ class CreateWorkOrder extends CreateRecord
     protected static ?string $title = 'Nova ordem de serviço';
 
     protected static bool $canCreateAnother = false;
+
+    #[Locked]
+    public string $registrationKey;
+
+    protected function beforeFill(): void
+    {
+        $this->registrationKey = (string) Str::uuid();
+    }
 
     protected function getCreateFormAction(): Action
     {
@@ -31,7 +42,7 @@ class CreateWorkOrder extends CreateRecord
     protected function handleRecordCreation(array $data): Model
     {
         try {
-            return DraftForm::save($data);
+            return DraftForm::save(['registration_key' => $this->registrationKey] + $data);
         } catch (ValidationException $failure) {
             throw FormErrors::forSchema($failure, $this->form);
         }
@@ -39,6 +50,10 @@ class CreateWorkOrder extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($url = ServiceCaseResource::forSource($this->record)) {
+            return $url;
+        }
+
         return WorkOrderResource::getUrl('view', ['record' => $this->record]);
     }
 }

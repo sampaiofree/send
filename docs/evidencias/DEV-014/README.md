@@ -42,7 +42,7 @@ No Chrome local, o cadastro do Estaleiro Horizonte (Demo), do contato e da Unida
 
 ### Reutilização em outros formulários
 
-Os cinco atalhos usam o mesmo [componente compartilhado](../../../app/Filament/Support/RegistrationActions.php). O [guia para desenvolvedores](../../Cadastros_Rapidos_Filament.md) explica como conectar cada campo e como autorizar o formulário de origem. Um formulário de teste sem acesso a OS verificou os cinco cadastros, com nomes de campo próprios, dois contatos selecionados e um equipamento sem serviço. A OS continua exigindo serviço para esse cadastro. Outro teste confirmou a recusa quando o ator podia criar o serviço, mas não tinha autorização no formulário de origem.
+Os cinco atalhos usam o mesmo [componente compartilhado](../../../app/Filament/Support/RegistrationActions.php). O [guia para desenvolvedores](../../engenharia/Cadastros_Rapidos_Filament.md) explica como conectar cada campo e como autorizar o formulário de origem. Um formulário de teste sem acesso a OS verificou os cinco cadastros, com nomes de campo próprios, dois contatos selecionados e um equipamento sem serviço. A OS continua exigindo serviço para esse cadastro. Outro teste confirmou a recusa quando o ator podia criar o serviço, mas não tinha autorização no formulário de origem.
 
 ## Roteiro para homologação
 

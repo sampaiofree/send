@@ -5,6 +5,7 @@ namespace App\Services\WorkOrders;
 use App\Enums\ProposalModelType;
 use App\Models\OperationalAuthorization;
 use App\Models\ProposalRevision;
+use App\Models\ServiceCase;
 use App\Models\WorkOrderCommercialAcceptance;
 use App\Models\WorkOrderRevision;
 use App\Services\Proposals\ProposalSnapshot;
@@ -116,14 +117,17 @@ final class ProposalOperationalPlan
     public static function hash(ProposalRevision $revision): string
     {
         $plan = self::from($revision);
-        unset($plan['purchase_order_reference']);
-        $plan['items'] = collect($plan['items'])->map(function ($line) {
+        $central = ServiceCase::enabled();
+        if (! $central) {
+            unset($plan['purchase_order_reference']);
+        }
+        $plan['items'] = collect($plan['items'])->map(function ($line) use ($central) {
             // A missing instruction must produce the original, pre-instructions hash.
             if (blank($line['technical_instructions'])) {
                 unset($line['technical_instructions']);
             }
 
-            return Arr::except($line, ['source_proposal_item_id', 'classification_hint']);
+            return Arr::except($line, $central ? ['source_proposal_item_id'] : ['source_proposal_item_id', 'classification_hint']);
         })->all();
 
         return ProposalSnapshot::hash($plan);
@@ -133,6 +137,12 @@ final class ProposalOperationalPlan
     {
         $plan = self::from($commercial);
         $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'technical_instructions', 'customer_location_id', 'location_kind', 'location_name'];
+        if (ServiceCase::enabled()) {
+            $fields[] = 'classification_hint';
+            if ($operational->customer_contact_id !== $plan['customer_contact_id'] || $operational->purchase_order_reference !== $plan['purchase_order_reference']) {
+                return false;
+            }
+        }
         $signature = fn ($line) => ProposalSnapshot::hash(Arr::only($line, $fields));
         $expected = collect($plan['items'])->map($signature)->sort()->values()->all();
         $actual = $operational->items()->get()->map(fn ($line) => $signature($line->only($fields)))->sort()->values()->all();

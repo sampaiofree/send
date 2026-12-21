@@ -5,6 +5,7 @@ namespace App\Models\Builders;
 use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
+use App\Models\Proposal;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
@@ -41,6 +42,17 @@ final class CustomerRequestBuilder extends TenantBuilder
                 (clone $query)->whereKey($row['id'])->toBase()->update($values);
             }
         }
+    }
+
+    public function linkReceipt(CustomerRequest $request, Proposal $proposal): void
+    {
+        $actor = app(TenantContext::class)->actor();
+        throw_unless($this->model instanceof CustomerRequest && $this->getConnection()->transactionLevel() > 0
+            && $actor->can('recordCustody', $request) && $actor->can('update', $request)
+            && $actor->can('view', $proposal) && $request->customer_id === $proposal->customer_id
+            && $proposal->requestLinks()->wherePivot('link_type', 'receipt')->whereKey($request->id)->exists(), AuthorizationException::class);
+        throw_unless($this->whereKey($request->id)->where('status', 'draft')->where('customer_id', $proposal->customer_id)
+            ->toBase()->update(['status' => 'linked', 'updated_at' => now()]) === 1, AuthorizationException::class);
     }
 
     public function update(array $values)

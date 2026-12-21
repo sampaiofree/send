@@ -86,6 +86,10 @@ class RequestConversionConcurrencyTest extends TestCase
             $this->assertSame(2, CustomerRequest::count());
             $this->assertSame(2, Proposal::count());
             $this->assertSame(1, WorkOrder::count());
+            $tenant->service_case_format = ['initial_counter' => 100, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1];
+            $tenant->save();
+            $this->assertEqualsCanonicalizing(['100', '101'], $this->race($tenant, $member, $request->id, 'case'));
+            $this->assertSame(['102', '102'], $this->race($tenant, $member, $request->id, 'replay', (string) Str::uuid()));
         } finally {
             $context->clear();
             $member->user->update(['disabled_at' => now()]);

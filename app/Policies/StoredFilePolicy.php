@@ -12,6 +12,7 @@ use App\Models\ProposalDecision;
 use App\Models\ProposalRevision;
 use App\Models\StoredFile;
 use App\Models\User;
+use App\Models\WorkOrderDocument;
 use App\Services\Authorization\PermissionResolver;
 
 class StoredFilePolicy
@@ -20,7 +21,7 @@ class StoredFilePolicy
 
     public function upload(User $actor, FilePurpose $purpose): bool
     {
-        return ! in_array($purpose, [FilePurpose::CustomerRequestAttachment, FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
+        return ! in_array($purpose, [FilePurpose::WorkOrderPdf, FilePurpose::CustomerRequestAttachment, FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
     }
 
     public function generateDemoPdf(User $actor): bool
@@ -33,6 +34,14 @@ class StoredFilePolicy
     {
         $membership = $this->permissions->activeMembership($actor);
 
+        if ($file->purpose === FilePurpose::WorkOrderPdf) {
+            if (! $membership || $file->tenant_id !== $membership->tenant_id || $file->status !== 'ready') {
+                return false;
+            }
+            $doc = WorkOrderDocument::whereStoredFileId($file->id)->where('customer_id', $file->customer_id)->first();
+
+            return $doc && in_array($doc->revision->status, ['released', 'superseded'], true) && $actor->can('view', $doc->revision->workOrder);
+        }
         if ($membership && $file->tenant_id === $membership->tenant_id && $file->status === 'ready' && $file->purpose === FilePurpose::CustomerRequestAttachment) {
             $request = CustomerRequest::query()->where('customer_id', $file->customer_id)
                 ->whereHas('files', fn ($files) => $files->whereKey($file->id))->first();

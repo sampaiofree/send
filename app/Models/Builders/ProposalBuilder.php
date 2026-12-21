@@ -11,6 +11,7 @@ use App\Models\Proposal;
 use App\Models\ProposalDecision;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
+use App\Models\ServiceCase;
 use App\Models\StoredFile;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -65,6 +66,17 @@ final class ProposalBuilder extends TenantBuilder
         return $this->whereKey($revision->proposal_id)->where('customer_id', $revision->customer_id)->where('current_revision_id', $previousId)
             ->where(fn ($query) => $query->whereNull('document_number_id')->orWhere('document_number_id', $number->id))
             ->toBase()->update(['current_revision_id' => $revision->id, 'document_number_id' => $number->id, 'updated_at' => now('UTC')]);
+    }
+
+    public function createDirect(int $customerId, string $key): Proposal
+    {
+        $context = app(TenantContext::class);
+        throw_unless($this->model instanceof Proposal && $this->getConnection()->transactionLevel() > 0 && ServiceCase::enabled()
+            && $context->actor()->can('create', Proposal::class), AuthorizationException::class);
+        $id = parent::insertGetId(['customer_id' => $customerId, 'created_by_membership_id' => $context->membership()->id,
+            'registration_key' => $key, 'created_at' => now(), 'updated_at' => now()]);
+
+        return Proposal::query()->findOrFail($id);
     }
 
     public function createFromRequest(CustomerRequest $request): Proposal

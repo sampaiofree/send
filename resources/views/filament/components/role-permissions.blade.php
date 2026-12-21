@@ -77,7 +77,7 @@
                     </button>
                     <div id="{{ $id }}" x-show="open" x-cloak>
                         <div class="border-t border-gray-100 px-3 sm:ps-12" x-show="selectable.length">
-                            <x-filament::link tag="button" type="button" class="min-h-11" x-on:click="toggleSelection()">
+                            <x-filament::link tag="button" type="button" class="py-3" x-on:click="toggleSelection()">
                                 <span x-text="selectionLabel"></span>
                                 <span class="sr-only"> em {{ $category }}</span>
                             </x-filament::link>

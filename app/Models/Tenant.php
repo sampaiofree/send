@@ -27,7 +27,7 @@ class Tenant extends Model implements HasName
 
     protected function casts(): array
     {
-        return ['address' => 'array', 'status' => TenantStatus::class];
+        return ['service_case_format' => 'array', 'address' => 'array', 'status' => TenantStatus::class];
     }
 
     public function newEloquentBuilder($query): CompanyBuilder

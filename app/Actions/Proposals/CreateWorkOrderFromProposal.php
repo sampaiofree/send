@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\ProposalOperationalPlan;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -40,6 +41,7 @@ final readonly class CreateWorkOrderFromProposal
                 $order->source_proposal_id = $proposal->id;
                 $order->source_proposal_revision_id = $commercial->id;
                 $order->save();
+                app(CaseRegistry::class)->register(proposal: $proposal, order: $order);
                 $order->refresh();
                 $order->revisions()->create(['customer_id' => $order->customer_id, 'created_by_membership_id' => $this->context->membership()->id]);
                 $this->audit->current($actor, 'work_order.created_from_proposal', 'work_order', $order->id, after: ['proposal_id' => $proposal->id, 'source_proposal_revision_id' => $commercial->id], customerId: $order->customer_id);

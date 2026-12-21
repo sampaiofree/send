@@ -2,8 +2,10 @@
 
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\DraftForm;
+use App\Filament\Support\EditsServiceCase;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -14,9 +16,16 @@ use Livewire\Attributes\Locked;
 
 class EditWorkOrder extends EditRecord
 {
+    use EditsServiceCase;
+
     protected static string $resource = WorkOrderResource::class;
 
     protected static ?string $title = 'Editar rascunho';
+
+    public function getTitle(): string
+    {
+        return ($case = $this->editingCase()) ? 'Editar atendimento #'.$case->display_number.' · Planejamento' : static::$title;
+    }
 
     #[Locked]
     public string $fingerprint;
@@ -53,6 +62,10 @@ class EditWorkOrder extends EditRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($url = ServiceCaseResource::forSource($this->record)) {
+            return $url;
+        }
+
         return WorkOrderResource::getUrl('view', ['record' => $this->record]);
     }
 }

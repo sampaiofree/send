@@ -499,3 +499,52 @@
         @apply text-[0.8125rem] leading-5 text-gray-600;
     }
 }
+
+@layer components {
+    .fi-page:has(.case-tabs) .fi-header {
+        @apply sticky z-20 bg-[#F5F7FA] py-3;
+        top: var(--header-height, 4rem);
+    }
+    .case-tabs {
+        @apply flex flex-wrap gap-x-5 gap-y-1 border-b border-gray-200 text-sm font-semibold text-gray-600;
+    }
+    .case-tabs a {
+        @apply py-3 border-b-2 border-transparent hover:text-primary-700 focus-visible:outline-primary-600;
+    }
+    .case-tabs [aria-current] {
+        @apply border-primary-600 text-primary-700;
+    }
+    .case-lines > div {
+        @apply grid gap-4 py-3 text-sm border-b border-gray-100 last:border-0;
+        grid-template-columns: 2fr repeat(3, minmax(6rem,1fr));
+        overflow-wrap: anywhere;
+    }
+    .case-lines small { @apply block mb-1 text-gray-500 text-xs; }
+    @media(max-width: 850px) {
+        .case-lines > div { grid-template-columns: 1fr 1fr; }
+        .case-lines > div > div:first-child { grid-column: 1/-1; }
+        .case-tabs { @apply gap-x-4; }
+        .case-tabs a { @apply py-2; }
+        .fi-page:has(.case-tabs) .fi-header { @apply static; }
+    }
+}
+
+.case-edit-items {
+    --item-columns: 1.6rem minmax(0, 1.5fr) minmax(0, 1.1fr) 4rem 7.5rem 7rem 6rem 10rem;
+    & .send-cell { overflow-wrap: anywhere; }
+    & .send-cell input { padding-inline: .375rem; }
+}
+@container items (54rem <= width < 70rem) {
+    .case-edit-items {
+        & .send-items-table { --item-columns: 1.5rem minmax(0,1.2fr) minmax(0,1fr) 3.25rem 7rem 7rem 5rem 5rem; }
+        & .send-item-actions > .send-details { flex: none; width: 2.25rem; padding: .5rem; }
+        & .send-details span { display: none; }
+    }
+}
+@container items (width < 54rem) {
+    .case-edit-items .send-item-actions { grid-column: 1 / -1; }
+}
+@container items (19rem <= width < 36rem) {
+    .case-edit-items .send-item { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .case-edit-items .send-cell:is([data-column=service_id], [data-column=planned_mode]) { grid-column: 1 / -1; }
+}

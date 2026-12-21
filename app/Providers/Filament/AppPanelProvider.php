@@ -21,6 +21,7 @@ use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
 use App\Filament\Resources\WorkOrderResource;
@@ -55,7 +56,8 @@ class AppPanelProvider extends PanelProvider
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
                 $builder->items(Overview::getNavigationItems());
                 $commercial = [];
-                foreach ([CustomerRequestResource::class, ProposalResource::class] as $resource) {
+                $central = ServiceCaseResource::canViewAny();
+                foreach ($central ? [ServiceCaseResource::class] : [CustomerRequestResource::class, ProposalResource::class] as $resource) {
                     if ($resource::canViewAny()) {
                         $commercial = [...$commercial, ...$resource::getNavigationItems()];
                     }
@@ -64,7 +66,7 @@ class AppPanelProvider extends PanelProvider
                     $builder->group('Comercial', $commercial);
                 }
                 $operations = [];
-                if (WorkOrderResource::canViewAny()) {
+                if (! $central && WorkOrderResource::canViewAny()) {
                     $operations = WorkOrderResource::getNavigationItems();
                 }
                 if (AssetCustodyEventResource::canViewAny()) {
@@ -137,7 +139,7 @@ class AppPanelProvider extends PanelProvider
 
                 return $builder;
             })
-            ->resources([CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
+            ->resources([ServiceCaseResource::class, CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
             ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.components.acting-mode'))
             ->renderHook(PanelsRenderHook::TOPBAR_AFTER, fn () => view('filament.components.acting-notice'))

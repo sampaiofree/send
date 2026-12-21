@@ -48,7 +48,7 @@ A repetição dos testes específicos coincidiu com outro processo do PHPUnit e 
 - `app/Models/` — [ProposalRevision.php](../../../app/Models/ProposalRevision.php), [WorkOrder.php](../../../app/Models/WorkOrder.php)
 - `app/Services/Executions/` — [WorkOrderRevisionDiff.php](../../../app/Services/Executions/WorkOrderRevisionDiff.php)
 - `app/Services/WorkOrders/` — [ProposalOperationalPlan.php](../../../app/Services/WorkOrders/ProposalOperationalPlan.php)
-- `docs/` — [Arquitetura_Laravel_MVP.md](../../../docs/Arquitetura_Laravel_MVP.md), [BRD_2.md](../../../docs/BRD_2.md), [Mapa_Telas_Navegacao_MVP.md](../../../docs/Mapa_Telas_Navegacao_MVP.md), [Modelagem_Banco_Dados_MVP.md](../../../docs/Modelagem_Banco_Dados_MVP.md), [PRD_1.md](../../../docs/PRD_1.md), [Planejamento_Desenvolvimento_MVP.md](../../../docs/Planejamento_Desenvolvimento_MVP.md)
+- `docs/` — [Arquitetura_Laravel_MVP.md](../../engenharia/Arquitetura_Laravel_MVP.md), [BRD_2.md](../../produto/BRD_2.md), [Mapa_Telas_Navegacao_MVP.md](../../ux/Mapa_Telas_Navegacao_MVP.md), [Modelagem_Banco_Dados_MVP.md](../../engenharia/Modelagem_Banco_Dados_MVP.md), [PRD_1.md](../../produto/PRD_1.md), [Planejamento_Desenvolvimento_MVP.md](../../planejamento/Planejamento_Desenvolvimento_MVP.md)
 - `resources/views/filament/proposals/` — [view.blade.php](../../../resources/views/filament/proposals/view.blade.php)
 - `resources/views/filament/work-orders/` — [responsibilities.blade.php](../../../resources/views/filament/work-orders/responsibilities.blade.php), [revision.blade.php](../../../resources/views/filament/work-orders/revision.blade.php), [view.blade.php](../../../resources/views/filament/work-orders/view.blade.php)
 - `tests/Browser/` — [discard-changes.cjs](../../../tests/Browser/discard-changes.cjs)

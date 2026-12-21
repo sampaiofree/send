@@ -1,6 +1,6 @@
 # SEND · Homologação da UX 2.1
 
-[Galeria das duas etapas](comparar.html) · [Resultado final da UX 2.2](../UX-2.2/README.md) · [PRD UX 2.1](../../ux/SEND-PRD-UX-2.1.md) · [Arquivos de interface e testes](arquivos.txt)
+[Galeria das duas etapas](comparar.html) · [Resultado final da UX 2.2](../UX-2.2/README.md) · [PRD UX 2.1](../../ux/SEND-PRD-UX-2.1/SEND-PRD-UX-2.1.md) · [Arquivos de interface e testes](arquivos.txt)
 
 Abra `comparar.html` localmente, mantendo as pastas de imagens ao lado do arquivo. Escolha uma tela e o tamanho da janela. Clique na captura para conferir a imagem original. A seção UX 2.1 da galeria reúne 18 telas em quatro larguras, com 72 pares verificados no Chrome. A pasta `casos` reúne mais 23 capturas de interações, validações e estados específicos.
 
@@ -14,7 +14,7 @@ Abra `comparar.html` localmente, mantendo as pastas de imagens ao lado do arquiv
 - **Operações**. A OS destaca situação, revisão e comparação. A execução diferencia planejamento e registro efetivo. O recebimento indica quantos equipamentos foram selecionados e quais dados são compartilhados. Certificados destacam revisão consultada, correções e impedimentos.
 - **Configurações e portal**. Empresa, perfil, equipe, catálogos, numeração, auditoria, mensagens e integrações receberam ajustes de hierarquia. No portal, o cliente ativo, os filtros, a situação dos documentos e a seleção para download têm prioridade.
 
-A revisão partiu de `9c427ad`. A lista de arquivos cobre o código e os testes das duas etapas. Esta pasta contém o relatório e as evidências. A inspeção do diff manteve intactos os modelos, ações de domínio, banco, permissões, rotas, integrações externas e modelos de PDF. O painel SaaS, a consulta pública por QR e as páginas de demonstração ficaram fora do escopo. Aplicam-se, entre outras, RN-TEN-002/003, RN-ACL-001/004/006, RN-ATV-006, RN-PRO-002/005, RN-OS-004, RN-EXE-002 e RN-DIV-001 do [BRD](../../BRD_2.md).
+A revisão partiu de `9c427ad`. A lista de arquivos cobre o código e os testes das duas etapas. Esta pasta contém o relatório e as evidências. A inspeção do diff manteve intactos os modelos, ações de domínio, banco, permissões, rotas, integrações externas e modelos de PDF. O painel SaaS, a consulta pública por QR e as páginas de demonstração ficaram fora do escopo. Aplicam-se, entre outras, RN-TEN-002/003, RN-ACL-001/004/006, RN-ATV-006, RN-PRO-002/005, RN-OS-004, RN-EXE-002 e RN-DIV-001 do [BRD](../../produto/BRD_2.md).
 
 ## Medidas no navegador
 

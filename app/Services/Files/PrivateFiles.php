@@ -2,6 +2,7 @@
 
 namespace App\Services\Files;
 
+use App\Actions\WorkOrders\GenerateOrderPdf;
 use App\Enums\FilePurpose;
 use App\Models\CertificateRevision;
 use App\Models\CustomerRequest;
@@ -12,6 +13,7 @@ use App\Models\StoredFile;
 use App\Models\TenantSetting;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderDocument;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Documents\PdfValidator;
@@ -221,7 +223,14 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::ProposalPdf, 'proposta-revisao-'.$revision->displayNumber().'.pdf', 'application/pdf', $bytes, proposalRevision: $revision, recordProposal: $record);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, WorkOrder|CustomerRequest|null $evidenceContext = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null): StoredFile
+    public function storeOrderPdf(User $actor, WorkOrderDocument $document, string $bytes): StoredFile
+    {
+        app(PdfValidator::class)->inspect($bytes);
+
+        return $this->persist($actor, FilePurpose::WorkOrderPdf, 'os-revisao-'.$document->revision->displayNumber().'.pdf', 'application/pdf', $bytes, orderDocument: $document);
+    }
+
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, WorkOrder|CustomerRequest|null $evidenceContext = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null, ?WorkOrderDocument $orderDocument = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
@@ -236,8 +245,14 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceContext, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest) {
-                if ($purpose === FilePurpose::DemoPdf) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceContext, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest, $orderDocument) {
+                if ($orderDocument) {
+                    $orderDocument = WorkOrderDocument::query()->lockForUpdate()->findOrFail($orderDocument->id);
+                    GenerateOrderPdf::check($actor, $orderDocument);
+                    if ($orderDocument->stored_file_id) {
+                        return $orderDocument->file;
+                    }
+                } elseif ($purpose === FilePurpose::DemoPdf) {
                     if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
                         return $existing;
                     }
@@ -270,7 +285,7 @@ final class PrivateFiles
                 }
 
                 $file = StoredFile::query()->create([
-                    'customer_id' => $item?->customer_id ?? $evidenceContext?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
+                    'customer_id' => $orderDocument?->customer_id ?? $item?->customer_id ?? $evidenceContext?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,
@@ -284,7 +299,7 @@ final class PrivateFiles
                     'document_request_id' => $requestId,
                     'document_request_hash' => $requestHash,
                 ]);
-                $this->audit->current($actor, in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::ProposalPdf], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
+                $this->audit->current($actor, in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::ProposalPdf, FilePurpose::WorkOrderPdf], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
                 if ($item) {
                     $attachment = $item->attachments()->create([
                         'customer_id' => $item->customer_id, 'service_execution_id' => $item->service_execution_id,
@@ -299,6 +314,10 @@ final class PrivateFiles
                     $customerRequest->version++;
                     $customerRequest->save();
                     $this->audit->current($actor, 'customer_request.attached', 'customer_request', $customerRequest->id, after: ['stored_file_id' => $file->id], customerId: $customerRequest->customer_id);
+                }
+                if ($orderDocument) {
+                    $orderDocument->stored_file_id = $file->id;
+                    $orderDocument->save();
                 }
                 if ($recordEvidence) {
                     $recordEvidence($file);

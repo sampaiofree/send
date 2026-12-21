@@ -79,6 +79,7 @@ final readonly class ReleaseWorkOrder
             $order->document_number_id = $number->id;
             $order->save();
             $this->audit->current($actor, 'operational_authorization.recorded', 'operational_authorization', $approval->id, after: $approval->attributesToArray(), customerId: $order->customer_id);
+            app(GenerateOrderPdf::class)->schedule($actor, $revision);
             $this->audit->current($actor, 'work_order_revision.released', 'work_order_revision', $revision->id, ['status' => 'draft'], ['status' => 'released', 'authorization_id' => $approval->id, 'planning_hash' => $fingerprint], customerId: $order->customer_id);
             $this->audit->current($actor, 'work_order.opened', 'work_order', $order->id, ['operational_status' => 'draft'], $order->only('operational_status', 'current_released_revision_id', 'document_number_id', 'opened_at'), customerId: $order->customer_id);
 

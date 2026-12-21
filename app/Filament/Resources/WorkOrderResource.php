@@ -52,7 +52,7 @@ class WorkOrderResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-check';
 
-    private static function coordinators(bool $restrict = false, ?int $current = null): array
+    public static function coordinators(bool $restrict = false, ?int $current = null): array
     {
         $context = app(TenantContext::class);
 

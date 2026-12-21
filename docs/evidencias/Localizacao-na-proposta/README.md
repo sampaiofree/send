@@ -1,6 +1,6 @@
 # Localização do equipamento na proposta
 
-A [decisão de 19/12/2026](../../SEND-localizacao-na-proposta.txt) se aplica à proposta e à OS gerada pelo aceite. A conferência usa empresas, clientes e equipamentos fictícios. Não constitui homologação dos documentos da SEND.
+A [decisão de 19/12/2026](../../modulos/comercial/SEND-localizacao-na-proposta.txt) se aplica à proposta e à OS gerada pelo aceite. A conferência usa empresas, clientes e equipamentos fictícios. Não constitui homologação dos documentos da SEND.
 
 ## Comparação com unidade geral A
 

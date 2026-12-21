@@ -10,9 +10,11 @@ use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
 use App\Models\ProposalRevision;
+use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Tenancy\TenantContext;
@@ -88,11 +90,13 @@ class ViewProposal extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $back = ServiceCaseResource::forSource($this->record, 'documentos');
         $request = Gate::allows('viewAny', CustomerRequest::class)
             ? $this->record->requestLinks()->first(['customer_requests.id', 'customer_requests.status'])
             : null;
 
         return [
+            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             Action::make('openRequest')->color('gray')->visible((bool) $request)
                 ->label($request?->status === CustomerRequestStatus::Converted
                     ? 'Solicitação de origem #'.$request->id
@@ -118,7 +122,7 @@ class ViewProposal extends ViewRecord
     public function linkDraftAction(): Action
     {
         return Action::make('linkDraft')->label('Vincular OS em rascunho')->icon('heroicon-o-link')->color('gray')
-            ->visible(fn () => Gate::allows('linkDraft', $this->record) && ! $this->record->workOrder()->exists())
+            ->visible(fn () => ! ServiceCase::enabled() && Gate::allows('linkDraft', $this->record) && ! $this->record->workOrder()->exists())
             ->authorize(fn () => Gate::allows('linkDraft', $this->record))
             ->modalHeading('Vincular rascunho do atendimento')
             ->modalDescription('Ao aceitar a proposta, a OS selecionada receberá o planejamento aprovado. Os recebimentos já registrados permanecerão vinculados.')

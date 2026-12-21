@@ -2,10 +2,12 @@
 
 use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\ShareProposal;
 use App\Enums\AssetCustodyEventType;
 use App\Models\CustomerRequest;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Contracts\Console\Kernel;
@@ -44,7 +46,10 @@ if ($operation === 'convert') {
 echo 'READY:'.$server->connection_id.PHP_EOL;
 flush();
 try {
-    if ($operation === 'generate') {
+    if (in_array($operation, ['case', 'replay'])) {
+        $new = app(ManageCustomerRequests::class)->save($actor, ['customer_id' => $request->customer_id, 'items' => [['description' => 'Pedido fictício', 'quantity' => 1]]], registrationKey: $value ?: (string) Str::uuid());
+        $outcome = ServiceCase::whereCustomerRequestId($new->id)->sole()->display_number;
+    } elseif ($operation === 'generate') {
         app(ConvertCustomerRequest::class)->saveAndGenerate($actor, [
             'customer_id' => $request->customer_id,
             'items' => [['service_id' => $request->items->sole()->service_id, 'quantity' => 1]],

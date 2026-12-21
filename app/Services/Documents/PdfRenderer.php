@@ -67,6 +67,13 @@ class PdfRenderer
             $draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO');
     }
 
+    public function renderOrder(array $snapshot): string
+    {
+        throw_unless(($snapshot['tenant']['id'] ?? null) === app(TenantContext::class)->tenantId() && filled($snapshot['number'] ?? null), InvalidArgumentException::class);
+
+        return $this->renderHtml(view('pdf.work-order-v1', compact('snapshot'))->render(), 'ORDEM DE SERVIÇO • DEMONSTRAÇÃO');
+    }
+
     private function renderHtml(string $html, string $header): string
     {
         $this->assertEmbeddedAssets($html);

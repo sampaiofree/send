@@ -5,6 +5,7 @@ namespace App\Actions\Proposals;
 use App\Models\Proposal;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
@@ -26,6 +27,9 @@ final readonly class CreateProposalRevision
         return $this->transaction->run(function () use ($actor, $record, $baseId, $reason) {
             $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('revise', $proposal);
+            if (ServiceCase::enabled() && ServiceCase::whereProposalId($proposal->id)->whereNotNull('commercial_changes')->exists()) {
+                throw ValidationException::withMessages(['reason' => 'Prepare a revisão com as alterações salvas no atendimento.']);
+            }
             if ($proposal->current_revision_id !== $baseId) {
                 throw ValidationException::withMessages(['reason' => 'A revisão vigente mudou. Consulte a versão atual.']);
             }

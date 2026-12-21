@@ -14,6 +14,7 @@ use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
@@ -145,7 +146,7 @@ final readonly class DocumentNumberAllocator
         }
         $sequence = $this->sharedOrDefaultSequence($actor, DocumentType::Proposal);
 
-        return $this->generate($actor, $sequence, $key, ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, 'proposal_id' => $proposal->id]);
+        return $this->document($actor, $sequence, $key, 'proposal_id', $proposal->id);
     }
 
     public function assignToProposal(User $actor, Proposal $record, DocumentNumber $reserved): DocumentNumber
@@ -160,9 +161,25 @@ final readonly class DocumentNumberAllocator
         return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, DocumentType::Proposal);
     }
 
+    private function document(User $actor, DocumentSequence $sequence, string $key, string $field, int $id): DocumentNumber
+    {
+        $meta = ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, $field => $id];
+        if (! ServiceCase::enabled()) {
+            return $this->generate($actor, $sequence, $key, $meta);
+        }
+        $case = ServiceCase::query()->where($field, $id)->lockForUpdate()->firstOrFail();
+        if (! $sequence->active || DocumentNumber::query()->where('document_type', $sequence->document_type)->where('normalized_number', $case->normalized_number)->exists()) {
+            throw ValidationException::withMessages(['sequence' => 'Confira a série e a identificação do atendimento.']);
+        }
+        $timezone = $this->counters->timezone();
+
+        return $this->persist($actor, $sequence, $this->counters->year(), null, $case->display_number, DocumentNumberSource::Inherited, $key, $timezone, $meta + ['service_case_id' => $case->id]);
+    }
+
     private function assertProposalNumber(Proposal $proposal, DocumentNumber $number): void
     {
-        throw_unless($number->document_type === DocumentType::Proposal && $number->source === DocumentNumberSource::Generated
+        throw_unless($number->document_type === DocumentType::Proposal && ($number->source === DocumentNumberSource::Generated ||
+            ($number->source === DocumentNumberSource::Inherited && ServiceCase::query()->whereKey($number->format_snapshot['service_case_id'])->where('proposal_id', $proposal->id)->where('normalized_number', $number->normalized_number)->exists()))
             && ($number->format_snapshot['proposal_id'] ?? null) === $proposal->id
             && $number->tenant_id === $proposal->tenant_id, AuthorizationException::class);
     }
@@ -204,7 +221,7 @@ final readonly class DocumentNumberAllocator
         }
         $type = DocumentType::WorkOrder;
         $sequence = $this->sharedOrDefaultSequence($actor, $type);
-        $number = $this->generate($actor, $sequence, $key, ['issuance_scope' => IssuanceScope::Shared->value, 'classification' => null, 'work_order_id' => $order->id]);
+        $number = $this->document($actor, $sequence, $key, 'work_order_id', $order->id);
 
         return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, $type);
     }
@@ -309,6 +326,7 @@ final readonly class DocumentNumberAllocator
         return $this->transaction->run(function () use ($actor, $record, $state, $expectedType, $reason) {
             $number = DocumentNumber::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('update', $number->sequence);
+            throw_if($number->source === DocumentNumberSource::Inherited, AuthorizationException::class);
 
             return $this->applyTransition($actor, $number, $state, $expectedType, $reason);
         });
@@ -371,7 +389,7 @@ final readonly class DocumentNumberAllocator
             'state' => DocumentNumberState::Reserved,
             'request_key' => $requestKey,
         ]);
-        $this->audit->current($actor, $source === DocumentNumberSource::Generated ? 'document_number.reserved' : 'document_number.imported',
+        $this->audit->current($actor, $source === DocumentNumberSource::Imported ? 'document_number.imported' : 'document_number.reserved',
             'document_number', $number->id, after: $number->attributesToArray());
 
         return $number;

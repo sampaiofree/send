@@ -2,6 +2,7 @@
 
 namespace App\Actions\WorkOrders;
 
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
@@ -29,6 +30,9 @@ final readonly class ManageWorkOrderRevisions
                 abort_unless($existing->work_order_id === $order->id && $existing->created_by_membership_id === $this->context->membership()->id, 403);
 
                 return $existing;
+            }
+            if (ServiceCase::enabled() && ServiceCase::whereWorkOrderId($order->id)->whereNotNull('planning_changes')->exists()) {
+                $this->invalid('reason', 'Prepare a revisão com o planejamento salvo no atendimento antes de aplicar outras alterações.');
             }
             if ($order->draftRevision()->exists()) {
                 $this->invalid('reason', 'Já existe uma revisão em elaboração. Continue o rascunho existente.');

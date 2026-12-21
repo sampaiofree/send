@@ -1,8 +1,8 @@
 # SEND
 
-Base de desenvolvimento do sistema de gestão de serviços de inspeção e certificados. Consulte [AGENTS.md](AGENTS.md) e o [planejamento oficial](docs/Planejamento_Desenvolvimento_MVP.md).
+Aplicação Laravel multiempresa de inspeção, calibração e certificados. Consulte a [documentação](docs/README.md), o [estado das funcionalidades](docs/planejamento/estado-atual.md), as [pendências para análise](docs/planejamento/pendencias.md) e as [instruções de desenvolvimento](AGENTS.md).
 
-Para adicionar **Salvar e selecionar** em um formulário, consulte o [guia de cadastros rápidos do Filament](docs/Cadastros_Rapidos_Filament.md).
+Para adicionar **Salvar e selecionar** em um formulário, consulte o [guia de cadastros rápidos do Filament](docs/engenharia/Cadastros_Rapidos_Filament.md).
 
 ## Ambiente local
 
@@ -38,9 +38,9 @@ npm ci
 npm run build
 ```
 
-Os testes usam MySQL 8.4 no banco `send_test`, com cache e sessão em memória e fila síncrona. Antes de qualquer migration ou transação da suíte Feature, o teste base valida a versão do servidor, a base e o usuário efetivos. Ele executa somente migrations pendentes no banco de testes e os testes de dados usam transações revertidas. A CI usa um serviço MySQL isolado e os lockfiles.
+A suíte Feature usa MySQL 8.4 em `send_test`. O teste base verifica servidor, base e usuário e aplica migrations pendentes de teste. Há testes transacionais e cenários de concorrência em conexões independentes com dados fictícios. A CI usa MySQL e Redis isolados e os lockfiles. Confira os requisitos de [validação local](docs/planejamento/estado-atual.md#verificação-local).
 
-A DEV-003 adiciona identidade, empresas e vínculos. A DEV-004 acrescenta o RBAC próprio, as autorizações técnicas e somente a identidade de serviço necessária para a FK. As migrations da fundação foram aplicadas primeiro no banco de testes e depois, na DEV-005, no banco de desenvolvimento para a prévia fictícia. O catálogo de permissões é inicializado com o `PermissionSeeder`; o `TenantRoleSeeder` requer contexto autorizado explícito e não atribui usuários aos papéis. Auditoria persistente, armazenamento de evidências, catálogo de serviços completo e os demais painéis pertencem às próximas tarefas autorizadas.
+A base inclui empresas, isolamento, perfis, auditoria, arquivos privados e catálogo de serviços. O fluxo de solicitação, proposta, OS, execução, certificado e portal tem restrições de demonstração. Confira os [limites por ambiente](docs/planejamento/pendencias.md) antes de preparar uma instalação.
 
 ## Homologação visual local (DEV-005)
 
@@ -54,7 +54,7 @@ npm run build
 
 O comando solicita uma senha exclusiva (mínimo 12 caracteres), cria ou atualiza somente a conta fictícia `ui-preview@send.test` e prepara as duas empresas de demonstração. O login é em `http://send.test/app/login`. Nenhuma senha fixa está no repositório. O comando exige ambiente local e base `send_dev` no MySQL da porta 3307. A empresa Atlas demonstra as três páginas; Norte demonstra a restrição de acesso ao formulário. As amostras da listagem e dos formulários são temporárias.
 
-As evidências estão em [docs/evidencias/DEV-005](docs/evidencias/DEV-005/README.md). A DEV-006 implementa o provisionamento e a recuperação de administração empresarial.
+[Evidências da interface inicial](docs/evidencias/DEV-005/README.md) · [Roteiro de homologação](docs/evidencias/DEV-043/README.md). Os dados e atalhos dos roteiros correspondem à data da coleta.
 
 ## Administração SaaS (DEV-006)
 
@@ -73,4 +73,4 @@ O proprietário começa com **Acesso total** e gerencia perfis em **Configuraç�
 
 Configure o transporte real de e-mail e a origem confiável `APP_URL` antes de emitir convites (HTTPS obrigatório fora do ambiente local). Transportes log/array são recusados para impedir exposição ou perda dos tokens. O link é único, expira em 30 minutos e pode ser cancelado. Contas existentes confirmam sua senha; administradores substitutos podem criar identidade própria ao aceitar o convite. A recuperação administrativa não redefine senhas globais.
 
-O administrador empresarial acessa `/app/{tenant}/settings/company` com a permissão `company.manage`. Cadastro, contatos e dados documentais textuais estão disponíveis. Logo e evidências de arquivo receberão campo e FK composta quando o armazenamento privado for implementado na DEV-007. As capturas estão em [docs/evidencias/DEV-006](docs/evidencias/DEV-006/README.md).
+A configuração em `/app/{tenant}/settings/company` exige `company.manage` e inclui identidade, contatos, configurações documentais e logotipo privado. Veja [configuração da empresa](docs/evidencias/DEV-006/README.md) e [arquivos e auditoria](docs/evidencias/DEV-007.md).

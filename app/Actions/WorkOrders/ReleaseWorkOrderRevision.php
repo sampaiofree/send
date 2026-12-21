@@ -3,6 +3,7 @@
 namespace App\Actions\WorkOrders;
 
 use App\Models\OperationalAuthorization;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
@@ -30,6 +31,9 @@ final readonly class ReleaseWorkOrderRevision
             $revision = $order->revisions()->lockForUpdate()->findOrFail($revisionId);
             if ($revision->revision_no > 0 && in_array($revision->status, ['released', 'superseded'], true)) {
                 return $revision;
+            }
+            if (ServiceCase::enabled() && ServiceCase::whereWorkOrderId($order->id)->whereNotNull('planning_changes')->exists()) {
+                throw ValidationException::withMessages(['revision' => 'Confira as alterações pendentes no atendimento antes da liberação.']);
             }
             $revision = $this->revisions->lockDraft($order, $revisionId, $fingerprint);
             $acceptance = $this->commercial->revision($order, $revision);
@@ -74,6 +78,7 @@ final readonly class ReleaseWorkOrderRevision
             throw_unless(WorkOrder::query()->adoptRevision($revision, $base->id) === 1, AuthorizationException::class);
             $resolved = $this->reconcile->execute($actor, $revision, $differences);
             $this->audit->current($actor, 'operational_authorization.recorded', 'operational_authorization', $approval->id, after: $approval->attributesToArray(), customerId: $order->customer_id);
+            app(GenerateOrderPdf::class)->schedule($actor, $revision);
             $this->audit->current($actor, 'work_order_revision.released', 'work_order_revision', $revision->id, ['status' => 'draft'], ['status' => 'released', 'base_revision_id' => $base->id, 'authorization_id' => $approval->id, 'resolved_discrepancy_ids' => $resolved, 'planning_hash' => $fingerprint], customerId: $order->customer_id);
 
             return $revision->refresh();

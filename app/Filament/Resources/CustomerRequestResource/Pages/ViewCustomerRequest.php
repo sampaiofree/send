@@ -7,6 +7,7 @@ use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\AssetCustodyEventResource\ReceiveEquipment;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Models\Proposal;
@@ -62,9 +63,11 @@ class ViewCustomerRequest extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $back = ServiceCaseResource::forSource($this->record, 'atendimento');
         $actor = Filament::auth()->user();
         $manage = app(ManageCustomerRequests::class);
         $actions = [
+            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             Action::make('submitRequest')->label('Encaminhar ao comercial')->icon('heroicon-o-paper-airplane')
                 ->authorize(fn () => Gate::allows('update', $this->record))->requiresConfirmation()
                 ->modalHeading('Encaminhar ao comercial?')->modalDescription('A solicitação entrará na fila de propostas. Confira os itens e anexos antes de encerrar a edição.')

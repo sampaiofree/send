@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Filament\Resources\CustomerRequestResource;
+use App\Models\ServiceCase;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -20,6 +21,11 @@ class CreateCustomerRequest extends CreateRecord
 
     #[Locked]
     public string $registrationKey;
+
+    public function getTitle(): string
+    {
+        return ServiceCase::navigation() ? 'Novo atendimento' : 'Nova solicitação';
+    }
 
     protected function beforeFill(): void
     {

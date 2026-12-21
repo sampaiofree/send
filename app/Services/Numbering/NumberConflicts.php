@@ -4,6 +4,7 @@ namespace App\Services\Numbering;
 
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
+use App\Models\ServiceCase;
 use Illuminate\Validation\ValidationException;
 
 final readonly class NumberConflicts
@@ -12,6 +13,10 @@ final readonly class NumberConflicts
 
     public function ensureAvailable(DocumentSequence $sequence, string $number, string $field = 'next_counter'): void
     {
+        if (in_array($sequence->document_type->value, ['proposal', 'work_order'], true) && ServiceCase::enabled() &&
+            ServiceCase::query()->where('normalized_number', NumberFormat::normalize($number))->exists()) {
+            throw ValidationException::withMessages([$field => 'Identificação já reservada a um atendimento.']);
+        }
         if (DocumentNumber::query()->where('document_type', $sequence->document_type->value)
             ->where('normalized_number', NumberFormat::normalize($number))->lockForUpdate()->first()) {
             throw ValidationException::withMessages([$field => 'O número já está registrado neste tipo documental. Revise o formato ou avance o contador.']);

@@ -1,6 +1,6 @@
 # Recebimento na solicitação e criação da OS após o aceite
 
-A [decisão aprovada](../../SEND-recebimento-na-solicitacao.txt) atualiza RN-OS-002, RN-EXE-005, CA-03/05, CT-04/08 e DEV-017/029A/031. As evidências anteriores descrevem o fluxo vigente na data de cada homologação.
+A [decisão aprovada](../../modulos/operacao/SEND-recebimento-na-solicitacao.txt) atualiza RN-OS-002, RN-EXE-005, CA-03/05, CT-04/08 e DEV-017/029A/031. As evidências anteriores descrevem o fluxo vigente na data de cada homologação.
 
 ## Como conferir
 

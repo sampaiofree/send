@@ -2,11 +2,13 @@
 
 namespace App\Actions\WorkOrders;
 
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -23,6 +25,16 @@ final readonly class SaveDirectWorkOrder
             $gate = Gate::forUser($actor);
             if (! $record) {
                 $gate->authorize('create', WorkOrder::class);
+                if (ServiceCase::enabled() && isset($data['registration_key'])) {
+                    Validator::make($data, ['registration_key' => 'required|uuid'])->validate();
+                    $key = 'order:'.$data['registration_key'];
+                    if ($case = ServiceCase::query()->where('origin_key', $key)->lockForUpdate()->first()) {
+                        abort_unless($case->owner_id === $this->context->membership()->id && $case->customer_id === (int) ($data['customer_id'] ?? 0), 403);
+                        $gate->authorize('view', $case->workOrder);
+
+                        return $case->workOrder;
+                    }
+                }
             }
             $order = $record ? WorkOrder::query()->lockForUpdate()->findOrFail($record->id) : new WorkOrder;
             $revision = new WorkOrderRevision;
@@ -49,6 +61,7 @@ final readonly class SaveDirectWorkOrder
                 $order->created_by_membership_id = $revision->created_by_membership_id = $member;
             }
             $order->fill(Arr::only($plan, ['direct_reason', 'coordinator_membership_id']) + $request)->save();
+            app(CaseRegistry::class)->register(order: $order, key: $key ?? null);
             $revision->work_order_id = $order->id;
             $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + ['coordinator_membership_id' => $coordinator])->save();
             $this->items->execute($revision, $plan['items']);

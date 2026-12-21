@@ -1,6 +1,6 @@
 # Proprietário, perfis e modo de atuação
 
-Validação local de 21/12/2026 sobre a base `739afd0`. [Requisitos EQ-01 a EQ-07](../../SEND-PRD-Equipe-e-Permissoes-v1.0.md), RN-TEN-002/003/006/007, RN-ACL-001 a 006, ADR-02 e UX-16.
+Validação local de 21/12/2026 sobre a base `739afd0`. [Requisitos EQ-01 a EQ-07](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md), RN-TEN-002/003/006/007, RN-ACL-001 a 006, ADR-02 e UX-16.
 
 ## Identificação de empresas antigas
 
@@ -80,3 +80,9 @@ Na confirmação em [desktop](excluir-perfis-1440.png) e [celular](excluir-perfi
 Os [testes de autorização](../../../tests/Feature/Authorization/OwnerAccessTest.php) cobrem CA-06/07/08 de Equipe e permissões, isolamento entre empresas, proteção do proprietário, atuação restrita, seleção adulterada, mudança de atribuições e perda de permissão antes de confirmar. Cada exclusão gera auditoria individual. A categoria **Administração e equipe** mantém as chaves existentes `roles.manage` e `roles.assign`.
 
 Com Chrome local via `PDF_CHROME_PATH`, PHP 8.5.1 e MySQL 8.4, `vendor/bin/phpunit --colors=never tests/Unit/PermissionGroupsTest.php tests/Feature/Authorization` passou com 42 testes e 495 asserções. `vendor/bin/pint --test` e `npm run build` também passaram.
+
+## CFG-04 · Seleção de permissões por categoria
+
+Em [desktop](selecionar-todas-1440.png) e [celular](selecionar-todas-390.png), o teste de navegador usa o teclado para selecionar uma categoria, completar uma seleção parcial, desmarcar o grupo e preservar os demais. Confere também a seleção dos resultados de busca, a gravação das quatro permissões esperadas e o descarte de uma alteração na edição. A operação continua protegida por `roles.manage` em **Administração e equipe** e pela validação de delegação de `SaveRole` (RN-ACL-001/006).
+
+Com Chrome local e MySQL 8.4, `vendor/bin/phpunit --colors=never tests/Unit/PermissionGroupsTest.php tests/Feature/Authorization` passou com 42 testes e 497 asserções. `vendor/bin/pint --test` e `npm run build` também passaram.

@@ -114,8 +114,12 @@ async function check(browser, html, width) {
         await page.type(drawer+' textarea', 'Recebimento, execução de serviços e elaboração de certificados');
         await open('Recebimento e execução');
         await page.waitForSelector(option('asset_custody.record'), {visible:true});
+        if (process.env.SEND_PERMISSION_SCREENSHOTS) {
+            await page.waitForSelector('.fi-no-notification', {hidden:true});
+            await capture('selecionar-todas');
+        }
         await page.keyboard.press('Tab');
-        assert.equal(await page.evaluate(() => document.activeElement.querySelector('[x-text]').textContent.trim()), 'Selecionar todas');
+        assert.match(await page.evaluate(() => document.activeElement.textContent.trim()), /^Selecionar todas/);
         await page.keyboard.press('Space');
         await count(2);
         assert(await page.$eval(option('asset_custody.record'), el => el.checked));

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Support\EditsServiceCase;
 use App\Models\Proposal;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -12,11 +13,17 @@ use Livewire\Attributes\Locked;
 
 class EditCustomerRequest extends EditRecord
 {
+    use EditsServiceCase;
     use SavesRequestDraft;
 
     protected static string $resource = CustomerRequestResource::class;
 
     protected static ?string $title = 'Editar solicitação';
+
+    public function getTitle(): string
+    {
+        return ($case = $this->editingCase()) ? 'Editar atendimento #'.$case->display_number.' · Pedido' : static::$title;
+    }
 
     #[Locked]
     public int $version;

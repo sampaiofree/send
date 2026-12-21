@@ -35,5 +35,5 @@ Chrome com Puppeteer, aplicação Laravel e chamadas Livewire processadas no amb
 
 - Em 1.366 e 390 px, foram testados rascunhos com 1, 10 e 50 itens. Em cada caso foram conferidos o contador, a inclusão com foco, a digitação sem requisições, a aplicação de uma TAG e a remoção de uma linha anterior, comparando o conteúdo das demais.
 - No MySQL de testes, a gravação nos três volumes foi conferida pelos IDs, descrições, quantidades e observações dos itens mantidos.
-- Os testes de permissões verificam a ausência de preços e descrições comerciais no HTML, nos dados e nos efeitos Livewire de Solicitações, inclusive ao abrir e fechar Detalhes. Aplicam-se RN-TEN-002, RN-TEN-003, RN-ACL-001 e RN-ACL-006 do [BRD](../../BRD_2.md).
+- Os testes de permissões verificam a ausência de preços e descrições comerciais no HTML, nos dados e nos efeitos Livewire de Solicitações, inclusive ao abrir e fechar Detalhes. Aplicam-se RN-TEN-002, RN-TEN-003, RN-ACL-001 e RN-ACL-006 do [BRD](../../produto/BRD_2.md).
 - A [exibição progressiva da UX 2.2](../../ux/SEND-PRD-UX-2.2-Exibicao-Progressiva.md) continua ativa. Rascunhos retomados mantêm acesso direto aos complementos.

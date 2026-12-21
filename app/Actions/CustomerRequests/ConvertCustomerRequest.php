@@ -9,6 +9,7 @@ use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Tenancy\TenantContext;
@@ -86,6 +87,9 @@ final readonly class ConvertCustomerRequest
                 ? $this->requests->price($actor, $record, $version, $input['items'])
                 : $this->requests->saveAndSubmit($actor, $input, $record, $version, $registrationKey);
 
+            if (! $record && ServiceCase::enabled() && $request->status === CustomerRequestStatus::Converted) {
+                return $request->load('proposals');
+            }
             $draft = $this->prepare($actor, $request->id);
             $draft['issue_date'] = now($this->context->tenant()->timezone)->toDateString();
             $indices = collect($rows)->sortBy(fn ($row) => $row['id'] ?? PHP_INT_MAX)->keys()->all();

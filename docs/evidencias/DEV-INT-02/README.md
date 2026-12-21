@@ -1,6 +1,6 @@
 # DEV-INT-02 · Envio manual de propostas
 
-Implementação local de 20/12/2026. [PRD e critérios](../../SEND-PRD-DEV-INT-02-Envio-de-Propostas.md). A homologação com provedores reais e a liberação produtiva continuam pendentes.
+Implementação local de 20/12/2026. [PRD e critérios](../../modulos/integracoes/DEV-INT-02-envio-de-propostas.md). A homologação com provedores reais e a liberação produtiva continuam pendentes.
 
 ## Roteiro de uso
 

@@ -7,6 +7,7 @@ use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
@@ -165,6 +166,9 @@ trait SavesRequestDraft
 
     protected function getRedirectUrl(): string
     {
+        if ($url = ServiceCaseResource::forSource($this->record)) {
+            return $url;
+        }
         if ($this->generatedProposalId) {
             return ProposalResource::getUrl('edit', ['record' => $this->generatedProposalId]);
         }

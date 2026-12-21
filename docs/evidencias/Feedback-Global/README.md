@@ -11,7 +11,7 @@ Escopo UX-11, UX-15 e UX-16, com aplicação aos painéis Filament empresarial e
 - Validação nativa no servidor com erros vinculados ao estado de cada formulário. Atributo `novalidate` nos formulários Livewire, para que a validação seja apresentada pelos campos Filament. Mapeamento reutilizado de erros de domínio nos modais de administração, empresa e logotipo. A tela de convite mantém o e-mail preenchido e exibe erros junto aos campos, conforme a segurança de não refletir/armazenar a senha ou o token.
 - Falhas de requisição usam callout nativo Filament persistente, com fechamento por teclado e mensagens apropriadas para sessão expirada, acesso indisponível, excesso de tentativas e falha de conexão/operação. A interceptação Livewire impede a apresentação do modal técnico e a duplicação com o feedback nativo de transporte. As respostas HTTP de erro do painel são sanitizadas mesmo com debug local, preservando o status HTTP e o relatório técnico do servidor.
 - A página **Homologação visual → Estados da interface** exibe quatro notificações, confirmações comum e destrutiva, validação de campos, estados vazios e recuperação. A revisão de UX-16 abaixo detalha a proteção de alterações não salvas em páginas dedicadas.
-- Regras registradas em `AGENTS.md` e `docs/Mapa_Telas_Navegacao_MVP.md`. Nenhuma dependência adicional.
+- Regras registradas em `AGENTS.md` e `docs/ux/Mapa_Telas_Navegacao_MVP.md`. Nenhuma dependência adicional.
 
 ## Validação
 
@@ -50,7 +50,7 @@ DEV-011 permanece sujeita à aprovação deste ajuste.
 
 ## Revisão UX-16 — descarte de alterações
 
-Ao clicar em **Cancelar**, o Filament podia voltar pelo histórico e disparar o aviso de saída da aba. Agora a página confirma o descarte no [modal do sistema](../../Mapa_Telas_Navegacao_MVP.md#padronização-global-de-alertas-e-feedback-visual). O aviso do navegador fica reservado às saídas que a aplicação não controla.
+Ao clicar em **Cancelar**, o Filament podia voltar pelo histórico e disparar o aviso de saída da aba. Agora a página confirma o descarte no [modal do sistema](../../ux/Mapa_Telas_Navegacao_MVP.md#padronização-global-de-alertas-e-feedback-visual). O aviso do navegador fica reservado às saídas que a aplicação não controla.
 
 Capturas do cadastro de cliente no Chrome com dados fictícios do ambiente de testes, em [desktop, 1440 × 844](desktop-descarte.png) e [celular emulado, 390 × 844](mobile-descarte.png).
 

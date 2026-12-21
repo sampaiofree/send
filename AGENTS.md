@@ -4,13 +4,16 @@
 
 Sistema Laravel multiempresa para gestão de serviços de inspeção e certificados. Cliente piloto: SEND. Interface em português; código, classes, tabelas e campos em inglês. O objetivo prioritário é emitir e disponibilizar certificados com segurança.
 
-Antes de alterar código, leia os documentos oficiais em `docs/`:
-- `PRD_1.md`
-- `BRD_2.md`
-- `Modelagem_Banco_Dados_MVP.md`
-- `Arquitetura_Laravel_MVP.md`
-- `Mapa_Telas_Navegacao_MVP.md`
-- `Planejamento_Desenvolvimento_MVP.md`
+Antes de alterar código, consulte o [índice da documentação](docs/README.md) e leia os documentos oficiais do projeto:
+
+- [PRD_1.md](docs/produto/PRD_1.md)
+- [BRD_2.md](docs/produto/BRD_2.md)
+- [Modelagem_Banco_Dados_MVP.md](docs/engenharia/Modelagem_Banco_Dados_MVP.md)
+- [Arquitetura_Laravel_MVP.md](docs/engenharia/Arquitetura_Laravel_MVP.md)
+- [Mapa_Telas_Navegacao_MVP.md](docs/ux/Mapa_Telas_Navegacao_MVP.md)
+- [Planejamento_Desenvolvimento_MVP.md](docs/planejamento/Planejamento_Desenvolvimento_MVP.md)
+
+Confira também o [estado atual](docs/planejamento/estado-atual.md), as [pendências](docs/planejamento/pendencias.md) e as especificações do módulo alterado. Ao entregar uma mudança, atualize os documentos afetados, os estados e as evidências na mesma entrega. Registros em `docs/historico/` e capturas antigas documentam a época da entrega. Não os use como instrução para repetir uma tarefa ou como comprovação de homologação atual.
 
 Se houver conflito, identifique a regra RN/PV e peça decisão antes de inventar novo requisito. A stack e os ADRs ratificados em 17/12/2026 constam na arquitetura. As demais decisões aguardam ratificação. Inspecione `composer.json`, `composer.lock`, estrutura e testes antes de alterar stack. Não atualize major sem autorização. Respeite padrões do repositório, salvo conflito explícito de segurança ou regra aprovada.
 
@@ -36,6 +39,7 @@ PHP 8.5.x, Laravel 13.x, Filament 5.x, Livewire 4.x, Tailwind CSS 4.x, MySQL 8.4
 - Documento publicado não pode ser editado, apagado ou regenerado a partir de dados atuais. Corrigir por revisão; preservar PDF, hash, snapshots e histórico. Cancelamento não reativa revisão antiga.
 - Aprovação técnica depende de autorização vigente e conteúdo exato, não só do papel. Não publicar rascunho, PDF falho ou documento alterado após aprovação. Não modificar PDF já assinado sem procedimento homologado.
 - QR público usa token opaco por revisão e projeção mínima. Não expor PDF publicamente. Próxima intervenção não equivale à autenticidade do certificado.
+- No Atendimento centralizado, numerar no primeiro salvamento válido. Proposta e OS herdam a referência em registros tipados distintos na emissão e na liberação. Preservar números anteriores e séries de certificados e laudos. Consultar [DEV-ATD](docs/SEND-PRD-Atendimento-Centralizado-v1.0.md).
 - Sequência por tenant/série/período com transação, lock e constraint; nunca `MAX+1`. Não reaproveitar reservas canceladas.
 - Prazos por equipamento + serviço, com histórico; não impor validade universal. Cálculos metrológicos continuam externos. Padrões manuais no certificado, sem módulo de gestão no MVP.
 
@@ -45,7 +49,7 @@ Usar monólito modular, Eloquent, Policies, Actions para casos de uso críticos,
 
 ## Permissões de novos módulos e funcionalidades
 
-Ao criar ou alterar uma funcionalidade empresarial, identificar na implementação e na entrega as ações protegidas e as permissões que serão reutilizadas ou criadas. Seguir a seção 7.2 de `docs/Arquitetura_Laravel_MVP.md` e o checklist da seção 5 de `docs/Planejamento_Desenvolvimento_MVP.md`.
+Ao criar ou alterar uma funcionalidade empresarial, identificar na implementação e na entrega as ações protegidas e as permissões que serão reutilizadas ou criadas. Seguir a seção 7.2 de `docs/engenharia/Arquitetura_Laravel_MVP.md` e o checklist da seção 5 de `docs/planejamento/Planejamento_Desenvolvimento_MVP.md`.
 
 - Para cada nova permissão, adicionar a chave, o rótulo amigável e a descrição em português em `app/Enums/PermissionKey.php`. Associá-la **uma única vez** à categoria adequada em `app/Filament/Support/PermissionGroups.php`, na tela Equipe e permissões → Perfis. Conferir a categoria também quando o alcance de uma permissão mudar.
 - Validar a autorização no servidor, o acesso total do proprietário e a atuação restrita. Preservar perfis personalizados, atribuições existentes e exigências técnicas.
@@ -53,7 +57,7 @@ Ao criar ou alterar uma funcionalidade empresarial, identificar na implementaç�
 
 ## Interface
 
-Organizar a navegação empresarial nesta ordem: Visão geral, Comercial (Solicitações e Propostas), Operacional (Ordens de serviço, Recebimento de equipamentos e Certificados), Cadastros (Clientes, Equipamentos e Instrumentos) e Configurações. Exibir somente módulos efetivamente implementados e autorizados, omitindo grupos vazios. Manter a homologação visual restrita aos contextos de demonstração autorizados. Cadastro inicial do equipamento deve apresentar os dados básicos; a seção Especificações técnicas fica no detalhe com edição própria. Não transformar toda tabela em item do menu. Listas limpas, formulários abertos sob demanda, endereços/unidades gerenciados dentro do cadastro de cliente. Páginas próprias para propostas, OS, execução e certificados; painel lateral/modal só para cadastros e ações curtas. Telas responsivas, loading visível para operações demoradas, evitar N+1 e ações duplicadas. Não criar dashboard de vencimentos avançado no MVP.
+Organizar a navegação empresarial nesta ordem: Visão geral, Comercial (Atendimentos), Operacional (Recebimento de equipamentos e Certificados), Cadastros (Clientes, Equipamentos e Instrumentos) e Configurações. Exibir somente módulos efetivamente implementados e autorizados, omitindo grupos vazios. Manter a homologação visual restrita aos contextos de demonstração autorizados. Cadastro inicial do equipamento deve apresentar os dados básicos; a seção Especificações técnicas fica no detalhe com edição própria. Não transformar toda tabela em item do menu. Listas limpas, formulários abertos sob demanda, endereços/unidades gerenciados dentro do cadastro de cliente. Em empresas ativadas pela DEV-ATD, a ficha de Atendimento substitui os três destinos de gestão de solicitações, propostas e OS. Preservar a navegação anterior nas empresas ainda sem conciliação. Abrir formulários complexos e operações de documentos, execução e certificados em páginas próprias com retorno à ficha; painel lateral/modal só para cadastros e ações curtas. Telas responsivas, loading visível para operações demoradas, evitar N+1 e ações duplicadas. Não criar dashboard de vencimentos avançado no MVP.
 
 ## Testes e entrega
 

@@ -8,11 +8,13 @@ use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\CustomerRequests\RequestEquipment;
 use App\Services\Proposals\ProposalTotals;
+use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -34,7 +36,10 @@ final readonly class ManageCustomerRequests
                 $request = new CustomerRequest;
                 if ($registrationKey !== null) {
                     Validator::make(['registration_key' => $registrationKey], ['registration_key' => 'required|uuid'])->validate();
-                    if (CustomerRequest::query()->where('registration_key', $registrationKey)->lockForUpdate()->first(['id'])) {
+                    if ($existingRequest = CustomerRequest::query()->where('registration_key', $registrationKey)->lockForUpdate()->first()) {
+                        if (ServiceCase::enabled() && $existingRequest->created_by_membership_id === $this->context->membership()->id && $existingRequest->customer_id === (int) ($input['customer_id'] ?? 0)) {
+                            return $existingRequest;
+                        }
                         $this->invalid('registration_key', 'Este formulário já foi salvo. Consulte as solicitações antes de continuar.');
                     }
                     $request->registration_key = $registrationKey;
@@ -51,6 +56,7 @@ final readonly class ManageCustomerRequests
                 $request->version++;
             }
             $request->save();
+            app(CaseRegistry::class)->register(request: $request);
             $existing = $request->items->keyBy('id');
             $newItems = [];
             foreach ($data['items'] as $row) {
@@ -115,6 +121,10 @@ final readonly class ManageCustomerRequests
                 $this->invalid('registration_key', 'Reabra o formulário para registrar a solicitação.');
             }
             $request = $this->save($actor, $input, $record, $version, $registrationKey);
+
+            if (! $record && ServiceCase::enabled() && in_array($request->status, [Status::AwaitingProposal, Status::Converted], true)) {
+                return $request;
+            }
 
             return $this->submit($actor, $request, $request->version);
         });

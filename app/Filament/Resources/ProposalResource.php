@@ -9,11 +9,13 @@ use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ProposalResource\EquipmentLocation;
 use App\Filament\Resources\ProposalResource\Pages;
+use App\Filament\Support\EditableItems;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
@@ -31,6 +33,7 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -66,7 +69,8 @@ class ProposalResource extends Resource
         return $schema->components([
             Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns(4)->columnSpanFull()->schema([
                 Select::make('customer_id')->columnSpan(2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
-                    ->disabled()->dehydrated(),
+                    ->disabled(fn ($livewire) => ! isset($livewire->directKey))->dehydrated()
+                    ->belowContent($registrations->customer()->visible(fn ($livewire) => isset($livewire->directKey))),
                 DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
                 DatePicker::make('valid_until')->tap($customerSelected)->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
                 OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap($customerSelected)->columns(2)->schema([
@@ -124,86 +128,107 @@ class ProposalResource extends Resource
 
         $serviceSelected = Progressive::after(['service_id', 'source_request_item_id']);
 
+        $main = [
+            Hidden::make('id'),
+            Hidden::make('source_request_item_id'),
+            Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->searchable()->live()->columnSpan(2)
+                ->belowContent([
+                    $registrations->service(),
+                    Action::make('originItem')->link()->label('Consultar item da solicitação')->openUrlInNewTab()
+                        ->visible(fn (Get $get, $livewire) => filled($get('source_request_item_id')) && ($livewire->sourceRequestId ?? $livewire->originRequestId ?? null))
+                        ->url(fn (Get $get, $livewire) => CustomerRequestResource::getUrl('view', ['record' => $livewire->sourceRequestId ?? $livewire->originRequestId]).'#item-'.(int) $get('source_request_item_id')),
+                ])
+                ->afterStateUpdated(function (Set $set, Get $get, $state, $livewire) use ($services, $types, $suggestion) {
+                    $set('customer_location_id', null);
+                    $service = $services->get($state);
+                    $compatible = $types($get);
+                    if (blank($livewire->sourceRequestId ?? null) || (! $get('asset_id') && ! $get('asset_type_id'))) {
+                        $set('asset_id', null);
+                        $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
+                        $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
+                    }
+                    $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
+                    if (blank($get('description'))) {
+                        $set('description', $service?->commercial_description ?: $service?->name);
+                    }
+                    if (blank($get('unit_price'))) {
+                        $set('unit_price', $suggestion($get, $livewire));
+                    }
+                }),
+            Select::make('planned_mode')->label('Modalidade')->options(function (Get $get) use ($services) {
+                $mode = $services->get($get('service_id'))?->execution_modes;
+
+                return ! $mode || $mode === ServiceExecutionMode::Both ? ['field' => 'Campo', 'laboratory' => 'Laboratório'] : [$mode->value => $mode->getLabel()];
+            })->required()->live()->afterStateUpdated(fn (Set $set) => $set('customer_location_id', null)),
+        ];
+        $equipment = [
+            ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
+                ->default('type')->required()->live()->inline()->columnSpanFull()
+                ->visible(fn (Get $get) => filled($get('service_id')))
+                ->afterStateUpdated(function (Set $set) {
+                    $set('asset_id', null);
+                    $set('customer_location_id', null);
+                    $set('quantity', '1');
+                }),
+            Select::make('asset_type_id')->label('Tipo de equipamento')->searchable()->options($types)
+                ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'type')->required()->columnSpan(2),
+            Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->options(fn (Get $get) => $registrations->assets($get('../../customer_id'), (int) $get('service_id')))
+                ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'asset')->required()->columnSpan(2)
+                ->belowContent($registrations->asset('../../customer_id', 'service_id'))
+                ->afterStateUpdated(function (Set $set) {
+                    $set('quantity', '1');
+                    $set('customer_location_id', null);
+                }),
+            $location->field(),
+            Select::make('customer_location_id')->label('Local de execução do serviço')->searchable()
+                ->options(fn (Get $get) => $registrations->locations($get('../../customer_id')))
+                ->placeholder(fn (Get $get) => $registrations->locations($get('../../customer_id'))->get($get('../../customer_location_id')) ?? 'Usar o local geral da proposta')
+                ->visible(fn (Get $get) => filled($get('service_id')) && $get('planned_mode') === 'field' && in_array($get('kind'), ['type', 'none'], true)),
+        ];
+        $description = TextInput::make('description')->tap($serviceSelected)->label('Descrição comercial')->required()->maxLength(10000)->columnSpanFull();
+        $prices = [
+            TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
+                ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+            TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
+                ->helperText(fn (Get $get, $livewire) => ($price = $suggestion($get, $livewire)) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
+                ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+            TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
+                ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
+            Placeholder::make('line_amount')->label('Total do item')->content(function (Get $get): string {
+                $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $get('unit_price'), 'discount' => $get('discount')]);
+
+                return $line ? ProposalTotals::format($line['line_total']) : '—';
+            }),
+        ];
+        $notes = OptionalSection::make('Instruções e observações do item', 'heroicon-o-pencil-square', ['technical_instructions', 'notes'])->tap($serviceSelected)
+            ->description('O cliente verá os dois textos no PDF.')->schema([
+                Textarea::make('technical_instructions')->label('Instruções técnicas')->rows(3)->maxLength(10000)->columnSpanFull()
+                    ->helperText('Visíveis no PDF do cliente e na execução da OS. Não inclua valores ou condições comerciais.'),
+                Textarea::make('notes')->label('Observações comerciais')->rows(2)->maxLength(10000)->columnSpanFull()
+                    ->helperText('Visíveis no PDF do cliente. Não serão enviadas à OS.'),
+            ]);
+        if (ServiceCase::navigation()) {
+            return Section::make()->compact()->columnSpanFull()->schema([
+                EditableItems::make('items')->label('Equipamentos e serviços')->minItems(1)->maxItems(100)
+                    ->extraAttributes(['class' => 'case-edit-items has-prices'])
+                    ->viewData([
+                        'description' => 'Abra os detalhes para identificar o equipamento, o local e as instruções técnicas.',
+                        'columns' => ['service_id' => 'Serviço', 'planned_mode' => 'Modalidade', 'quantity' => 'Qtd.', 'unit_price' => 'Preço unitário', 'discount' => 'Desconto', 'line_amount' => 'Total'],
+                        'requiredColumns' => ['service_id', 'planned_mode', 'quantity', 'unit_price'],
+                        'detailKeys' => ['asset_id', 'asset_type_id', 'technical_instructions', 'notes', 'customer_location_id'],
+                    ])
+                    ->schema([...$main, ...$prices, Group::make([...$equipment, $description, $notes])]),
+            ]);
+        }
+
         return Section::make('Itens e serviços')->icon('heroicon-o-queue-list')->compact()->columnSpanFull()->schema([
             Repeater::make('items')->hiddenLabel()->defaultItems(1)->minItems(1)->maxItems(100)->reorderable(false)->addActionLabel('Adicionar item')
                 ->collapsible()
                 ->itemLabel($registrations->serviceItemLabel(...))
                 ->schema([
-                    Hidden::make('id'),
-                    Hidden::make('source_request_item_id'),
-                    Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->searchable()->live()->columnSpan(2)
-                        ->belowContent([
-                            $registrations->service(),
-                            Action::make('originItem')->link()->label('Consultar item da solicitação')->openUrlInNewTab()
-                                ->visible(fn (Get $get, $livewire) => filled($get('source_request_item_id')) && ($livewire->sourceRequestId ?? $livewire->originRequestId ?? null))
-                                ->url(fn (Get $get, $livewire) => CustomerRequestResource::getUrl('view', ['record' => $livewire->sourceRequestId ?? $livewire->originRequestId]).'#item-'.(int) $get('source_request_item_id')),
-                        ])
-                        ->afterStateUpdated(function (Set $set, Get $get, $state, $livewire) use ($services, $types, $suggestion) {
-                            $set('customer_location_id', null);
-                            $service = $services->get($state);
-                            $compatible = $types($get);
-                            if (blank($livewire->sourceRequestId ?? null) || (! $get('asset_id') && ! $get('asset_type_id'))) {
-                                $set('asset_id', null);
-                                $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
-                                $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
-                            }
-                            $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
-                            if (blank($get('description'))) {
-                                $set('description', $service?->commercial_description ?: $service?->name);
-                            }
-                            if (blank($get('unit_price'))) {
-                                $set('unit_price', $suggestion($get, $livewire));
-                            }
-                        }),
-                    Select::make('planned_mode')->label('Modalidade')->options(function (Get $get) use ($services) {
-                        $mode = $services->get($get('service_id'))?->execution_modes;
-
-                        return ! $mode || $mode === ServiceExecutionMode::Both ? ['field' => 'Campo', 'laboratory' => 'Laboratório'] : [$mode->value => $mode->getLabel()];
-                    })->required()->live()->afterStateUpdated(fn (Set $set) => $set('customer_location_id', null)),
-                    ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
-                        ->default('type')->required()->live()->inline()->columnSpanFull()
-                        ->visible(fn (Get $get) => filled($get('service_id')))
-                        ->afterStateUpdated(function (Set $set) {
-                            $set('asset_id', null);
-                            $set('customer_location_id', null);
-                            $set('quantity', '1');
-                        }),
-                    Select::make('asset_type_id')->label('Tipo de equipamento')->searchable()->options($types)
-                        ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'type')->required()->columnSpan(2),
-                    Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->options(fn (Get $get) => $registrations->assets($get('../../customer_id'), (int) $get('service_id')))
-                        ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'asset')->required()->columnSpan(2)
-                        ->belowContent($registrations->asset('../../customer_id', 'service_id'))
-                        ->afterStateUpdated(function (Set $set) {
-                            $set('quantity', '1');
-                            $set('customer_location_id', null);
-                        }),
-                    $location->field(),
-                    Select::make('customer_location_id')->label('Local de execução do serviço')->searchable()
-                        ->options(fn (Get $get) => $registrations->locations($get('../../customer_id')))
-                        ->placeholder(fn (Get $get) => $registrations->locations($get('../../customer_id'))->get($get('../../customer_location_id')) ?? 'Usar o local geral da proposta')
-                        ->visible(fn (Get $get) => filled($get('service_id')) && $get('planned_mode') === 'field' && in_array($get('kind'), ['type', 'none'], true)),
-                    TextInput::make('description')->tap($serviceSelected)->label('Descrição comercial')->required()->maxLength(10000)->columnSpanFull(),
-                    Grid::make(4)->tap($serviceSelected)->columnSpanFull()->schema([
-                        TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
-                            ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
-                            ->helperText(fn (Get $get, $livewire) => ($price = $suggestion($get, $livewire)) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
-                            ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
-                            ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
-                        Placeholder::make('line_amount')->label('Total do item')->content(function (Get $get): string {
-                            $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $get('unit_price'), 'discount' => $get('discount')]);
-
-                            return $line ? ProposalTotals::format($line['line_total']) : '—';
-                        }),
-                    ]),
-                    OptionalSection::make('Instruções e observações do item', 'heroicon-o-pencil-square', ['technical_instructions', 'notes'])->tap($serviceSelected)
-                        ->description('O cliente verá os dois textos no PDF.')->schema([
-                            Textarea::make('technical_instructions')->label('Instruções técnicas')->rows(3)->maxLength(10000)->columnSpanFull()
-                                ->helperText('Visíveis no PDF do cliente e na execução da OS. Não inclua valores ou condições comerciais.'),
-                            Textarea::make('notes')->label('Observações comerciais')->rows(2)->maxLength(10000)->columnSpanFull()
-                                ->helperText('Visíveis no PDF do cliente. Não serão enviadas à OS.'),
-                        ]),
+                    ...$main, ...$equipment, $description,
+                    Grid::make(4)->tap($serviceSelected)->columnSpanFull()->schema($prices),
+                    $notes,
                 ])->columns(3),
         ]);
     }
@@ -290,6 +315,6 @@ class ProposalResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListProposals::route('/'), 'create' => Pages\CreateProposal::route('/create'), 'view' => Pages\ViewProposal::route('/{record}'), 'edit' => Pages\EditProposal::route('/{record}/edit')];
+        return ['index' => Pages\ListProposals::route('/'), 'create' => Pages\CreateProposal::route('/create'), 'view' => Pages\ViewProposal::route('/{record}'), 'case-edit' => Pages\EditCaseProposal::route('/{record}/atendimento'), 'edit' => Pages\EditProposal::route('/{record}/edit')];
     }
 }

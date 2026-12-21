@@ -1,0 +1,55 @@
+@php
+    use App\Filament\Resources\{CertificateResource,ProposalResource,WorkOrderResource};
+    $documents=collect();
+    $history=$active==='historico'?\App\Services\ServiceCases\CaseHistory::events($case,$request,$proposal,$order):collect();
+    $history->push([$case->created_at,'Abertura do atendimento',$case->owner->user->name,null]);
+    foreach($proposal?->revisions??[] as $v){
+        $label='Proposta '.($proposal->number?->display_number??$case->display_number).' · rev. '.$v->displayNumber();
+        $url=ProposalResource::getUrl('view',['record'=>$proposal,'revision'=>$v->id]);
+        $documents->push([$v->status==='draft'?0:($v->id===$issued?->id?1:2),$label,$v->statusLabel(),$v->formalized_at??$v->created_at,$url]);
+        $history->push([$v->created_at,$label.' · preparação',$v->creator->user->name,$v->change_reason]);
+        if($v->formalized_at) $history->push([$v->formalized_at,$label.' · emissão',$v->formalizer->user->name,null]);
+        if($v->decision) $history->push([$v->decision->decided_at,$label.' · '.$v->statusLabel(),$v->decision->actor->user->name,$v->decision->reference]);
+    }
+    foreach($order?->revisions??[] as $v){
+        $label='OS '.($order->number?->display_number??$case->display_number).' · rev. '.$v->displayNumber();
+        $url=$v->status==='draft' && !$v->revision_no?$orderUrl:WorkOrderResource::getUrl('revision',['record'=>$order,'revision'=>$v]);
+        $documents->push([$v->status==='draft'?0:($v->id===$released?->id?1:2),$label,$v->state()->getLabel(),$v->released_at??$v->created_at,$url,$v]);
+        $history->push([$v->created_at,$label.' · preparação',$v->creator->user->name,$v->change_reason]);
+        if($v->released_at) $history->push([$v->released_at,$label.' · liberação',$v->releaser->user->name,null]);
+    }
+@endphp
+@if($active==='historico')
+    <x-filament::section heading="Histórico do atendimento">
+        <ol class="grid gap-4 text-sm">
+            @foreach($history->sortByDesc(0) as [$time,$label,$actor,$reason])
+                <li><strong>{{ $label }}</strong><p>{{ $date($time) }} · {{ $actor }}</p>@if($reason)<p>{{ $reason }}</p>@endif</li>
+            @endforeach
+        </ol>
+    </x-filament::section>
+@else
+    @foreach(['Em preparação','Emitidos ou liberados','Histórico de revisões'] as $group=>$title)
+        @if($documents->where(0,$group)->isNotEmpty())
+            <x-filament::section compact :heading="$title">
+                @foreach($documents->where(0,$group)->sortByDesc(3) as $doc)
+                    <div class="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                        <div><strong>{{ $doc[1] }}</strong><p>{{ $doc[2] }} · {{ $date($doc[3]) }}</p></div>
+                        @if(isset($doc[5]) && $doc[5]->document)
+                            @if($doc[5]->document->file)
+                                <x-filament::link :href="route('private-files.download',['tenant'=>filament()->getTenant()->slug,'identifier'=>$doc[5]->document->file->identifier])">Baixar PDF da OS</x-filament::link>
+                            @else
+                                <p>Arquivo pendente</p>
+                                @can('release',$order) {{ ($this->generatePdfAction)(['revision'=>$doc[5]->id]) }} @endcan
+                            @endif
+                        @endif
+                        <x-filament::link :href="$doc[4]">{{ isset($doc[5])?'Consulta da revisão':'Abrir proposta' }}</x-filament::link>
+                    </div>
+                @endforeach
+            </x-filament::section>
+        @endif
+    @endforeach
+    @if($request)<x-filament::link :href="$requestUrl">Consultar pedido e anexos privados</x-filament::link>@endif
+    @foreach($certificates as $certificate)
+        <x-filament::link :href="CertificateResource::getUrl('edit',['record'=>$certificate])">Certificado ou laudo · {{ $certificate->number?->display_number??'Em elaboração' }}</x-filament::link>
+    @endforeach
+@endif

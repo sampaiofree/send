@@ -5,6 +5,9 @@ namespace App\Filament\Resources\ProposalResource\Pages;
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
+use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Support\EditsItemDetails;
+use App\Filament\Support\EditsServiceCase;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -16,6 +19,9 @@ use Livewire\Attributes\Locked;
 
 class EditProposal extends EditRecord
 {
+    use EditsItemDetails;
+    use EditsServiceCase;
+
     protected static string $resource = ProposalResource::class;
 
     protected static ?string $title = 'Editar proposta';
@@ -34,6 +40,10 @@ class EditProposal extends EditRecord
 
     public function getTitle(): string
     {
+        if ($case = $this->editingCase()) {
+            return 'Editar atendimento #'.$case->display_number.' · Proposta';
+        }
+
         $revision = $this->record->draftRevision;
 
         return $revision && $revision->revision_no > 0 ? 'Editar revisão '.$revision->displayNumber() : 'Editar proposta';
@@ -87,6 +97,10 @@ class EditProposal extends EditRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($url = ServiceCaseResource::forSource($this->record)) {
+            return $url;
+        }
+
         return ProposalResource::getUrl('view', ['record' => $this->record]);
     }
 }

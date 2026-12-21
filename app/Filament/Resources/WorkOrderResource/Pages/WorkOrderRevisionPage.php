@@ -5,6 +5,7 @@ namespace App\Filament\Resources\WorkOrderResource\Pages;
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\DraftForm;
 use App\Filament\Support\FormErrors;
@@ -161,7 +162,10 @@ class WorkOrderRevisionPage extends Page
 
     protected function getHeaderActions(): array
     {
+        $back = ServiceCaseResource::forSource($this->record, 'documentos');
+
         return [
+            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             Action::make('releaseRevision')->label('Liberar revisão')->icon('heroicon-o-check-circle')
                 ->visible(fn () => $this->revision()->status === 'draft' && $this->tab === 'comparison' && ($this->compare === null || $this->compare === $this->record->current_released_revision_id) && Gate::allows('releaseRevision', $this->record))
                 ->authorize(fn () => Gate::allows('releaseRevision', $this->record))->requiresConfirmation()->modalHeading('Liberar esta revisão?')

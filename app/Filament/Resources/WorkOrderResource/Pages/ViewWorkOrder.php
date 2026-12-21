@@ -13,6 +13,7 @@ use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
 use App\Models\ActivityLog;
@@ -379,7 +380,10 @@ class ViewWorkOrder extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $back = ServiceCaseResource::forSource($this->record, 'documentos');
+
         return [
+            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             $this->applyCommercialAction(),
             $this->createRevisionAction(),
             Action::make('registerExecution')->label('Registrar execução')->icon('heroicon-m-plus')

@@ -5,9 +5,11 @@ namespace App\Actions\Proposals;
 use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -39,10 +41,19 @@ final readonly class SaveProposalDraft
                 // Omitted fields must not silently erase legacy text. Explicit blanks clear it.
                 $input += Arr::only($before, ['supplier_responsibilities', 'customer_responsibilities']);
             } else {
-                if (! $sourceRequestId) {
+                if (! $sourceRequestId && ServiceCase::enabled()) {
+                    Validator::make($input, ['registration_key' => 'required|uuid'])->validate();
+                    if ($existing = Proposal::query()->where('registration_key', $input['registration_key'])->lockForUpdate()->first()) {
+                        abort_unless($existing->customer_id === (int) ($input['customer_id'] ?? 0) && $existing->created_by_membership_id === $memberId, 403);
+
+                        return $existing;
+                    }
+                } elseif (! $sourceRequestId) {
                     throw ValidationException::withMessages(['source' => 'Gere a proposta a partir de uma solicitação.']);
                 }
-                [$request, $origins] = $this->source($actor, $sourceRequestId, $input);
+                if ($sourceRequestId) {
+                    [$request, $origins] = $this->source($actor, $sourceRequestId, $input);
+                }
             }
 
             $plan = $this->resolver->execute($input);
@@ -51,7 +62,8 @@ final readonly class SaveProposalDraft
             }
 
             if (! $proposal) {
-                $proposal = Proposal::query()->createFromRequest($request);
+                $proposal = $sourceRequestId ? Proposal::query()->createFromRequest($request) : Proposal::query()->createDirect($plan['customer_id'], $input['registration_key']);
+                app(CaseRegistry::class)->register($request ?? null, $proposal);
                 $revision = $proposal->revisions()->create($plan['revision'] + ['customer_id' => $proposal->customer_id, 'created_by_membership_id' => $memberId]);
             } else {
                 $revision->fill($plan['revision'])->save();
@@ -71,6 +83,9 @@ final readonly class SaveProposalDraft
                 }
                 $values = Arr::except($line, ['id']);
                 if ($item) {
+                    if (ServiceCase::enabled() && $revision->base_revision_id && $item->service_id === $values['service_id']) {
+                        $values['classification_hint'] = $item->classification_hint;
+                    }
                     $item->fill($values)->save();
                 } else {
                     $item = $revision->items()->create($values + ['customer_id' => $proposal->customer_id, 'line_no' => $nextLine++, 'source_request_item_id' => $origins[$index]->id ?? null]);
@@ -83,7 +98,7 @@ final readonly class SaveProposalDraft
             $this->audit->current($actor, $record ? 'proposal.draft_updated' : 'proposal.draft_created', 'proposal', $proposal->id, $before,
                 $after + $proposal->draftRevision->only('subtotal', 'discount_total', 'grand_total'), ['revision_id' => $revision->id], $proposal->customer_id);
 
-            if (! $record) {
+            if (! $record && $sourceRequestId) {
                 $request->status = CustomerRequestStatus::Converted;
                 $request->version++;
                 $request->save();

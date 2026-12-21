@@ -3,21 +3,28 @@
 namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\Proposals\SaveProposalDraft;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
+use App\Models\ServiceCase;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Throwable;
 
 class CreateProposal extends CreateRecord
 {
+    use EditsItemDetails;
+
     protected static string $resource = ProposalResource::class;
 
     protected static ?string $title = 'Nova proposta';
@@ -34,11 +41,20 @@ class CreateProposal extends CreateRecord
     public int $sourceVersion;
 
     #[Locked]
+    public string $directKey;
+
+    #[Locked]
     public array $sourceItems = [];
 
     protected function fillForm(): void
     {
         $this->sourceRequestId = request()->integer('source_request');
+        if (! $this->sourceRequestId && ServiceCase::navigation()) {
+            $this->directKey = (string) Str::uuid();
+            parent::fillForm();
+
+            return;
+        }
         abort_unless($this->sourceRequestId > 0, 403);
         parent::fillForm();
         $source = app(ConvertCustomerRequest::class)->prepare(Filament::auth()->user(), $this->sourceRequestId);
@@ -53,12 +69,16 @@ class CreateProposal extends CreateRecord
 
     public function getSubheading(): ?string
     {
+        if (! $this->sourceRequestId) {
+            return 'Novo atendimento · Proposta direta';
+        }
+
         return 'Solicitação #'.$this->sourceRequestId.' · Complete os itens e confira os valores. A conversão ocorre ao salvar o rascunho.';
     }
 
     protected function getHeaderActions(): array
     {
-        if (! CustomerRequestResource::canViewAny()) {
+        if (! $this->sourceRequestId || ! CustomerRequestResource::canViewAny()) {
             return [];
         }
 
@@ -82,6 +102,9 @@ class CreateProposal extends CreateRecord
     protected function handleRecordCreation(array $data): Model
     {
         try {
+            if (! $this->sourceRequestId && ServiceCase::navigation()) {
+                return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ['registration_key' => $this->directKey] + ProposalResource::normalize($data));
+            }
             foreach (array_keys($this->data['items'] ?? []) as $index => $key) {
                 if ((int) ($data['items'][$index]['source_request_item_id'] ?? 0) !== (int) ($this->sourceItems[$key] ?? 0)) {
                     throw ValidationException::withMessages(["items.$index.service_id" => 'O vínculo com a solicitação mudou. Reabra a proposta.']);
@@ -107,6 +130,10 @@ class CreateProposal extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($url = ServiceCaseResource::forSource($this->record)) {
+            return $url;
+        }
+
         return ProposalResource::getUrl('view', ['record' => $this->record]);
     }
 }

@@ -9,6 +9,7 @@ use App\Enums\PermissionKey;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CertificateResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
@@ -262,7 +263,10 @@ class ServiceExecutionItemPage extends Page
 
     protected function getHeaderActions(): array
     {
+        $back = ServiceCaseResource::forSource($this->record, 'execucao');
+
         return [
+            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             Action::make('certificate')->label(fn () => $this->item()?->certificates()->exists() ? 'Abrir certificado' : 'Elaborar certificado')
                 ->icon('heroicon-o-document-check')
                 ->visible(function () {
