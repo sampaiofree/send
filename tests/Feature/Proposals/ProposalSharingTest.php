@@ -9,7 +9,6 @@ use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveMessageTemplate;
-use App\Actions\Proposals\SaveProposalDraft;
 use App\Actions\Proposals\SendProposal;
 use App\Actions\Proposals\ShareProposal;
 use App\Enums\DeliveryStatus;
@@ -51,6 +50,8 @@ use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ProposalSharingTest extends AuthorizationTestCase
 {
+    use CreatesProposalFromRequest;
+
     private Proposal $proposal;
 
     private ProposalRevision $revision;
@@ -78,7 +79,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         config(['filesystems.private_disk' => 'private']);
         $this->member = $member = TenantMembership::factory()->create();
         $this->activate($member);
-        $this->roleFor($member, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::CustodyRecord, PermissionKey::ExecutionsRecord, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::CompanyManage);
+        $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::CustodyRecord, PermissionKey::ExecutionsRecord, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::CompanyManage);
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício CT-03', 'new_locations' => [['name' => 'Local fictício', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício CT-03', 'active' => true, 'fields' => []]);
         $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'commercial_description' => 'Calibração fictícia']);
@@ -101,7 +102,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->mock(PdfRenderer::class, fn ($mock) => $mock->shouldReceive('renderProposal')->andReturn($this->bytes));
         Queue::fake([DeliverProposal::class]);
         config(['services.proposal_origin' => 'https://localhost', 'services.chait.allowed_hosts' => ['hooks.example.com'], 'services.chait.commercial_enabled' => true]);
-        $this->proposal = $this->issue(app(SaveProposalDraft::class)->execute($member->user, $this->data));
+        $this->proposal = $this->issue($this->proposalFromRequest());
         $this->revision = $this->proposal->currentRevision;
         $this->share = app(ShareProposal::class);
         $this->send = app(SendProposal::class);
@@ -563,7 +564,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $firstMember = $this->member;
         $this->member = $second = TenantMembership::factory()->create();
         $this->activate($second);
-        $this->roleFor($second, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::CompanyManage, PermissionKey::MessageTemplatesManage);
+        $this->roleFor($second, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::CompanyManage, PermissionKey::MessageTemplatesManage);
         $this->assertSame(1, ProposalMessage::current(Channel::Smtp)['version']);
         $this->assertSame(0, CommunicationDelivery::count());
         $customer = app(ManageCustomers::class)->save($second->user, null, ['person_type' => 'company', 'legal_name' => 'Empresa B', 'email' => 'destino@example.org']);
@@ -572,7 +573,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         unset($data['customer_contact_id'],$data['items'][0]['asset_type_id']);
         $data['customer_id'] = $customer->id;
         $data['items'][0]['service_id'] = $service->id;
-        $this->proposal = $this->issue(app(SaveProposalDraft::class)->execute($second->user, $data));
+        $this->proposal = $this->issue($this->proposalFromRequest($data));
         $this->revision = $this->proposal->currentRevision;
         $this->channels();
         $smtp = TenantIntegration::where('channel', 'smtp')->sole();

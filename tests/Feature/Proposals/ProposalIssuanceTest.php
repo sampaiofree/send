@@ -37,6 +37,8 @@ use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ProposalIssuanceTest extends AuthorizationTestCase
 {
+    use CreatesProposalFromRequest;
+
     private TenantMembership $member;
 
     private Customer $customer;
@@ -52,7 +54,7 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         config(['filesystems.private_disk' => 'private']);
         $this->member = $member = TenantMembership::factory()->create();
         $this->activate($member);
-        $this->roleFor($member, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage);
+        $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage);
         $this->customer = $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício DEV-030', 'new_locations' => [['name' => 'Instalação fictícia', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
         $this->service = $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'suggested_price' => '200.00', 'commercial_description' => 'Calibração fictícia']);
@@ -68,7 +70,7 @@ class ProposalIssuanceTest extends AuthorizationTestCase
 
     private function save(): Proposal
     {
-        return app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        return $this->proposalFromRequest();
     }
 
     private function invalid(callable $operation, string $field): void
@@ -103,7 +105,10 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $proposal = $this->save();
         $this->assertSame($type, $proposal->draftRevision->model_type->value);
         $this->data['model_type'] = ['forged'];
-        $this->assertSame($proposal->id, $this->save()->id);
+        $edited = app(SaveProposalDraft::class)->execute($actor, $this->data, $proposal, $proposal->fingerprint());
+        $this->assertSame($proposal->id, $edited->id);
+        $this->assertSame($type, $edited->draftRevision->model_type->value);
+        $proposal = $edited;
 
         $issuer = app(IssueProposalRevision::class);
         $preview = $issuer->preview($actor, $proposal, $proposal->draftRevision->id);
@@ -177,7 +182,8 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $check = function (int $drafts, int $awaiting) {
             $page = Livewire::test(Overview::class);
             $cards = $page->instance()->indicators();
-            $this->assertSame(['Propostas'], array_column($cards, 'label'));
+            $this->assertSame(['Solicitações', 'Propostas'], array_column($cards, 'label'));
+            $cards = [$cards[1]];
             $this->assertSame($drafts + $awaiting, $cards[0]['count']);
             $this->assertSame(['Em elaboração' => $drafts, 'Aguardando aceite' => $awaiting], array_column($cards[0]['segments'], 'count', 'label'));
             foreach ([$cards[0], ...$cards[0]['segments']] as $card) {

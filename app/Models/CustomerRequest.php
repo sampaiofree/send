@@ -25,6 +25,8 @@ class CustomerRequest extends Model
 
     protected $fillable = self::FIELDS;
 
+    protected $hidden = ['registration_key'];
+
     protected $attributes = ['status' => 'draft', 'version' => 1];
 
     protected function casts(): array
@@ -87,10 +89,10 @@ class CustomerRequest extends Model
                 ->whereHas('proposals', fn ($proposals) => $proposals->select('proposals.id')->pendingFirstAcceptance())));
     }
 
-    public function draftData(): array
+    public function draftData(bool $includePrices = false): array
     {
         return ['desired_date' => $this->desired_date?->toDateString()] + $this->only(self::FIELDS) + [
-            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS]))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS, ...($includePrices ? CustomerRequestItem::PRICES : [])]))->all(),
         ];
     }
 }

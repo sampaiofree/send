@@ -8,10 +8,10 @@ use App\Actions\Authorization\ManageTechnicalAuthorization;
 use App\Actions\Authorization\SaveRole;
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
+use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\RendersPermissionSnapshot;
 use App\Models\EmployeeInvite;
-use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Service;
 use App\Models\TechnicalAuthorization;
@@ -22,6 +22,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -29,6 +30,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
@@ -171,10 +173,19 @@ class TeamSettings extends Page implements HasTable
 
     private function roleEditor(string $name): Action
     {
-        return Action::make($name)->label($name === 'createRole' ? 'Novo papel' : 'Editar papel')->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false)
+        return DrawerDiscard::protect(
+            Action::make($name)->label($name === 'createRole' ? 'Novo papel' : 'Editar papel')
+                ->slideOver()->modalWidth(Width::TwoExtraLarge)->modalSubmitActionLabel('Salvar papel'),
+            'Descartar alterações no papel?', 'Você perderá as alterações que ainda não salvou neste papel.', 'Descartar', 'discardRole',
+        )
             ->authorize(fn (?Role $record) => $record ? Gate::allows('update', $record) : Gate::allows('create', Role::class))
             ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'description', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->all()] : ['active' => true])
-            ->schema([TextInput::make('name')->label('Nome')->required()->maxLength(120), Textarea::make('description')->label('Descrição')->maxLength(10000), Toggle::make('active')->label('Ativo'), Select::make('permissions')->label('Permissões')->multiple()->searchable()->options(fn () => Permission::whereIn('key', app(PermissionResolver::class)->effectiveKeys(Filament::auth()->user()))->orderBy('description')->get()->mapWithKeys(fn (Permission $permission) => [$permission->key => PermissionKey::from($permission->key)->label()]))])
+            ->schema(fn () => [
+                TextInput::make('name')->label('Nome')->required()->maxLength(120),
+                Textarea::make('description')->label('Descrição')->rows(2)->maxLength(10000),
+                Toggle::make('active')->label('Ativo'),
+                $this->permissionList(),
+            ])
             ->action(function (?Role $record, array $data) {
                 try {
                     app(SaveRole::class)->execute(Filament::auth()->user(), $record, $data['name'], $data['description'] ?? null, $data['active'], array_map(fn ($key) => PermissionKey::from($key), $data['permissions'] ?? []));
@@ -183,6 +194,19 @@ class TeamSettings extends Page implements HasTable
                 }
                 $this->success('Papel salvo');
             });
+    }
+
+    private function permissionList(): CheckboxList
+    {
+        $permissions = collect(PermissionKey::cases())->keyBy('value')
+            ->only(app(PermissionResolver::class)->effectiveKeys(Filament::auth()->user()));
+
+        return CheckboxList::make('permissions')->label('Permissões')
+            ->belowLabel('Marque o que este papel permite fazer. A lista inclui apenas permissões que você pode conceder.')
+            ->searchable()->searchPrompt('Buscar por nome ou descrição')
+            ->noSearchResultsMessage('Nenhuma permissão encontrada. Tente outro termo.')
+            ->options($permissions->map->label())
+            ->descriptions($permissions->map->description());
     }
 
     private function rolesTable(Table $table): Table

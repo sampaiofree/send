@@ -20,11 +20,15 @@ class CustomerRequestItem extends Model
 
     public const FIELDS = ['asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'execution_location', 'description', 'notes'];
 
-    protected $fillable = ['customer_id', 'equipment_label', ...self::FIELDS];
+    public const PRICES = ['suggested_price', 'negotiated_price'];
+
+    protected $hidden = self::PRICES;
+
+    protected $fillable = ['customer_id', 'equipment_label', ...self::FIELDS, ...self::PRICES];
 
     protected function casts(): array
     {
-        return ['equipment_data' => 'array'];
+        return ['equipment_data' => 'array', 'suggested_price' => 'decimal:2', 'negotiated_price' => 'decimal:2'];
     }
 
     public function schemaVersion(): BelongsTo

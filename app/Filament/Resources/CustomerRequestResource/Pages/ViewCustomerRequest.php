@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\AssetCustodyEventResource\ReceiveEquipment;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
@@ -73,7 +74,7 @@ class ViewCustomerRequest extends ViewRecord
                 ->authorize(fn () => Gate::allows('convert', $this->record))
                 ->url(fn () => ProposalResource::getUrl('create', ['source_request' => $this->record->id])),
             ReceiveEquipment::make($this->record),
-            EditAction::make()->label('Editar rascunho')->color('gray'),
+            EditAction::make()->label($this->record->status === CustomerRequestStatus::AwaitingProposal ? 'Editar serviços e valores' : 'Editar rascunho')->color('gray'),
             DrawerDiscard::protect(Action::make('attach')->label('Anexar arquivo')->icon('heroicon-o-paper-clip')->color('gray')->slideOver()
                 ->authorize(fn () => Gate::allows('update', $this->record))->modalSubmitActionLabel('Anexar')
                 ->schema([FileUpload::make('evidence')->label('Foto ou documento')->helperText('JPEG, PNG ou PDF de até 10 MB.')->required()->storeFiles(false)->acceptedFileTypes(['application/pdf', 'image/png', 'image/jpeg'])->maxSize(10240)])

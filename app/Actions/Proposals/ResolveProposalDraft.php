@@ -77,7 +77,8 @@ final class ResolveProposalDraft
         if ($revision['customer_location_id']) {
             $revision['customer_location_id'] = ($locations->get($revision['customer_location_id']) ?? $this->invalid('customer_location_id'))->id;
         }
-        $services = Service::query()->where('active', true)->whereKey($lines->pluck('service_id')->all())->with('assetTypeLinks')->lockForUpdate()->get()->keyBy('id');
+        $services = Service::query()->where('active', true)->whereKey($lines->pluck('service_id')->all())->with('assetTypeLinks')->lockForUpdate()
+            ->get(['id', 'name', 'commercial_description', 'execution_modes', 'compatibility_mode', 'requires_asset', 'default_classification'])->keyBy('id');
         $assets = Asset::query()->where('customer_id', $customer->id)->where('status', AssetStatus::Active)->whereKey($lines->pluck('asset_id')->filter()->all())->lockForUpdate()->get()->keyBy('id');
         $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->filter()->all())->lockForUpdate()->get()->keyBy('id');
 

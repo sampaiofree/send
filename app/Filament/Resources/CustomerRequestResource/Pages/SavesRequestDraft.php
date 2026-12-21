@@ -2,14 +2,22 @@
 
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
+use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Resources\ProposalResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
+use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Throwable;
@@ -21,6 +29,74 @@ trait SavesRequestDraft
 
     #[Locked]
     public array $savedItemIds = [];
+
+    private ?string $nextStep = null;
+
+    private ?int $generatedProposalId = null;
+
+    public function getFormActionsContentComponent(): Component
+    {
+        return parent::getFormActionsContentComponent()->extraAttributes([
+            'wire:loading.attr' => 'inert',
+            'wire:target' => 'create,save,saveAndGenerate,saveAndSubmit',
+        ]);
+    }
+
+    protected function getFormActions(): array
+    {
+        $pricing = $this->getRecord()?->status === CustomerRequestStatus::AwaitingProposal;
+        $generate = Gate::allows('generateProposal', CustomerRequest::class);
+        $actions = [];
+        if ($generate) {
+            $actions[] = Action::make('saveAndGenerate')->label('Salvar e gerar proposta')
+                ->icon('heroicon-o-document-plus')->action('saveAndGenerate');
+        }
+        if (! $pricing) {
+            $actions[] = Action::make('saveAndSubmit')->label('Encaminhar ao comercial')
+                ->outlined()->action('saveAndSubmit');
+        }
+        $actions[] = $this->getSubmitFormAction()->label($pricing ? 'Salvar alterações' : 'Salvar rascunho')
+            ->color($generate ? 'gray' : 'primary');
+        $actions[] = $this->getCancelFormAction();
+
+        return $actions;
+    }
+
+    #[Exposed]
+    public function saveAndGenerate(): void
+    {
+        Gate::authorize('generateProposal', CustomerRequest::class);
+        $this->saveWithStep('generate');
+    }
+
+    #[Exposed]
+    public function saveAndSubmit(): void
+    {
+        if ($request = $this->getRecord()) {
+            Gate::authorize('update', $request);
+        }
+        $this->saveWithStep('submit');
+    }
+
+    // Keep Filament's form validation, saving events, unsaved changes guard and redirect lifecycle.
+    private function saveWithStep(string $step): void
+    {
+        $this->nextStep = $step;
+        try {
+            $this instanceof CreateCustomerRequest ? $this->create() : $this->save();
+        } finally {
+            $this->nextStep = null;
+        }
+    }
+
+    private function successTitle(string $default): string
+    {
+        return match ($this->nextStep) {
+            'generate' => 'Proposta criada em rascunho',
+            'submit' => 'Solicitação encaminhada',
+            default => $default,
+        };
+    }
 
     private function saveDraft(array $data, ?CustomerRequest $request = null, ?int $version = null): CustomerRequest
     {
@@ -37,14 +113,40 @@ trait SavesRequestDraft
                 }
                 $row['equipment_data'] = $raw['equipment_data'] ?? [];
                 $row += $raw;
+                if ($this->nextStep !== 'generate') {
+                    unset($row['planned_mode'], $row['proposal_asset_type_id']);
+                }
                 if (filled($row['measurement_range'] ?? null) && ! in_array((int) ($row['id'] ?? 0), $this->legacyRanges, true)) {
                     throw ValidationException::withMessages(["items.$index.description" => 'Use as instruções para registrar a faixa solicitada.']);
                 }
             }
             unset($row);
 
-            return app(ManageCustomerRequests::class)->save(Filament::auth()->user(), $data, $request, $version);
+            $actor = Filament::auth()->user();
+            $key = $this->registrationKey ?? null;
+            if ($this->nextStep === 'generate') {
+                $converted = app(ConvertCustomerRequest::class)->saveAndGenerate($actor, $data, $request, $version, $key);
+                $this->generatedProposalId = $converted->proposals->sole()->id;
+
+                return $converted;
+            }
+
+            $manage = app(ManageCustomerRequests::class);
+            if ($this->nextStep === 'submit') {
+                return $manage->saveAndSubmit($actor, $data, $request, $version, $key);
+            }
+            if ($request?->status === CustomerRequestStatus::AwaitingProposal) {
+                $items = array_map(fn ($row) => Arr::only($row, ['id', 'service_id', 'negotiated_price']), $data['items']);
+
+                return $manage->price($actor, $request, $version, $items);
+            }
+
+            return $manage->save($actor, $data, $request, $version, $key);
         } catch (ValidationException $failure) {
+            if ($general = Arr::only($failure->errors(), ['registration_key', 'source'])) {
+                Notification::make()->danger()->persistent()->title('Confira a solicitação')->body(Arr::first($general)[0])->send();
+                $this->halt();
+            }
             if (isset($failure->errors()['version'])) {
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->errors()['version'][0])->send();
                 $this->halt();
@@ -63,6 +165,10 @@ trait SavesRequestDraft
 
     protected function getRedirectUrl(): string
     {
+        if ($this->generatedProposalId) {
+            return ProposalResource::getUrl('edit', ['record' => $this->generatedProposalId]);
+        }
+
         return CustomerRequestResource::getUrl('view', ['record' => $this->record]);
     }
 }

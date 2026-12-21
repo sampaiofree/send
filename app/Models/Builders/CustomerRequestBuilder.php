@@ -2,8 +2,10 @@
 
 namespace App\Models\Builders;
 
+use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
 
@@ -13,20 +15,44 @@ final class CustomerRequestBuilder extends TenantBuilder
     {
         parent::assertMutableColumns($columns);
         $columns = array_map(fn ($column) => Str::afterLast($column, '.'), $columns);
-        throw_if(array_intersect($columns, ['id', 'created_at', 'created_by_membership_id', 'customer_id', 'customer_request_id']), AuthorizationException::class);
+        throw_if(array_intersect($columns, ['id', 'registration_key', 'created_at', 'created_by_membership_id', 'customer_id', 'customer_request_id']), AuthorizationException::class);
         // Even stale models and bulk updates must preserve the submitted item list.
         $this->callScope(function () use ($columns) {
             if ($this->model instanceof CustomerRequestItem) {
                 return $this->whereIn('customer_request_id', CustomerRequest::query()->select('id')->where('status', 'draft'));
             }
             $transition = in_array('status', $columns, true) && ! array_diff($columns, ['status', 'cancellation_reason', 'version', 'updated_at']);
+            $versionOnly = in_array('version', $columns, true) && ! array_diff($columns, ['version', 'updated_at']);
 
-            return $this->whereIn('status', $transition ? ['draft', 'awaiting_proposal'] : ['draft']);
+            return $this->whereIn('status', ($transition || $versionOnly) ? ['draft', 'awaiting_proposal'] : ['draft']);
         });
+    }
+
+    public function priceSubmittedItems(CustomerRequest $request, array $items): void
+    {
+        throw_unless($this->model instanceof CustomerRequestItem && $this->getConnection()->transactionLevel() > 0
+            && app(TenantContext::class)->actor()->can('convert', $request), AuthorizationException::class);
+        $query = $this->where('customer_id', $request->customer_id)
+            ->whereIn('customer_request_id', CustomerRequest::query()->select('id')->whereKey($request->id)->where('status', 'awaiting_proposal'));
+        $previous = $request->items->keyBy('id');
+        foreach ($items as $row) {
+            $values = array_intersect_key($row, array_flip(['service_id', ...CustomerRequestItem::PRICES]));
+            if ($previous->get($row['id'])?->only(array_keys($values)) !== $values) {
+                (clone $query)->whereKey($row['id'])->toBase()->update($values);
+            }
+        }
+    }
+
+    public function update(array $values)
+    {
+        throw_if($this->model instanceof CustomerRequest && in_array($values['status'] ?? null, ['linked', CustomerRequestStatus::Linked], true), AuthorizationException::class);
+
+        return parent::update($values);
     }
 
     public function insertGetId(array $values, $sequence = null)
     {
+        throw_if($this->model instanceof CustomerRequest && ($values['status'] ?? 'draft') !== 'draft', AuthorizationException::class);
         if ($this->model instanceof CustomerRequestItem) {
             throw_unless(CustomerRequest::query()->where('status', 'draft')->lockForUpdate()->find($values['customer_request_id'] ?? null), AuthorizationException::class);
         }

@@ -42,7 +42,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class ProposalResource extends Resource
 {
@@ -65,19 +64,9 @@ class ProposalResource extends Resource
         $customerSelected = Progressive::after('customer_id');
 
         return $schema->components([
-            Hidden::make('registration_key')->default(fn () => (string) Str::uuid())->dehydrated(fn (?Proposal $record) => $record === null),
             Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns(4)->columnSpanFull()->schema([
                 Select::make('customer_id')->columnSpan(2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
-                    ->disabled(fn (?Proposal $record) => $record !== null || filled($schema->getLivewire()->sourceRequestId ?? null))->dehydrated()
-                    ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord() && blank($schema->getLivewire()->sourceRequestId ?? null)))
-                    ->afterStateUpdated(function (Set $set, Get $get) {
-                        $set('customer_contact_id', null);
-                        $set('customer_location_id', null);
-                        foreach (array_keys($get('items') ?? []) as $key) {
-                            $set("items.$key.asset_id", null);
-                            $set("items.$key.customer_location_id", null);
-                        }
-                    }),
+                    ->disabled()->dehydrated(),
                 DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
                 DatePicker::make('valid_until')->tap($customerSelected)->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
                 OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap($customerSelected)->columns(2)->schema([
@@ -128,6 +117,9 @@ class ProposalResource extends Resource
     private static function items(RegistrationActions $registrations, EquipmentLocation $location): Section
     {
         $services = $registrations->services();
+        $suggestion = fn (Get $get, $livewire) => $services->has($get('service_id'))
+            ? $registrations->suggestedPrice($get, $livewire->sourceRequestId ?? $livewire->originRequestId ?? null, 'source_request_item_id')
+            : null;
         $types = fn (Get $get) => $registrations->compatibleTypes((int) $get('service_id'));
 
         $serviceSelected = Progressive::after(['service_id', 'source_request_item_id']);
@@ -146,7 +138,7 @@ class ProposalResource extends Resource
                                 ->visible(fn (Get $get, $livewire) => filled($get('source_request_item_id')) && ($livewire->sourceRequestId ?? $livewire->originRequestId ?? null))
                                 ->url(fn (Get $get, $livewire) => CustomerRequestResource::getUrl('view', ['record' => $livewire->sourceRequestId ?? $livewire->originRequestId]).'#item-'.(int) $get('source_request_item_id')),
                         ])
-                        ->afterStateUpdated(function (Set $set, Get $get, $state, $livewire) use ($services, $types) {
+                        ->afterStateUpdated(function (Set $set, Get $get, $state, $livewire) use ($services, $types, $suggestion) {
                             $set('customer_location_id', null);
                             $service = $services->get($state);
                             $compatible = $types($get);
@@ -160,7 +152,7 @@ class ProposalResource extends Resource
                                 $set('description', $service?->commercial_description ?: $service?->name);
                             }
                             if (blank($get('unit_price'))) {
-                                $set('unit_price', $service?->suggested_price);
+                                $set('unit_price', $suggestion($get, $livewire));
                             }
                         }),
                     Select::make('planned_mode')->label('Modalidade')->options(function (Get $get) use ($services) {
@@ -195,7 +187,7 @@ class ProposalResource extends Resource
                         TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
                             ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
                         TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
-                            ->helperText(fn (Get $get) => ($price = $services->get($get('service_id'))?->suggested_price) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
+                            ->helperText(fn (Get $get, $livewire) => ($price = $suggestion($get, $livewire)) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
                             ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
                         TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
                             ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) ($state ?? '0'))),
@@ -293,7 +285,7 @@ class ProposalResource extends Resource
             ])->searchPlaceholder('Número ou cliente')->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()
             ->recordUrl(fn (Proposal $record) => self::getUrl('view', ['record' => $record]))
             ->recordActions([ActionGroup::make([ViewAction::make()->label('Abrir proposta'), DraftEditor::action()])])
-            ->emptyStateHeading('Nenhuma proposta encontrada')->emptyStateDescription('Crie uma proposta ou ajuste os filtros.');
+            ->emptyStateHeading('Nenhuma proposta encontrada')->emptyStateDescription('Gere uma proposta a partir de uma solicitação ou ajuste os filtros.');
     }
 
     public static function getPages(): array

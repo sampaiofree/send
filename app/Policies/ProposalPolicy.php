@@ -3,7 +3,6 @@
 namespace App\Policies;
 
 use App\Enums\PermissionKey;
-use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -60,11 +59,6 @@ final readonly class ProposalPolicy
     public function recordDecision(User $actor, Proposal $proposal): bool
     {
         return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision);
-    }
-
-    public function startReceipt(User $actor, Proposal $proposal): bool
-    {
-        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', CustomerRequest::class);
     }
 
     public function linkDraft(User $actor, Proposal $proposal): bool

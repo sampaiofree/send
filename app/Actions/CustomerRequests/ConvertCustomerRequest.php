@@ -10,27 +10,35 @@ use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Models\Service;
 use App\Models\User;
-use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Tenancy\TenantContext;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final readonly class ConvertCustomerRequest
 {
-    public function __construct(private AuthorizationTransaction $transaction, private SaveProposalDraft $drafts, private ActivityRecorder $audit) {}
+    public function __construct(
+        private SaveProposalDraft $drafts,
+        private ManageCustomerRequests $requests,
+        private AuthorizationTransaction $transaction,
+        private TenantContext $context,
+    ) {}
 
     public function prepare(User $actor, int $id): array
     {
         $request = CustomerRequest::query()->findOrFail($id);
         Gate::forUser($actor)->authorize('convert', $request);
-        // Keep commercial fields outside the request resource and its Livewire state.
-        $services = Service::query()->whereKey($request->items->pluck('service_id')->filter()->all())->get()->keyBy('id');
+        $services = Service::query()->whereKey($request->items->pluck('service_id')->filter()->all())
+            ->get(['id', 'name', 'active', 'execution_modes', 'requires_asset', 'commercial_description'])->keyBy('id');
+        $missing = $request->items->whereNull('suggested_price')->whereNull('negotiated_price')->pluck('service_id')->filter();
+        $suggestions = $missing->isEmpty() ? collect() : Service::query()->whereKey($missing->all())->pluck('suggested_price', 'id');
 
         return $request->only('customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + [
+            'source_version' => $request->version,
             'delivery_terms' => $request->desired_date ? 'Prazo desejado pelo cliente: '.$request->desired_date->format('d/m/Y') : null,
-            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services) {
+            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $suggestions) {
                 $original = $services->get($item->service_id);
                 $service = $original?->active ? $original : null;
                 $notes = [];
@@ -52,47 +60,92 @@ final readonly class ConvertCustomerRequest
                     'notes' => null,
                     'technical_instructions' => $notes ? implode("\n", $notes) : null,
                     'planned_mode' => $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value,
-                    'unit_price' => $service?->suggested_price, 'discount' => '0.00',
+                    'unit_price' => $service ? ($item->negotiated_price ?? $item->suggested_price ?? $suggestions->get($service->id)) : null, 'discount' => '0.00',
                 ];
             })->all(),
         ];
     }
 
-    public function execute(User $actor, int $id, array $input): Proposal
+    public function saveAndGenerate(User $actor, array $input, ?CustomerRequest $record, ?int $version, ?string $registrationKey): CustomerRequest
     {
-        return $this->transaction->run(function () use ($actor, $id, $input) {
-            $request = CustomerRequest::query()->lockForUpdate()->findOrFail($id);
-            $gate = Gate::forUser($actor);
-            $gate->authorize('view', $request);
-            if ($request->status !== CustomerRequestStatus::AwaitingProposal) {
-                throw ValidationException::withMessages(['source' => 'A solicitação não está mais aguardando proposta. Consulte a fila comercial.']);
-            }
-            $gate->authorize('convert', $request);
-            if ((int) ($input['customer_id'] ?? 0) !== $request->customer_id) {
-                throw ValidationException::withMessages(['customer_id' => 'Mantenha o cliente da solicitação.']);
-            }
-            // A browser-supplied registration key must never attach an unrelated existing draft.
-            $input['registration_key'] = (string) Str::uuid();
-            Validator::make($input, [
-                'items' => 'required|array|max:100',
-                'items.*.source_request_item_id' => 'nullable|integer|min:1|distinct',
+        return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
+            Gate::forUser($actor)->authorize('generateProposal', CustomerRequest::class);
+            $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal;
+            Validator::make($input, ['items' => 'required|array|list|max:100', 'items.*' => 'array'], [
+                'items.required' => 'Inclua pelo menos um item para gerar a proposta.',
             ])->validate();
-            $origins = [];
-            $allowed = $request->items->keyBy('id');
-            foreach (array_values($input['items']) as $index => $line) {
-                if (isset($line['source_request_item_id'])) {
-                    $origins[$index] = $allowed->get($line['source_request_item_id'])
-                        ?? throw ValidationException::withMessages(["items.$index.service_id" => 'Item de origem indisponível nesta solicitação.']);
+
+            // Existing rows are read in ID order. Newly inserted rows retain their input order.
+            $rows = $input['items'];
+            foreach ($rows as $index => $row) {
+                $input['items'][$index] = $pricing
+                    ? Arr::only($row, ['id', 'service_id', 'negotiated_price'])
+                    : Arr::except($row, ['planned_mode', 'proposal_asset_type_id']);
+            }
+            $request = $pricing
+                ? $this->requests->price($actor, $record, $version, $input['items'])
+                : $this->requests->saveAndSubmit($actor, $input, $record, $version, $registrationKey);
+
+            $draft = $this->prepare($actor, $request->id);
+            $draft['issue_date'] = now($this->context->tenant()->timezone)->toDateString();
+            $indices = collect($rows)->sortBy(fn ($row) => $row['id'] ?? PHP_INT_MAX)->keys()->all();
+            foreach ($draft['items'] as $index => &$line) {
+                $options = $rows[$indices[$index]];
+                $line['planned_mode'] ??= $options['planned_mode'] ?? null;
+                if ($pricing && ! $line['asset_id'] && ! $line['asset_type_id']) {
+                    $line['asset_type_id'] = $options['proposal_asset_type_id'] ?? null;
                 }
             }
-            $proposal = $this->drafts->execute($actor, $input, origins: $origins);
-            $request->proposals()->attach($proposal->id, $request->only('tenant_id', 'customer_id'));
-            $request->status = CustomerRequestStatus::Converted;
-            $request->version++;
-            $request->save();
-            $this->audit->current($actor, 'customer_request.converted', 'customer_request', $id, ['status' => 'awaiting_proposal'], ['status' => 'converted', 'proposal_id' => $proposal->id], customerId: $request->customer_id);
+            unset($line);
 
-            return $proposal;
+            try {
+                $this->execute($actor, $request->id, $draft);
+
+                return $request->refresh()->load('proposals');
+            } catch (ValidationException $error) {
+                throw $this->requestErrors($error, $request, $pricing, $indices);
+            }
         });
+    }
+
+    private function requestErrors(ValidationException $error, CustomerRequest $request, bool $pricing, array $indices): ValidationException
+    {
+        $errors = [];
+        foreach ($error->errors() as $path => $messages) {
+            if (! preg_match('/^items\.(\d+)\.(\w+)$/', $path, $match)) {
+                $errors[$path] = $messages;
+
+                continue;
+            }
+            [, $index, $field] = $match;
+            $item = $request->items[$index];
+            if ($field === 'service_id' && ! $item->service_id) {
+                $messages = ['Selecione o serviço para gerar a proposta.'];
+            } elseif ($field === 'unit_price') {
+                if (! $item->service_id) {
+                    continue;
+                }
+                $field = 'negotiated_price';
+                if ($item->negotiated_price === null && $item->suggested_price === null) {
+                    $messages = ['O serviço não tem preço sugerido. Informe o valor negociado.'];
+                }
+            } elseif ($field === 'asset_type_id') {
+                if ($pricing) {
+                    $field = $item->asset_id || $item->asset_type_id ? 'service_id' : 'proposal_asset_type_id';
+                } elseif ($item->asset_id) {
+                    $field = 'asset_id';
+                }
+            } elseif ($field === 'technical_instructions') {
+                $field = 'notes';
+            }
+            $errors["items.{$indices[$index]}.$field"] = $messages;
+        }
+
+        return ValidationException::withMessages($errors);
+    }
+
+    public function execute(User $actor, int $id, array $input): Proposal
+    {
+        return $this->drafts->execute($actor, $input, sourceRequestId: $id);
     }
 }

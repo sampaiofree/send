@@ -40,6 +40,8 @@ use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class ProposalDraftTest extends AuthorizationTestCase
 {
+    use CreatesProposalFromRequest;
+
     private TenantMembership $member;
 
     private Customer $customer;
@@ -57,7 +59,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         parent::setUp();
         $this->member = $member = TenantMembership::factory()->create();
         $this->activate($member);
-        $this->roleFor($member, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage);
+        $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage);
         $this->customer = $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício comercial', 'new_locations' => [['name' => 'Instalação demo', 'type' => 'site']]]);
         $this->type = $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
         $this->service = $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'suggested_price' => '120.00', 'commercial_description' => 'Calibração de manômetro']);
@@ -89,7 +91,9 @@ class ProposalDraftTest extends AuthorizationTestCase
     {
         $save = app(SaveProposalDraft::class);
         $actor = $this->member->user;
-        $proposal = $save->execute($actor, $this->data);
+        $this->invalid(fn () => $save->execute($actor, $this->data), 'source');
+        $this->assertDenied(fn () => Proposal::query()->create(['customer_id' => $this->customer->id]));
+        $proposal = $this->proposalFromRequest();
         $revision = $proposal->draftRevision;
         $this->assertNull($proposal->document_number_id);
         $this->assertNull($proposal->current_revision_id);
@@ -105,7 +109,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame('Calibração de manômetro', $revision->items[0]->description);
         $this->assertSame('100.10', $revision->items[0]->unit_price);
         $this->assertSame('1.25', $revision->items[1]->line_total);
-        $this->assertSame($proposal->id, $save->execute($actor, $this->data)->id);
+        $this->assertSame('converted', $proposal->customerRequests()->sole()->status->value);
         $this->assertSame(1, Proposal::query()->count());
 
         $fingerprint = $proposal->fingerprint();
@@ -124,7 +128,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame('2088.10', $edited->draftRevision->grand_total);
         $this->assertSame('100.10', $edited->draftRevision->items[0]->unit_price);
         $this->invalid(fn () => $save->execute($actor, $edit, $proposal, $fingerprint), 'revision');
-        $this->invalid(fn () => $save->execute($actor, $this->data), 'registration_key');
+        $this->invalid(fn () => $save->execute($actor, $this->data), 'source');
         $this->assertSame(2, DB::table('activity_logs')->where('tenant_id', $proposal->tenant_id)->where('subject_type', 'proposal')->count());
         $this->assertDenied(fn () => $proposal->delete());
         $this->assertDenied(fn () => Proposal::query()->whereKey($proposal->id)->update(['customer_id' => 0]));
@@ -137,17 +141,17 @@ class ProposalDraftTest extends AuthorizationTestCase
         $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active', 'tag' => 'DEMO-01']);
         $data = $this->data;
         $data['items'][0]['discount'] = '9999.00';
-        $this->invalid(fn () => $save->execute($actor, $data), 'items.0.discount');
+        $this->invalid(fn () => $this->proposalFromRequest($data), 'items.0.discount');
         $data = $this->data;
         $data['items'][0]['quantity'] = '20.5';
-        $this->invalid(fn () => $save->execute($actor, $data), 'items.0.quantity');
+        $this->invalid(fn () => $this->proposalFromRequest($data), 'items.0.quantity');
         $data = $this->data;
         $data['items'][0]['asset_id'] = $asset->id;
-        $this->invalid(fn () => $save->execute($actor, $data), 'items.0.quantity');
+        $this->invalid(fn () => $this->proposalFromRequest($data), 'items.0.quantity');
         $data['items'][0]['quantity'] = '1';
         $data['items'][0]['unit_price'] = '120.00';
         $data['items'][0]['discount'] = '0.00';
-        $proposal = $save->execute($actor, $data);
+        $proposal = $this->proposalFromRequest($data);
         $this->assertSame($asset->id, $proposal->draftRevision->items[0]->asset_id);
 
         $foreignCustomer = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente']);
@@ -181,7 +185,7 @@ class ProposalDraftTest extends AuthorizationTestCase
 
     public function test_mysql_rejects_cross_customer_and_inconsistent_amounts(): void
     {
-        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $proposal = $this->proposalFromRequest();
         $item = $proposal->draftRevision->items[0];
         $otherCustomer = app(ManageCustomers::class)->save($this->member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente alheio']);
         foreach ([['customer_id' => $otherCustomer->id], ['line_total' => '0.01']] as $change) {
@@ -203,7 +207,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $proposal = $this->proposalFromRequest();
         $fingerprint = $proposal->fingerprint();
         $url = ProposalResource::getUrl('edit', ['record' => $proposal]);
         $edit = TestAction::make('edit')->table($proposal);
@@ -238,7 +242,7 @@ class ProposalDraftTest extends AuthorizationTestCase
 
     public function test_decision_only_user_cannot_start_editing_from_either_page_or_a_direct_link(): void
     {
-        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $proposal = $this->proposalFromRequest();
         $viewer = TenantMembership::factory()->for($this->member->tenant)->create();
         $this->roleFor($viewer, PermissionKey::ProposalsRecordDecision);
         $this->activate($viewer);
@@ -259,9 +263,11 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $page = Livewire::test(CreateProposal::class)
+        Livewire::test(ListProposals::class)->assertDontSee('Nova proposta')->assertActionDoesNotExist('create');
+        Livewire::test(CreateProposal::class)->assertForbidden();
+        $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)
             ->assertSee('Nova proposta')->assertDontSee('Modelo da proposta')->assertSee('Proposta comercial')->assertSee('Solicitante')
-            ->fillForm(['customer_id' => $this->customer->id, 'items' => [[]]])
+
             ->set('data.items.0.service_id', $this->service->id)
             ->assertSet('data.items.0.unit_price', '120.00')
             ->set('data.items.0.quantity', '20')
@@ -311,7 +317,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $before = $asset->only('tag', 'serial_number', 'manufacturer', 'model', 'specifications');
         $line = ['service_id' => $this->service->id, 'planned_mode' => 'field', 'kind' => 'asset', 'asset_id' => $asset->id, 'quantity' => 1, 'unit_price' => '101.50', 'description' => 'Serviço de teste'];
         $action = TestAction::make('moveAsset')->schemaComponent('items.0.equipment_location');
-        $page = Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line, $line]])
+        $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line, $line]])
             ->set('data.technical_scope', 'Preservar texto em edição')
             ->assertSee('Localização não cadastrada')->assertSee('Piso antigo')->assertSee('Cadastrar localização')
             ->assertFormFieldIsHidden('items.0.customer_location_id')
@@ -357,7 +363,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $save = app(SaveAsset::class);
         $asset = $save->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $line = ['service_id' => $service->id, 'planned_mode' => 'field', 'kind' => 'asset', 'asset_id' => $asset->id];
-        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $proposal = $this->proposalFromRequest();
         $change = app(MoveProposalAsset::class);
         $move = fn ($user, $item, $data) => $change->execute($user, $proposal, null, $this->customer->id, $item, $asset->locationFingerprint(), $data);
         $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente', 'new_locations' => [['name' => 'Outro local', 'type' => 'site']]]);
@@ -372,10 +378,11 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame('Novo detalhe', $asset->refresh()->location_detail);
 
         $commercial = TenantMembership::factory()->for($this->member->tenant)->create();
-        $this->roleFor($commercial, PermissionKey::ProposalsManage);
+        $source = $this->submittedRequest();
+        $this->roleFor($commercial, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsConvert);
         $this->activate($commercial);
         $this->actingAs($commercial->user);
-        Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line]])
+        Livewire::withQueryParams(['source_request' => $source->id])->test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line]])
             ->assertSee('Novo detalhe')->assertDontSee('Cadastrar localização')->assertDontSee('Editar localização do equipamento');
         $this->assertDenied(fn () => $move($commercial->user, $line, ['customer_location_id' => $site->id]));
         $foreign = TenantMembership::factory()->create();
@@ -394,7 +401,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         $site = $this->customer->locations()->sole();
-        $page = Livewire::test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [[]]])
+        $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)
             ->set('data.items.0.service_id', $this->service->id)->set('data.items.0.kind', 'asset')
             ->callAction(TestAction::make('registerAsset')->schemaComponent('items.0.asset_id'), [
                 'tag' => 'RAPIDO', 'customer_location_id' => $site->id, 'location_detail' => 'Piso único',
@@ -427,7 +434,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $assets = app(SaveAsset::class);
         $asset = $assets->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $this->data['items'][0] = ['quantity' => 1, 'asset_id' => $asset->id] + $this->data['items'][0];
-        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $proposal = $this->proposalFromRequest();
         $draft = $proposal->draftRevision;
         $issuer = app(IssueProposalRevision::class);
         $this->assertNull($draft->locationWarning());

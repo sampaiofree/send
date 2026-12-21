@@ -15,6 +15,7 @@ use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerContact;
 use App\Models\CustomerLocation;
+use App\Models\CustomerRequestItem;
 use App\Models\Service;
 use Closure;
 use Filament\Actions\Action;
@@ -44,6 +45,10 @@ final class RegistrationActions
 
     private ?Collection $types = null;
 
+    private ?Collection $sourceItems = null;
+
+    private ?Collection $catalogPrices = null;
+
     public function __construct(private readonly RegistrationContext $context) {}
 
     public function customers(): Collection
@@ -59,7 +64,36 @@ final class RegistrationActions
 
     public function services(): Collection
     {
-        return $this->services ??= Service::query()->where('active', true)->with('assetTypeLinks')->orderBy('name')->get()->keyBy('id');
+        return $this->services ??= Service::query()->where('active', true)->with('assetTypeLinks')->orderBy('name')
+            ->get(['id', 'name', 'commercial_description', 'execution_modes', 'compatibility_mode', 'requires_asset'])->keyBy('id');
+    }
+
+    // The request ID comes from the record or the locked proposal origin, never from the editable row.
+    public function suggestedPrice(Get $get, ?int $requestId, string $itemKey): ?string
+    {
+        $serviceId = (int) $get('service_id');
+        if (! $serviceId) {
+            return null;
+        }
+        if ($requestId) {
+            $this->sourceItems ??= CustomerRequestItem::query()->where('customer_request_id', $requestId)
+                ->get(['id', 'service_id', 'suggested_price'])->keyBy('id');
+            $source = $this->sourceItems->get($get($itemKey));
+            if ($source?->service_id === $serviceId && $source->suggested_price !== null) {
+                return $source->suggested_price;
+            }
+        }
+
+        if ($this->catalogPrices === null) {
+            $ids = collect($get('../../items'))->filter(function ($row) use ($itemKey) {
+                $item = $this->sourceItems?->get($row[$itemKey] ?? null);
+
+                return $item?->suggested_price === null || $item->service_id !== (int) ($row['service_id'] ?? null);
+            })->pluck('service_id')->filter()->unique()->values();
+            $this->catalogPrices = Service::query()->where('active', true)->whereKey($ids->all())->pluck('suggested_price', 'id');
+        }
+
+        return $this->catalogPrices->get($serviceId);
     }
 
     public function serviceItemLabel(array $state, ?int $index): string

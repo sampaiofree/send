@@ -51,9 +51,14 @@ final readonly class CustomerRequestPolicy
         return $this->view($actor, $request) && in_array($request->status, [Status::Draft, Status::AwaitingProposal], true) && $this->permissions->allows($actor, Key::CustomerRequestsManage);
     }
 
+    public function generateProposal(User $actor): bool
+    {
+        return $this->viewAny($actor) && $this->permissions->allows($actor, Key::CustomerRequestsConvert) && $actor->can('create', Proposal::class);
+    }
+
     public function convert(User $actor, CustomerRequest $request): bool
     {
-        return $this->view($actor, $request) && $request->status === Status::AwaitingProposal && $this->permissions->allows($actor, Key::CustomerRequestsConvert) && $actor->can('create', Proposal::class);
+        return $this->generateProposal($actor) && $request->tenant_id === $this->context->tenantId() && $request->status === Status::AwaitingProposal;
     }
 
     public function delete(User $actor, CustomerRequest $request): bool

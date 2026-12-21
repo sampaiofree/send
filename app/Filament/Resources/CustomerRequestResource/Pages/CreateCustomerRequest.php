@@ -3,9 +3,10 @@
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Filament\Resources\CustomerRequestResource;
-use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 class CreateCustomerRequest extends CreateRecord
 {
@@ -17,14 +18,17 @@ class CreateCustomerRequest extends CreateRecord
 
     protected static bool $canCreateAnother = false;
 
-    protected function getCreateFormAction(): Action
+    #[Locked]
+    public string $registrationKey;
+
+    protected function beforeFill(): void
     {
-        return parent::getCreateFormAction()->label('Salvar rascunho');
+        $this->registrationKey = (string) Str::uuid();
     }
 
     protected function getCreatedNotificationTitle(): string
     {
-        return 'Solicitação registrada';
+        return $this->successTitle('Solicitação registrada');
     }
 
     protected function handleRecordCreation(array $data): Model

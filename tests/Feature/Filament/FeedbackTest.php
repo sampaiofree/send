@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\Customers\ManageCustomers;
 use App\Enums\PermissionKey;
 use App\Filament\Admin\Resources\TenantResource\Pages\ListTenants;
 use App\Filament\Pages\CompanySettings;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\User;
@@ -80,7 +83,7 @@ class FeedbackTest extends AuthorizationTestCase
     public function test_discard_confirmation_remains_valid_during_slow_browser_navigation(): void
     {
         $member = $this->previewMember();
-        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
+        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
 
         $base = '/app/'.$member->tenant->slug;
@@ -90,7 +93,18 @@ class FeedbackTest extends AuthorizationTestCase
         Livewire::flushState();
         $fixtures['request'] = $this->get($base.'/customer-requests/create')->assertOk()->getContent();
         Livewire::flushState();
-        $fixtures['proposal'] = $this->get($base.'/proposals/create')->assertOk()->getContent();
+        $this->activate($member);
+        $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
+        $requests = app(ManageCustomerRequests::class);
+        $service = Service::factory()->create(['active' => true, 'name' => 'Calibração', 'suggested_price' => '150.00']);
+        $source = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [[
+            'description' => 'Manômetro', 'quantity' => 2, 'service_id' => $service->id, 'negotiated_price' => '130.00', 'notes' => 'Urgente',
+        ]]]);
+        $fixtures['pricing'] = $this->get($base.'/customer-requests/'.$source->id.'/edit')->assertOk()->getContent();
+        Livewire::flushState();
+        $this->activate($member);
+        $requests->submit($member->user, $source, 1);
+        $fixtures['proposal'] = $this->get($base.'/proposals/create?source_request='.$source->id)->assertOk()->getContent();
 
         $process = new Process(
             ['node', base_path('tests/Browser/discard-changes.cjs')],

@@ -55,10 +55,46 @@ async function testViewport(browser, width, form, html) {
             page.waitForNavigation(),
             page.evaluate(url => location.href = url, fixtureUrl),
         ]);
-        if (form === 'proposal' || form === 'request') {
+        if (form === 'pricing' || form === 'request') {
+            const actions = '[id="content.form-actions"]';
+            await page.waitForSelector(actions, { visible: true });
+            await page.$eval(actions, el => el.scrollIntoView({ block: 'end' }));
+            if (width < 768) {
+                assert.equal(await page.$eval(actions, el => getComputedStyle(el.closest('.fi-sc')).position !== 'sticky'), true);
+                assert.equal(await page.$eval(actions, el => el.querySelector('button').offsetWidth === el.querySelector('.fi-ac').clientWidth), true);
+            }
+            const buttons = await page.$$eval(actions + ' button', els => els.map(el => [el.innerText.trim(), el.getAttribute('wire:click'), el.className]));
+            assert.deepEqual(buttons.map(([label]) => label), ['Salvar e gerar proposta', 'Encaminhar ao comercial', 'Salvar rascunho', 'Cancelar']);
+            assert.equal(buttons[0][1], 'saveAndGenerate');
+            assert.match(buttons[0][2], /fi-color-primary/);
+            assert.equal(buttons[1][1], 'saveAndSubmit');
+        }
+        if (form === 'pricing') {
+            await page.waitForSelector('.send-cell[data-column=line_total]', { visible: true });
+            if (width >= 1280) {
+                const centers = await page.$$eval('.send-cell', cells => cells.map(cell => {
+                    const rect = cell.getBoundingClientRect();
+                    return rect.top + rect.height / 2;
+                }));
+                assert.ok(Math.max(...centers) - Math.min(...centers) < 2);
+                assert.equal(await page.$eval('.send-details', button => button.scrollWidth <= button.clientWidth), true);
+            }
+            const columns = await page.$$eval('.send-cell', cells => cells.map(e => e.dataset.column));
+            assert.deepEqual(columns, ['description', 'asset_id', 'quantity', 'service_id', 'suggested_price', 'negotiated_price', 'line_total', 'notes']);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+            assert.equal(await page.$eval('.send-cell[data-column=line_total]', el => el.innerText.includes('R$ 260,00')), true);
+            await page.focus('button[id$=".service_id"]');
+            await page.keyboard.press('Tab');
+            // A selected service has a separate clear button in the same cell.
+            if (await page.evaluate(() => document.activeElement.closest('.send-cell')?.dataset.column === 'service_id')) await page.keyboard.press('Tab');
+            assert.match(await page.evaluate(() => document.activeElement.id), /\.negotiated_price$/);
+            assert.deepEqual(errors, []);
+            return;
+        }
+        if (form === 'request') {
             await page.waitForSelector('button[id="form.customer_id"]', { visible: true });
             await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
-            const line = form === 'request' ? 'textarea[id$=".description"]' : 'button[id$=".service_id"]';
+            const line = 'textarea[id$=".description"]';
             assert.equal(await page.$eval(line, field => field.offsetWidth), 0);
 
             // A static fixture has no Livewire endpoint. Model the return of a child registration locally.
@@ -68,30 +104,28 @@ async function testViewport(browser, width, form, html) {
             });
             await page.waitForSelector(line, { visible: true });
 
-            if (form === 'request') {
-                const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
-                const waiting = () => page.$eval(instructions, el => Boolean(el.closest('[data-send-waiting]')));
-                assert.equal(await page.$eval('.send-details', button => button.offsetWidth > 0), true);
-                assert.equal(await page.$eval('.send-items-count', el => el.textContent.trim()), '1 item');
-                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+            const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
+            const waiting = () => page.$eval(instructions, el => Boolean(el.closest('[data-send-waiting]')));
+            assert.equal(await page.$eval('.send-details', button => button.offsetWidth > 0), true);
+            assert.equal(await page.$eval('.send-items-count', el => el.textContent.trim()), '1 item');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 
-                await page.type(line, '   ');
-                assert.equal(await waiting(), true);
-                await page.keyboard.sendCharacter('Calibrar');
-                await page.waitForFunction(selector => !document.querySelector(selector).closest('[data-send-waiting]'), {}, instructions);
-                assert.equal(await page.$eval(line, field => field === document.activeElement), true);
-                await page.$eval(line, field => {
-                    field.value = '';
-                    field.dispatchEvent(new Event('input', { bubbles: true }));
-                });
-                await page.keyboard.press('Tab');
-                assert.equal(await waiting(), false);
-                assert.match(await page.evaluate(() => document.activeElement.id), /\.quantity$/);
-                await page.keyboard.press('Tab');
-                assert.match(await page.evaluate(() => document.activeElement.id), /\.service_id$/);
-                assert.deepEqual(errors, []);
-                return;
-            }
+            await page.type(line, '   ');
+            assert.equal(await waiting(), true);
+            await page.keyboard.sendCharacter('Calibrar');
+            await page.waitForFunction(selector => !document.querySelector(selector).closest('[data-send-waiting]'), {}, instructions);
+            assert.equal(await page.$eval(line, field => field === document.activeElement), true);
+            await page.$eval(line, field => {
+                field.value = '';
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await page.keyboard.press('Tab');
+            assert.equal(await waiting(), false);
+            assert.match(await page.evaluate(() => document.activeElement.id), /\.quantity$/);
+            await page.keyboard.press('Tab');
+            assert.match(await page.evaluate(() => document.activeElement.id), /\.service_id$/);
+            assert.deepEqual(errors, []);
+            return;
         }
         if (form === 'proposal') {
             const scope = '.fi-section:has(' + input + ') > .fi-section-header .fi-section-collapse-btn';
@@ -184,7 +218,7 @@ async function testViewport(browser, width, form, html) {
     const browser = await puppeteer.launch({ headless: true });
     try {
         for (const [form, fixture] of Object.entries(JSON.parse(html))) {
-            for (const width of [1440, 390]) {
+            for (const width of form === 'pricing' ? [1440, 1366, 1280, 820, 390] : [1440, 390]) {
                 await testViewport(browser, width, form, fixture);
             }
         }

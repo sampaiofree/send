@@ -5,12 +5,14 @@ namespace App\Models\Builders;
 use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
+use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
 use App\Models\Proposal;
 use App\Models\ProposalDecision;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
 use App\Models\StoredFile;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
 
@@ -65,8 +67,26 @@ final class ProposalBuilder extends TenantBuilder
             ->toBase()->update(['current_revision_id' => $revision->id, 'document_number_id' => $number->id, 'updated_at' => now('UTC')]);
     }
 
+    public function createFromRequest(CustomerRequest $request): Proposal
+    {
+        $context = app(TenantContext::class);
+        throw_unless($this->model instanceof Proposal && $this->getConnection()->transactionLevel() > 0, AuthorizationException::class);
+        $source = CustomerRequest::query()->lockForUpdate()->findOrFail($request->id);
+        throw_unless($context->actor()->can('convert', $source), AuthorizationException::class);
+        $id = parent::insertGetId([
+            'customer_id' => $source->customer_id,
+            'created_by_membership_id' => $context->membership()->id,
+            'registration_key' => (string) Str::uuid(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $source->proposals()->attach($id, $source->only('tenant_id', 'customer_id'));
+
+        return Proposal::query()->findOrFail($id);
+    }
+
     public function insertGetId(array $values, $sequence = null)
     {
+        throw_if($this->model instanceof Proposal, AuthorizationException::class);
         if ($this->model instanceof ProposalItem) {
             throw_unless(ProposalRevision::query()->where('status', 'draft')->lockForUpdate()->find($values['proposal_revision_id'] ?? null), AuthorizationException::class);
         }

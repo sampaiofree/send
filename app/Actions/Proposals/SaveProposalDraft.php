@@ -2,10 +2,9 @@
 
 namespace App\Actions\Proposals;
 
-use App\Models\CustomerRequestItem;
+use App\Enums\CustomerRequestStatus;
+use App\Models\CustomerRequest;
 use App\Models\Proposal;
-use App\Models\ProposalItem;
-use App\Models\ProposalRevision;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
@@ -19,15 +18,14 @@ final readonly class SaveProposalDraft
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolveProposalDraft $resolver) {}
 
-    /** @param array<int, CustomerRequestItem> $origins Authorized source items supplied by ConvertCustomerRequest. */
-    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, array $origins = [], array $displayedLocations = []): Proposal
+    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, ?int $sourceRequestId = null, array $displayedLocations = []): Proposal
     {
-        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $origins, $displayedLocations) {
+        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $sourceRequestId, $displayedLocations) {
             $gate = Gate::forUser($actor);
             $gate->authorize('create', Proposal::class);
             $memberId = $this->context->membership()->id;
             $proposal = $record ? Proposal::query()->lockForUpdate()->findOrFail($record->id) : null;
-            $revision = null;
+            $origins = [];
             $before = [];
             if ($proposal) {
                 $gate->authorize('update', $proposal);
@@ -41,7 +39,10 @@ final readonly class SaveProposalDraft
                 // Omitted fields must not silently erase legacy text. Explicit blanks clear it.
                 $input += Arr::only($before, ['supplier_responsibilities', 'customer_responsibilities']);
             } else {
-                Validator::make($input, ['registration_key' => 'required|uuid'])->validate();
+                if (! $sourceRequestId) {
+                    throw ValidationException::withMessages(['source' => 'Gere a proposta a partir de uma solicitação.']);
+                }
+                [$request, $origins] = $this->source($actor, $sourceRequestId, $input);
             }
 
             $plan = $this->resolver->execute($input);
@@ -50,22 +51,7 @@ final readonly class SaveProposalDraft
             }
 
             if (! $proposal) {
-                $existing = Proposal::query()->where('registration_key', $input['registration_key'])->lockForUpdate()->first();
-                if ($existing) {
-                    $gate->authorize('view', $existing);
-                    $expected = ['customer_id' => $plan['customer_id']] + Arr::only($plan['revision'], ProposalRevision::FIELDS)
-                        + ['items' => collect($plan['items'])->map(fn ($line) => Arr::only($line, ProposalItem::FIELDS))->all()];
-                    $actual = $existing->draftRevision ? $existing->draftData() : [];
-                    if ($actual) {
-                        $actual['items'] = collect($actual['items'])->map(fn ($line) => Arr::only($line, ProposalItem::FIELDS))->all();
-                    }
-                    if ($existing->created_by_membership_id !== $memberId || $actual != $expected) {
-                        throw ValidationException::withMessages(['registration_key' => 'Esta solicitação já foi utilizada. Consulte a lista de propostas antes de criar outra.']);
-                    }
-
-                    return $existing;
-                }
-                $proposal = Proposal::query()->create(['customer_id' => $plan['customer_id'], 'created_by_membership_id' => $memberId, 'registration_key' => $input['registration_key']]);
+                $proposal = Proposal::query()->createFromRequest($request);
                 $revision = $proposal->revisions()->create($plan['revision'] + ['customer_id' => $proposal->customer_id, 'created_by_membership_id' => $memberId]);
             } else {
                 $revision->fill($plan['revision'])->save();
@@ -97,7 +83,45 @@ final readonly class SaveProposalDraft
             $this->audit->current($actor, $record ? 'proposal.draft_updated' : 'proposal.draft_created', 'proposal', $proposal->id, $before,
                 $after + $proposal->draftRevision->only('subtotal', 'discount_total', 'grand_total'), ['revision_id' => $revision->id], $proposal->customer_id);
 
+            if (! $record) {
+                $request->status = CustomerRequestStatus::Converted;
+                $request->version++;
+                $request->save();
+                $this->audit->current($actor, 'customer_request.converted', 'customer_request', $request->id, ['status' => 'awaiting_proposal'], ['status' => 'converted', 'proposal_id' => $proposal->id], customerId: $request->customer_id);
+            }
+
             return $proposal;
         });
+    }
+
+    private function source(User $actor, int $id, array $input): array
+    {
+        $request = CustomerRequest::query()->lockForUpdate()->findOrFail($id);
+        $gate = Gate::forUser($actor);
+        $gate->authorize('view', $request);
+        if ($request->status !== CustomerRequestStatus::AwaitingProposal) {
+            throw ValidationException::withMessages(['source' => 'A solicitação não está mais aguardando proposta. Consulte a fila comercial.']);
+        }
+        $gate->authorize('convert', $request);
+        if (isset($input['source_version']) && $input['source_version'] !== $request->version) {
+            throw ValidationException::withMessages(['source' => 'Os itens da solicitação mudaram. Reabra a conversão para conferir os valores.']);
+        }
+        if ((int) ($input['customer_id'] ?? 0) !== $request->customer_id) {
+            throw ValidationException::withMessages(['customer_id' => 'Mantenha o cliente da solicitação.']);
+        }
+        Validator::make($input, [
+            'items' => 'required|array|max:100',
+            'items.*.source_request_item_id' => 'nullable|integer|min:1|distinct',
+        ])->validate();
+        $origins = [];
+        $allowed = $request->items->keyBy('id');
+        foreach (array_values($input['items']) as $index => $line) {
+            if (isset($line['source_request_item_id'])) {
+                $origins[$index] = $allowed->get($line['source_request_item_id'])
+                    ?? throw ValidationException::withMessages(["items.$index.service_id" => 'Item de origem indisponível nesta solicitação.']);
+            }
+        }
+
+        return [$request, $origins];
     }
 }

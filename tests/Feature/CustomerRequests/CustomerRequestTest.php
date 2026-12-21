@@ -77,6 +77,40 @@ class CustomerRequestTest extends AuthorizationTestCase
         }
     }
 
+    public function test_status_help_preserves_the_list_and_explains_only_available_statuses(): void
+    {
+        $actor = $this->staff->user;
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $draft = $this->requests->save($actor, $this->data);
+
+        Livewire::test(ListCustomerRequests::class)
+            ->assertSee('Entenda os status')->assertDontSee(Status::Draft->getDescription())
+            ->set('activeTab', 'pending')->searchTable('Indústria')
+            ->mountAction('statusHelp')->assertActionMounted('statusHelp')
+            ->assertMountedActionModalSee(['O que significa cada status?', 'A aba', 'Pendentes', 'Fechar',
+                Status::Draft->getDescription(), Status::AwaitingProposal->getDescription(),
+                Status::Converted->getDescription(), Status::Cancelled->getDescription(),
+            ])->assertMountedActionModalDontSee(Status::Linked->getLabel())
+            ->unmountAction()->assertSet('activeTab', 'pending')->assertSet('tableSearch', 'Indústria')
+            ->assertCanSeeTableRecords([$draft]);
+
+        // Simulate a historical record that can no longer be created by the application.
+        DB::table('customer_requests')->where('tenant_id', $draft->tenant_id)->where('id', $draft->id)->update(['status' => 'linked']);
+        Livewire::test(ListCustomerRequests::class)->mountAction('statusHelp')
+            ->assertMountedActionModalSee([Status::Linked->getLabel(), Status::Linked->getDescription()]);
+
+        $viewer = TenantMembership::factory()->create();
+        $this->activate($viewer);
+        $this->roleFor($viewer, Key::CustomerRequestsView);
+        $this->actingAs($viewer->user);
+        Filament::setTenant($viewer->tenant);
+        Livewire::test(ListCustomerRequests::class)->assertDontSee('Nova solicitação')
+            ->mountAction('statusHelp')->assertMountedActionModalSee(Status::Draft->getDescription())
+            ->assertMountedActionModalDontSee(Status::Linked->getLabel());
+    }
+
     public function test_pending_cards_match_paginated_tabs_and_only_change_after_conversion_commits(): void
     {
         $actor = $this->staff->user;
@@ -319,8 +353,13 @@ class CustomerRequestTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->staff->tenant);
 
+        $this->roleFor($this->staff, Key::CustomerRequestsConvert);
+        $source = $this->requests->submit($this->staff->user, $this->requests->save($this->staff->user, $this->data), 1);
         foreach ([CreateCustomerRequest::class => 'Unidade Beta', CreateProposal::class => 'Unidade Gama'] as $page => $name) {
-            $form = Livewire::test($page)->set('data.customer_id', $this->customer->id)
+            $form = $page === CreateProposal::class
+                ? Livewire::withQueryParams(['source_request' => $source->id])->test($page)
+                : Livewire::test($page)->set('data.customer_id', $this->customer->id);
+            $form
                 ->assertSee('Cadastrar unidade ou instalação')
                 ->mountAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'))
                 ->assertMountedActionModalSee(['mesmo se você descartar o formulário', 'Salvar e selecionar', 'Cancelar'])
@@ -328,7 +367,8 @@ class CustomerRequestTest extends AuthorizationTestCase
                 ->fillForm(['name' => $name])->callMountedAction()->assertHasNoActionErrors();
             $form->assertSet('data.customer_location_id', $this->customer->locations()->where('name', $name)->sole()->id);
         }
-        $this->assertSame(0, CustomerRequest::count() + Proposal::count());
+        $this->assertSame(1, CustomerRequest::count());
+        $this->assertSame(0, Proposal::count());
     }
 
     #[RunInSeparateProcess]
@@ -360,11 +400,146 @@ class CustomerRequestTest extends AuthorizationTestCase
         Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionHidden('convert');
         $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
         $viewer = Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionVisible('convert');
-        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido/', $viewer->html(false).json_encode([$viewer->snapshot, $viewer->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $viewer->assertSee('Preço sugerido')->assertSee('R$ 98.765,43')->assertSee('R$ 197.530,86');
         $proposal = Livewire::withQueryParams(['source_request' => $r->id])->test(CreateProposal::class)->assertSet('sourceRequestId', $r->id)->assertSet('data.notes', 'Revisado');
         $first = array_key_first($proposal->get('data.items'));
         $proposal->set("data.items.$first.service_id", $this->service->id)->assertSet("data.items.$first.unit_price", '98765.43')->call('create')->assertHasNoFormErrors()->assertRedirect();
         $this->assertSame(Status::Converted, $r->refresh()->status);
         $this->assertSame(2, Proposal::sole()->draftRevision->items()->count());
+    }
+
+    public function test_commercial_table_uses_decimal_prices_and_resets_the_negotiation_on_service_change(): void
+    {
+        $actor = $this->staff->user;
+        $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $second = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'field', 'compatibility_mode' => 'all', 'suggested_price' => '150.00']);
+        $form = Livewire::test(CreateCustomerRequest::class)
+            ->assertSeeInOrder(['O que o cliente pediu?', 'Equipamento', 'Qtd.', 'Serviço', 'Preço sugerido', 'Valor negociado', 'Valor total', 'Observação'])
+            ->assertDontSee('Observações técnicas do item')->set('data.customer_id', $this->customer->id);
+        $path = 'data.items.'.array_key_first($form->get('data.items'));
+        $form->set("$path.service_id", $this->service->id)->assertSee('R$ 98.765,43')
+            ->set("$path.negotiated_price", '0')->assertSee('R$ 0,00')
+            ->set("$path.service_id", $second->id)->assertSet("$path.negotiated_price", null)
+            ->set("$path.quantity", '2')->assertSee('R$ 300,00')
+            ->set("$path.negotiated_price", '130,00')->assertSee('R$ 260,00')
+            ->set("$path.notes", 'Urgente')->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $request = CustomerRequest::sole();
+        $item = $request->items->sole();
+        $this->assertSame(['150.00', '130.00', 'Urgente'], [$item->suggested_price, $item->negotiated_price, $item->notes]);
+        $this->assertSame('150.00', $second->refresh()->suggested_price);
+        $second->update(['suggested_price' => '199.99']);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertSee('R$ 260,00')->assertSee('Urgente');
+        $this->requests->submit($actor, $request, 1);
+        $data = $this->convert->prepare($actor, $request->id);
+        $this->assertSame('130.00', $data['items'][0]['unit_price']);
+        $this->assertSame('Urgente', $data['items'][0]['technical_instructions']);
+        $proposal = $this->convert->execute($actor, $request->id, $data);
+        $this->assertSame('260.00', $proposal->draftRevision->grand_total);
+        $this->assertDenied(fn () => $this->requests->price($actor, $request, 3, []));
+    }
+
+    public function test_commercial_can_price_submitted_items_without_permission_to_edit_the_original_request(): void
+    {
+        $actor = $this->staff->user;
+        $request = $this->requests->submit($actor, $this->requests->save($actor, $this->data), 1);
+        $this->assertDenied(fn () => $this->requests->price($actor, $request, 2, []));
+        $this->assertDenied(fn () => CustomerRequest::query()->whereKey($request->id)->update(['status' => Status::Linked]));
+        $sales = TenantMembership::factory()->for($this->staff->tenant)->create();
+        $this->roleFor($sales, Key::CustomerRequestsView, Key::CustomerRequestsConvert, Key::ProposalsManage);
+        $this->activate($sales);
+        $this->actingAs($sales->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($sales->tenant);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionVisible('edit')
+            ->assertSee('Editar serviços e valores')->assertActionHidden('submitRequest')->assertActionHidden('attach');
+        $stale = $this->convert->prepare($sales->user, $request->id);
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertDontSee('Adicionar item');
+        [$a,$b] = array_keys($form->get('data.items'));
+        $form->assertFormFieldIsDisabled("items.$a.description")->assertFormFieldIsDisabled("items.$a.quantity")
+            ->set("data.items.$a.service_id", $this->service->id)->set("data.items.$a.negotiated_price", '0')
+            ->set("data.items.$b.negotiated_price", '1,555')->call('save')->assertHasFormErrors(["items.$b.negotiated_price"])
+            ->set("data.items.$b.negotiated_price", '1,55')->assertSee('R$ 3,10')
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame(3, $request->refresh()->version);
+        $this->invalid(fn () => $this->convert->execute($sales->user, $request->id, $stale), 'source');
+        $this->assertSame(Status::AwaitingProposal, $request->status);
+        $this->assertSame('MAN-10', $request->items[0]->tag);
+        $this->assertSame(['0.00', '1.55'], array_column($this->convert->prepare($sales->user, $request->id)['items'], 'unit_price'));
+        $this->invalid(fn () => $this->requests->price($sales->user, $request, 2, []), 'version');
+        $this->assertDenied(fn () => $this->requests->save($sales->user, $this->data, $request, 3));
+        $this->activate($this->staff);
+        $this->actingAs($actor);
+        $view = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionHidden('edit');
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|1,55|negotiated_price|suggested_price|Preço sugerido|Valor negociado/', $view->html(false).json_encode($view->snapshot));
+    }
+
+    public function test_price_validation_rounding_fallback_and_hidden_values_on_attendance_edits(): void
+    {
+        $actor = $this->staff->user;
+        $line = ['service_id' => $this->service->id, 'quantity' => '0.125'];
+        $save = fn ($extra) => $this->requests->save($actor, ['items' => [$extra + $line]] + $this->data);
+        $this->invalid(fn () => $save(['negotiated_price' => '10']), 'items.0');
+        $sales = TenantMembership::factory()->for($this->staff->tenant)->create();
+        $this->activate($sales);
+        $this->roleFor($sales, Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        $actor = $sales->user;
+        $save = fn ($extra) => $this->requests->save($actor, ['items' => [$extra + $line]] + $this->data);
+        foreach (['-1', '1.001', '1e2', '1000000000000', []] as $bad) {
+            $this->invalid(fn () => $save(['negotiated_price' => $bad]), 'items.0.negotiated_price');
+        }
+        $this->invalid(fn () => $save(['suggested_price' => 1]), 'items.0');
+        $this->invalid(fn () => $save(['line_total' => 1]), 'items.0');
+        $this->invalid(fn () => $save(['quantity' => 2, 'negotiated_price' => '999999999999.99']), 'items.0.quantity');
+        $this->invalid(fn () => $save(['service_id' => null, 'description' => 'Teste', 'negotiated_price' => '1']), 'items.0.negotiated_price');
+        $request = $this->requests->save($actor, ['items' => [['negotiated_price' => '10.20'] + $line, ['negotiated_price' => '', 'quantity' => 1] + $line]] + $this->data);
+        $this->service->update(['suggested_price' => '200.00']);
+        $this->activate($this->staff);
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id]);
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|10,20|negotiated_price|suggested_price|Preço sugerido|Valor negociado/', $form->html(false).json_encode($form->snapshot));
+        $form->set('data.notes', 'Preservar')->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->requests->submit($this->staff->user, $request, 2);
+        $this->activate($sales);
+        $data = $this->convert->prepare($actor, $request->id);
+        $this->assertSame(['10.20', '98765.43'], array_column($data['items'], 'unit_price'));
+        $proposal = $this->convert->execute($actor, $request->id, $data);
+        $this->assertSame('1.28', $proposal->draftRevision->items[0]->line_total);
+    }
+
+    public function test_pricing_rejects_foreign_services_and_clears_previous_values_when_the_service_is_replaced(): void
+    {
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $other = Service::factory()->create(['active' => true, 'suggested_price' => '81.30']);
+        $this->activate($this->staff);
+        $actor = $this->staff->user;
+        $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        $request = $this->requests->save($actor, ['items' => [[
+            'description' => 'Calibrar', 'quantity' => 3, 'service_id' => $this->service->id, 'negotiated_price' => '12.20',
+        ]]] + $this->data);
+        $request = $this->requests->submit($actor, $request, 1);
+        $item = $request->items->sole();
+        $price = fn (array $values) => $this->requests->price($actor, $request, 2, [$values + ['id' => $item->id]]);
+        $this->invalid(fn () => $price(['service_id' => $other->id]), 'items.0.service_id');
+        $this->invalid(fn () => $price(['id' => $item->id + 1]), 'items.0.service_id');
+        $this->invalid(fn () => $price(['quantity' => 12]), 'items.0');
+        $this->assertSame('12.20', $item->refresh()->negotiated_price);
+        $replacement = Service::factory()->create(['active' => true, 'suggested_price' => '15.00']);
+        $changed = $price(['service_id' => $replacement->id])->items->sole();
+        $this->assertNull($changed->negotiated_price);
+        $this->assertSame('15.00', $changed->suggested_price);
+        $this->assertSame('15.00', $this->convert->prepare($actor, $request->id)['items'][0]['unit_price']);
+    }
+
+    public function test_mysql_rejects_prices_on_an_unidentified_service(): void
+    {
+        $request = $this->requests->save($this->staff->user, $this->data);
+        $this->expectException(QueryException::class);
+        $request->items()->whereKey($request->items[0]->id)->update(['negotiated_price' => '1.00']);
     }
 }

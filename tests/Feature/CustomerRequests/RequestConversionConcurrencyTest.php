@@ -11,6 +11,7 @@ use App\Enums\TenantStatus;
 use App\Models\AssetCustodyEvent;
 use App\Models\CommunicationBatch;
 use App\Models\Customer;
+use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
 use App\Models\Permission;
 use App\Models\Proposal;
@@ -80,6 +81,11 @@ class RequestConversionConcurrencyTest extends TestCase
             $order = WorkOrder::sole();
             $this->assertSame(1, $order->commercialAcceptances()->count());
             $this->assertSame(AssetCustodyEvent::sole()->id, $order->custodyEvents()->sole()->id);
+
+            $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'generate', (string) Str::uuid()));
+            $this->assertSame(2, CustomerRequest::count());
+            $this->assertSame(2, Proposal::count());
+            $this->assertSame(1, WorkOrder::count());
         } finally {
             $context->clear();
             $member->user->update(['disabled_at' => now()]);

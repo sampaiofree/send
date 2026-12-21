@@ -11,6 +11,7 @@ use App\Models\TenantMembership;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -18,6 +19,64 @@ use Livewire\Livewire;
 
 class TeamSettingsTest extends AuthorizationTestCase
 {
+    public function test_role_creation_explains_each_permission_and_saves_only_the_selection(): void
+    {
+        $admin = TenantMembership::factory()->create();
+        $this->activate($admin);
+        $this->roleFor($admin, ...PermissionKey::cases());
+        $this->actingAs($admin->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($admin->tenant);
+
+        $page = Livewire::test(TeamSettings::class)->call('selectTab', 'roles')
+            ->mountAction(TestAction::make('createRole')->table())
+            ->assertFormFieldExists('permissions', function (CheckboxList $field) {
+                $options = $field->getOptions();
+                foreach (PermissionKey::cases() as $permission) {
+                    $this->assertSame($permission->label(), $options[$permission->value]);
+                    $this->assertNotEmpty(trim($permission->description()));
+                    $this->assertSame($permission->description(), $field->getDescription($permission->value));
+                }
+                $this->assertStringContainsString('autorização técnica vigente', $field->getDescription(PermissionKey::CertificatesApprove->value));
+
+                return $field->isSearchable();
+            });
+
+        $selected = [PermissionKey::CertificatesReview->value, PermissionKey::CertificatesApprove->value];
+        $page->setActionData(['name' => 'Conferência e aprovação', 'permissions' => $selected])
+            ->callMountedAction()->assertHasNoActionErrors();
+        $role = Role::where('name', 'Conferência e aprovação')->sole();
+        $this->assertEqualsCanonicalizing($selected, $role->permissionAssignments->pluck('permission.key')->all());
+    }
+
+    public function test_role_edit_shows_current_selection_and_rejects_permissions_from_another_company(): void
+    {
+        $admin = TenantMembership::factory()->create();
+        $other = TenantMembership::factory()->for($admin->user)->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::CertificatesPublish);
+        $this->activate($admin);
+        $this->roleFor($admin, PermissionKey::RolesManage, PermissionKey::CertificatesReview);
+        $role = $this->roleWith([PermissionKey::CertificatesReview]);
+        $this->actingAs($admin->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($admin->tenant);
+
+        $forbidden = PermissionKey::CertificatesPublish;
+        $page = Livewire::test(TeamSettings::class)
+            ->mountAction(TestAction::make('editRole')->table($role))
+            ->assertSchemaStateSet(['permissions' => [PermissionKey::CertificatesReview->value]])
+            ->assertFormFieldExists('permissions', fn (CheckboxList $field) => $field->hasDescription(PermissionKey::CertificatesReview->value)
+                && ! $field->hasDescription($forbidden->value) && ! isset($field->getOptions()[$forbidden->value]))
+            ->setActionData(['permissions' => [$forbidden->value]])
+            ->callMountedAction()->assertHasActionErrors(['permissions.0']);
+
+        $this->assertSame([PermissionKey::CertificatesReview->value], $role->permissionAssignments->pluck('permission.key')->all());
+
+        $page->setActionData(['permissions' => []])->callMountedAction()->assertHasNoActionErrors();
+        $this->assertFalse($role->permissionAssignments()->exists());
+    }
+
     public function test_employee_invite_requires_current_authority_and_creates_unprivileged_membership(): void
     {
         $admin = TenantMembership::factory()->create();

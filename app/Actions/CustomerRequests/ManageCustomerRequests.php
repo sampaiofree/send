@@ -6,6 +6,7 @@ use App\Enums\CustomerRequestStatus as Status;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
+use App\Models\Proposal;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
@@ -22,19 +23,26 @@ final readonly class ManageCustomerRequests
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private RequestEquipment $equipment) {}
 
-    public function save(User $actor, array $input, ?CustomerRequest $record = null, ?int $version = null): CustomerRequest
+    public function save(User $actor, array $input, ?CustomerRequest $record = null, ?int $version = null, ?string $registrationKey = null): CustomerRequest
     {
-        return $this->transaction->run(function () use ($actor, $input, $record, $version) {
+        return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
             if ($record) {
                 $request = $this->locked($actor, $record, 'update', $version);
-                $before = $request->draftData();
+                $before = $request->draftData(includePrices: true);
             } else {
                 Gate::forUser($actor)->authorize('create', CustomerRequest::class);
                 $request = new CustomerRequest;
+                if ($registrationKey !== null) {
+                    Validator::make(['registration_key' => $registrationKey], ['registration_key' => 'required|uuid'])->validate();
+                    if (CustomerRequest::query()->where('registration_key', $registrationKey)->lockForUpdate()->first(['id'])) {
+                        $this->invalid('registration_key', 'Este formulário já foi salvo. Consulte as solicitações antes de continuar.');
+                    }
+                    $request->registration_key = $registrationKey;
+                }
                 $request->created_by_membership_id = $this->context->membership()->id;
                 $before = [];
             }
-            $data = $this->validate($input, $record ? $request : null);
+            $data = $this->validate($input, $record ? $request : null, $actor->can('create', Proposal::class));
             if ($record && $request->customer_id !== (int) $data['customer_id']) {
                 $this->invalid('customer_id', 'O cliente da solicitação é permanente.');
             }
@@ -60,9 +68,55 @@ final readonly class ManageCustomerRequests
                 $request->items()->whereKey($existing->modelKeys())->delete();
             }
             $request->refresh();
-            $this->audit->current($actor, $record ? 'customer_request.updated' : 'customer_request.created', 'customer_request', $request->id, $before, $request->draftData(), customerId: $request->customer_id);
+            $this->audit->current($actor, $record ? 'customer_request.updated' : 'customer_request.created', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
 
             return $request;
+        });
+    }
+
+    /** After submission only service and price can change, never the original equipment or narrative. */
+    public function price(User $actor, CustomerRequest $record, int $version, array $items): CustomerRequest
+    {
+        return $this->transaction->run(function () use ($actor, $record, $version, $items) {
+            $request = $this->locked($actor, $record, 'convert', $version);
+            $before = $request->draftData(includePrices: true);
+            Validator::make(['items' => $items], [
+                'items' => 'required|array|list|size:'.$request->items->count(),
+                'items.*' => 'array:id,service_id,negotiated_price',
+                'items.*.id' => 'required|integer|distinct',
+                'items.*.service_id' => 'nullable|integer|min:1',
+            ])->validate();
+            foreach ($items as $index => &$item) {
+                $original = $request->items[$index];
+                if ((int) $item['id'] !== $original->id) {
+                    $this->invalid("items.$index.service_id", 'Reabra a solicitação para conferir os itens.');
+                }
+                $item['quantity'] = $original->quantity;
+                $item += ['service_id' => $original->service_id];
+                if (! $item['service_id'] && blank($original->description)) {
+                    $this->invalid("items.$index.service_id", 'Mantenha um serviço para o item sem descrição.');
+                }
+            }
+            unset($item);
+            CustomerRequestItem::query()->priceSubmittedItems($request, $this->prices($items, $request));
+            $request->version++;
+            $request->save();
+            $request->refresh();
+            $this->audit->current($actor, 'customer_request.updated', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
+
+            return $request;
+        });
+    }
+
+    public function saveAndSubmit(User $actor, array $input, ?CustomerRequest $record, ?int $version, ?string $registrationKey): CustomerRequest
+    {
+        return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
+            if (! $record && ! $registrationKey) {
+                $this->invalid('registration_key', 'Reabra o formulário para registrar a solicitação.');
+            }
+            $request = $this->save($actor, $input, $record, $version, $registrationKey);
+
+            return $this->submit($actor, $request, $request->version);
         });
     }
 
@@ -111,12 +165,12 @@ final readonly class ManageCustomerRequests
         return $request;
     }
 
-    private function validate(array $input, ?CustomerRequest $request): array
+    private function validate(array $input, ?CustomerRequest $request, bool $commercial = false): array
     {
         $data = Validator::make($input, [
             'tenant_id' => 'missing', 'status' => 'missing', 'created_by_membership_id' => 'missing', 'customer_id' => 'required|integer|min:1',
             'customer_contact_id' => 'nullable|integer|min:1', 'customer_location_id' => 'nullable|integer|min:1', 'desired_date' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:10000',
-            'items' => 'present|array|list|max:100', 'items.*' => 'array:id,'.implode(',', CustomerRequestItem::FIELDS),
+            'items' => 'present|array|list|max:100', 'items.*' => 'array:id,'.implode(',', CustomerRequestItem::FIELDS).($commercial ? ',negotiated_price' : ''),
             'items.*.id' => 'nullable|integer|min:1|distinct',
             'items.*.asset_type_version_id' => 'nullable|integer|min:1',
             'items.*.equipment_data' => 'nullable|array|max:102',
@@ -131,14 +185,8 @@ final readonly class ManageCustomerRequests
                 $this->invalid($key);
             }
         }
-        $items = collect($data['items']);
-        $services = Service::query()->where('active', true)->whereKey($items->pluck('service_id')->filter()->all())
-            ->lockForUpdate()->pluck('id')->flip();
         foreach ($data['items'] as $index => &$item) {
             $item += array_fill_keys(CustomerRequestItem::FIELDS, null);
-            if ($item['service_id'] && ! $services->has($item['service_id'])) {
-                $this->invalid("items.$index.service_id");
-            }
             if (! $item['service_id'] && blank($item['description'])) {
                 $this->invalid("items.$index.description", 'Descreva a necessidade ou selecione um serviço.');
             }
@@ -154,9 +202,49 @@ final readonly class ManageCustomerRequests
         }
 
         unset($item);
-        $data['items'] = $this->equipment->resolve($customer->id, $data['items'], $request);
+        $data['items'] = $this->equipment->resolve($customer->id, $this->prices($data['items'], $request), $request);
 
         return $data;
+    }
+
+    private function prices(array $items, ?CustomerRequest $request): array
+    {
+        $saved = $request?->items->keyBy('id') ?? collect();
+        $services = Service::query()->where('active', true)->whereKey(collect($items)->pluck('service_id')->filter()->all())
+            ->lockForUpdate()->pluck('id')->flip();
+        $missing = [];
+        foreach ($items as $row) {
+            $previous = $saved->get($row['id'] ?? null);
+            if ($row['service_id'] && ($previous?->service_id !== (int) $row['service_id'] || $previous->suggested_price === null)) {
+                $missing[] = $row['service_id'];
+            }
+        }
+        $suggestions = $missing ? Service::query()->whereKey(array_unique($missing))->pluck('suggested_price', 'id') : collect();
+        foreach ($items as $index => &$item) {
+            $serviceId = $item['service_id'] ? (int) $item['service_id'] : null;
+            if ($serviceId && ! $services->has($serviceId)) {
+                $this->invalid("items.$index.service_id");
+            }
+            $item['service_id'] = $serviceId;
+            $previous = $saved->get($item['id'] ?? null);
+            $same = $serviceId && $previous?->service_id === $serviceId;
+            $suggested = ($same ? $previous->suggested_price : null) ?? $suggestions->get($serviceId);
+            $price = array_key_exists('negotiated_price', $item) ? $item['negotiated_price'] : ($same ? $previous->negotiated_price : null);
+            if ($price === null || (is_string($price) && blank($price))) {
+                $price = null;
+            } elseif (! $serviceId || (! is_string($price) && ! is_int($price)) || ! preg_match(ProposalTotals::MONEY_PATTERN, (string) $price)) {
+                $this->invalid("items.$index.negotiated_price", $serviceId ? 'Informe um valor não negativo com até duas casas decimais.' : 'Selecione um serviço antes de negociar o valor.');
+            }
+            $item['suggested_price'] = $suggested;
+            $item['negotiated_price'] = $price === null ? null : bcadd((string) $price, '0', 2);
+            $unit = $item['negotiated_price'] ?? $suggested;
+            if ($unit !== null && ! ProposalTotals::previewLine(['quantity' => $item['quantity'], 'unit_price' => $unit])) {
+                $field = $request?->status === Status::AwaitingProposal ? 'negotiated_price' : 'quantity';
+                $this->invalid("items.$index.$field", 'O total do item excede o limite. Confira a quantidade e o serviço.');
+            }
+        }
+
+        return $items;
     }
 
     private function invalid(string $field, string $message = 'Selecione um registro ativo e disponível para este cliente.'): never

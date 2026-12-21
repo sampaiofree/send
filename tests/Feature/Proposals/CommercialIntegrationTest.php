@@ -14,7 +14,6 @@ use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveProposalDraft;
-use App\Actions\Proposals\StartReceiptRequest;
 use App\Actions\WorkOrders\ApplyCommercialAcceptance;
 use App\Actions\WorkOrders\CompleteWorkOrder;
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
@@ -69,6 +68,7 @@ use Tests\Feature\Integrations\GuardsBusinessFlows;
 
 class CommercialIntegrationTest extends AuthorizationTestCase
 {
+    use CreatesProposalFromRequest;
     use GuardsBusinessFlows;
 
     private TenantMembership $member;
@@ -84,7 +84,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         config(['filesystems.private_disk' => 'private']);
         $this->member = $member = TenantMembership::factory()->create();
         $this->activate($member);
-        $this->roleFor($member, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::CustodyRecord, PermissionKey::ExecutionsRecord, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::CompanyManage);
+        $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::CustodyRecord, PermissionKey::ExecutionsRecord, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::CompanyManage);
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício CT-03', 'new_locations' => [['name' => 'Local fictício', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício CT-03', 'active' => true, 'fields' => []]);
         $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'commercial_description' => 'Calibração fictícia']);
@@ -169,7 +169,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
 
         Exceptions::fake();
         DB::connection()->beforeExecuting(function (string $sql) {
@@ -196,7 +196,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $asset = $this->equipment('ANTIGO');
         $this->movement($order, $asset);
         $this->requireAcceptance();
-        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $proposal = $this->proposalFromRequest();
         $this->assertDenied(fn () => app(SaveDirectWorkOrder::class)->execute($actor, $input));
         $this->assertDenied(fn () => WorkOrder::create($input + ['created_by_membership_id' => $this->member->id]));
         $this->assertDenied(fn () => app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id));
@@ -260,7 +260,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('completed', app(CompleteWorkOrder::class)->execute($actor, $order, $revision, 'Tudo devolvido')->operational_status->value);
     }
 
-    public function test_receipt_policy_direct_proposal_stays_intact_and_out_of_scope_assets_remain_returnable(): void
+    public function test_receipt_policy_legacy_link_stays_intact_and_out_of_scope_assets_remain_returnable(): void
     {
         $this->requireAcceptance();
         $actor = $this->member->user;
@@ -274,11 +274,15 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ['asset_id' => $b->id] + $line,
             ['asset_id' => $b->id, 'service_id' => $additional->id] + $line,
         ];
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $original = $proposal->currentRevision->getAttributes();
-        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->callAction('startReceipt')->assertRedirect();
+        // Simulate the legacy relationship on this transaction's fictitious records only.
         $request = CustomerRequest::sole();
-        $this->assertSame($request->id, app(StartReceiptRequest::class)->execute($actor, $proposal)->id);
+        DB::table('customer_requests')->where('id', $request->id)->update(['status' => 'linked']);
+        DB::table('customer_request_conversions')->where('customer_request_id', $request->id)->update(['link_type' => 'receipt']);
+        $request->refresh();
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertActionDoesNotExist('startReceipt')->assertActionVisible('openRequest');
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertSee('Vinculada à proposta');
         $this->assertFalse($proposal->customerRequests()->exists());
         $this->assertFalse($actor->can('convert', $request));
         $this->assertSame($original, $proposal->refresh()->currentRevision->getAttributes());
@@ -357,7 +361,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         app(RecordAssetCustody::class)->execute($actor, $order, (string) Str::uuid(), AssetCustodyEventType::Received, ['asset_ids' => [$asset->id], 'occurred_at' => '2025-01-03 09:00:00']);
         $this->assertSame(1, $order->custodyEvents()->count());
 
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id);
         app(UpdateCompanySettings::class)->execute($actor, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
         $this->assertTrue(app(CommercialPolicy::class)->requiresApprovedProposal());
@@ -413,7 +417,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
 
     public function test_acceptance_creates_one_draft_with_evidence_rejection_has_no_order_and_operators_cannot_read_price(): void
     {
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $data = $this->decisionData();
         unset($data['reference']);
         $this->invalid(fn () => $this->approve($proposal, $data), 'reference');
@@ -428,7 +432,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(1, WorkOrder::count());
         $this->invalid(fn () => $this->approve($proposal, $this->decisionData('rejected')), 'decision');
 
-        $rejected = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, ['registration_key' => (string) Str::uuid()] + $this->data));
+        $rejected = $this->issue($this->proposalFromRequest());
         $this->approve($rejected, $this->decisionData('rejected'));
         $this->assertSame('rejected', $rejected->refresh()->currentRevision->status);
         $this->assertNull($rejected->workOrder);
@@ -455,7 +459,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
 
     public function test_commercial_acceptance_preserves_pending_planning_for_authorized_coordinator(): void
     {
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
         $order = $proposal->refresh()->workOrder;
         $plan = $order->planningData();
@@ -483,7 +487,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
     public function test_expired_acceptance_remains_unrecorded_and_does_not_create_order(): void
     {
         $this->data['valid_until'] = $this->data['issue_date'];
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $data = $this->decisionData();
         $this->travel(2)->days();
         try {
@@ -607,12 +611,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         Livewire::test(ServiceExecutionItemPage::class, ['record' => $order->id, 'planned' => $first->id])->assertNotFound();
     }
 
-    public function test_direct_proposal_revisions_separate_manual_notes_and_require_release_for_new_instructions(): void
+    public function test_proposal_revisions_separate_manual_notes_and_require_release_for_new_instructions(): void
     {
         $actor = $this->member->user;
         $this->data['items'][0]['technical_instructions'] = 'Faixa de 0 a 100 bar';
         $this->data['items'][] = array_replace($this->data['items'][0], ['technical_instructions' => 'Pontos 1 e 2']);
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
         $order = $proposal->refresh()->workOrder;
         $plan = $order->planningData();
@@ -661,7 +665,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         ]);
         $this->assertNull($order->initialRevision->items->sole()->technical_instructions);
         $this->data['items'] = [$line + ['technical_instructions' => 'TAG A'], $line + ['technical_instructions' => 'TAG B']];
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id);
         $this->approve($proposal);
         $acceptance = $order->refresh()->latestCommercialAcceptance;
@@ -681,7 +685,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
     public function test_initial_release_rechecks_changed_responsibilities_and_manual_revision_inherits_them(): void
     {
         $actor = $this->member->user;
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
         $order = $proposal->refresh()->workOrder;
         $plan = $order->planningData();
@@ -709,7 +713,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->data['notes'] = 'NOTAS-SIGILOSAS';
         $this->data['items'][0]['notes'] = 'COMERCIAL-SIGILOSO';
         $this->data['items'][0]['unit_price'] = '98456.78';
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
         $order = $proposal->refresh()->workOrder;
         $plan = $order->planningData();
@@ -793,7 +797,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
     public function test_legacy_commercial_pdf_keeps_hidden_text_out_of_the_order_and_requires_review_on_copy(): void
     {
         $actor = $this->member->user;
-        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $proposal = $this->proposalFromRequest();
         $draft = $proposal->draftRevision;
         // Reproduce an old commercial document with hidden text before freezing the fixture.
         $draft->update(['supplier_responsibilities' => 'TEXTO-OCULTO']);
@@ -831,7 +835,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('c9eba41621edab17f3b888eadf652c5af117f917bfb7bea408b5f51695623506', ProposalSnapshot::templateChecksum('pdf.proposal-technical-v1'));
         $this->assertSame('6720646d831d8045d357fcefb8656f5438bce84e0f6a08b83e01dfa5cac76463', ProposalSnapshot::templateChecksum('pdf.proposal-commercial-v1'));
         $this->data['items'][0]['notes'] = 'Condição antiga R$ 12,34';
-        $proposal = $this->issue(app(SaveProposalDraft::class)->execute($this->member->user, $this->data));
+        $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
         $order = $proposal->refresh()->workOrder;
         $legacy = clone $proposal->currentRevision;
@@ -871,7 +875,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ['customer_location_id' => $c->id, 'description' => 'Consultoria'] + $line,
             ['asset_id' => $located->id, 'customer_location_id' => $b->id, 'planned_mode' => 'laboratory', 'description' => 'Bancada'] + $line,
         ];
-        $proposal = app(SaveProposalDraft::class)->execute($actor, $this->data);
+        $proposal = $this->proposalFromRequest();
         $draft = $proposal->draftRevision;
         $this->assertSame([$b->id, null, null, $c->id, null], $draft->items->pluck('customer_location_id')->all());
         Livewire::test(ViewProposal::class, ['record' => $proposal->id])

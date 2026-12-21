@@ -65,7 +65,7 @@
                                 :icon="$detailErrors ? 'heroicon-o-exclamation-circle' : 'heroicon-o-adjustments-horizontal'"
                                 :class="$hasDetails ? 'send-details has-values' : 'send-details'"
                                 aria-label="Detalhes do item {{ $number }}{{ $detailErrors ? ' com erros' : ($hasDetails ? ' preenchidos' : '') }}">
-                                Detalhes
+                                <span>Detalhes</span>
                             </x-filament::button>
                             @if ($isDeletable() && $remove->isVisible())
                                 {{ $remove }}

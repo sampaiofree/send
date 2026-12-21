@@ -35,4 +35,15 @@ enum CustomerRequestStatus: string implements HasColor, HasLabel
             self::Cancelled => 'danger',
         };
     }
+
+    public function getDescription(): string
+    {
+        return match ($this) {
+            self::Draft => 'O pedido foi salvo e ainda pode ser editado antes de seguir para o comercial.',
+            self::AwaitingProposal => 'O comercial recebeu o pedido e ainda precisa gerar a proposta.',
+            self::Converted => 'A proposta já foi criada. Acompanhe o envio e a aprovação em Propostas.',
+            self::Cancelled => 'O pedido foi encerrado sem gerar proposta. Veja o motivo na solicitação.',
+            self::Linked => 'Status antigo. A proposta já existia quando a solicitação foi aberta para registrar o recebimento dos equipamentos.',
+        };
+    }
 }

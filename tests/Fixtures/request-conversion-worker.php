@@ -44,7 +44,13 @@ if ($operation === 'convert') {
 echo 'READY:'.$server->connection_id.PHP_EOL;
 flush();
 try {
-    if ($operation === 'copy') {
+    if ($operation === 'generate') {
+        app(ConvertCustomerRequest::class)->saveAndGenerate($actor, [
+            'customer_id' => $request->customer_id,
+            'items' => [['service_id' => $request->items->sole()->service_id, 'quantity' => 1]],
+        ], null, null, $value);
+        $outcome = 'created';
+    } elseif ($operation === 'copy') {
         config(['services.proposal_origin' => 'https://localhost']);
         $proposal = $request->proposals()->sole();
         $outcome = hash('sha256', app(ShareProposal::class)->copy($actor, $proposal->id, $proposal->current_revision_id));
@@ -64,7 +70,12 @@ try {
         $outcome = 'created';
     }
 } catch (ValidationException $failure) {
-    if (! isset($failure->errors()[$operation === 'receipt' ? 'asset_ids' : 'source'])) {
+    $field = match ($operation) {
+        'receipt' => 'asset_ids',
+        'generate' => 'registration_key',
+        default => 'source',
+    };
+    if (! isset($failure->errors()[$field])) {
         throw $failure;
     }
     $outcome = 'rejected';

@@ -6,14 +6,12 @@ use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
-use App\Actions\Proposals\StartReceiptRequest;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
-use App\Models\Proposal;
 use App\Models\ProposalRevision;
 use App\Models\WorkOrder;
 use App\Services\Proposals\ProposalSnapshot;
@@ -100,29 +98,6 @@ class ViewProposal extends ViewRecord
                     ? 'Solicitação de origem #'.$request->id
                     : 'Abrir solicitação #'.$request?->id)
                 ->url(fn () => $request ? CustomerRequestResource::getUrl('view', ['record' => $request]) : null),
-            Action::make('startReceipt')->label('Iniciar solicitação de recebimento')->color('gray')->icon('heroicon-o-inbox-arrow-down')
-                ->authorize(fn () => Gate::allows('startReceipt', $this->record))
-                ->visible(fn () => ! $request && Proposal::query()->whereKey($this->record->id)->pendingFirstAcceptance()->exists())
-                ->requiresConfirmation()->modalHeading('Iniciar solicitação de recebimento?')
-                ->modalDescription('Uma solicitação será vinculada a esta proposta para registrar os equipamentos entregues. A revisão comercial permanece intacta.')
-                ->modalSubmitActionLabel('Criar solicitação')
-                ->action(function (Action $action) {
-                    try {
-                        $request = app(StartReceiptRequest::class)->execute(Filament::auth()->user(), $this->record);
-                    } catch (ValidationException $failure) {
-                        Notification::make()->danger()->persistent()->title('Recebimento indisponível')->body($failure->getMessage())->send();
-                        $action->halt();
-                    } catch (AuthorizationException|ModelNotFoundException $failure) {
-                        throw $failure;
-                    } catch (Throwable $failure) {
-                        report($failure);
-                        Notification::make()->danger()->persistent()->title('Falha ao iniciar a solicitação')
-                            ->body('Atualize a proposta e tente novamente.')->send();
-                        $action->halt();
-                    }
-                    Notification::make()->success()->title('Solicitação vinculada')->send();
-                    $this->redirect(CustomerRequestResource::getUrl('view', ['record' => $request]));
-                }),
             Action::make('preview')->label(fn () => $this->selectedRevision()->status === 'draft' ? 'Prévia PDF' : 'Visualizar PDF')
                 ->visible(fn () => ! $this->selectedRevision()->reviewWarning())
                 ->icon('heroicon-o-document-text')->color('gray')->url(fn () => route('proposals.document', [

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Support\AuthorizedListRecords;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,7 +16,15 @@ class ListCustomerRequests extends AuthorizedListRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('Nova solicitação')->icon('heroicon-m-plus')];
+        return [
+            Action::make('statusHelp')->label('Entenda os status')->icon('heroicon-o-question-mark-circle')->color('gray')
+                ->modalHeading('O que significa cada status?')->modalWidth('lg')
+                ->modalContent(fn () => view('filament.customer-requests.status-help', [
+                    'statuses' => CustomerRequestResource::visibleStatuses()->sortBy(fn (CustomerRequestStatus $status) => $status === CustomerRequestStatus::Linked),
+                ]))
+                ->modalSubmitAction(false)->modalCancelActionLabel('Fechar')->unsavedChangesAlert(false),
+            CreateAction::make()->label('Nova solicitação')->icon('heroicon-m-plus'),
+        ];
     }
 
     public function getTabs(): array

@@ -225,12 +225,23 @@
 .fi-panel-app .fi-page[class*="fi-resource-"]:not(.fi-resource-customer-requests.fi-resource-create-record-page) .fi-sc-form > .fi-sc:has([id="content.form-actions"]),
 .fi-panel-app .send-form-actions:has(button[type=submit]) {
     @media (min-height: 501px) { position: sticky; }
+    @media (max-width: 767px) { &:is(.fi-resource-customer-requests *) { position: static; } }
     bottom: 0;
     z-index: 5;
     padding: .85rem 1rem;
     background: white;
     border: 1px solid var(--send-line);
     border-radius: .75rem .75rem 0 0;
+}
+@media (max-width: 767px) {
+    .fi-panel-app .fi-resource-customer-requests .fi-sc-form {
+        & [id="content.form-actions"] .fi-ac {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            & .fi-btn { min-height: 44px; }
+            & .fi-btn:nth-last-child(n+3) { grid-column: 1 / -1; }
+        }
+    }
 }
 @media (min-width: 1024px) and (min-height: 640px) {
     .fi-panel-app .fi-resource-proposals .fi-grid-col:has(> .fi-sc-component > .send-proposal-totals) {
@@ -242,7 +253,13 @@
 .fi-panel-app [data-send-waiting] { display: none !important; }
 
 .send-request-items {
-    --item-columns: 2.25rem minmax(0, 1.65fr) 4rem minmax(0, .8fr) minmax(0, 1.1fr) 10.75rem;
+    --item-columns: 2rem minmax(0, 1.4fr) minmax(0, 1.2fr) 4rem minmax(0, 1fr) minmax(0, 1fr) 10.75rem;
+
+    &.has-prices {
+        --item-columns: 1.5rem minmax(0, 1.25fr) minmax(0, 1.3fr) 3.5rem minmax(0, 1.1fr) 5.5rem 5.75rem 5.5rem minmax(0, 1fr) 10rem;
+        & [data-column=negotiated_price] input { padding-inline: .375rem; text-align: right; }
+        & :is([data-column=suggested_price], [data-column=line_total]) { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    }
 }
 .send-items {
     container: items / inline-size;
@@ -277,10 +294,12 @@
         background: #edf3f9;
         border-radius: .5rem .5rem 0 0;
         font-weight: 600;
-        & > :first-child, & > :nth-child(3) { text-align: center; }
+        & > :first-child, & > :nth-child(4) { text-align: center; }
         & span span { color: var(--color-danger-600); }
     }
     & .send-item { border-top: 1px solid var(--item-border); }
+    &.has-prices :is(.send-items-head, .send-item) { gap: .5rem; padding-inline: .5rem; }
+    &.has-prices .send-item-actions { gap: .5rem; }
     & .send-item.has-errors { background: #fff6f5; box-shadow: inset 3px 0 var(--color-danger-600); }
     & .send-item-number { color: #58708a; font-variant-numeric: tabular-nums; text-align: center; }
     & .send-item-number span { display: none; }
@@ -302,6 +321,25 @@
 }
 .send-details-footer { display: flex; justify-content: space-between; gap: .75rem; }
 
+@container items (width >= 54rem) {
+    .send-request-items.has-prices {
+        & .fi-in-entry-label-col { @apply sr-only; }
+        & :is([data-column=suggested_price], [data-column=line_total]) { text-align: right; }
+        & .send-items-head > :is(:nth-child(6), :nth-child(7), :nth-child(8)) { text-align: right; }
+    }
+}
+@container items (54rem <= width < 71rem) {
+    .send-request-items.has-prices {
+        & .send-items-table { --item-columns: 1.5rem minmax(0, 1.1fr) minmax(0, 1.3fr) 3.25rem minmax(0, 1.35fr) 5rem 5rem 5rem minmax(0, .9fr) 5rem; }
+        & .send-item-actions > .send-details { flex: none; width: 2.25rem; padding: .5rem; }
+        & .send-details span { display: none; }
+        & .send-cell .fi-fo-textarea textarea { padding-inline: .375rem; }
+        & .send-cell .fi-select-input-btn { padding-inline-start: .375rem; }
+        & .send-cell .fi-select-input-value-ctn { min-width: 0; }
+        & .send-cell .fi-select-input-value-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        & .fi-in-text { font-size: .8125rem; }
+    }
+}
 @container items (width < 54rem) {
     .send-items {
         & .send-items-head { @apply sr-only; }
@@ -322,7 +360,8 @@
         & .send-cell .fi-fo-field-label-col { @apply not-sr-only; }
         & .send-item-actions { align-self: end; justify-content: flex-end; }
         & .send-item-actions > .send-details { flex: none; }
-        & .send-cell[data-column=description] { grid-column: 1 / -1; }
+        & .send-cell:is([data-column=description], [data-column=asset_id], [data-column=notes]) { grid-column: 1 / -1; }
+        & .send-cell[data-column=line_total] { grid-column: 1 / -1; }
     }
 }
 @container items (width < 36rem) {
@@ -335,6 +374,7 @@
         & .send-item { grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; }
         & .send-cell[data-column=asset_id], & .send-item-actions { grid-column: 1 / -1; }
         & .send-cell[data-column=quantity] { align-self: start; }
+        & .send-cell:is([data-column=suggested_price], [data-column=negotiated_price]) { grid-column: 1 / -1; }
         & .send-cell :is(.fi-input-wrp, .fi-select-input-btn, .fi-icon-btn) { min-height: 44px; }
         & .send-item-actions > .send-details { flex: 1; }
         & .send-item-actions > .fi-btn.fi-color-danger:not(.send-details) { min-width: 44px; min-height: 44px; }
@@ -371,9 +411,17 @@
     & .item-number { width: 3.5rem; }
     & .item-quantity { width: 5rem; overflow-wrap: anywhere; }
     & .item-service { width: 15%; }
-    & .item-equipment { width: 28%; }
+    & .item-equipment { width: 18%; }
+    & .item-price { width: 10%; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    & .item-notes { width: 13%; }
     & .item-fallback { display: none; }
     & .item-actions { width: 9rem; text-align: center; }
+}
+@container request-summary (width < 68rem) {
+    .send-request-summary {
+        & .item-price, & .item-notes { display: none; }
+        & .item-equipment { width: 25%; }
+    }
 }
 @container request-summary (width < 48rem) {
     .send-request-summary {

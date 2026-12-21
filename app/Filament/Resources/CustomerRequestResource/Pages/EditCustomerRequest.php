@@ -4,8 +4,10 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Models\Proposal;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Locked;
 
 class EditCustomerRequest extends EditRecord
@@ -25,7 +27,11 @@ class EditCustomerRequest extends EditRecord
 
         $this->record->load('items.schemaVersion');
         $data = $this->record->draftData();
+        $commercial = Gate::allows('create', Proposal::class);
         foreach ($this->record->items as $index => $item) {
+            if ($commercial) {
+                $data['items'][$index]['negotiated_price'] = $item->negotiated_price;
+            }
             if ($version = $item->schemaVersion) {
                 $this->equipmentVersions[$version->id] = $version->asset_type_id;
             }
@@ -47,7 +53,7 @@ class EditCustomerRequest extends EditRecord
 
     protected function getSavedNotificationTitle(): string
     {
-        return 'Solicitação atualizada';
+        return $this->successTitle('Solicitação atualizada');
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model
