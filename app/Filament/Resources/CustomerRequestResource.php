@@ -6,6 +6,7 @@ use App\Actions\CustomerRequests\RequestRegistration;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource\EquipmentOptions;
 use App\Filament\Resources\CustomerRequestResource\Pages;
+use App\Filament\Support\EditableItems;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
@@ -22,11 +23,11 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -73,60 +74,60 @@ class CustomerRequestResource extends Resource
                         Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull(),
                     ]),
             ]),
-            Section::make('Itens solicitados')->tap(Progressive::after('customer_id'))->icon('heroicon-o-inbox')->compact()->description('Se não souber o serviço, descreva o que o cliente relatou. Você pode anexar arquivos após salvar o rascunho.')->columnSpanFull()->schema([
-                Repeater::make('items')->label('Itens solicitados')->hiddenLabel()->defaultItems(1)->maxItems(100)->reorderable(false)->collapsible()->addActionLabel('Adicionar item')
-                    ->itemLabel(fn (array $state) => $services->get($state['service_id'] ?? null) ?? (filled($state['description'] ?? null) ? str($state['description'])->limit(70)->toString() : 'Necessidade do cliente'))
+            Section::make()->tap(Progressive::after('customer_id'))->compact()->columnSpanFull()->schema([
+                EditableItems::make('items')->label('Itens solicitados')->maxItems(100)
+                    ->extraAttributes(['class' => 'send-request-items'])
+                    ->viewData([
+                        'description' => 'Se não souber o serviço, descreva o que o cliente relatou.',
+                        'columns' => ['description' => 'O que o cliente pediu?', 'quantity' => 'Qtd.', 'service_id' => 'Serviço', 'asset_id' => 'Equipamento'],
+                        'requiredColumns' => ['description', 'quantity'],
+                        'detailKeys' => ['asset_type_id', 'equipment_data', 'measurement_range', 'tag', 'execution_location', 'calibration_points', 'notes'],
+                    ])
                     ->schema([
                         Hidden::make('id'),
                         Hidden::make('asset_type_version_id'),
-                        Textarea::make('description')->label('O que o cliente pediu?')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Descreva a necessidade ou selecione o serviço. A equipe comercial pode identificar o serviço depois.')->placeholder('Ex.: o aparelho de medir pressão está com defeito.')->required(fn (Get $get) => blank($get('service_id')))->rows(2)->maxLength(10000)->columnSpan(2),
-                        TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')->disabled(fn (Get $get) => filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        OptionalSection::make('Serviço', 'heroicon-o-wrench-screwdriver', ['service_id'])
-                            ->description(fn (Get $get) => $services->get($get('service_id')))
-                            ->schema([
-                                Select::make('service_id')->label('Serviço solicitado')->placeholder('A identificar')->options($services)->searchable()->live()->columnSpanFull(),
-                            ]),
-                        OptionalSection::make('Equipamento', 'heroicon-o-cube', ['asset_id', 'asset_type_id', 'asset_type_version_id', 'equipment_data'])
-                            ->description(fn (Get $get, $livewire) => $get('asset_id')
-                                ? $equipment->selected($livewire, $get('asset_id'))
-                                : ($get('asset_type_id') ? $options->compatibleTypes(null)->get($get('asset_type_id')) : null))
-                            ->columns(3)->schema([
-                                Select::make('asset_type_id')->label('Tipo de equipamento')->options(fn () => $options->compatibleTypes(null))->searchable()->live()
-                                    ->placeholder(fn (Get $get, $livewire) => $options->compatibleTypes(null)->get($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) ?? 'A identificar')
-                                    ->disabled(fn (Get $get) => filled($get('asset_id')))->afterStateUpdated($select),
-                                Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->columnSpan(2)
-                                    ->disabled(fn (Get $get) => ! $get('../../customer_id'))
-                                    ->searchPrompt('Busque pelo código, nome, TAG ou número de série')
-                                    ->getSearchResultsUsing(fn (Get $get, string $search) => $equipment->search($get('../../customer_id'), $search))
-                                    ->getOptionLabelUsing(fn ($livewire, $value) => $equipment->selected($livewire, $value))
-                                    ->belowContent($options->asset('../../customer_id', null, 'asset_type_id'))
-                                    ->afterStateUpdated($select),
-                                OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->columns(3)
-                                    ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
-                                    ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
-                                    ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
-                                        $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
-                                        $suggestions = $livewire->suggestedItems[$key] ?? [];
-                                        $definitions = $fields($get, $livewire);
-                                        $inputs = AssetResource::technicalFields($definitions, 'equipment_data');
-                                        foreach ($inputs as $index => $input) {
-                                            if (in_array($definitions[$index]['key'], $suggestions, true)) {
-                                                $input->hint('Sugestão do cadastro');
-                                            }
+                        Textarea::make('description')->label('O que o cliente pediu?')->placeholder('Descreva o pedido ou escolha o serviço')->required(fn (Get $get) => blank($get('service_id')))->rows(1)->autosize()->maxLength(10000),
+                        TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')
+                            ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
+                            ->disabled(fn (Get $get) => filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
+                        Select::make('service_id')->label('Serviço solicitado')->placeholder('Selecionar')->options($services)->searchable()->live(),
+                        Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->placeholder('Selecionar')
+                            ->disabled(fn (Get $get) => ! $get('../../customer_id'))
+                            ->searchPrompt('Busque pelo código, nome, TAG ou número de série')
+                            ->getSearchResultsUsing(fn (Get $get, string $search) => $equipment->search($get('../../customer_id'), $search))
+                            ->getOptionLabelUsing(fn ($livewire, $value) => $equipment->selected($livewire, $value))
+                            ->suffixAction($options->asset('../../customer_id', null, 'asset_type_id')->iconButton()->tooltip('Cadastrar novo equipamento'))
+                            ->afterStateUpdated($select),
+                        Group::make([
+                            Select::make('asset_type_id')->label('Tipo de equipamento')->columnSpanFull()->options(fn () => $options->compatibleTypes(null))->searchable()->live()
+                                ->placeholder(fn (Get $get, $livewire) => $options->compatibleTypes(null)->get($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) ?? 'A identificar')
+                                ->disabled(fn (Get $get) => filled($get('asset_id')))->afterStateUpdated($select),
+                            OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->columns(2)
+                                ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
+                                ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
+                                ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
+                                    $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
+                                    $suggestions = $livewire->suggestedItems[$key] ?? [];
+                                    $definitions = $fields($get, $livewire);
+                                    $inputs = AssetResource::technicalFields($definitions, 'equipment_data');
+                                    foreach ($inputs as $index => $input) {
+                                        if (in_array($definitions[$index]['key'], $suggestions, true)) {
+                                            $input->hint('Sugestão do cadastro');
                                         }
+                                    }
 
-                                        return $inputs;
-                                    }),
+                                    return $inputs;
+                                }),
+                            OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'tag', 'execution_location', 'calibration_points', 'notes'])->tap(Progressive::after(['description', 'service_id']))->columns(2)->schema([
+                                TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
+                                    ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
+                                TextInput::make('tag')->label('TAG do equipamento')->maxLength(255),
+                                TextInput::make('execution_location')->label('Local solicitado para o serviço')->maxLength(255),
+                                Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
+                                Textarea::make('notes')->label('Observações técnicas do item')->maxLength(5000)->rows(2)->columnSpanFull(),
                             ]),
-                        OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'tag', 'execution_location', 'calibration_points', 'notes'])->tap(Progressive::after(['description', 'service_id']))->columns(3)->schema([
-                            TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
-                                ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
-                            TextInput::make('tag')->label('TAG do equipamento')->maxLength(255),
-                            TextInput::make('execution_location')->label('Local solicitado para o serviço')->maxLength(255),
-                            Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2),
-                            Textarea::make('notes')->label('Observações técnicas do item')->maxLength(5000)->rows(2)->columnSpan(2),
-                        ]),
-                    ])->columns(3),
+                        ])->columns(2),
+                    ]),
             ]),
         ]);
     }

@@ -70,16 +70,25 @@ async function testViewport(browser, width, form, html) {
 
             if (form === 'request') {
                 const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
+                const waiting = () => page.$eval(instructions, el => Boolean(el.closest('[data-send-waiting]')));
+                assert.equal(await page.$eval('.send-details', button => button.offsetWidth > 0), true);
+                assert.equal(await page.$eval('.send-items-count', el => el.textContent.trim()), '1 item');
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
                 await page.type(line, '   ');
-                assert.equal(await page.$eval(instructions, section => section.offsetWidth), 0);
+                assert.equal(await waiting(), true);
                 await page.keyboard.sendCharacter('Calibrar');
-                await page.waitForSelector(instructions, { visible: true });
+                await page.waitForFunction(selector => !document.querySelector(selector).closest('[data-send-waiting]'), {}, instructions);
                 assert.equal(await page.$eval(line, field => field === document.activeElement), true);
                 await page.$eval(line, field => {
                     field.value = '';
                     field.dispatchEvent(new Event('input', { bubbles: true }));
                 });
-                await page.waitForSelector(instructions, { visible: true });
+                await page.keyboard.press('Tab');
+                assert.equal(await waiting(), false);
+                assert.match(await page.evaluate(() => document.activeElement.id), /\.quantity$/);
+                await page.keyboard.press('Tab');
+                assert.match(await page.evaluate(() => document.activeElement.id), /\.service_id$/);
                 assert.deepEqual(errors, []);
                 return;
             }

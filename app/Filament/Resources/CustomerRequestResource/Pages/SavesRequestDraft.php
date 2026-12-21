@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
 use Filament\Facades\Filament;
@@ -15,6 +16,7 @@ use Throwable;
 
 trait SavesRequestDraft
 {
+    use EditsItemDetails;
     use SelectsRequestEquipment;
 
     #[Locked]
@@ -47,6 +49,8 @@ trait SavesRequestDraft
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->errors()['version'][0])->send();
                 $this->halt();
             }
+            $this->dispatch('form-validation-error', livewireId: $this->getId());
+
             throw FormErrors::forSchema($failure, $this->form);
         } catch (AuthorizationException $failure) {
             throw $failure;

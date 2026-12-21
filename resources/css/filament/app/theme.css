@@ -240,3 +240,157 @@
     }
 }
 .fi-panel-app [data-send-waiting] { display: none !important; }
+
+.send-request-items {
+    --item-columns: 2.25rem minmax(0, 1.65fr) 4rem minmax(0, .8fr) minmax(0, 1.1fr) 10.75rem;
+}
+.send-items {
+    container: items / inline-size;
+    --item-border: #dce5ef;
+    color: #17293e;
+
+    & .send-items-header {
+        display: flex;
+        align-items: flex-start;
+        gap: .75rem;
+        margin-bottom: 1.25rem;
+        & > .fi-icon { color: #7892ac; width: 1.5rem; height: 1.5rem; }
+        & h2 { font-size: 1.05rem; line-height: 1.5rem; font-weight: 650; }
+        & p { margin-top: .25rem; }
+        & > .fi-btn { margin-left: auto; align-self: center; flex-shrink: 0; }
+    }
+    & .send-items-header p, & .send-items-count {
+        color: #566c83;
+        font-size: .875rem;
+    }
+    & .send-items-count { margin: .75rem 0 .25rem .25rem; }
+    & .send-items-table { border: 1px solid var(--item-border); border-radius: .5rem; }
+    & .send-items-head, & .send-item {
+        display: grid;
+        grid-template-columns: var(--item-columns, 2.25rem repeat(var(--column-count), minmax(0, 1fr)) 10.75rem);
+        align-items: center;
+        gap: 1rem;
+        padding: .7rem .875rem;
+        font-size: .875rem;
+    }
+    & .send-items-head {
+        background: #edf3f9;
+        border-radius: .5rem .5rem 0 0;
+        font-weight: 600;
+        & > :first-child, & > :nth-child(3) { text-align: center; }
+        & span span { color: var(--color-danger-600); }
+    }
+    & .send-item { border-top: 1px solid var(--item-border); }
+    & .send-item.has-errors { background: #fff6f5; box-shadow: inset 3px 0 var(--color-danger-600); }
+    & .send-item-number { color: #58708a; font-variant-numeric: tabular-nums; text-align: center; }
+    & .send-item-number span { display: none; }
+    & .send-cell {
+        min-width: 0;
+        & .fi-fo-field-label-col { @apply sr-only; }
+        & .fi-fo-textarea textarea { resize: none; }
+        &[data-column=quantity] input { text-align: center; padding-inline: .25rem; }
+        & .fi-fo-field-wrp-error-message { overflow-wrap: anywhere; }
+    }
+    & .send-item-actions {
+        display: flex;
+        gap: .75rem;
+        align-items: center;
+        & > .send-details { flex: 1; }
+        & > .send-details.has-values:not(.fi-color-danger) { background-color: #e1f0fc; box-shadow: inset 0 0 0 1px #7198b6; }
+        & > .fi-btn.fi-color-danger:not(.send-details) { min-width: 2.25rem; min-height: 2.25rem; padding: .5rem; }
+    }
+}
+.send-details-footer { display: flex; justify-content: space-between; gap: .75rem; }
+
+@container items (width < 54rem) {
+    .send-items {
+        & .send-items-head { @apply sr-only; }
+        & .send-items-table { border: none; display: grid; gap: 1rem; }
+        & .send-item {
+            border: 1px solid var(--item-border);
+            border-radius: .625rem;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            padding: .875rem;
+            gap: .875rem;
+        }
+        & .send-item-number {
+            grid-column: 1 / -1;
+            text-align: left;
+            font-weight: 600;
+            & span { display: inline; }
+        }
+        & .send-cell .fi-fo-field-label-col { @apply not-sr-only; }
+        & .send-item-actions { align-self: end; justify-content: flex-end; }
+        & .send-item-actions > .send-details { flex: none; }
+        & .send-cell[data-column=description] { grid-column: 1 / -1; }
+    }
+}
+@container items (width < 36rem) {
+    .send-items {
+        & .send-items-header {
+            flex-wrap: wrap;
+            & > div { flex: 1; }
+            & > .fi-btn { width: 100%; }
+        }
+        & .send-item { grid-template-columns: 6rem minmax(0, 1fr); gap: .75rem; }
+        & .send-cell[data-column=asset_id], & .send-item-actions { grid-column: 1 / -1; }
+        & .send-cell[data-column=quantity] { align-self: start; }
+        & .send-cell :is(.fi-input-wrp, .fi-select-input-btn, .fi-icon-btn) { min-height: 44px; }
+        & .send-item-actions > .send-details { flex: 1; }
+        & .send-item-actions > .fi-btn.fi-color-danger:not(.send-details) { min-width: 44px; min-height: 44px; }
+    }
+}
+.send-details-error { color: var(--color-danger-700); font-size: .875rem; }
+.fi-modal-content:has([data-validation-error]) .send-details-error { display: none; }
+
+@container items (width < 19rem) {
+    .send-items .send-item { grid-template-columns: minmax(0, 1fr); }
+}
+
+.send-request-summary {
+    container: request-summary / inline-size;
+    border: 1px solid var(--send-line);
+    border-radius: .5rem;
+
+    & table {
+        width: 100%;
+        table-layout: fixed;
+        text-align: left;
+        font-size: .875rem;
+        color: #17293e;
+    }
+    & :is(th, td) { padding: .625rem .75rem; }
+    & thead th { background: #edf3f9; font-weight: 600; }
+    & thead th:first-child { border-top-left-radius: .5rem; }
+    & thead th:last-child { border-top-right-radius: .5rem; }
+    & tbody tr { border-top: 1px solid var(--send-line); scroll-margin-top: 6rem; }
+    & tbody tr:hover { background: #f7fafc; }
+    & tbody tr:target { background: #e1f0fc; box-shadow: inset 3px 0 #36648a; }
+    & tbody th { color: #58708a; font-weight: 500; }
+    & .item-number, & .item-quantity { text-align: center; font-variant-numeric: tabular-nums; }
+    & .item-number { width: 3.5rem; }
+    & .item-quantity { width: 5rem; overflow-wrap: anywhere; }
+    & .item-service { width: 15%; }
+    & .item-equipment { width: 28%; }
+    & .item-fallback { display: none; }
+    & .item-actions { width: 9rem; text-align: center; }
+}
+@container request-summary (width < 48rem) {
+    .send-request-summary {
+        & .item-equipment { display: none; }
+        & .item-service { width: 25%; }
+        & .item-actions { width: 4rem; }
+        & .item-actions .fi-btn { width: 44px; min-height: 44px; padding: 0; }
+        & .item-actions .fi-btn span { display: none; }
+        & :is(th, td) { padding: .5rem; }
+    }
+}
+@container request-summary (width < 34rem) {
+    .send-request-summary {
+        & .item-service, & .item-empty { display: none; }
+        & .item-fallback { display: inline; }
+        & .item-number { width: 2.5rem; }
+        & .item-quantity { width: 3.5rem; }
+        & :is(th, td) { padding: .375rem; }
+    }
+}

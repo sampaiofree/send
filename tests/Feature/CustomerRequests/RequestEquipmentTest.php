@@ -221,6 +221,41 @@ class RequestEquipmentTest extends AuthorizationTestCase
             ->assertSet("$path.calibration_points", '0 e 50')->assertDontSee('Capacidade');
     }
 
+    public function test_item_details_preserve_the_draft_on_cancel_and_mark_the_row_with_a_technical_error(): void
+    {
+        $capacity = $this->fields[0]['key'];
+        $request = $this->save($this->row([$capacity => '12']), ['quantity' => 10, 'description' => 'Conferir a balança']);
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id]);
+        [$first, $second] = array_keys($form->get('data.items'));
+        $path = "data.items.$first";
+        $form->assertSet("data.items.$second.quantity", '10')
+            ->set("data.items.$second.description", 'Balança digital')
+            ->call('openItemDetails', 'missing')->assertSet('originalItem', null)
+            ->call('openItemDetails', $first)->assertDispatched('open-modal', id: "details-$first")
+            ->set("$path.tag", 'TAG provisória')
+            ->set("$path.asset_type_id", null)->assertActionMounted('replaceEquipment')->callMountedAction()
+            ->assertSet("$path.equipment_data", [])
+            ->call('cancelItemDetails')->assertActionMounted('discardItemDetails')->callMountedAction()
+            ->assertDispatched('close-modal', id: "details-$first")
+            ->assertSet("$path.asset_type_version_id", $this->type->current_version_id)
+            ->assertSet("$path.equipment_data.$capacity", '12')
+            ->assertSet("data.items.$second.description", 'Balança digital')
+            ->call('openItemDetails', $first)->set("$path.equipment_data.$capacity", '201')
+            ->call('applyItemDetails')->assertSet('originalItem', null)->assertSee('Detalhes do item 01 preenchidos')
+            ->call('save')->assertHasErrors("$path.equipment_data.$capacity")
+            ->assertSee('Detalhes do item 01 com erros')->assertDontSee('Detalhes do item 02 com erros');
+
+        $this->assertSame(1, $request->refresh()->version);
+        $form->call('openItemDetails', $second)->set("data.items.$second.notes", 'Descartar')
+            ->call('cancelItemDetails')->callMountedAction()->assertHasErrors("$path.equipment_data.$capacity")
+            ->call('openItemDetails', $first)->assertHasErrors("$path.equipment_data.$capacity")
+            ->set("$path.equipment_data.$capacity", '15')->call('applyItemDetails')->assertHasNoErrors()
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $items = $request->refresh()->items;
+        $this->assertSame('15', $items[0]->equipment_data[$capacity]);
+        $this->assertSame('Balança digital', $items[1]->description);
+    }
+
     public function test_two_types_keep_their_versions_after_removing_the_first_row_in_filament(): void
     {
         $other = app(SaveAssetType::class)->execute($this->actor, null, [

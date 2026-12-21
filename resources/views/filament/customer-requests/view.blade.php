@@ -16,32 +16,7 @@
         @if($request->cancellation_reason)<p class="mt-4 text-sm break-words"><strong>Justificativa do cancelamento</strong> · {{ $request->cancellation_reason }}</p>@endif
     </x-filament::section>
     @if ($request->status !== \App\Enums\CustomerRequestStatus::Linked)
-    <x-filament::section icon="heroicon-o-queue-list" compact>
-        <x-slot name="heading">Itens solicitados ({{ $request->items->count() }})</x-slot>
-        <div class="divide-y divide-gray-200 dark:divide-white/10">
-            @forelse ($request->items as $item)
-                <article id="item-{{ $item->id }}" class="scroll-mt-24 space-y-2 py-4 text-sm first:pt-0 last:pb-0">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h3 class="font-semibold">{{ $loop->iteration }}. {{ $item->service?->name ?? 'Serviço a identificar' }}</h3>
-                        <x-filament::badge color="gray">Qtd. {{ str_replace('.', ',', rtrim(rtrim($item->quantity, '0'), '.')) }}</x-filament::badge>
-                    </div>
-                    @if(filled($item->description))<p class="whitespace-pre-line break-words">{{ $item->description }}</p>@endif
-                    @if($fields = $item->reportedFields())
-                        <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                            @foreach($fields as [$label, $value])
-                                <div class="min-w-0 break-words"><dt class="text-gray-500">{{ $label }}</dt><dd class="whitespace-pre-wrap">{{ $value }}</dd></div>
-                            @endforeach
-                        </dl>
-                    @endif
-                    @foreach(['Equipamento' => $item->equipment_label ?? ($item->asset ? implode(' · ', array_filter($item->asset->only('internal_code', 'name', 'tag', 'serial_number'))) : $item->assetType?->name), 'Faixa informada na solicitação original' => $item->measurement_range, 'TAG do equipamento' => $item->tag, 'Pontos de calibração' => $item->calibration_points, 'Local solicitado para o serviço' => $item->execution_location, 'Observações técnicas do item' => $item->notes] as $label => $value)
-                        @if(filled($value))<p class="whitespace-pre-line break-words"><span class="text-gray-500">{{ $label }} · </span>{{ $value }}</p>@endif
-                    @endforeach
-                </article>
-            @empty
-                <p class="text-sm text-gray-500">Edite o rascunho para incluir itens antes de encaminhar.</p>
-            @endforelse
-        </div>
-    </x-filament::section>
+        @include('filament.customer-requests.items', ['items' => $request->items])
     @endif
     @if ($custody?->isNotEmpty())
         <x-filament::section heading="Recebimento de equipamentos" icon="heroicon-o-inbox-arrow-down">

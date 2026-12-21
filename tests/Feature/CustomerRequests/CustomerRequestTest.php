@@ -34,6 +34,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class CustomerRequestTest extends AuthorizationTestCase
@@ -175,6 +176,61 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(2, $request->items()->count());
     }
 
+    public function test_request_view_has_one_read_only_row_per_item_with_its_original_link_and_details(): void
+    {
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+
+        $request = $this->requests->save($this->staff->user, $this->data);
+        [$first, $second] = $request->items;
+        $view = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])
+            ->assertSee('Itens solicitados (2)')
+            ->assertSeeInOrder(['<table aria-label="Itens solicitados"', '<tr id="item-'.$first->id.'"',
+                'Detalhes do item 01', '<tr id="item-'.$second->id.'"', 'Detalhes do item 02', '</table>'], false)
+            ->assertSee('MAN-10')->assertSee('0 a 10 bar')->assertSee('2 e 4')
+            ->assertDontSee('Adicionar item')->assertDontSee('98765');
+        $this->assertSame(2, substr_count($view->html(false), '<tr id="item-'));
+
+        $empty = $this->requests->save($this->staff->user, ['customer_id' => $this->customer->id, 'items' => []]);
+        Livewire::test(ViewCustomerRequest::class, ['record' => $empty->id])
+            ->assertSee('Edite o rascunho para incluir itens antes de encaminhar.')
+            ->assertDontSee('<table aria-label="Itens solicitados"', false);
+    }
+
+    #[TestWith([1])]
+    #[TestWith([10])]
+    #[TestWith([50])]
+    public function test_item_table_preserves_other_rows_and_their_ids_after_saving(int $count): void
+    {
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $request = $this->requests->save($this->staff->user, [
+            'customer_id' => $this->customer->id,
+            'items' => array_map(fn ($n) => ['description' => "Medidor $n", 'quantity' => $n, 'notes' => "Nota $n"], range(1, $count)),
+        ]);
+        $expected = $request->items->mapWithKeys(fn ($item) => [$item->id => $item->only('description', 'quantity', 'notes')]);
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])
+            ->assertSee($count === 1 ? '1 item' : "$count itens");
+        $items = $form->get('data.items');
+        $remove = array_keys($items)[intdiv($count, 2)];
+        $expected->forget($items[$remove]['id']);
+        $form->callAction(TestAction::make('add')->schemaComponent('items'))->assertDispatched('item-added');
+        $added = array_key_last($form->get('data.items'));
+        $form->set("data.items.$added.description", 'Novo medidor')
+            ->call('openItemDetails', $added)->set("data.items.$added.tag", '0')->call('applyItemDetails')
+            ->callAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $remove]))
+            ->assertSet("data.items.$added.tag", '0')->assertCount('data.items', $count)
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+
+        $saved = $request->refresh()->items;
+        $this->assertCount($count, $saved);
+        $this->assertSame('0', $saved->sole('description', 'Novo medidor')->tag);
+        $this->assertSame($expected->all(), $saved->whereIn('id', $expected->keys())
+            ->mapWithKeys(fn ($item) => [$item->id => $item->only('description', 'quantity', 'notes')])->all());
+    }
+
     public function test_editing_draft_preserves_history_and_removes_only_its_own_omitted_rows(): void
     {
         $actor = $this->staff->user;
@@ -285,7 +341,14 @@ class CustomerRequestTest extends AuthorizationTestCase
         $input = $this->data;
         unset($input['items'][0]['measurement_range']);
         $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->assertSee('Data desejada pelo cliente')->assertSee('Local solicitado para o serviço')->assertDontSee('Faixa de medição')->fillForm($input);
-        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $assertNoPrices = function () use ($form) {
+            $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        };
+        $assertNoPrices();
+        $form->call('openItemDetails', array_key_last($form->get('data.items')));
+        $assertNoPrices();
+        $form->call('cancelItemDetails')->assertSet('originalItem', null);
+        $assertNoPrices();
         $form->call('create')->assertHasNoFormErrors()->assertRedirect();
         $r = CustomerRequest::sole();
         Livewire::test(EditCustomerRequest::class, ['record' => $r->id])->assertSee('Editar solicitação')->set('data.notes', 'Revisado')->call('save')->assertHasNoFormErrors()->assertRedirect();
