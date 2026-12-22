@@ -25,9 +25,12 @@ final class DraftForm
         return self::persist($data, $revision->items->keyBy('id'), fn ($normalized) => app(ManageWorkOrderRevisions::class)->save(Filament::auth()->user(), $order, $revision->id, $fingerprint, $normalized, $normalized['difference_ids'] ?? []));
     }
 
-    public static function display(array $data): array
+    public static function display(array $data, ?WorkOrderRevision $revision = null): array
     {
+        $data['default_mode'] = $revision?->default_mode;
+        $overrides = $revision?->items->pluck('mode_override', 'id');
         foreach ($data['items'] as &$item) {
+            $item['mode_override'] = $overrides?->get($item['id'] ?? null);
             $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
             $item['asset_ids'] = $item['asset_id'] ? [$item['asset_id']] : [];
             unset($item['asset_id']);

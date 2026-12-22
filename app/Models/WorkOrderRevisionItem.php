@@ -19,7 +19,7 @@ class WorkOrderRevisionItem extends Model
     // The commercial acceptance supplies instructions. ResolvePlanning only accepts FIELDS from the form.
     public const PLANNING_FIELDS = [...self::FIELDS, 'technical_instructions'];
 
-    protected $fillable = [...self::PLANNING_FIELDS, 'customer_id', 'work_order_id', 'work_order_revision_id', 'line_no', 'classification_hint', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'];
+    protected $fillable = ['mode_override', ...self::PLANNING_FIELDS, 'customer_id', 'work_order_id', 'work_order_revision_id', 'line_no', 'classification_hint', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'];
 
     public function planningData(): array
     {

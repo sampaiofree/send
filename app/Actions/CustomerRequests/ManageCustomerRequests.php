@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\CustomerRequests\RequestEquipment;
+use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
@@ -88,8 +89,9 @@ final readonly class ManageCustomerRequests
             $before = $request->draftData(includePrices: true);
             Validator::make(['items' => $items], [
                 'items' => 'required|array|list|size:'.$request->items->count(),
-                'items.*' => 'array:id,service_id,negotiated_price',
+                'items.*' => 'array:id,service_id,planned_mode,negotiated_price',
                 'items.*.id' => 'required|integer|distinct',
+                'items.*.planned_mode' => 'nullable|in:field,laboratory',
                 'items.*.service_id' => 'nullable|integer|min:1',
             ])->validate();
             foreach ($items as $index => &$item) {
@@ -99,6 +101,7 @@ final readonly class ManageCustomerRequests
                 }
                 $item['quantity'] = $original->quantity;
                 $item += ['service_id' => $original->service_id];
+                $item += ['planned_mode' => (int) $item['service_id'] === $original->service_id ? $original->planned_mode : null];
                 if (! $item['service_id'] && blank($original->description)) {
                     $this->invalid("items.$index.service_id", 'Mantenha um serviço para o item sem descrição.');
                 }
@@ -178,12 +181,14 @@ final readonly class ManageCustomerRequests
     private function validate(array $input, ?CustomerRequest $request, bool $commercial = false): array
     {
         $data = Validator::make($input, [
+            'default_mode' => 'nullable|in:field,laboratory',
             'tenant_id' => 'missing', 'status' => 'missing', 'created_by_membership_id' => 'missing', 'customer_id' => 'required|integer|min:1',
             'customer_contact_id' => 'nullable|integer|min:1', 'customer_location_id' => 'nullable|integer|min:1', 'desired_date' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:10000',
             'items' => 'present|array|list|max:100', 'items.*' => 'array:id,'.implode(',', CustomerRequestItem::FIELDS).($commercial ? ',negotiated_price' : ''),
             'items.*.id' => 'nullable|integer|min:1|distinct',
             'items.*.asset_type_version_id' => 'nullable|integer|min:1',
             'items.*.equipment_data' => 'nullable|array|max:102',
+            'items.*.planned_mode' => 'nullable|in:field,laboratory',
             'items.*.service_id' => 'nullable|integer|min:1', 'items.*.asset_id' => 'nullable|integer|min:1', 'items.*.asset_type_id' => 'nullable|integer|min:1',
             'items.*.quantity' => ['required', 'regex:'.ProposalTotals::QUANTITY_PATTERN, 'numeric', 'gt:0'],
             'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.tag' => 'nullable|string|max:255', 'items.*.execution_location' => 'nullable|string|max:255', 'items.*.calibration_points' => 'nullable|string|max:2000',
@@ -221,7 +226,7 @@ final readonly class ManageCustomerRequests
     {
         $saved = $request?->items->keyBy('id') ?? collect();
         $services = Service::query()->where('active', true)->whereKey(collect($items)->pluck('service_id')->filter()->all())
-            ->lockForUpdate()->pluck('id')->flip();
+            ->lockForUpdate()->get(['id', 'execution_modes'])->keyBy('id');
         $missing = [];
         foreach ($items as $row) {
             $previous = $saved->get($row['id'] ?? null);
@@ -236,6 +241,13 @@ final readonly class ManageCustomerRequests
                 $this->invalid("items.$index.service_id");
             }
             $item['service_id'] = $serviceId;
+            $fixed = PlannedMode::fixed($services->get($serviceId)?->execution_modes);
+            if ($fixed && filled($item['planned_mode'] ?? null) && $item['planned_mode'] !== $fixed) {
+                $this->invalid("items.$index.planned_mode", 'Modalidade incompatível com o serviço.');
+            }
+            if ($fixed) {
+                $item['planned_mode'] = null;
+            }
             $previous = $saved->get($item['id'] ?? null);
             $same = $serviceId && $previous?->service_id === $serviceId;
             $suggested = ($same ? $previous->suggested_price : null) ?? $suggestions->get($serviceId);

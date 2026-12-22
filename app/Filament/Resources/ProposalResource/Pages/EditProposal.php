@@ -97,7 +97,7 @@ class EditProposal extends EditRecord
 
     protected function getRedirectUrl(): string
     {
-        if ($url = ServiceCaseResource::forSource($this->record)) {
+        if ($url = ServiceCaseResource::forSource($this->record, $this->caseTab)) {
             return $url;
         }
 

@@ -6,13 +6,22 @@ use App\Filament\Resources\ServiceCaseResource;
 use App\Models\ServiceCase;
 use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
-use Filament\Schemas\Components\View;
-use Filament\Schemas\Schema;
-use Filament\Support\Components\Attributes\Unexposed;
+use Livewire\Attributes\Locked;
 
 /** Keep the existing editor and its single unsaved-changes guard inside the case navigation. */
 trait EditsServiceCase
 {
+    #[Locked]
+    public string $caseTab = 'atendimento';
+
+    public function mountEditsServiceCase(): void
+    {
+        $tab = request()->query('aba');
+        if (in_array($tab, ['itens', 'proposta', 'os'], true)) {
+            $this->caseTab = $tab;
+        }
+    }
+
     protected function editingCase(): ?ServiceCase
     {
         return once(fn () => ServiceCaseResource::sourceQuery($this->getRecord())?->first());
@@ -26,26 +35,20 @@ trait EditsServiceCase
 
         return [
             ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos',
-            ServiceCaseResource::getUrl('view', ['record' => $case]) => '#'.$case->display_number,
+            ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $this->caseTab]) => '#'.$case->display_number,
             'Editar',
         ];
     }
 
-    #[Unexposed]
-    public function content(Schema $schema): Schema
+    protected function getLayoutData(): array
     {
-        if (! $case = $this->editingCase()) {
-            return parent::content($schema);
+        if ($case = $this->editingCase()) {
+            [$request, $proposal, $order] = (new CaseAccess(auth()->user()))->records($case);
+            $areas = CaseNavigation::areas($request, $proposal, $order);
+            CaseNavigation::register($case, $areas, isset($areas[$this->caseTab]) ? $this->caseTab : 'atendimento');
         }
-        [$request, $proposal, $order] = (new CaseAccess(auth()->user()))->records($case);
 
-        return $schema->components([
-            View::make('filament.service-cases.tabs')->viewData([
-                'case' => $case, 'active' => 'atendimento',
-                'tabs' => CaseAccess::tabs($request, $order, false),
-            ]),
-            $this->getFormContentComponent(),
-        ]);
+        return parent::getLayoutData();
     }
 
     protected function getCancelFormAction(): Action
@@ -55,6 +58,6 @@ trait EditsServiceCase
         }
 
         return Action::make('cancel')->label('Cancelar')->color('gray')
-            ->url(ServiceCaseResource::getUrl('view', ['record' => $case]));
+            ->url(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $this->caseTab]));
     }
 }

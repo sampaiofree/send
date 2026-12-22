@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Enums\PermissionKey;
@@ -83,7 +84,7 @@ class FeedbackTest extends AuthorizationTestCase
     public function test_discard_confirmation_remains_valid_during_slow_browser_navigation(): void
     {
         $member = $this->previewMember();
-        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
+        $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
 
         $base = '/app/'.$member->tenant->slug;
@@ -97,9 +98,13 @@ class FeedbackTest extends AuthorizationTestCase
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
         $requests = app(ManageCustomerRequests::class);
         $service = Service::factory()->create(['active' => true, 'name' => 'Calibração', 'suggested_price' => '150.00']);
+        $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro digital', 'active' => true, 'fields' => []]);
         $source = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [[
-            'description' => 'Manômetro', 'quantity' => 2, 'service_id' => $service->id, 'negotiated_price' => '130.00', 'notes' => 'Urgente',
+            'description' => 'Conferir pressão', 'quantity' => 2, 'asset_type_id' => $type->id, 'tag' => 'MED-01',
+            'service_id' => $service->id, 'negotiated_price' => '130.00', 'notes' => 'Urgente',
         ]]]);
+        $fixtures['summary'] = $this->get($base.'/customer-requests/'.$source->id)->assertOk()->getContent();
+        Livewire::flushState();
         $fixtures['pricing'] = $this->get($base.'/customer-requests/'.$source->id.'/edit')->assertOk()->getContent();
         Livewire::flushState();
         $this->activate($member);

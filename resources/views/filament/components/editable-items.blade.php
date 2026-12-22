@@ -4,19 +4,18 @@
     use Illuminate\Support\Arr;
 
     $items = $getItems();
+    $defaultMode = $field->getLivewire()->data['default_mode'] ?? null;
+    $editingKey = $field->getLivewire()->originalItem['key'] ?? null;
     $delete = $getAction($getDeleteActionName());
 @endphp
 <x-dynamic-component :component="$getFieldWrapperView()" :field="$field">
     <div {{ $getExtraAttributeBag()->class(['send-items']) }} x-data
-        x-on:item-added.window="$nextTick(() => {
-            const row = Array.from($el.querySelectorAll('[data-item-path]')).find(row => row.dataset.itemPath === $event.detail.path)
-            row?.querySelector('.send-cell :is(textarea, input:not([type=hidden]), button[aria-haspopup=listbox]):not([disabled])')?.focus()
-        })"
         x-on:form-validation-error.window="$nextTick(() => {
             if ($event.detail.livewireId !== $wire.$id || $wire.originalItem) return
             const error = $wire.$el.querySelector('[data-validation-error]')
             error?.closest('.send-item-actions')?.querySelector('.send-details')?.click()
-        })">
+        })"
+    >
         <div class="send-items-header">
             <x-filament::icon icon="heroicon-o-inbox" />
             <div>
@@ -31,8 +30,10 @@
             <div role="table" aria-label="{{ $getLabel() }}" class="send-items-table" style="--column-count: {{ count($columns) }}">
                 <div role="row" class="send-items-head">
                     <span role="columnheader">Nº</span>
+                    <span role="columnheader">Equipamento e serviço</span>
+                    <span role="columnheader">Modalidade</span>
                     @foreach ($columns as $name => $label)
-                        <span role="columnheader">{{ $label }}@if(in_array($name, $requiredColumns, true)) <span aria-hidden="true">*</span>@endif</span>
+                        <span role="columnheader" data-column="{{ $name }}">{{ $label }}@if(in_array($name, $requiredColumns, true)) <span aria-hidden="true">*</span>@endif</span>
                     @endforeach
                     <span role="columnheader">Ações</span>
                 </div>
@@ -40,38 +41,87 @@
                     @php
                         $path = $item->getStatePath();
                         $number = str_pad($loop->iteration, 2, '0', STR_PAD_LEFT);
-                        $hasDetails = collect(Arr::flatten(Arr::only($item->getRawState(), $detailKeys)))->contains(fn ($value) => filled($value));
                         $rowErrors = $errors->get("$path.*");
-                        $detailErrors = Arr::except($rowErrors, array_map(fn ($column) => "$path.$column", array_keys($columns)));
+                        $row = $item->getRawState();
+                        $service = $services->get($row['service_id'] ?? null);
+                        $fixed = \App\Services\PlannedMode::fixed($service?->execution_modes);
+                        $override = $row[$modeKey] ?? null;
+                        $mode = \App\Services\PlannedMode::resolve($service?->execution_modes, $defaultMode, $override);
+                        $editing = $editingKey === (string) $key;
+                        $controls = [];
+                        $hidden = [];
+                        foreach ($item->getComponents() as $part) {
+                            if ($part instanceof Hidden) {
+                                $hidden[] = $part;
+                            } elseif ($part instanceof Group) {
+                                $details = $part;
+                            } else {
+                                $controls[$part->getName()] = $part;
+                            }
+                        }
+                        $lineFields = Arr::only($controls, $editors);
+                        $modeField = $controls[$modeKey];
+                        $hasDetails = collect(Arr::flatten(Arr::only($row, $detailKeys)))->contains(fn ($value) => filled($value));
+                        $detailErrors = Arr::except($rowErrors, array_map(fn ($column) => "$path.$column", [...array_keys($controls), 'planned_mode']));
+                        $quickFields = [];
                         $remove = $delete(['item' => $key]);
                     @endphp
                     <div role="row" wire:key="{{ $item->getLivewireKey() }}.item" data-item-path="{{ $path }}"
                         @class(['send-item', 'has-errors' => $rowErrors])>
                         <span role="rowheader" class="send-item-number"><span>Item </span>{{ $number }}</span>
-                        @foreach ($item->getComponents() as $cell)
-                            @if ($cell instanceof Hidden)
-                                {{ $cell }}
-                            @elseif ($cell instanceof Group)
-                                @php($details = $cell)
+                        @foreach ($hidden as $input)
+                            {{ $input }}
+                        @endforeach
+                        <div role="cell" class="send-item-fields" data-kind="{{ $itemKind }}">
+                            @if ($editing)
+                                <strong>{{ $service?->name ?: 'Item em edição' }}</strong>
                             @else
-                                <div role="cell" class="send-cell" data-column="{{ $cell->getName() }}">
-                                    {!! $cell->toSchemaHtml() !!}
-                                </div>
+                                @foreach ($editors as $name)
+                                    @isset($lineFields[$name])
+                                        <div data-column="{{ $name }}" wire:key="{{ $item->getLivewireKey() }}.inline.{{ $name }}">
+                                            {!! $lineFields[$name]->toSchemaHtml() !!}
+                                        </div>
+                                    @endisset
+                                @endforeach
                             @endif
+                        </div>
+                        <div role="cell" class="send-mode">
+                            @if ($editing)
+                                {{ \App\Services\PlannedMode::OPTIONS[$mode] ?? 'A definir' }}
+                            @else
+                                {!! $modeField->toSchemaHtml() !!}
+                            @endif
+                            <small>{{ $fixed ? 'Fixa do serviço' : ($override ? 'Manual' : (isset($mode) ? \App\Services\PlannedMode::OPTIONS[$mode].' · Padrão' : 'A definir')) }}</small>
+                            @if ($modeKey !== 'planned_mode' && $errors->has("$path.planned_mode"))
+                                <p class="send-details-error" data-validation-error role="alert">{{ $errors->first("$path.planned_mode") }}</p>
+                            @endif
+                        </div>
+                        @foreach ($columns as $name => $label)
+                            <div role="cell" class="send-cell" data-column="{{ $name }}">
+                                @isset($controls[$name])
+                                    @if ($controls[$name] instanceof \Filament\Forms\Components\TextInput)
+                                        @php($quickFields[] = $controls[$name])
+                                    @endif
+                                    {!! $controls[$name]->toSchemaHtml() !!}
+                                @else
+                                    {{ count($row['asset_ids'] ?? []) ?: '—' }}
+                                @endisset
+                            </div>
                         @endforeach
                         <div role="cell" class="send-item-actions">
-                            <x-filament::button wire:click="openItemDetails({{ \Illuminate\Support\Js::from((string) $key) }})" wire:loading.attr="disabled"
+                            <x-filament::button :disabled="$field->isDisabled()" wire:click="openItemDetails({{ \Illuminate\Support\Js::from((string) $key) }})" wire:loading.attr="disabled"
                                 :color="$detailErrors ? 'danger' : 'primary'" outlined
                                 :icon="$detailErrors ? 'heroicon-o-exclamation-circle' : 'heroicon-o-adjustments-horizontal'"
                                 :class="$hasDetails ? 'send-details has-values' : 'send-details'"
-                                aria-label="Detalhes do item {{ $number }}{{ $detailErrors ? ' com erros' : ($hasDetails ? ' preenchidos' : '') }}">
-                                <span>Detalhes</span>
+                                title="Editar item {{ $number }}"
+                                aria-label="Editar item {{ $number }}{{ $detailErrors ? ' com erros' : ($hasDetails ? ' preenchidos' : '') }}">
+                                <span>Editar</span>
                             </x-filament::button>
                             @if ($isDeletable() && $remove->isVisible())
                                 {{ $remove }}
                             @endif
                             <x-filament::modal id="details-{{ $key }}" slide-over width="2xl" sticky-header sticky-footer
-                                :close-by-clicking-away="false" heading="Detalhes do item {{ $number }}"
+                                :close-by-clicking-away="false" heading="Editar item {{ $number }}"
                                 x-effect="if (isTrapActive) $nextTick(() => {
                                     $el.querySelector('[data-validation-error]')?.closest('[data-field-wrapper]')
                                         ?.querySelector('input:not([type=hidden],[disabled]), textarea, button[aria-haspopup=listbox]')?.focus()
@@ -83,7 +133,30 @@
                                 @if ($detailErrors)
                                     <p class="send-details-error" role="alert">{{ Arr::first(Arr::flatten($detailErrors)) }}</p>
                                 @endif
-                                {!! $details->toSchemaHtml() !!}
+                                @if ($editing)
+                                    <div class="grid gap-4 sm:grid-cols-2">
+                                        @foreach ($lineFields as $control)
+                                            {!! $control->toSchemaHtml() !!}
+                                        @endforeach
+                                        {!! $modeField->toSchemaHtml() !!}
+                                    </div>
+                                @endif
+                                @if (count($items) <= 3 || $editing || $detailErrors)
+                                    {!! $details->toSchemaHtml() !!}
+                                @endif
+                                @if ($quickFields)
+                                    <div class="grid gap-4 sm:grid-cols-2">
+                                        @foreach ($quickFields as $quick)
+                                            <label class="text-sm font-medium">
+                                                {{ $quick->getLabel() }}
+                                                <x-filament::input.wrapper :disabled="$quick->isDisabled()">
+                                                    <x-filament::input type="text" inputmode="decimal" :disabled="$quick->isDisabled()"
+                                                        wire:model.blur="{{ $quick->getStatePath() }}" />
+                                                </x-filament::input.wrapper>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                @endif
                                 <x-slot name="footer">
                                     <div class="send-details-footer">
                                         <x-filament::button color="gray" x-on:click="$dispatch('close-modal')">Cancelar</x-filament::button>

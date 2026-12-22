@@ -4,6 +4,8 @@
 
 As migrations 000061 e 000062 acrescentam a configuração opcional em `tenants.service_case_format`, contador em `service_case_counters` por empresa e período, `service_cases` e `work_order_documents`. O atendimento tem unicidade por empresa e número normalizado, chave de origem e cada vínculo. As referências opcionais à solicitação, proposta e OS incluem empresa e cliente. Ao menos uma origem é obrigatória. O responsável pela abertura referencia o vínculo empresarial.
 
+A migração 000063 registra a modalidade padrão por solicitação e por revisão de proposta ou OS. Na solicitação, `planned_mode` guarda a escolha manual do item. Na proposta e na OS, `mode_override` guarda a exceção e `planned_mode` registra a modalidade efetiva. A modalidade fixa do serviço prevalece sobre a exceção e o padrão. A migração mantém os dados dos itens antigos e não recalcula documentos emitidos.
+
 `commercial_changes` e `planning_changes` guardam alterações validadas com referência à revisão base e versão otimista. O rascunho documental existente continua sendo o conteúdo de trabalho na sua etapa. O número documental de origem `inherited` tem contador nulo e referência ao atendimento em `format_snapshot`. A saída privada `work_order_pdf` tem vínculo único à revisão, hash do snapshot e identificação e hash do modelo. A ausência do arquivo em uma linha de saída indica geração pendente. Revisões legadas sem linha continuam em consulta.
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)

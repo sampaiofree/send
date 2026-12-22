@@ -8,6 +8,7 @@ use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\DraftForm;
+use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\WorkOrderRevision;
 use App\Services\Executions\WorkOrderRevisionDiff;
@@ -32,6 +33,7 @@ use Livewire\Attributes\Url;
 
 class WorkOrderRevisionPage extends Page
 {
+    use EditsItemDetails;
     use HasUnsavedDataChangesAlert;
     use InteractsWithRecord;
 
@@ -62,7 +64,7 @@ class WorkOrderRevisionPage extends Page
         $this->fingerprint = $current->fingerprint();
         if ($this->editable()) {
             $ids = $current->discrepancyLinks()->pluck('discrepancy_id')->all();
-            $data = DraftForm::display($current->planningData()) + ['change_reason' => $current->change_reason, 'difference_ids' => $ids];
+            $data = DraftForm::display($current->planningData(), $current) + ['change_reason' => $current->change_reason, 'difference_ids' => $ids];
             $this->form->fill($data);
             $this->rememberData();
             $difference = request()->integer('difference');
@@ -77,6 +79,12 @@ class WorkOrderRevisionPage extends Page
     public function hydrate(): void
     {
         $this->authorizeRevision();
+    }
+
+    protected function authorizeAccess(): void
+    {
+        $this->authorizeRevision();
+        abort_unless($this->editable(), 403);
     }
 
     private function authorizeRevision(): void
@@ -135,7 +143,7 @@ class WorkOrderRevisionPage extends Page
             throw FormErrors::forSchema($failure, $this->form);
         }
         $this->fingerprint = $revision->fingerprint();
-        $this->form->fill(DraftForm::display($revision->planningData()) + ['change_reason' => $revision->change_reason, 'difference_ids' => $revision->discrepancyLinks()->pluck('discrepancy_id')->all()]);
+        $this->form->fill(DraftForm::display($revision->planningData(), $revision) + ['change_reason' => $revision->change_reason, 'difference_ids' => $revision->discrepancyLinks()->pluck('discrepancy_id')->all()]);
         $this->rememberData();
         Notification::make()->success()->title('Rascunho da revisão salvo')->send();
         $this->tab = 'comparison';

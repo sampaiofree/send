@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 final class SavePlanningItems
 {
-    public function execute(WorkOrderRevision $revision, array $lines): void
+    public function execute(WorkOrderRevision $revision, array $lines, array $formItems = []): void
     {
         $existing = $revision->items()->lockForUpdate()->get()->toBase()->keyBy('id');
         foreach ($lines as $index => $line) {
@@ -36,7 +36,7 @@ final class SavePlanningItems
                 'customer_id' => $revision->customer_id, 'work_order_id' => $revision->work_order_id,
                 'work_order_revision_id' => $revision->id, 'lineage_key' => (string) Str::uuid(),
             ]);
-            $item->fill(Arr::only($line, [...WorkOrderRevisionItem::PLANNING_FIELDS, 'classification_hint', 'source_proposal_item_id']) + ['line_no' => $index + 1])->save();
+            $item->fill(Arr::only($line, [...WorkOrderRevisionItem::PLANNING_FIELDS, 'classification_hint', 'source_proposal_item_id']) + Arr::only($formItems[$index] ?? [], ['mode_override']) + ['line_no' => $index + 1])->save();
         }
         $revision->load('items');
     }

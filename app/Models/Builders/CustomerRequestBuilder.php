@@ -37,7 +37,7 @@ final class CustomerRequestBuilder extends TenantBuilder
             ->whereIn('customer_request_id', CustomerRequest::query()->select('id')->whereKey($request->id)->where('status', 'awaiting_proposal'));
         $previous = $request->items->keyBy('id');
         foreach ($items as $row) {
-            $values = array_intersect_key($row, array_flip(['service_id', ...CustomerRequestItem::PRICES]));
+            $values = array_intersect_key($row, array_flip(['service_id', 'planned_mode', ...CustomerRequestItem::PRICES]));
             if ($previous->get($row['id'])?->only(array_keys($values)) !== $values) {
                 (clone $query)->whereKey($row['id'])->toBase()->update($values);
             }

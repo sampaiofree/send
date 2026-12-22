@@ -82,6 +82,6 @@ class EditCaseProposal extends EditProposal
 
     protected function getRedirectUrl(): string
     {
-        return ServiceCaseResource::forSource($this->record);
+        return ServiceCaseResource::forSource($this->record, $this->caseTab);
     }
 }

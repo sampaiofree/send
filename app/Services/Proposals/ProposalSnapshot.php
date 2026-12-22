@@ -36,7 +36,7 @@ final readonly class ProposalSnapshot
             'customer' => $revision->proposal->customer->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phones'),
             'contact' => $revision->contact?->only('id', 'name', 'email', 'phones'),
             'location' => $revision->location?->only('id', 'name', 'address', 'code'),
-            'terms' => Arr::except($revision->formData(), ['items']),
+            'terms' => Arr::except($revision->formData(), ['items', 'default_mode']),
             'totals' => $revision->only('subtotal', 'discount_total', 'grand_total'),
             'items' => $revision->items->map(fn (ProposalItem $item) => $item->only([...ProposalItem::FIELDS, 'id', 'line_no', 'line_total', 'classification_hint']) + [
                 'service' => $item->service->only('id', 'code', 'name', 'billing_unit', 'requires_asset', 'requires_document', 'requires_technical_approval'),

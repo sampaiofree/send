@@ -9,7 +9,9 @@ use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ProposalResource\EquipmentLocation;
 use App\Filament\Resources\ProposalResource\Pages;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\EditableItems;
+use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
@@ -33,7 +35,6 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -68,12 +69,13 @@ class ProposalResource extends Resource
 
         return $schema->components([
             Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns(4)->columnSpanFull()->schema([
-                Select::make('customer_id')->columnSpan(2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
+                Select::make('customer_id')->columnSpan(ServiceCase::navigation() ? 1 : 2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
                     ->disabled(fn ($livewire) => ! isset($livewire->directKey))->dehydrated()
                     ->belowContent($registrations->customer()->visible(fn ($livewire) => isset($livewire->directKey))),
+                ...(ServiceCase::navigation() ? [ItemModes::header($registrations->services(), 'proposal')] : []),
                 DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
                 DatePicker::make('valid_until')->tap($customerSelected)->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
-                OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap($customerSelected)->columns(2)->schema([
+                OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)->schema([
                     Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
                         ->options(fn (Get $get) => $registrations->contacts($get('customer_id')))->belowContent($registrations->contact()),
                     Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
@@ -85,7 +87,7 @@ class ProposalResource extends Resource
                 ->description(fn (?Proposal $record) => $record?->draftRevision?->locationWarning()),
             View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($get('items') ?? [])])->columnSpanFull(),
             self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations))->tap($customerSelected),
-            OptionalSection::make('Escopo e condições', 'heroicon-o-clipboard-document-list', ['technical_scope', 'payment_terms', 'delivery_terms'])->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
+            OptionalSection::make('Escopo e condições', 'heroicon-o-clipboard-document-list', ['technical_scope', 'payment_terms', 'delivery_terms'])->tap(CaseNavigation::editTarget('case-terms'))->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
                 Textarea::make('technical_scope')->label('Escopo dos serviços')->rows(3)->maxLength(10000)->columnSpanFull(),
                 Textarea::make('payment_terms')->label('Condições de pagamento')->rows(2)->maxLength(10000),
                 Textarea::make('delivery_terms')->label('Prazo de execução ou entrega')->rows(2)->maxLength(10000),
@@ -147,7 +149,11 @@ class ProposalResource extends Resource
                         $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
                         $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
                     }
-                    $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
+                    if (ServiceCase::navigation()) {
+                        ItemModes::serviceChanged($get, $set, $service, 'proposal');
+                    } else {
+                        $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
+                    }
                     if (blank($get('description'))) {
                         $set('description', $service?->commercial_description ?: $service?->name);
                     }
@@ -208,16 +214,14 @@ class ProposalResource extends Resource
                     ->helperText('Visíveis no PDF do cliente. Não serão enviadas à OS.'),
             ]);
         if (ServiceCase::navigation()) {
-            return Section::make()->compact()->columnSpanFull()->schema([
+            array_pop($main); // The legacy repeater edits planned_mode directly.
+
+            return Section::make()->tap(CaseNavigation::editTarget('case-items'))->compact()->columnSpanFull()->schema([
                 EditableItems::make('items')->label('Equipamentos e serviços')->minItems(1)->maxItems(100)
-                    ->extraAttributes(['class' => 'case-edit-items has-prices'])
-                    ->viewData([
-                        'description' => 'Abra os detalhes para identificar o equipamento, o local e as instruções técnicas.',
-                        'columns' => ['service_id' => 'Serviço', 'planned_mode' => 'Modalidade', 'quantity' => 'Qtd.', 'unit_price' => 'Preço unitário', 'discount' => 'Desconto', 'line_amount' => 'Total'],
-                        'requiredColumns' => ['service_id', 'planned_mode', 'quantity', 'unit_price'],
-                        'detailKeys' => ['asset_id', 'asset_type_id', 'technical_instructions', 'notes', 'customer_location_id'],
-                    ])
-                    ->schema([...$main, ...$prices, Group::make([...$equipment, $description, $notes])]),
+                    ->itemTable('proposal', $services, [
+                        ...$main, ...ItemModes::fields($services, 'proposal'), ...$equipment, $description,
+                        ...$prices, $notes,
+                    ], ['quantity' => 'Qtd.', 'unit_price' => 'Preço unitário', 'line_amount' => 'Total']),
             ]);
         }
 

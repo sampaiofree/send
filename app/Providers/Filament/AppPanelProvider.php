@@ -25,6 +25,7 @@ use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\PanelAppearance;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Tenant;
@@ -54,6 +55,10 @@ class AppPanelProvider extends PanelProvider
             ->profile(AccountProfile::class)
             ->tenant(Tenant::class, slugAttribute: 'slug')
             ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
+                if ($navigation = request()->attributes->get(CaseNavigation::class)) {
+                    return $navigation;
+                }
+
                 $builder->items(Overview::getNavigationItems());
                 $commercial = [];
                 $central = ServiceCaseResource::canViewAny();

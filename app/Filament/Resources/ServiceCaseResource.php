@@ -8,6 +8,7 @@ use App\Models\ServiceCase;
 use App\Models\TenantMembership;
 use App\Services\ServiceCases\CaseAccess;
 use App\Services\Tenancy\TenantContext;
+use App\Services\WorkOrders\CommercialPolicy;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -61,7 +62,16 @@ class ServiceCaseResource extends Resource
     {
         $access = new CaseAccess(Filament::auth()->user());
 
-        return $access->visible(parent::getEloquentQuery())->with($access->relations());
+        $query = $access->visible(parent::getEloquentQuery())->with($access->relations());
+
+        // Atlas demonstrates the approval flow. Keep legacy orders and their execution history intact.
+        if (app()->environment('local', 'testing') && config('ui.preview_enabled')
+            && app(TenantContext::class)->tenant()->slug === 'ui-preview-atlas'
+            && app(CommercialPolicy::class)->requiresApprovedProposal()) {
+            $query->whereDoesntHave('workOrder', fn (Builder $order) => $order->where('origin', 'direct'));
+        }
+
+        return $query;
     }
 
     public static function table(Table $table): Table

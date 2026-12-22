@@ -13,6 +13,7 @@ use App\Models\TenantMembership;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
 use App\Services\Locations\ExecutionLocation;
+use App\Services\PlannedMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -40,6 +41,8 @@ final readonly class ResolvePlanning
             'items.*.asset_id' => $id, 'items.*.asset_type_id' => $id, 'items.*.customer_location_id' => $id, 'items.*.location_kind' => 'nullable|in:inherit,asset_unlocated,own_laboratory,customer_location,other', 'items.*.location_name' => 'nullable|string|max:255',
             'items.*.description' => $text, 'items.*.notes' => $text,
             'items.*.quantity' => ['required', 'regex:/^[0-9]{1,9}(\.[0-9]{1,3})?$/D', 'numeric', 'gt:0'],
+            'default_mode' => 'nullable|in:field,laboratory',
+            'items.*.mode_override' => 'nullable|in:field,laboratory',
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
         ], [
             'items.required' => 'Inclua ao menos um item antes de liberar.',
@@ -93,6 +96,7 @@ final readonly class ResolvePlanning
 
         $items = [];
         foreach ($lines as $i => $line) {
+            $originalLine = $line;
             $line = array_replace(array_fill_keys(WorkOrderRevisionItem::FIELDS, null), Arr::only($line, [...WorkOrderRevisionItem::FIELDS, 'id']));
             $service = $services->get($line['service_id']) ?? $this->invalid("items.$i.service_id");
             $asset = $line['asset_id'] ? ($assets->get($line['asset_id']) ?? $this->invalid("items.$i.asset_id")) : null;
@@ -107,7 +111,7 @@ final readonly class ResolvePlanning
                 $this->invalid("items.$i.quantity", $asset ? 'Use quantidade 1 para equipamento identificado.' : 'Informe uma quantidade inteira de equipamentos.');
             }
             $mode = $service->execution_modes;
-            $line['planned_mode'] ??= $mode === ServiceExecutionMode::Both ? null : $mode->value;
+            $line['planned_mode'] = PlannedMode::line($mode, $input['default_mode'] ?? null, $originalLine, $i)['planned_mode'];
             if (! $line['planned_mode'] || ($mode !== ServiceExecutionMode::Both && $line['planned_mode'] !== $mode->value)) {
                 $this->invalid("items.$i.planned_mode", 'Escolha uma modalidade atendida por este serviço.');
             }

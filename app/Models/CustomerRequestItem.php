@@ -18,7 +18,7 @@ class CustomerRequestItem extends Model
 
     public $timestamps = false;
 
-    public const FIELDS = ['asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'execution_location', 'description', 'notes'];
+    public const FIELDS = ['planned_mode', 'asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'execution_location', 'description', 'notes'];
 
     public const PRICES = ['suggested_price', 'negotiated_price'];
 
@@ -34,6 +34,26 @@ class CustomerRequestItem extends Model
     public function schemaVersion(): BelongsTo
     {
         return $this->belongsTo(AssetTypeVersion::class, 'asset_type_version_id');
+    }
+
+    /** @return array{0: ?string, 1: ?string} Type and identification as recorded by RequestEquipment. */
+    public function equipmentLabels(): array
+    {
+        if (! $this->asset_id) {
+            return [$this->equipment_label ?? $this->assetType?->name, null];
+        }
+
+        // The immutable internal code separates the type from the asset, even if the type contains " · ".
+        if ($this->equipment_label && $this->asset) {
+            $separator = strpos($this->equipment_label, ' · '.$this->asset->internal_code);
+            if ($separator !== false) {
+                return [substr($this->equipment_label, 0, $separator), substr($this->equipment_label, $separator + strlen(' · '))];
+            }
+        }
+
+        $legacy = $this->asset?->only('internal_code', 'name', 'tag', 'serial_number') ?? [];
+
+        return [null, $this->equipment_label ?? (implode(' · ', array_filter($legacy, filled(...))) ?: null)];
     }
 
     public function reportedFields(): array

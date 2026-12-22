@@ -116,6 +116,7 @@ class WorkOrder extends Model
     public function fingerprint(): string
     {
         $plan = $this->planningData();
+        $plan['mode_settings'] = $this->initialRevision->modeSettings();
         if ($this->source_proposal_id && ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($this->initialRevision))) {
             $plan['responsibilities'] = $responsibilities;
         }

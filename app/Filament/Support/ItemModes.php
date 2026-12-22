@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Filament\Support;
+
+use App\Services\PlannedMode;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Support\Collection;
+
+final class ItemModes
+{
+    public static function header(Collection $services, string $kind): Select
+    {
+        return Select::make('default_mode')->label('Modalidade padrão')
+            ->options(PlannedMode::OPTIONS)->default('laboratory')->placeholder('A definir')
+            ->live()->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($services, $kind) {
+                if ($kind === 'request') {
+                    return;
+                }
+                foreach ($get('items') ?? [] as $key => $row) {
+                    $mode = $services->get($row['service_id'] ?? null)?->execution_modes;
+                    if (! $mode || filled($row['mode_override'] ?? null) || PlannedMode::fixed($mode)) {
+                        continue;
+                    }
+                    self::update($get, $set, $state, $kind, "items.$key.");
+                }
+            });
+    }
+
+    public static function fields(Collection $services, string $kind): array
+    {
+        $fixed = fn (Get $get) => PlannedMode::fixed($services->get($get('service_id'))?->execution_modes);
+        $field = Select::make($kind === 'request' ? 'planned_mode' : 'mode_override')
+            ->label('Modalidade')->options(PlannedMode::OPTIONS)->live()
+            ->disabled(fn (Get $get) => $fixed($get) !== null)
+            ->placeholder(function (Get $get) use ($fixed) {
+                if ($mode = $fixed($get)) {
+                    return PlannedMode::OPTIONS[$mode];
+                }
+
+                return 'Usar padrão';
+            });
+        if ($kind === 'request') {
+            return [$field];
+        }
+
+        return [
+            Hidden::make('planned_mode'),
+            $field->afterStateHydrated(function (Get $get, Set $set, $state) use ($fixed) {
+                if (! $fixed($get) && ! $state && ! $get('../../default_mode') && $get('planned_mode')) {
+                    $set('mode_override', $get('planned_mode'));
+                }
+            })->afterStateUpdated(fn (Get $get, Set $set, ?string $state) => self::update($get, $set, $fixed($get) ?? $state ?? $get('../../default_mode'), $kind)),
+        ];
+    }
+
+    public static function serviceChanged(Get $get, Set $set, $service, string $kind): void
+    {
+        $set('mode_override', null);
+        $mode = $service ? PlannedMode::resolve($service->execution_modes, $get('../../default_mode'), null) : null;
+        self::update($get, $set, $mode, $kind);
+    }
+
+    private static function update(Get $get, Set $set, ?string $mode, string $kind, string $path = ''): void
+    {
+        if ($get($path.'planned_mode') === $mode) {
+            return;
+        }
+        $set($path.'planned_mode', $mode);
+        if ($kind === 'proposal' && $mode !== 'field') {
+            $set($path.'customer_location_id', null);
+        }
+        if ($kind === 'order') {
+            $location = $get($path.'location_kind');
+            $prefix = $path === '' ? '../../' : '';
+            $defaultLocation = $get($prefix.'default_location_kind') ?: ($get($prefix.'default_location_id') ? 'customer_location' : null);
+            if ($mode === 'field' && $location === 'own_laboratory') {
+                $set($path.'location_kind', $defaultLocation === 'own_laboratory' ? 'customer_location' : 'inherit');
+            } elseif ($mode === 'laboratory' && (in_array($location, ['customer_location', 'asset_unlocated'], true)
+                || (in_array($location, [null, 'inherit'], true) && $defaultLocation === 'customer_location'))) {
+                $set($path.'location_kind', 'own_laboratory');
+                $set($path.'customer_location_id', null);
+            }
+        }
+    }
+}

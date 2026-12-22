@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
 use App\Models\Service;
+use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -35,6 +36,8 @@ final class ResolveProposalDraft
             'items.*.asset_type_id' => 'nullable|integer|min:1',
             'items.*.asset_id' => 'nullable|integer|min:1',
             'items.*.customer_location_id' => 'nullable|integer|min:1',
+            'default_mode' => 'nullable|in:field,laboratory',
+            'items.*.mode_override' => 'nullable|in:field,laboratory',
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
             'items.*.description' => 'nullable|string|max:10000',
             'items.*.notes' => 'nullable|string|max:10000',
@@ -55,7 +58,7 @@ final class ResolveProposalDraft
         ])->validate();
 
         $customer = Customer::query()->where('active', true)->lockForUpdate()->find($data['customer_id']) ?? $this->invalid('customer_id');
-        $revision = array_replace(array_fill_keys(ProposalRevision::FIELDS, null), Arr::only($data, ProposalRevision::FIELDS));
+        $revision = array_replace(array_fill_keys(ProposalRevision::FIELDS, null), Arr::only($data, [...ProposalRevision::FIELDS, 'default_mode']));
         foreach (['supplier_responsibilities', 'customer_responsibilities'] as $field) {
             if (blank($revision[$field])) {
                 $revision[$field] = null;
@@ -85,6 +88,7 @@ final class ResolveProposalDraft
         $items = [];
         $amounts = [];
         foreach ($lines as $index => $line) {
+            $originalLine = $line;
             $line = array_replace(array_fill_keys(ProposalItem::FIELDS, null), Arr::only($line, [...ProposalItem::FIELDS, 'id']));
             $service = $services->get($line['service_id']) ?? $this->invalid("items.$index.service_id");
             $asset = $line['asset_id'] ? ($assets->get($line['asset_id']) ?? $this->invalid("items.$index.asset_id")) : null;
@@ -99,7 +103,7 @@ final class ResolveProposalDraft
                 $this->invalid("items.$index.quantity", $asset ? 'Use quantidade 1 para um equipamento identificado.' : 'Informe uma quantidade inteira de equipamentos.');
             }
             $mode = $service->execution_modes;
-            $line['planned_mode'] ??= $mode === ServiceExecutionMode::Both ? null : $mode->value;
+            $line = PlannedMode::line($mode, $revision['default_mode'] ?? null, $originalLine, $index) + $line;
             if (! $line['planned_mode'] || ($mode !== ServiceExecutionMode::Both && $line['planned_mode'] !== $mode->value)) {
                 $this->invalid("items.$index.planned_mode", 'Escolha uma modalidade atendida pelo serviço.');
             }

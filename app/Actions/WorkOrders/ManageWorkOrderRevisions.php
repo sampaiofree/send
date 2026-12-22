@@ -38,14 +38,14 @@ final readonly class ManageWorkOrderRevisions
                 $this->invalid('reason', 'Já existe uma revisão em elaboração. Continue o rascunho existente.');
             }
             $base = $order->releasedRevision()->where('status', 'released')->lockForUpdate()->firstOrFail();
-            $revision = $order->revisions()->create($base->only(WorkOrderRevision::FIELDS) + [
+            $revision = $order->revisions()->create($base->only([...WorkOrderRevision::FIELDS, 'default_mode']) + [
                 'customer_id' => $order->customer_id, 'created_by_membership_id' => $this->context->membership()->id,
                 'coordinator_membership_id' => $order->coordinator_membership_id, 'base_revision_id' => $base->id,
                 'revision_no' => $order->revisions()->max('revision_no') + 1, 'registration_key' => $key, 'change_reason' => $reason,
             ]);
             $revision->refresh();
             foreach ($base->items as $line) {
-                $revision->items()->create($line->only([...WorkOrderRevisionItem::PLANNING_FIELDS, 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
+                $revision->items()->create($line->only([...WorkOrderRevisionItem::PLANNING_FIELDS, 'mode_override', 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
                     'customer_id' => $order->customer_id, 'work_order_id' => $order->id, 'previous_item_id' => $line->id,
                 ]);
             }
@@ -77,8 +77,8 @@ final readonly class ManageWorkOrderRevisions
             if ($coordinator !== $revision->coordinator_membership_id && $coordinator !== $member && ! ($coordinator === null && $revision->coordinator_membership_id === $member)) {
                 Gate::forUser($actor)->authorize('assign', WorkOrder::class);
             }
-            $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + ['coordinator_membership_id' => $coordinator, 'change_reason' => $input['change_reason']])->save();
-            $this->items->execute($revision, $plan['items']);
+            $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + Arr::only($input, ['default_mode']) + ['coordinator_membership_id' => $coordinator, 'change_reason' => $input['change_reason']])->save();
+            $this->items->execute($revision, $plan['items'], array_values($input['items'] ?? []));
             $this->syncLinks($actor, $order, $revision, $differenceIds);
             $revision->preview_snapshot = $this->snapshot($revision, $plan);
             $revision->save();

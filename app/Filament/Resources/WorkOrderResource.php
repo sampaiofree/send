@@ -4,9 +4,11 @@ namespace App\Filament\Resources;
 
 use App\Actions\WorkOrders\WorkOrderRegistration;
 use App\Enums\PermissionKey;
-use App\Enums\ServiceExecutionMode;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
+use App\Filament\Support\CaseNavigation;
+use App\Filament\Support\EditableItems;
+use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
@@ -21,7 +23,6 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -94,6 +95,7 @@ class WorkOrderResource extends Resource
                             $set("items.$key.asset_ids", []);
                         }
                     }),
+                ItemModes::header($registrations->services(), 'order'),
                 Select::make('coordinator_membership_id')->tap($customerSelected)->label('Coordenador da OS')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indique quem coordena o atendimento antes de liberar a OS.')->searchable()
                     ->options(fn (?WorkOrder $record) => self::coordinators(! Gate::allows('assign', WorkOrder::class), $revision ? ($record?->draftRevision?->coordinator_membership_id ?? $record?->coordinator_membership_id) : $record?->coordinator_membership_id)),
                 Select::make('customer_contact_id')->tap($customerSelected)->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
@@ -132,11 +134,9 @@ class WorkOrderResource extends Resource
 
         $serviceSelected = Progressive::after('service_id');
 
-        return Section::make('Itens e serviços')->icon('heroicon-o-queue-list')->compact()->description('Escolha o serviço e informe quais equipamentos serão atendidos.')
-            ->schema([Repeater::make('items')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar item')->reorderable(false)
-                ->collapsible()
-                ->itemLabel($registrations->serviceItemLabel(...))
-                ->schema([
+        return Section::make()->tap(CaseNavigation::editTarget('case-items'))->compact()->columnSpanFull()->schema([
+            EditableItems::make('items')->label('Itens e serviços')->defaultItems(0)
+                ->itemTable('order', $services, [
                     Hidden::make('id'),
                     Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->searchable()->required()->live()
                         ->belowContent($registrations->service())
@@ -146,13 +146,9 @@ class WorkOrderResource extends Resource
                             $types = $compatible($get);
                             $set('asset_type_id', $types->count() === 1 ? $types->keys()->first() : null);
                             $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
-                            $set('planned_mode', $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value);
+                            ItemModes::serviceChanged($get, $set, $service, 'order');
                         }),
-                    Select::make('planned_mode')->label('Modalidade')->required()->options(function (Get $get) use ($services) {
-                        $mode = $services->get($get('service_id'))?->execution_modes;
-
-                        return ! $mode || $mode === ServiceExecutionMode::Both ? ['field' => 'Campo', 'laboratory' => 'Laboratório'] : [$mode->value => $mode->getLabel()];
-                    }),
+                    ...ItemModes::fields($services, 'order'),
                     ToggleButtons::make('kind')->label('Como deseja adicionar os equipamentos?')->default('type')->required()->live()->inline()->columnSpanFull()
                         ->visible(fn (Get $get) => filled($get('service_id')))
                         ->options(fn (Get $get) => ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamentos'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
@@ -191,7 +187,8 @@ class WorkOrderResource extends Resource
                         TextInput::make('description')->label('Descrição')->placeholder('Usar nome do serviço')->maxLength(10000),
                         Textarea::make('notes')->label('Observações do item')->maxLength(10000)->rows(2),
                     ]),
-                ])->columns(2)])->columnSpanFull();
+                ], ['quantity' => 'Qtd.']),
+        ]);
     }
 
     public static function getEloquentQuery(): Builder

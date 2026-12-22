@@ -19,7 +19,7 @@ Implemente a mudança incrementalmente no projeto SEND. Comece pela DEV-ATD-00 d
 
 | Natureza | Definição |
 |---|---|
-| Aprovado | Atendimento permanente, numeração compartilhada, cinco abas, seis blocos, edição central, documentos históricos preservados e alerta de impacto por documento. |
+| Aprovado | Atendimento permanente, numeração compartilhada, áreas conforme acesso, seis blocos, edição central, documentos históricos preservados e alerta de impacto por documento. |
 | Regra já existente | Com `requires_approved_proposal` ativo, o primeiro aceite válido cria a OS em rascunho. A liberação operacional é uma ação posterior. |
 | Critérios propostos neste PRD | Atribuir o número no primeiro salvamento válido, preservar identificadores históricos e apresentar mudanças pendentes mesmo quando ainda não houver autorização para preparar a revisão da OS. |
 | Escolha técnica sugerida | Criar uma identidade persistente de atendimento e uma camada de coordenação sobre os registros atuais. A equipe pode reaproveitar estrutura equivalente se comprovar os mesmos resultados. |
@@ -56,35 +56,48 @@ Substituir **Solicitações**, **Propostas** e **Ordens de serviço** por **Aten
 1. **Novo atendimento** abre somente o seletor de cliente e o atalho autorizado para cadastro rápido. Ao selecionar o cliente, revelar os dados necessários para identificar o pedido.
 2. Permitir texto livre, itens, anexos privados e cadastro rápido de equipamento conforme a etapa. Preservar os mínimos de salvamento atuais. Uma cotação por tipo ou quantidade não exige TAG, preço, identificação física ou aprovação antecipada.
 3. No primeiro salvamento válido, criar uma única identidade e mostrar **Atendimento #14757**. Permanecer na ficha. Permitir encaminhar ao comercial ou preparar a proposta diretamente, conforme as regras existentes.
-4. Na reabertura, iniciar em consulta. **Editar atendimento** abre os campos autorizados no mesmo contexto. **Salvar alterações** grava os dados em elaboração e recalcula o impacto. **Cancelar** descarta apenas alterações locais após a confirmação aplicável.
+4. Na reabertura, iniciar em consulta. **Editar** no bloco ou na aba abre o formulário autorizado. Salvar ou cancelar a edição devolve o usuário à aba de origem. **Salvar alterações** grava os dados em elaboração e recalcula o impacto. **Cancelar** descarta apenas alterações locais após a confirmação aplicável.
 5. Preservar os caminhos de proposta direta e de OS direta já autorizados. Criar ou recuperar a identidade do atendimento sem obrigar o preenchimento artificial de uma solicitação. Na SEND, manter a exigência de aprovação comercial.
 
 ### ATD-03 · Referência de tela aprovada
 
-Cabeçalho persistente no desktop. No celular, manter número e ações essenciais acessíveis sem ocupar a maior parte da tela. Abaixo do cabeçalho ficam as abas e, quando necessário, o aviso de revisão. O corpo usa blocos recolhíveis com resumo em leitura.
+**Ajuste visual de 22/12/2026.** Na consulta, a lateral do Filament substitui o menu da empresa por **Voltar aos atendimentos**, a identificação do atendimento e as áreas autorizadas. A área atual fica destacada. Nos editores de solicitação, proposta e OS vinculados, manter a navegação lateral e as ações de salvar e cancelar no formulário. A lista recupera o menu da empresa, a pesquisa, os filtros, a ordenação e a página de origem.
+
+**Proposta na lateral · 22/12/2026.** A própria página exibe a proposta conforme o formulário FM-COM-001, rev. 07, com os dados comerciais salvos no atendimento. O número da revisão do formulário é independente da revisão comercial. Antes do rascunho, **Gerar proposta** leva à etapa de preparação existente. Com rascunho apto, solicita confirmação e usa a emissão atual. A folha de consulta não altera o modelo do PDF, as regras de emissão ou as revisões preservadas (RN-PRO-001/003/004/005). Ver [campos e evidências](evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento).
+
+**Ordem de serviço na lateral · 22/12/2026.** Apresentar a folha FM-COM-002, rev. 07, sem valores comerciais. Antes do aceite, a prévia usa apenas dados autorizados do pedido ou da proposta. Exibir aviso persistente e **Gerar OS** desabilitado para quem tem permissão de liberação. Consultar a folha não cria OS, reserva numeração ou autoriza o serviço. O primeiro aceite válido continua criando o rascunho. Para o rascunho apto, **Gerar OS** abre a confirmação atual de liberação para execução. Após liberar, consultar a revisão vigente na folha e manter as demais revisões em Documentos (RN-OS-002/005/007). Ver [campos e evidências](evidencias/DEV-ATD/README.md#folha-da-ordem-de-serviço-no-atendimento).
+
+Manter o cabeçalho persistente no desktop e o número visível na ficha no celular. Em telas estreitas, abrir a lateral pelo botão de menu. Os avisos aparecem no início do conteúdo. Manter os blocos recolhíveis e as operações específicas de cada área junto aos dados correspondentes.
 
 | Região | Conteúdo do exemplo 14757 |
 |---|---|
 | Navegação | SEND › Atendimentos › #14757 |
 | Cabeçalho | Atendimento #14757 · OS liberada · JUNTU · data de abertura e responsável |
-| Ações em consulta | Ver proposta · Ver OS · Editar atendimento |
-| Abas | **Atendimento** · Recebimento · Execução · Documentos · Histórico |
-| Corpo inicial | Blocos 1 e 2 abertos. Demais blocos com resumo, respeitando permissões e pendências. |
+| Edição na consulta | **Editar** no cabeçalho de cada bloco autorizado ou junto às ações da folha |
+| Áreas na lateral | **Atendimento** · Itens · Proposta · Ordem de serviço · Recebimento · Execução · Documentos · Histórico |
+| Corpo inicial | Todos os blocos disponíveis abertos, com recolhimento manual. Equipamentos e serviços na aba Itens. |
 | Ações em edição | Cancelar · Salvar alterações |
 
 O exemplo descreve a simulação aprovada. Os estados exibidos em produção são calculados pelos registros reais. Não usar nomes, contatos ou identificadores fiscais reais em testes, sementes ou capturas de homologação.
 
-**Ações contextuais.** Antes de existir uma proposta, oferecer **Preparar proposta** quando permitido. Após a emissão, **Ver proposta** abre a revisão identificada. **Ver OS** aparece quando houver OS acessível e distingue rascunho de versão liberada. Antes do aceite, não exibir “Gerar OS” na SEND. Ao visualizar um documento, indicar de forma explícita a revisão e o estado. Na edição, evitar emitir ou liberar com dados locais ainda não salvos.
+**Ações contextuais.** No bloco **Cliente e solicitante**, mostrar a data desejada pelo cliente e a justificativa de cancelamento quando informadas. Oferecer **Encaminhar ao comercial** no rascunho e **Preparar proposta** na solicitação encaminhada conforme permissão. Manter **Cancelar solicitação** no menu de contexto, com confirmação e justificativa obrigatória. A área **Proposta** substitui o atalho **Ver proposta**. Os documentos emitidos continuam acessíveis em **Documentos**. A área **Ordem de serviço** substitui o atalho **Ver OS**. A consulta operacional completa continua acessível no bloco de informações operacionais. Ao visualizar um documento, indicar de forma explícita a revisão e o estado. Na edição, evitar emitir ou liberar com dados locais ainda não salvos.
 
 | Aba | Responsabilidade |
 |---|---|
-| Atendimento | Única área de edição dos dados do pedido e das condições comerciais e operacionais. |
+| Atendimento | Editar solicitante e local, condições comerciais e planejamento nos respectivos blocos conforme autorização. |
+| Itens | Consultar e editar os equipamentos e serviços do atendimento, com quantidade, modalidade, instruções e valores conforme permissão. |
+| Proposta | Mostrar a folha atual com os dados salvos. Permitir editar o rascunho, preparar alterações para revisão ou gerar a proposta conforme o estado e a permissão. |
+| Ordem de serviço | Mostrar a prévia, o rascunho inicial ou a versão liberada conforme acesso. Oferecer edição do planejamento no rascunho inicial e liberação com confirmação. Preservar a folha liberada. |
 | Recebimento | Registrar e consultar entradas, conferência, integridade, evidências, devoluções e custódia por ativo. Manter o comprovante opcional quando disponível. |
 | Execução | Mostrar somente plano liberado como referência para trabalhar. Exibir itens, responsáveis, visitas, pendências e acesso às telas técnicas e certificados autorizados, com retorno ao mesmo contexto. |
 | Documentos | Agrupar proposta, OS e demais documentos existentes por tipo e revisão. Consultar, comparar, emitir, compartilhar, registrar decisão ou liberar, segundo estado e permissão. A edição volta ao bloco correspondente de Atendimento. |
 | Histórico | Linha do tempo com evento, autor, data local, revisão, justificativa e referência aplicável. Filtrar detalhes de acordo com cada permissão. |
 
-### ATD-04 · Os seis blocos da primeira aba
+### ATD-04 · Blocos de Atendimento e Itens
+
+Na ficha salva, abrir por padrão todos os blocos aplicáveis e permitir recolhê-los individualmente. Preservar a exibição progressiva de **Novo atendimento**. Inserir **Anexos** após **Cliente e solicitante** sempre que a solicitação vinculada estiver acessível. Mostrar os arquivos privados do pedido com download autorizado ou indicar que a lista está vazia. No rascunho editável, **Anexar arquivo** abre o painel lateral. Atualizar a ficha após anexar, encaminhar ou cancelar. Remover os atalhos para a consulta antiga em Atendimento e Documentos, preservando a página dos fluxos legados.
+
+Na consulta, o bloco 2 fica em **Itens**, logo abaixo de **Atendimento** na lateral. Os demais blocos continuam na primeira aba. Os números abaixo identificam os blocos na especificação. A tela apresenta os títulos sem numeração. **Editar** abre o formulário existente com foco na seção de solicitante, itens ou condições comerciais correspondente. Quando o pedido já foi encaminhado e só permite ajustes comerciais dos itens, ocultar a edição de solicitante. Mostrar os dados em elaboração ao retornar. Manter o painel de planejamento autorizado no bloco operacional para ajustes posteriores à liberação.
 
 | Bloco | Campos e comportamento |
 |---|---|
@@ -161,7 +174,7 @@ Para valores que aparecem nos dois documentos com significados distintos, decidi
 
 ### ATD-08 · Aviso persistente e comparação
 
-Exibir o aviso abaixo das abas, inclusive ao retornar à ficha. Mostrar apenas os documentos e campos autorizados para aquele usuário.
+Exibir o aviso abaixo do cabeçalho, inclusive ao retornar à ficha. Mostrar apenas os documentos e campos autorizados para aquele usuário.
 
 > **A proposta precisa de revisão**  
 > O valor do atendimento mudou. A proposta aprovada continua na revisão 00. A OS permanece liberada sem alteração.  
@@ -308,7 +321,7 @@ Usar dados fictícios em pelo menos duas empresas. Os exemplos abaixo reproduzem
 
 | Passo | Ação | Resultado observável |
 |---|---|---|
-| 1 | Abrir o atendimento 14757 com proposta aprovada e OS liberada na revisão 00 | Uma ficha, cinco abas conforme acesso e um único número. Consultar ambos os documentos. |
+| 1 | Abrir o atendimento 14757 com proposta aprovada e OS liberada na revisão 00 | Uma ficha com as cinco áreas originais, Itens, Proposta e Ordem de serviço conforme acesso, com um único número. Consultar ambos os documentos. |
 | 2 | Alterar o preço de R$ 120,00 para R$ 150,00 e salvar | Somente a proposta exige revisão. O aceite anterior continua em R$ 120,00. A OS rev. 00 permanece liberada. |
 | 3 | Preparar, emitir e registrar o aceite da proposta rev. 01 | A proposta rev. 01 passa a valer por R$ 150,00. Continua existindo uma OS, ainda na revisão 00. |
 | 4 | Acrescentar uma manutenção como item separado e salvar | A comparação mostra impacto nos dois documentos. O novo serviço não pode ser executado. A manutenção não herda automaticamente a acreditação do ensaio. |
@@ -349,7 +362,7 @@ As etapas representam entregas verificáveis. Manter uma única experiência par
 |---|---|---|
 | DEV-ATD-00 | Inventário do estado local, regras substituídas, rotas, perfis, formulários, arquivos, numeração, dados legados e testes de referência | Mapa de impacto, diferenças em relação a este PRD, simulação do vínculo e estratégia de retorno. Sem alteração de dados reais. |
 | DEV-ATD-01 | Identidade, vínculos, configuração e número compartilhado com compatibilidade histórica | Testes MySQL de unicidade, concorrência, repetição, mudança de período e migração. |
-| DEV-ATD-02 | Lista e ficha com cinco abas, consulta por perfil e acesso a revisões históricas | Comparativo de cobertura, autorização e navegação em homologação. |
+| DEV-ATD-02 | Lista e ficha com navegação lateral e folhas de proposta e OS, consulta por perfil e acesso a revisões históricas | Comparativo de cobertura, autorização e navegação em homologação. |
 | DEV-ATD-03 | Edição progressiva, tabela de itens, integração com rascunhos e comparação por documento | Casos de preço, serviço, nota interna, reversão e edição concorrente. |
 | DEV-ATD-04 | Emissão, aceite, incorporação à OS, liberação, arquivos, links e histórico | Roteiro prioritário completo e comparação de conteúdo por revisão. |
 | DEV-ATD-05 | Custódia, execução, certificados, atalhos, rotas antigas e transição do menu | Testes de compatibilidade, privacidade e regressão. Conferência visual final. |

@@ -15,7 +15,12 @@ const contentTypes = {
 };
 
 async function testViewport(browser, width, form, html) {
-    const input = form === 'proposal' ? 'textarea[id="form.technical_scope"]' : form === 'visit' ? 'textarea' : (form === 'preview' ? 'input[id="form.title"]' : 'input[id="form.legal_name"]');
+    const input = {
+        request: 'input[id$=".quantity"]',
+        proposal: 'textarea[id="form.technical_scope"]',
+        visit: 'textarea',
+        preview: 'input[id="form.title"]',
+    }[form] ?? 'input[id="form.legal_name"]';
     const cancelButton = form === 'visit' || form === 'preview' ? 'form a.fi-btn' : '[data-cancel-form]';
     const page = await browser.newPage();
     const dialogs = [];
@@ -55,7 +60,21 @@ async function testViewport(browser, width, form, html) {
             page.waitForNavigation(),
             page.evaluate(url => location.href = url, fixtureUrl),
         ]);
+        if (form === 'summary') {
+            const table = '.send-request-summary';
+            await page.waitForSelector(table, { visible: true });
+            assert.equal(await page.$eval(table + ' td[data-label="Tipo de equipamento"]', el => el.innerText), 'Manômetro digital');
+            const text = await page.$eval(table, el => el.innerText);
+            assert.match(text, /MED-01/);
+            assert.match(text, /R\$ 260,00/);
+            assert.doesNotMatch(text, /Detalhes/);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+            assert.deepEqual(errors, []);
+            return;
+        }
         if (form === 'pricing' || form === 'request') {
+            assert.ok(await page.$('.send-details'));
+            assert.ok(await page.$('[id$=".default_mode"]'));
             const actions = '[id="content.form-actions"]';
             await page.waitForSelector(actions, { visible: true });
             await page.$eval(actions, el => el.scrollIntoView({ block: 'end' }));
@@ -77,24 +96,37 @@ async function testViewport(browser, width, form, html) {
                     return rect.top + rect.height / 2;
                 }));
                 assert.ok(Math.max(...centers) - Math.min(...centers) < 2);
-                assert.equal(await page.$eval('.send-details', button => button.scrollWidth <= button.clientWidth), true);
+                assert.equal(await page.$eval('.send-item', row => row.scrollWidth <= row.clientWidth), true);
             }
             const columns = await page.$$eval('.send-cell', cells => cells.map(e => e.dataset.column));
-            assert.deepEqual(columns, ['description', 'asset_id', 'quantity', 'service_id', 'suggested_price', 'negotiated_price', 'line_total', 'notes']);
+            assert.deepEqual(columns, ['quantity', 'negotiated_price', 'line_total']);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
             assert.equal(await page.$eval('.send-cell[data-column=line_total]', el => el.innerText.includes('R$ 260,00')), true);
-            await page.focus('button[id$=".service_id"]');
+            const fields = '.send-item-fields';
+            await page.waitForSelector(fields + ' button[id$=".asset_type_id"]', { visible: true });
+            assert.match(await page.$eval(fields + ' button[id$=".asset_type_id"]', el => el.innerText), /Manômetro digital/);
+            assert.equal(await page.$eval(fields + ' input[id$=".tag"]', el => el.value), 'MED-01');
+            assert.equal(await page.$eval(fields + ' textarea[id$=".description"]', el => el.value), 'Conferir pressão');
+            for (const name of ['asset_id', 'asset_type_id', 'service_id']) {
+                const selector = fields + ' button[id$=".' + name + '"]';
+                await page.waitForSelector(selector, { visible: true });
+                assert.equal(await page.$eval(selector, button => button.disabled), false);
+            }
+            await page.waitForSelector('.send-mode select[id$=".planned_mode"]', { visible: true });
+            await page.type(fields + ' input[id$=".tag"]', '-B');
+            assert.equal(await page.$eval(fields + ' input[id$=".tag"]', el => el.value), 'MED-01-B');
+            await page.focus('input[id$=".quantity"]');
             await page.keyboard.press('Tab');
-            // A selected service has a separate clear button in the same cell.
-            if (await page.evaluate(() => document.activeElement.closest('.send-cell')?.dataset.column === 'service_id')) await page.keyboard.press('Tab');
             assert.match(await page.evaluate(() => document.activeElement.id), /\.negotiated_price$/);
+            await page.keyboard.press('Tab');
+            assert.ok(await page.evaluate(() => document.activeElement.matches('.send-details')));
             assert.deepEqual(errors, []);
             return;
         }
         if (form === 'request') {
             await page.waitForSelector('button[id="form.customer_id"]', { visible: true });
             await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
-            const line = 'textarea[id$=".description"]';
+            const line = input;
             assert.equal(await page.$eval(line, field => field.offsetWidth), 0);
 
             // A static fixture has no Livewire endpoint. Model the return of a child registration locally.
@@ -104,28 +136,24 @@ async function testViewport(browser, width, form, html) {
             });
             await page.waitForSelector(line, { visible: true });
 
-            const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
-            const waiting = () => page.$eval(instructions, el => Boolean(el.closest('[data-send-waiting]')));
-            assert.equal(await page.$eval('.send-details', button => button.offsetWidth > 0), true);
             assert.equal(await page.$eval('.send-items-count', el => el.textContent.trim()), '1 item');
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-
-            await page.type(line, '   ');
-            assert.equal(await waiting(), true);
-            await page.keyboard.sendCharacter('Calibrar');
+            const description = '.send-item-fields textarea[id$=".description"]';
+            await page.waitForSelector(description, { visible: true });
+            await page.type(description, 'Calibrar');
+            // No Livewire endpoint in this fixture. Dispatch the same event as openItemDetails.
+            const id = await page.$eval('[id^="details-"]', el => el.id);
+            await page.evaluate(id => window.dispatchEvent(new CustomEvent('open-modal', { detail: { id } })), id);
+            const instructions = '.send-optional:has(textarea[id$=".calibration_points"])';
+            await page.waitForSelector(instructions, { visible: true });
             await page.waitForFunction(selector => !document.querySelector(selector).closest('[data-send-waiting]'), {}, instructions);
-            assert.equal(await page.$eval(line, field => field === document.activeElement), true);
-            await page.$eval(line, field => {
-                field.value = '';
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-            await page.keyboard.press('Tab');
-            assert.equal(await waiting(), false);
-            assert.match(await page.evaluate(() => document.activeElement.id), /\.quantity$/);
-            await page.keyboard.press('Tab');
-            assert.match(await page.evaluate(() => document.activeElement.id), /\.service_id$/);
-            assert.deepEqual(errors, []);
-            return;
+            const toggle = instructions + ' .fi-section-collapse-btn';
+            await page.focus(toggle);
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('textarea[id$=".calibration_points"]', { visible: true });
+            await page.evaluate(id => window.dispatchEvent(new CustomEvent('close-modal', { detail: { id } })), id);
+            await page.waitForSelector(instructions, { hidden: true });
+            assert.equal(await page.$eval(description, field => field.value), 'Calibrar');
         }
         if (form === 'proposal') {
             const scope = '.fi-section:has(' + input + ') > .fi-section-header .fi-section-collapse-btn';
@@ -153,7 +181,7 @@ async function testViewport(browser, width, form, html) {
             });
             await page.waitForSelector(supplier, { visible: true });
         }
-        await page.type(input, ' alterado');
+        await page.type(input, form === 'request' ? '2' : ' alterado');
         const editedValue = await page.$eval(input, field => field.value);
         await page.waitForFunction(selector => {
             const button = document.querySelector(selector);

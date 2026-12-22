@@ -63,8 +63,8 @@ final readonly class SaveDirectWorkOrder
             $order->fill(Arr::only($plan, ['direct_reason', 'coordinator_membership_id']) + $request)->save();
             app(CaseRegistry::class)->register(order: $order, key: $key ?? null);
             $revision->work_order_id = $order->id;
-            $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + ['coordinator_membership_id' => $coordinator])->save();
-            $this->items->execute($revision, $plan['items']);
+            $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + Arr::only($data, ['default_mode']) + ['coordinator_membership_id' => $coordinator])->save();
+            $this->items->execute($revision, $plan['items'], array_values($data['items'] ?? []));
             $order->refresh()->load('initialRevision.items');
             $this->audit->current($actor, $record ? 'work_order.draft_updated' : 'work_order.draft_created', 'work_order', $order->id, $before, $order->planningData(), ['revision_id' => $revision->id], $customerId);
 

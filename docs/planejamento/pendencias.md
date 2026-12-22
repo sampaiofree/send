@@ -1,6 +1,20 @@
 # Pendências para análise com a SEND
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
+
+Validar com a SEND a disposição dos blocos abertos, o painel de anexos e o acesso ao cancelamento pelo menu de três pontos. [Capturas locais](../evidencias/DEV-ATD/README.md#pedido-e-anexos-na-ficha)
+
+Validar com a SEND a posição de **Editar** nos blocos e nas folhas, o foco no formulário e o retorno à aba de origem. [Capturas de edição](../evidencias/DEV-ATD/README.md#edição-por-bloco-e-por-aba)
+
+Conferir com a SEND a navegação entre **Atendimento** e **Itens**, inclusive a leitura das instruções e dos valores permitidos no celular. [Capturas locais](../evidencias/DEV-ATD/README.md#itens-na-lateral-do-atendimento)
+
+Para conferir o fluxo de proposta e OS na Atlas, usar os atendimentos 1005 e 1006. As OS diretas legadas saíram da demonstração de Atendimentos. A regra de consulta nas demais empresas permanece inalterada.
+
+Homologar com a SEND a [folha da OS](../evidencias/DEV-ATD/README.md#folha-da-ordem-de-serviço-no-atendimento), inclusive a data de entrada baseada na abertura do atendimento, os campos mantidos em branco, o aviso de aceite pendente e a confirmação de liberação. A homologação da apresentação do PDF oficial permanece separada.
+
+Conferir com a SEND a [folha da proposta](../evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento) em diferentes larguras, inclusive com logotipo, textos longos e campos sem cadastro. O PDF oficial continua usando o modelo de emissão existente.
+
+Validar com a SEND o menu lateral da ficha e dos editores vinculados em desktop, tablet e celular. Conferir a localização das ações por perfil, a volta à lista filtrada e o descarte de alterações. A verificação local com dados fictícios está nas [evidências](../evidencias/DEV-ATD/README.md#menu-lateral-do-atendimento).
 
 Conferir PV-09 com a SEND antes de definir a série e o primeiro número. Simular a associação em cópia autorizada com os números reais, revisar colisões e reservas, conferir os bytes e hashes dos arquivos anteriores e validar os perfis e atalhos antes do corte. Homologar o modelo de OS, a navegação por dispositivo e o roteiro 14757. A análise crítica continua externa. A ativação em produção permanece pendente.
 
@@ -28,7 +42,7 @@ Conferir PV-09 com a SEND antes de definir a série e o primeiro número. Simula
 | Equipe · RF-01 | Conferir pendências de titularidade com `php artisan send:identify-owners`, resolver casos de legado, verificar entrega de convites e alinhar a versão dos workers com a aplicação web. | [Equipe e perfis](../evidencias/Equipe-e-perfis/README.md) |
 | Modelos e aprovação técnica · PV-03/04 | Responsável técnico valida os dois modelos de manômetro, acreditado e não acreditado, campos, textos, unidades, arredondamentos, marcas e escopo dos aprovadores. | [Modelos](../evidencias/DEV-032/README.md) · [Autorização técnica](../../app/Services/Authorization/TechnicalAuthorizationResolver.php) |
 | Integrações · DEV-INT-01/02 | Validar recebimento em caixa controlada, acesso ao PDF por HTTPS e dois PDFs distintos para o mesmo telefone no Chait (CA-COM-23). O envio comercial pelo Chait vem desabilitado por padrão em `CHAIT_COMMERCIAL_ENABLED`. | [Canais](../evidencias/DEV-INT-01/README.md) · [Envio](../evidencias/DEV-INT-02/README.md) · [Restrições](../../app/Services/Proposals/ProposalChannels.php) |
-| Continuidade · DEV-042 | Repetir medições, backup e restauração de banco e arquivos privados com o esquema atual no ambiente definido para o piloto. A prova local cobria 70 tabelas. Hoje são [82](../engenharia/schema.md). | [Ensaio local](../evidencias/DEV-042/README.md) |
+| Continuidade · DEV-042 | Repetir medições, backup e restauração de banco e arquivos privados com o esquema atual no ambiente definido para o piloto. A prova local cobria 70 tabelas. Hoje são [85](../engenharia/schema.md). | [Ensaio local](../evidencias/DEV-042/README.md) |
 | Aceite · DEV-043 | Executar o roteiro com usuários-chave e responsável técnico, registrar desvios, retestes e decisão formal da SEND. | [Roteiro de homologação](../evidencias/DEV-043/README.md) |
 | Preparação · DEV-044 | Confirmar domínio, licença, dados iniciais, contadores, PHP 8.5 em CLI, FPM e workers, extensões, Chrome, armazenamento, filas, agendador, TLS, logs e recuperação no destino. | [Arquitetura](../engenharia/Arquitetura_Laravel_MVP.md) |
 | Piloto · DEV-045 | Registrar backup anterior à implantação, versão implantada, testes essenciais de acesso e emissão, monitoramento e procedimento de reversão. Não há registro de conclusão desta etapa. | [Critérios de entrega](Planejamento_Desenvolvimento_MVP.md) |
@@ -49,7 +63,7 @@ Conferir a redação integral dos pontos PV no [BRD](../produto/BRD_2.md). Regis
 
 ## 4. Evoluções condicionais e limites do MVP
 
-- A [UX 2.3](../evidencias/UX-2.3/README.md) está aplicada a Solicitações. A extensão dos itens editáveis a Propostas e OS depende de aprovação. A [revisão de rótulos](../ux/SEND-revisao-de-rotulos.md) reúne sugestões que exigem conferência por tela.
+- A [UX 2.3](../evidencias/UX-2.3/README.md) está aplicada a Solicitações. Conferir no Herd o painel de itens da solicitação, da proposta no Atendimento e do planejamento da OS, incluindo a troca de modalidade padrão, as exceções e o cancelamento no celular. A homologação pela SEND permanece pendente. A [revisão de rótulos](../ux/SEND-revisao-de-rotulos.md) reúne sugestões que exigem conferência por tela.
 - Confirmar se a SEND precisa de laudos que reúnam vários equipamentos no mesmo documento. O [modelo atual](../engenharia/Modelagem_Banco_Dados_MVP.md) relaciona o certificado a uma ocorrência individual.
 - Definir se o acesso a preços precisa de uma permissão financeira independente para todos os módulos. Hoje a precificação na solicitação acompanha o acesso comercial para criar propostas.
 - A autenticação multifator para administradores e signatários é uma recomendação da arquitetura. A política ainda precisa de aprovação.

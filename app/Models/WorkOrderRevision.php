@@ -15,7 +15,7 @@ class WorkOrderRevision extends Model
 
     public const FIELDS = ['customer_contact_id', 'default_location_id', 'default_location_kind', 'default_location_name', 'scope', 'expected_start_date', 'expected_delivery_date', 'purchase_order_reference', 'notes'];
 
-    protected $fillable = [...self::FIELDS, 'customer_id', 'work_order_id', 'created_by_membership_id', 'coordinator_membership_id', 'base_revision_id', 'revision_no', 'registration_key', 'change_reason'];
+    protected $fillable = ['default_mode', ...self::FIELDS, 'customer_id', 'work_order_id', 'created_by_membership_id', 'coordinator_membership_id', 'base_revision_id', 'revision_no', 'registration_key', 'change_reason'];
 
     protected function casts(): array
     {
@@ -94,9 +94,14 @@ class WorkOrderRevision extends Model
         ];
     }
 
+    public function modeSettings(): array
+    {
+        return [$this->default_mode, $this->items->pluck('mode_override', 'id')->all()];
+    }
+
     public function fingerprint(): string
     {
-        return hash('sha256', json_encode([$this->status, $this->change_reason, $this->planningData(), $this->preview_snapshot,
+        return hash('sha256', json_encode([$this->status, $this->change_reason, $this->planningData(), $this->modeSettings(), $this->preview_snapshot,
             $this->discrepancyLinks()->with('discrepancy.latestEvent')->orderBy('discrepancy_id')->get()->map(fn ($link) => [$link->discrepancy_id, $link->discrepancy->latestEvent?->id])->all()], JSON_THROW_ON_ERROR));
     }
 }

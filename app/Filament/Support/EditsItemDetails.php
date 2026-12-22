@@ -19,6 +19,9 @@ trait EditsItemDetails
         }
 
         $this->originalItem = ['key' => $key, 'row' => $this->data['items'][$key]];
+        if (property_exists($this, 'suggestedItems')) {
+            $this->originalItem['suggestions'] = $this->suggestedItems[$key] ?? null;
+        }
         $this->dispatch('open-modal', id: "details-$key");
     }
 
@@ -39,6 +42,24 @@ trait EditsItemDetails
             return;
         }
 
+        $this->restoreOriginalItem();
+    }
+
+    private function restoreOriginalItem(): void
+    {
+        $key = $this->originalItem['key'];
+        if (array_key_exists('suggestions', $this->originalItem)) {
+            if ($this->originalItem['suggestions'] === null) {
+                unset($this->suggestedItems[$key]);
+            } else {
+                $this->suggestedItems[$key] = $this->originalItem['suggestions'];
+            }
+        }
+        if ($this->originalItem['new'] ?? false) {
+            unset($this->data['items'][$key]);
+        } elseif (isset($this->data['items'][$key])) {
+            $this->data['items'][$key] = $this->originalItem['row'];
+        }
         $this->applyItemDetails();
     }
 
@@ -70,11 +91,8 @@ trait EditsItemDetails
                 if (! $this->originalItem) {
                     return;
                 }
-                $key = $this->originalItem['key'];
-                if (isset($this->data['items'][$key])) {
-                    $this->data['items'][$key] = $this->originalItem['row'];
-                }
-                $this->applyItemDetails();
+                $this->authorizeAccess();
+                $this->restoreOriginalItem();
             });
     }
 }

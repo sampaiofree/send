@@ -114,7 +114,7 @@ final readonly class EditCase
                 $expected = $data;
                 foreach ($data['items'] as $index => $item) {
                     $expected['items'][$index]['line_no'] ??= $nextLine++;
-                    $data['items'][$index] = Arr::only($item, ProposalItem::FIELDS) + ['id' => isset($item['line_no']) ? $items->get($item['line_no'])->id : null];
+                    $data['items'][$index] = Arr::only($item, [...ProposalItem::FIELDS, 'mode_override']) + ['id' => isset($item['line_no']) ? $items->get($item['line_no'])->id : null];
                 }
                 $proposal->refresh();
                 $result = app(SaveProposalDraft::class)->execute($actor, ['customer_id' => $case->customer_id] + $data, $proposal, $proposal->fingerprint());

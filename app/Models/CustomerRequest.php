@@ -21,7 +21,7 @@ class CustomerRequest extends Model
         return new CustomerRequestBuilder($query);
     }
 
-    public const FIELDS = ['customer_id', 'customer_contact_id', 'customer_location_id', 'desired_date', 'notes'];
+    public const FIELDS = ['default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'desired_date', 'notes'];
 
     protected $fillable = self::FIELDS;
 

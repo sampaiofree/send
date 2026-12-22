@@ -1,10 +1,26 @@
 # O que está implementado no SEND
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
+
+**Atendimento** reúne os anexos privados da solicitação e permite encaminhar ao comercial e cancelar no próprio bloco do cliente. Os blocos autorizados começam abertos e podem ser recolhidos. A criação mantém a exibição progressiva. [Verificação local](../evidencias/DEV-ATD/README.md#pedido-e-anexos-na-ficha)
+
+**Editar** aparece nos blocos autorizados de Atendimento e Itens e nas folhas editáveis de Proposta e Ordem de serviço. Salvar ou cancelar a edição retorna à aba de origem. A ficha mostra o solicitante e o local em elaboração sem alterar a revisão emitida. [Evidências de edição](../evidencias/DEV-ATD/README.md#edição-por-bloco-e-por-aba)
+
+**Itens** fica logo abaixo de **Atendimento** na lateral e reúne os equipamentos e serviços. Os dados do cliente e do solicitante continuam na aba inicial. A consulta respeita as permissões já existentes. [Verificação local](../evidencias/DEV-ATD/README.md#itens-na-lateral-do-atendimento)
+
+Na demonstração local da Atlas com exigência de aprovação, **Atendimentos** exclui as OS diretas da consulta do painel. A conferência local passou de 30 para 12 fichas, preservando os registros e a numeração. [Verificação](../evidencias/DEV-ATD/README.md#os-diretas-na-demonstração-atlas)
+
+**Ordem de serviço** fica abaixo de **Proposta** para os perfis autorizados. Mostra a folha durante a espera pelo aceite, permite confirmar a liberação inicial do rascunho apto e identifica a revisão vigente. O PDF oficial mantém o modelo atual. [Campos e verificação local](../evidencias/DEV-ATD/README.md#folha-da-ordem-de-serviço-no-atendimento)
+
+**Proposta** aparece logo abaixo de **Itens** para os perfis autorizados. A página reproduz o formulário de referência com dados salvos, paginação e o botão **Gerar proposta** integrado ao fluxo existente. A mudança se limita à interface. [Campos, testes e capturas](../evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento)
+
+A ficha e os editores vinculados substituem o menu geral pelas áreas autorizadas do atendimento. O retorno recupera a lista com o estado anterior. O ajuste reutiliza as permissões e as rotas atuais, sem migração. [Verificação local e capturas](../evidencias/DEV-ATD/README.md#menu-lateral-do-atendimento)
 
 A lista de Atendimentos reúne a abertura de solicitações e propostas em **Novo atendimento**. O formulário de destino depende das permissões existentes. A alteração é de navegação e dispensa migração.
 
-Implementação local condicionada à conciliação de cada empresa. Inclui identidade persistente, fila e ficha por acesso, alterações comerciais e de planejamento, preparo de revisões, links para operações especializadas e PDF privado de demonstração para novas liberações. O esquema de desenvolvimento descrito na revisão anterior não foi migrado nesta entrega. A validação usa a base isolada de teste.
+A edição de itens usa linhas compactas e painel lateral. A modalidade padrão é herdada pelos itens flexíveis, respeitando exceções manuais e as restrições do catálogo. A migração aditiva 000063 guarda o padrão e as escolhas individuais sem alterar emissões anteriores. A migração foi aplicada em `send_dev` e `send_test`. A conferência visual interativa no Herd segue pendente.
+
+Implementação local condicionada à conciliação de cada empresa. Inclui identidade persistente, fila e ficha por acesso, alterações comerciais e de planejamento, preparo de revisões, links para operações especializadas e PDF privado de demonstração para novas liberações. Os testes usam a base isolada `send_test`.
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
@@ -55,7 +71,7 @@ Implementação local condicionada à conciliação de cada empresa. Inclui iden
 
 ## Verificação local
 
-A revisão considerou [rotas e telas](../ux/Mapa_Telas_Navegacao_MVP.md), [82 tabelas do MySQL local](../engenharia/schema.md), 65 migrations aplicadas, Policies, Actions, Jobs e testes. A consulta `php artisan schedule:list` mostra `portal:expire-downloads` a cada dez minutos. A recuperação de envios tem [comando próprio](../../app/Console/Commands/RecoverProposalDeliveries.php).
+A revisão considerou [rotas e telas](../ux/Mapa_Telas_Navegacao_MVP.md), Policies, Actions, Jobs e testes. Após a migração 000063, o [MySQL local](../engenharia/schema.md) tem 85 tabelas e 68 migrations aplicadas. A consulta `php artisan schedule:list` mostra `portal:expire-downloads` a cada dez minutos. A recuperação de envios tem [comando próprio](../../app/Console/Commands/RecoverProposalDeliveries.php).
 
 Para conferir a regressão, use o banco isolado `send_test`, PHP 8.5, o build local e o Chrome indicado por `PDF_CHROME_PATH` e `PUPPETEER_EXECUTABLE_PATH`. A execução com Redis dedicado usa `PDF_TEST_REDIS=true` e `PDF_TEST_REDIS_PORT=6380`. O processo de testes de PDF pode exigir memória acima do limite padrão.
 

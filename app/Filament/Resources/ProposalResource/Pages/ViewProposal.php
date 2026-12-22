@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\Proposals\CreateProposalRevision;
-use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Enums\CustomerRequestStatus;
@@ -12,6 +11,7 @@ use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\IssueProposalAction;
 use App\Models\CustomerRequest;
 use App\Models\ProposalRevision;
 use App\Models\ServiceCase;
@@ -175,32 +175,7 @@ class ViewProposal extends ViewRecord
 
     public function issueAction(): Action
     {
-        return Action::make('issue')->label('Emitir proposta')->icon('heroicon-o-check-circle')
-            ->visible(function () {
-                $revision = $this->selectedRevision();
-
-                return $revision->status === 'draft' && ! $revision->reviewWarning() && Gate::allows('issue', $this->record);
-            })
-            ->authorize(fn () => Gate::allows('issue', $this->record))
-            ->requiresConfirmation()->modalHeading('Emitir esta revisão da proposta?')
-            ->modalDescription('O PDF será gerado com os dados conferidos e a proposta ficará aguardando aprovação. Alterações futuras exigirão uma nova revisão.')
-            ->modalSubmitActionLabel('Emitir proposta')
-            ->action(function (Action $action) {
-                try {
-                    $revision = app(IssueProposalRevision::class)->execute(Filament::auth()->user(), $this->record, $this->viewRevisionId, $this->fingerprint);
-                } catch (ValidationException $failure) {
-                    Notification::make()->danger()->persistent()->title('Não foi possível emitir a proposta')->body(implode(' ', Arr::flatten($failure->errors())))->send();
-                    $action->halt();
-                } catch (AuthorizationException|ModelNotFoundException $failure) {
-                    throw $failure;
-                } catch (Throwable $failure) {
-                    report($failure);
-                    Notification::make()->danger()->persistent()->title('Falha na geração do PDF')->body('Confira a proposta e tente novamente. A revisão permanece disponível para nova tentativa.')->send();
-                    $action->halt();
-                }
-                Notification::make()->success()->title('Proposta emitida')->send();
-                $this->redirect(ProposalResource::getUrl('view', ['record' => $revision->proposal_id, 'revision' => $revision->id]));
-            });
+        return IssueProposalAction::make($this->record, $this->selectedRevision(), $this->fingerprint);
     }
 
     public function newRevisionAction(): Action

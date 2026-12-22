@@ -5,6 +5,7 @@ namespace App\Filament\Resources\WorkOrderResource\Pages;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\DraftForm;
+use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
@@ -15,6 +16,8 @@ use Livewire\Attributes\Locked;
 
 class CreateWorkOrder extends CreateRecord
 {
+    use EditsItemDetails;
+
     protected static string $resource = WorkOrderResource::class;
 
     protected static ?string $title = 'Nova ordem de serviço';

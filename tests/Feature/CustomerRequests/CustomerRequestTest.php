@@ -192,7 +192,7 @@ class CustomerRequestTest extends AuthorizationTestCase
     {
         $this->roleFor($this->staff, Key::AssetTypesManage, Key::AssetsManage);
         $actor = $this->staff->user;
-        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Pressão (Demo)', 'active' => true, 'fields' => []]);
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Pressão · Demo', 'active' => true, 'fields' => []]);
         $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
         $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Cliente B']);
         $input = ['customer_id' => $this->customer->id, 'items' => [
@@ -203,6 +203,8 @@ class CustomerRequestTest extends AuthorizationTestCase
         $request = $this->requests->save($actor, $input);
         $this->assertSame($asset->id, $request->items[0]->asset_id);
         $this->assertSame($type->id, $request->items[1]->asset_type_id);
+        $this->assertSame(['Pressão · Demo', $asset->internal_code], $request->items[0]->equipmentLabels());
+        $this->assertSame(['Pressão · Demo', null], $request->items[1]->equipmentLabels());
         $this->requests->submit($actor, $request, 1);
         $this->assertSame(0, $request->items()->update(['quantity' => 2]));
         $this->assertSame(0, $request->items()->delete());
@@ -221,7 +223,8 @@ class CustomerRequestTest extends AuthorizationTestCase
         $view = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])
             ->assertSee('Itens solicitados (2)')
             ->assertSeeInOrder(['<table aria-label="Itens solicitados"', '<tr id="item-'.$first->id.'"',
-                'Detalhes do item 01', '<tr id="item-'.$second->id.'"', 'Detalhes do item 02', '</table>'], false)
+                'MAN-10', '<tr id="item-'.$second->id.'"', '</table>'], false)
+            ->assertSee('Tipo de equipamento')->assertSee('A identificar')->assertDontSee('Detalhes do item')
             ->assertSee('MAN-10')->assertSee('0 a 10 bar')->assertSee('2 e 4')
             ->assertDontSee('Adicionar item')->assertDontSee('98765');
         $this->assertSame(2, substr_count($view->html(false), '<tr id="item-'));
@@ -250,10 +253,10 @@ class CustomerRequestTest extends AuthorizationTestCase
         $items = $form->get('data.items');
         $remove = array_keys($items)[intdiv($count, 2)];
         $expected->forget($items[$remove]['id']);
-        $form->callAction(TestAction::make('add')->schemaComponent('items'))->assertDispatched('item-added');
+        $form->callAction(TestAction::make('add')->schemaComponent('items'))->assertDispatched('open-modal');
         $added = array_key_last($form->get('data.items'));
         $form->set("data.items.$added.description", 'Novo medidor')
-            ->call('openItemDetails', $added)->set("data.items.$added.tag", '0')->call('applyItemDetails')
+            ->set("data.items.$added.tag", '0')->call('applyItemDetails')
             ->callAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $remove]))
             ->assertSet("data.items.$added.tag", '0')->assertCount('data.items', $count)
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
@@ -380,15 +383,10 @@ class CustomerRequestTest extends AuthorizationTestCase
         Filament::setTenant($this->staff->tenant);
         $input = $this->data;
         unset($input['items'][0]['measurement_range']);
-        $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->assertSee('Data desejada pelo cliente')->assertSee('Local solicitado para o serviço')->assertDontSee('Faixa de medição')->fillForm($input);
-        $assertNoPrices = function () use ($form) {
-            $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        };
-        $assertNoPrices();
-        $form->call('openItemDetails', array_key_last($form->get('data.items')));
-        $assertNoPrices();
-        $form->call('cancelItemDetails')->assertSet('originalItem', null);
-        $assertNoPrices();
+        $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->assertSee('Data desejada pelo cliente')->assertSee('Local solicitado para o serviço')->assertDontSee('Faixa de medição');
+        $form->assertSeeInOrder(['Modalidade padrão', 'Equipamento e serviço', 'data-column="asset_id"', 'Tipo de equipamento', 'data-column="service_id"', 'data-column="tag"', 'data-column="description"', 'send-mode', 'data-column="quantity"', 'Editar item'], false)
+            ->assertSee('openItemDetails')->fillForm($input);
+        $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $form->call('create')->assertHasNoFormErrors()->assertRedirect();
         $r = CustomerRequest::sole();
         Livewire::test(EditCustomerRequest::class, ['record' => $r->id])->assertSee('Editar solicitação')->set('data.notes', 'Revisado')->call('save')->assertHasNoFormErrors()->assertRedirect();
@@ -408,6 +406,21 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(2, Proposal::sole()->draftRevision->items()->count());
     }
 
+    public function test_drawer_cancel_removes_an_unused_new_row_and_restores_an_edited_one(): void
+    {
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+        $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer->id);
+        $first = array_key_first($form->get('data.items'));
+        $form->set("data.items.$first.description", 'Original')
+            ->callAction(TestAction::make('add')->schemaComponent('items'))->assertCount('data.items', 2)
+            ->call('cancelItemDetails')->assertCount('data.items', 1)
+            ->call('openItemDetails', (string) $first)->set("data.items.$first.description", 'Alterado')
+            ->call('cancelItemDetails')->assertActionMounted('discardItemDetails')
+            ->callMountedAction()->assertSet("data.items.$first.description", 'Original')->assertSet('originalItem', null);
+    }
+
     public function test_commercial_table_uses_decimal_prices_and_resets_the_negotiation_on_service_change(): void
     {
         $actor = $this->staff->user;
@@ -417,7 +430,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         Filament::setTenant($this->staff->tenant);
         $second = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'field', 'compatibility_mode' => 'all', 'suggested_price' => '150.00']);
         $form = Livewire::test(CreateCustomerRequest::class)
-            ->assertSeeInOrder(['O que o cliente pediu?', 'Equipamento', 'Qtd.', 'Serviço', 'Preço sugerido', 'Valor negociado', 'Valor total', 'Observação'])
+            ->assertSeeInOrder(['Equipamento e serviço', 'Modalidade', 'Qtd.', 'Valor negociado', 'Valor total', 'O que o cliente pediu?', 'Editar item', 'Preço sugerido', 'Observação'])
             ->assertDontSee('Observações técnicas do item')->set('data.customer_id', $this->customer->id);
         $path = 'data.items.'.array_key_first($form->get('data.items'));
         $form->set("$path.service_id", $this->service->id)->assertSee('R$ 98.765,43')
@@ -459,6 +472,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertDontSee('Adicionar item');
         [$a,$b] = array_keys($form->get('data.items'));
         $form->assertFormFieldIsDisabled("items.$a.description")->assertFormFieldIsDisabled("items.$a.quantity")
+            ->assertFormFieldIsDisabled("items.$a.asset_type_id")
             ->set("data.items.$a.service_id", $this->service->id)->set("data.items.$a.negotiated_price", '0')
             ->set("data.items.$b.negotiated_price", '1,555')->call('save')->assertHasFormErrors(["items.$b.negotiated_price"])
             ->set("data.items.$b.negotiated_price", '1,55')->assertSee('R$ 3,10')

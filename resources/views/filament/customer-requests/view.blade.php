@@ -42,13 +42,7 @@
     @endif
     <div class="grid gap-6 lg:grid-cols-2">
         <x-filament::section collapsible heading="Anexos" icon="heroicon-o-paper-clip">
-            <div class="space-y-3 text-sm">
-                @forelse($request->files as $file)
-                    <div class="break-all"><x-filament::link icon="heroicon-o-arrow-down-tray" :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $file->identifier])">{{ $file->original_name }}</x-filament::link></div>
-                @empty
-                    <p class="text-gray-500">Nenhum arquivo anexado.</p>
-                @endforelse
-            </div>
+            @include('filament.customer-requests.attachments')
         </x-filament::section>
         <x-filament::section heading="Histórico" icon="heroicon-o-clock" collapsible collapsed>
             <ol class="space-y-3 text-sm">

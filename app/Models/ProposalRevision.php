@@ -16,7 +16,7 @@ class ProposalRevision extends Model
 
     public const FIELDS = ['model_type', 'customer_contact_id', 'customer_location_id', 'issue_date', 'valid_until', 'purchase_order_reference', 'payment_terms', 'delivery_terms', 'freight_terms', 'billing_instructions', 'technical_scope', 'supplier_responsibilities', 'customer_responsibilities', 'commercial_conditions', 'notes'];
 
-    protected $fillable = [...self::FIELDS, 'customer_id', 'proposal_id', 'created_by_membership_id', 'revision_no', 'base_revision_id', 'change_reason', 'subtotal', 'discount_total', 'grand_total'];
+    protected $fillable = ['default_mode', ...self::FIELDS, 'customer_id', 'proposal_id', 'created_by_membership_id', 'revision_no', 'base_revision_id', 'change_reason', 'subtotal', 'discount_total', 'grand_total'];
 
     protected function casts(): array
     {
@@ -153,11 +153,11 @@ class ProposalRevision extends Model
 
     public function formData(): array
     {
-        return array_replace($this->only(self::FIELDS), [
+        return array_replace($this->only([...self::FIELDS, 'default_mode']), [
             'model_type' => $this->model_type->value,
             'issue_date' => $this->issue_date?->toDateString(),
             'valid_until' => $this->valid_until?->toDateString(),
-            'items' => $this->items->map(fn ($item) => $item->only([...ProposalItem::FIELDS, 'id']))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only([...ProposalItem::FIELDS, 'mode_override', 'id']))->all(),
         ]);
     }
 }

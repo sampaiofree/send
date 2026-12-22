@@ -93,6 +93,24 @@ class WorkOrderTest extends AuthorizationTestCase
         }
     }
 
+    public function test_planning_round_trip_preserves_manual_mode_without_changing_the_document_shape(): void
+    {
+        $this->service->update(['execution_modes' => 'both']);
+        $plan = $this->plan;
+        $plan['default_mode'] = 'field';
+        $plan['items'][0]['mode_override'] = 'laboratory';
+        $plan['items'][0]['location_kind'] = 'own_laboratory';
+        $plan['items'][1]['mode_override'] = null;
+        $order = $this->save->execute($this->member->user, $plan);
+        $revision = $order->initialRevision;
+        $this->assertSame('field', $revision->default_mode);
+        $this->assertSame(['laboratory', 'field'], $revision->items->pluck('planned_mode')->all());
+        $this->assertArrayNotHasKey('default_mode', $revision->planningData());
+        $this->assertArrayNotHasKey('mode_override', $revision->planningData()['items'][0]);
+        $form = DraftForm::display($revision->planningData(), $revision);
+        $this->assertSame(['laboratory', null], array_column($form['items'], 'mode_override'));
+    }
+
     public function test_explicit_laboratory_overrides_customer_location_and_other_locations_are_frozen(): void
     {
         $actor = $this->member->user;

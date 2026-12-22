@@ -1,8 +1,26 @@
 # Mapa de telas e navegação — Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
+
+Ao abrir a ficha, **Voltar aos atendimentos** recupera a lista com pesquisa, filtros, ordenação e página. A lateral passa a mostrar **Atendimento #número** e as áreas autorizadas na ordem Atendimento, Itens, Proposta, Ordem de serviço, Recebimento, Execução, Documentos e Histórico. As ações ficam no conteúdo da aba. A ficha concentra as ações da solicitação sem atalhos para a consulta anterior.
+
+**Atendimento** exibe os blocos disponíveis abertos, na ordem Cliente e solicitante, Anexos, Condições comerciais, Informações operacionais, Análise crítica e Aprovação do cliente. Cada bloco pode ser recolhido. **Novo atendimento** continua revelando os campos após a seleção do cliente.
+
+O bloco **Cliente e solicitante** reúne a data desejada e o motivo do cancelamento quando informados. **Encaminhar ao comercial** e **Preparar proposta** aparecem na etapa correspondente. **Cancelar solicitação** fica no menu de três pontos e exige justificativa. O bloco **Anexos** lista os arquivos privados da solicitação autorizada e permite baixar pelo nome do arquivo. Em rascunho editável, **Anexar arquivo** abre um painel lateral para JPEG, PNG ou PDF de até 10 MB.
+
+**Itens** (`?aba=itens`) reúne os equipamentos e serviços com os mesmos dados e permissões da ficha. **Editar** aparece no cabeçalho de cada bloco editável conforme a etapa e a permissão. O editor abre a seção correspondente para solicitante e local, condições comerciais ou itens. Salvar e cancelar retornam à aba de origem. O ajuste de planejamento da OS liberada usa o painel lateral do bloco operacional.
+
+Em **Proposta**, a página mostra diretamente a folha A4, com ajuste à largura e ampliação. **Editar proposta** abre o rascunho. Após a emissão, **Editar para revisão** permite preparar alterações e preserva o original. **Gerar proposta** segue as etapas atuais de preparação e emissão conforme a situação do atendimento e as permissões. A consulta das revisões preservadas continua em **Documentos**.
+
+Em **Ordem de serviço** (`?aba=os`), a folha A4 fica disponível durante a espera pelo aceite. O aviso **Aguardando aprovação da proposta** permanece acima do documento e **Gerar OS** fica desabilitado. O rascunho inicial permite completar ou editar o planejamento conforme a permissão. O rascunho apto usa a confirmação de liberação. A ficha mantém a versão liberada como referência mesmo durante a preparação de uma revisão posterior. **Consultar OS** no bloco operacional mantém o acesso à página de gestão.
+
+Os editores de solicitação, proposta e OS que pertencem à ficha usam a mesma lateral com a aba de origem em destaque. Salvar e Cancelar permanecem no formulário. O menu recolhível do Filament atende ao celular e ao tablet. Preservar UX-16 ao mudar de área ou voltar à lista e manter o menu da empresa fora desse contexto.
 
 Na lista, **Novo atendimento** abre o pedido para quem pode cadastrar solicitações. Se a pessoa puder criar propostas e não puder cadastrar solicitações, o mesmo botão abre o formulário comercial. Sem nenhuma dessas permissões, o botão fica oculto. O atalho separado **Proposta direta** foi removido. A ação **OS direta** continua condicionada à política da empresa e à permissão operacional.
+
+Em **Itens solicitados**, o primeiro bloco reúne cliente e **Modalidade padrão**. Cada linha mostra o equipamento ou relato, serviço, modalidade e origem da escolha. Quantidade e valor negociado continuam acessíveis na linha quando permitido. **Editar** abre o painel lateral com a identificação, dados técnicos e instruções. A consulta preserva os dados informados. O tipo original permanece protegido na precificação.
+
+A proposta no Atendimento e o planejamento da OS seguem o mesmo padrão de edição. A OS não exibe preços. Serviços de modalidade única prevalecem. Os demais acompanham o padrão até o operador definir uma exceção. Selecionar **Usar padrão** desfaz a exceção. A modalidade registrada em itens antigos é preservada. Alterações nos rascunhos não reescrevem documentos emitidos.
 
 Para a empresa ativada, Comercial → Atendimentos substitui as listas de Solicitações, Propostas e Ordens de serviço. A lista `/app/{tenant}/atendimentos` conduz a `/{record}` com o parâmetro `aba`. Atendimento reúne cliente e solicitante, equipamentos e serviços, condições comerciais, informações operacionais, análise crítica e aprovação do cliente conforme etapa e acesso. Recebimento, Execução, Documentos e Histórico respeitam os mesmos vínculos. A ficha não exibe preços ao laboratório.
 

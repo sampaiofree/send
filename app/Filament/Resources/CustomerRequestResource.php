@@ -4,10 +4,11 @@ namespace App\Filament\Resources;
 
 use App\Actions\CustomerRequests\RequestRegistration;
 use App\Enums\CustomerRequestStatus;
-use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\CustomerRequestResource\EquipmentOptions;
 use App\Filament\Resources\CustomerRequestResource\Pages;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\EditableItems;
+use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
@@ -77,17 +78,18 @@ class CustomerRequestResource extends Resource
         $commercial = Gate::allows('create', Proposal::class);
         $generate = $commercial && Gate::allows('generateProposal', CustomerRequest::class);
         $services = Service::query()->where('active', true)->orderBy('name')
-            ->get($generate ? ['id', 'name', 'execution_modes', 'requires_asset'] : ['id', 'name'])->keyBy('id');
-        $needsProposalType = fn (Get $get) => $pricing && ! $get('asset_id') && ! $get('asset_type_id') && $services->get($get('service_id'))?->requires_asset;
+            ->get(['id', 'name', 'execution_modes', 'requires_asset'])->keyBy('id');
+        $needsProposalType = fn (Get $get) => $generate && $pricing && ! $get('asset_id') && ! $get('asset_type_id') && $services->get($get('service_id'))?->requires_asset;
         $suggestion = fn (Get $get) => $services->has($get('service_id')) ? $options->suggestedPrice($get, $record?->id, 'id') : null;
 
         return $schema->components([
             Section::make('Atendimento')->disabled($pricing)->icon('heroicon-o-user-circle')->compact()->description('Registrado por '.($record?->attendant->user->name ?? $context->actor()->name).' · '.($record?->created_at ?? now())->timezone($context->tenant()->timezone)->format('d/m/Y'))->columns(2)->columnSpanFull()->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => $options->customers())->searchable()->required()->live()
-                    ->columnSpanFull()->disabled($record !== null)->dehydrated()->belowContent($options->customer()->visible(! $record))
+                    ->disabled($record !== null)->dehydrated()->belowContent($options->customer()->visible(! $record))
                     ->afterStateUpdated($select),
+                ItemModes::header($services, 'request'),
                 OptionalSection::make('Contato, local, prazo e observações', 'heroicon-o-calendar-days',
-                    ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])->tap(Progressive::after('customer_id'))->columns(2)->schema([
+                    ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])->tap(CaseNavigation::editTarget('case-contact'))->tap(Progressive::after('customer_id'))->columns(2)->schema([
                         Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
                             ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()->hidden($pricing)),
                         Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
@@ -96,43 +98,44 @@ class CustomerRequestResource extends Resource
                         Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull(),
                     ]),
             ]),
-            Section::make()->tap(Progressive::after('customer_id'))->compact()->columnSpanFull()->schema([
+            Section::make()->tap(CaseNavigation::editTarget('case-items'))->tap(Progressive::after('customer_id'))->compact()->columnSpanFull()->schema([
                 EditableItems::make('items')->label('Itens solicitados')->maxItems(100)->addable(! $pricing)->deletable(! $pricing)
-                    ->extraAttributes(['class' => $commercial ? 'send-request-items has-prices' : 'send-request-items'])
-                    ->viewData([
-                        'description' => $pricing ? 'Confira o serviço e o valor unitário de cada item antes de gerar a proposta.' : 'Se não souber o serviço, descreva o que o cliente relatou.',
-                        'columns' => [
-                            'description' => 'O que o cliente pediu?', 'asset_id' => 'Equipamento', 'quantity' => 'Qtd.', 'service_id' => 'Serviço',
-                            ...($commercial ? ['suggested_price' => 'Preço sugerido', 'negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : []),
-                            'notes' => 'Observação',
-                        ],
-                        'requiredColumns' => ['description', 'quantity'],
-                        'detailKeys' => ['planned_mode', 'proposal_asset_type_id', 'asset_type_id', 'equipment_data', 'measurement_range', 'tag', 'execution_location', 'calibration_points'],
-                    ])
-                    ->schema([
+                    ->itemTable('request', $services, [
                         Hidden::make('id'),
                         Hidden::make('asset_type_version_id'),
-                        Textarea::make('description')->disabled($pricing)->label('O que o cliente pediu?')->placeholder('Descreva o pedido')->required(fn (Get $get) => blank($get('service_id')))->rows(1)->autosize()->maxLength(10000),
-                        Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->placeholder('Selecionar')
+                        Textarea::make('description')->columnSpanFull()->disabled($pricing)->label('O que o cliente pediu?')->placeholder('Descreva o pedido')->required(fn (Get $get) => blank($get('service_id')))->rows(1)->autosize()->maxLength(10000),
+                        Select::make('asset_id')->label('Equipamento do cliente')->searchable()->live()->placeholder('Equipamento')
                             ->disabled(fn (Get $get) => $pricing || ! $get('../../customer_id'))
                             ->searchPrompt('Busque pelo código, nome, TAG ou número de série')
                             ->getSearchResultsUsing(fn (Get $get, string $search) => $equipment->search($get('../../customer_id'), $search))
                             ->getOptionLabelUsing(fn ($livewire, $value) => $equipment->selected($livewire, $value))
                             ->suffixAction($options->asset('../../customer_id', null, 'asset_type_id')->hidden($pricing)->iconButton()->tooltip('Cadastrar novo equipamento'))
                             ->afterStateUpdated($select),
+                        Select::make('asset_type_id')->hidden($needsProposalType)->label('Tipo de equipamento')->options(fn () => $options->compatibleTypes(null))->searchable()->live()
+                            ->placeholder(fn (Get $get, $livewire) => $options->compatibleTypes(null)->get($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) ?? 'Tipo de equipamento')
+                            ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->afterStateUpdated($select),
+                        ...($generate && $pricing ? [
+                            Select::make('proposal_asset_type_id')->label('Tipo de equipamento na proposta')->searchable()
+                                ->visible($needsProposalType)
+                                ->options(fn () => $options->compatibleTypes(null))->helperText('Usado apenas ao gerar a proposta agora.'),
+                        ] : []),
                         TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')->live(debounce: 350, condition: $commercial)
                             ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        Select::make('service_id')->label('Serviço')->placeholder('Selecionar')->options($services->pluck('name', 'id'))->searchable()->live()
+                        Select::make('service_id')->label('Serviço')->placeholder('Serviço')->options($services->pluck('name', 'id'))->searchable()->live()
                             ->afterStateUpdated(function (Set $set, $old, $state) use ($commercial, $generate) {
+                                if ((string) $old !== (string) $state) {
+                                    $set('planned_mode', null);
+                                }
                                 if ($commercial && (string) $old !== (string) $state) {
                                     $set('negotiated_price', null);
                                     if ($generate) {
-                                        $set('planned_mode', null);
                                         $set('proposal_asset_type_id', null);
                                     }
                                 }
                             }),
+                        TextInput::make('tag')->label('TAG do equipamento')->placeholder('TAG')->disabled($pricing)->maxLength(255),
+                        ...ItemModes::fields($services, 'request'),
                         ...($commercial ? [
                             TextEntry::make('suggested_price')->label('Preço sugerido')
                                 ->state(fn (Get $get) => ($price = $suggestion($get)) !== null ? ProposalTotals::format($price) : '—'),
@@ -150,45 +153,30 @@ class CustomerRequestResource extends Resource
                         ] : []),
                         Textarea::make('notes')->label('Observação')->disabled($pricing)->maxLength(5000)->rows(1)->autosize(),
                         Group::make([
-                            ...($generate ? [
-                                Select::make('planned_mode')->label('Modalidade na proposta')->columnSpanFull()
-                                    ->options(['field' => 'Campo', 'laboratory' => 'Laboratório'])
-                                    ->visible(fn (Get $get) => $services->get($get('service_id'))?->execution_modes === ServiceExecutionMode::Both)
-                                    ->helperText('Usada apenas ao gerar a proposta agora.'),
-                                Select::make('proposal_asset_type_id')->label('Tipo de equipamento na proposta')->columnSpanFull()->searchable()
-                                    ->visible($needsProposalType)
-                                    ->options(fn () => $options->compatibleTypes(null))->helperText('Usado apenas ao gerar a proposta agora.'),
-                            ] : []),
-                            Group::make([
-                                Select::make('asset_type_id')->hidden($needsProposalType)->label('Tipo de equipamento')->columnSpanFull()->options(fn () => $options->compatibleTypes(null))->searchable()->live()
-                                    ->placeholder(fn (Get $get, $livewire) => $options->compatibleTypes(null)->get($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) ?? 'A identificar')
-                                    ->disabled(fn (Get $get) => filled($get('asset_id')))->afterStateUpdated($select),
-                                OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->columns(2)
-                                    ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
-                                    ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
-                                    ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
-                                        $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
-                                        $suggestions = $livewire->suggestedItems[$key] ?? [];
-                                        $definitions = $fields($get, $livewire);
-                                        $inputs = AssetResource::technicalFields($definitions, 'equipment_data');
-                                        foreach ($inputs as $index => $input) {
-                                            if (in_array($definitions[$index]['key'], $suggestions, true)) {
-                                                $input->hint('Sugestão do cadastro');
-                                            }
+                            OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->disabled($pricing)->columnSpanFull()->columns(2)
+                                ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
+                                ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
+                                ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
+                                    $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
+                                    $suggestions = $livewire->suggestedItems[$key] ?? [];
+                                    $definitions = $fields($get, $livewire);
+                                    $inputs = AssetResource::technicalFields($definitions, 'equipment_data');
+                                    foreach ($inputs as $index => $input) {
+                                        if (in_array($definitions[$index]['key'], $suggestions, true)) {
+                                            $input->hint('Sugestão do cadastro');
                                         }
+                                    }
 
-                                        return $inputs;
-                                    }),
-                                OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'tag', 'execution_location', 'calibration_points'])->tap(Progressive::after(['description', 'service_id']))->columns(2)->schema([
-                                    TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
-                                        ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
-                                    TextInput::make('tag')->label('TAG do equipamento')->maxLength(255),
-                                    TextInput::make('execution_location')->label('Local solicitado para o serviço')->maxLength(255),
-                                    Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
-                                ]),
-                            ])->columns(2)->columnSpanFull()->disabled($pricing),
-                        ])->columns(2),
-                    ]),
+                                    return $inputs;
+                                }),
+                            OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'execution_location', 'calibration_points'])->disabled($pricing)->columnSpanFull()->tap(Progressive::after(['description', 'service_id']))->columns(2)->schema([
+                                TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
+                                    ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
+                                TextInput::make('execution_location')->label('Local solicitado para o serviço')->maxLength(255),
+                                Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
+                            ]),
+                        ])->columns(2)->columnSpanFull(),
+                    ], ['quantity' => 'Qtd.', ...($commercial ? ['negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : [])]),
             ]),
         ]);
     }

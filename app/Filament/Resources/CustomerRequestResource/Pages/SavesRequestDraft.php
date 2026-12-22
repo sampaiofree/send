@@ -115,7 +115,7 @@ trait SavesRequestDraft
                 $row['equipment_data'] = $raw['equipment_data'] ?? [];
                 $row += $raw;
                 if ($this->nextStep !== 'generate') {
-                    unset($row['planned_mode'], $row['proposal_asset_type_id']);
+                    unset($row['proposal_asset_type_id']);
                 }
                 if (filled($row['measurement_range'] ?? null) && ! in_array((int) ($row['id'] ?? 0), $this->legacyRanges, true)) {
                     throw ValidationException::withMessages(["items.$index.description" => 'Use as instruções para registrar a faixa solicitada.']);
@@ -137,7 +137,7 @@ trait SavesRequestDraft
                 return $manage->saveAndSubmit($actor, $data, $request, $version, $key);
             }
             if ($request?->status === CustomerRequestStatus::AwaitingProposal) {
-                $items = array_map(fn ($row) => Arr::only($row, ['id', 'service_id', 'negotiated_price']), $data['items']);
+                $items = array_map(fn ($row) => Arr::only($row, ['id', 'service_id', 'negotiated_price', 'planned_mode']), $data['items']);
 
                 return $manage->price($actor, $request, $version, $items);
             }
@@ -166,7 +166,7 @@ trait SavesRequestDraft
 
     protected function getRedirectUrl(): string
     {
-        if ($url = ServiceCaseResource::forSource($this->record)) {
+        if ($url = ServiceCaseResource::forSource($this->record, $this->caseTab ?? 'atendimento')) {
             return $url;
         }
         if ($this->generatedProposalId) {

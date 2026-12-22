@@ -82,8 +82,11 @@ final readonly class ApplyCommercialAcceptance
         if ($available->contains(fn ($item) => filled($item->notes))) {
             throw ValidationException::withMessages(['acceptance' => 'Há observações operacionais em itens sem correspondência segura. Revise essas observações no planejamento antes de aplicar o aceite.']);
         }
-        $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS))->save();
-        $this->items->execute($revision, $lines);
+        $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + $commercial->only('default_mode'))->save();
+        $overrides = $commercial->items->pluck('mode_override', 'id');
+        $this->items->execute($revision, $lines, array_map(fn ($line) => [
+            'mode_override' => $overrides->get($line['source_proposal_item_id']),
+        ], $lines));
         $revision->refresh();
         $this->recordApplication($actor, $order, $acceptance, $revision);
         if ($revision->revision_no > 0) {

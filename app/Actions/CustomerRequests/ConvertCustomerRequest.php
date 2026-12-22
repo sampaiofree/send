@@ -4,7 +4,6 @@ namespace App\Actions\CustomerRequests;
 
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Enums\CustomerRequestStatus;
-use App\Enums\ServiceExecutionMode;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
@@ -12,6 +11,7 @@ use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\PlannedMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -36,10 +36,10 @@ final readonly class ConvertCustomerRequest
         $missing = $request->items->whereNull('suggested_price')->whereNull('negotiated_price')->pluck('service_id')->filter();
         $suggestions = $missing->isEmpty() ? collect() : Service::query()->whereKey($missing->all())->pluck('suggested_price', 'id');
 
-        return $request->only('customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + [
+        return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + [
             'source_version' => $request->version,
             'delivery_terms' => $request->desired_date ? 'Prazo desejado pelo cliente: '.$request->desired_date->format('d/m/Y') : null,
-            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $suggestions) {
+            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $suggestions, $request) {
                 $original = $services->get($item->service_id);
                 $service = $original?->active ? $original : null;
                 $notes = [];
@@ -60,7 +60,8 @@ final readonly class ConvertCustomerRequest
                     'description' => filled($item->description) ? $item->description : ($service?->commercial_description ?: $original?->name),
                     'notes' => null,
                     'technical_instructions' => $notes ? implode("\n", $notes) : null,
-                    'planned_mode' => $service?->execution_modes === ServiceExecutionMode::Both ? null : $service?->execution_modes?->value,
+                    'planned_mode' => PlannedMode::resolve($service?->execution_modes, $request->default_mode, $item->planned_mode),
+                    'mode_override' => PlannedMode::fixed($service?->execution_modes) ? null : $item->planned_mode,
                     'unit_price' => $service ? ($item->negotiated_price ?? $item->suggested_price ?? $suggestions->get($service->id)) : null, 'discount' => '0.00',
                 ];
             })->all(),
@@ -80,8 +81,8 @@ final readonly class ConvertCustomerRequest
             $rows = $input['items'];
             foreach ($rows as $index => $row) {
                 $input['items'][$index] = $pricing
-                    ? Arr::only($row, ['id', 'service_id', 'negotiated_price'])
-                    : Arr::except($row, ['planned_mode', 'proposal_asset_type_id']);
+                    ? Arr::only($row, ['id', 'service_id', 'negotiated_price', 'planned_mode'])
+                    : Arr::except($row, ['proposal_asset_type_id']);
             }
             $request = $pricing
                 ? $this->requests->price($actor, $record, $version, $input['items'])
@@ -95,7 +96,6 @@ final readonly class ConvertCustomerRequest
             $indices = collect($rows)->sortBy(fn ($row) => $row['id'] ?? PHP_INT_MAX)->keys()->all();
             foreach ($draft['items'] as $index => &$line) {
                 $options = $rows[$indices[$index]];
-                $line['planned_mode'] ??= $options['planned_mode'] ?? null;
                 if ($pricing && ! $line['asset_id'] && ! $line['asset_type_id']) {
                     $line['asset_type_id'] = $options['proposal_asset_type_id'] ?? null;
                 }

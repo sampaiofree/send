@@ -61,6 +61,21 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->converter = app(ConvertCustomerRequest::class);
     }
 
+    public function test_default_mode_keeps_manual_and_service_specific_choices_during_conversion(): void
+    {
+        $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage);
+        $both = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'both', 'compatibility_mode' => 'all', 'suggested_price' => '20.00']);
+        $this->input['default_mode'] = 'field';
+        $this->input['items'][] = ['service_id' => $both->id, 'quantity' => 1];
+        $this->input['items'][] = ['service_id' => $both->id, 'quantity' => 1, 'planned_mode' => 'laboratory'];
+        $request = $this->converter->saveAndGenerate($this->member->user, $this->input, null, null, (string) Str::uuid());
+        $revision = $request->proposals->sole()->draftRevision;
+        $this->assertSame('field', $request->default_mode);
+        $this->assertSame('field', $revision->default_mode);
+        $this->assertSame(['laboratory', 'field', 'laboratory'], $revision->items->pluck('planned_mode')->all());
+        $this->assertSame([null, null, 'laboratory'], $revision->items->pluck('mode_override')->all());
+    }
+
     public function test_create_generates_one_editable_draft_preserving_zero_origin_and_details(): void
     {
         $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage, Key::AssetsManage, Key::AssetTypesManage);
@@ -189,7 +204,9 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $page = Livewire::test(EditCustomerRequest::class, ['record' => $request->id]);
         $key = array_key_first($page->get('data.items'));
         $page->call('saveAndGenerate')->assertHasFormErrors(["items.$key.proposal_asset_type_id"])
-            ->assertSee('Tipo de equipamento na proposta')->set("data.items.$key.proposal_asset_type_id", $type->id)
+            ->assertSeeInOrder(['send-item-fields', 'Tipo de equipamento na proposta', 'Editar item 01'])
+            ->assertDontSee('Editar item 01 com erros')
+            ->assertDontSee('Detalhes do item')->set("data.items.$key.proposal_asset_type_id", $type->id)
             ->call('saveAndGenerate')->assertHasNoFormErrors()->assertRedirect();
         $this->assertNull($request->refresh()->items->sole()->asset_type_id);
         $this->assertSame($type->id, Proposal::sole()->draftRevision->items->sole()->asset_type_id);

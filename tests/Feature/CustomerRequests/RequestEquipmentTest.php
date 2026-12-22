@@ -221,7 +221,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
             ->assertSet("$path.calibration_points", '0 e 50')->assertDontSee('Capacidade');
     }
 
-    public function test_item_details_preserve_the_draft_on_cancel_and_mark_the_row_with_a_technical_error(): void
+    public function test_inline_fields_preserve_other_rows_and_show_technical_errors_on_the_affected_item(): void
     {
         $capacity = $this->fields[0]['key'];
         $request = $this->save($this->row([$capacity => '12']), ['quantity' => 10, 'description' => 'Conferir a balança']);
@@ -229,27 +229,21 @@ class RequestEquipmentTest extends AuthorizationTestCase
         [$first, $second] = array_keys($form->get('data.items'));
         $path = "data.items.$first";
         $form->assertSet("data.items.$second.quantity", '10')
+            ->assertSeeInOrder(['data-column="quantity"', 'Editar item', 'Dados do equipamento', 'Instruções do serviço'], false)
+            ->assertSee('openItemDetails')
             ->set("data.items.$second.description", 'Balança digital')
-            ->call('openItemDetails', 'missing')->assertSet('originalItem', null)
-            ->call('openItemDetails', $first)->assertDispatched('open-modal', id: "details-$first")
             ->set("$path.tag", 'TAG provisória')
-            ->set("$path.asset_type_id", null)->assertActionMounted('replaceEquipment')->callMountedAction()
-            ->assertSet("$path.equipment_data", [])
-            ->call('cancelItemDetails')->assertActionMounted('discardItemDetails')->callMountedAction()
-            ->assertDispatched('close-modal', id: "details-$first")
+            ->set("$path.asset_type_id", null)->assertActionMounted('replaceEquipment')->call('unmountAction')
             ->assertSet("$path.asset_type_version_id", $this->type->current_version_id)
             ->assertSet("$path.equipment_data.$capacity", '12')
             ->assertSet("data.items.$second.description", 'Balança digital')
-            ->call('openItemDetails', $first)->set("$path.equipment_data.$capacity", '201')
-            ->call('applyItemDetails')->assertSet('originalItem', null)->assertSee('Detalhes do item 01 preenchidos')
+            ->set("$path.equipment_data.$capacity", '201')
             ->call('save')->assertHasErrors("$path.equipment_data.$capacity")
-            ->assertSee('Detalhes do item 01 com erros')->assertDontSee('Detalhes do item 02 com erros');
+            ->assertHasNoErrors("data.items.$second.equipment_data.$capacity")
+            ->assertSee('send-item has-errors');
 
         $this->assertSame(1, $request->refresh()->version);
-        $form->call('openItemDetails', $second)->set("data.items.$second.notes", 'Descartar')
-            ->call('cancelItemDetails')->callMountedAction()->assertHasErrors("$path.equipment_data.$capacity")
-            ->call('openItemDetails', $first)->assertHasErrors("$path.equipment_data.$capacity")
-            ->set("$path.equipment_data.$capacity", '15')->call('applyItemDetails')->assertHasNoErrors()
+        $form->set("$path.equipment_data.$capacity", '15')
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
         $items = $request->refresh()->items;
         $this->assertSame('15', $items[0]->equipment_data[$capacity]);
