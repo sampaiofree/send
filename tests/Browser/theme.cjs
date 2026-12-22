@@ -1,0 +1,142 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const puppeteer = require('puppeteer');
+
+const lines = require('node:readline').createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+
+async function check(browser, html, width) {
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(6000);
+    await page.setViewport({ width, height: 844 });
+    const system = value => page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value }]);
+    const dark = enabled => page.waitForFunction(value =>
+        document.documentElement.classList.contains('dark') === value, {}, enabled);
+    await system('dark');
+    let responses = Promise.resolve();
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.protocol === 'data:') return request.continue();
+        if (url.hostname !== 'localhost') return request.abort();
+        if (request.method() === 'POST') {
+            responses = responses.then(async () => {
+                console.log(request.postData());
+                await request.respond({ contentType: 'application/json', body: (await lines.next()).value });
+            });
+            return;
+        }
+        if (request.isNavigationRequest()) {
+            return request.respond({ contentType: 'text/html', body: html });
+        }
+        const asset = /\/livewire\.min\.js$/.test(url.pathname)
+            ? 'vendor/livewire/livewire/dist/livewire.min.js' : path.join('public', url.pathname);
+        const contentType = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(asset)];
+        if (!contentType || !fs.existsSync(asset)) return request.abort();
+        return request.respond({ contentType, body: fs.readFileSync(asset) });
+    });
+
+    // Resolve both RGB and OKLCH colors in the browser's sRGB canvas.
+    async function contrast(selector) {
+        const ratio = await page.$eval(selector, node => {
+            const ctx = document.createElement('canvas').getContext('2d');
+            const luminance = color => {
+                ctx.fillStyle = color;
+                ctx.fillRect(0, 0, 1, 1);
+                const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, byte => {
+                    const c = byte / 255;
+                    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+                });
+                return .2126 * r + .7152 * g + .0722 * b;
+            };
+            const style = getComputedStyle(node);
+            const bg = luminance(style.backgroundColor);
+            const fg = luminance(style.color);
+            return (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05);
+        });
+        assert(ratio >= 4.5, selector + ' contrast ' + ratio);
+    }
+
+    const trigger = '.fi-user-menu-trigger';
+    const option = '.fi-theme-switcher-btn';
+    async function open(selected) {
+        await responses;
+        assert(!await page.evaluate(() => document.body.innerText.includes('Não foi possível concluir')));
+        if (selected === 0) {
+            await page.focus(trigger);
+            await page.keyboard.press('Enter');
+        } else {
+            await page.click(trigger);
+        }
+        await page.waitForSelector(option, { visible: true });
+        assert.deepEqual(await page.$$eval(option, buttons => buttons.map(b => b.ariaChecked)),
+            [0, 1, 2].map(i => String(i === selected)));
+        await page.waitForFunction(selector => {
+            const menu = document.querySelector(selector).closest('.fi-dropdown-panel');
+            return getComputedStyle(menu).opacity === '1' && !menu.getAnimations().length;
+        }, {}, option);
+        const targets = await page.$$eval(option, buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
+        for (const rect of targets) {
+            assert(rect.left >= 0 && rect.right <= width && rect.height >= 44, JSON.stringify({ width, rect }));
+        }
+    }
+    async function choose(index) {
+        await page.click(option + ':nth-child(' + (index + 1) + ')');
+        await page.waitForSelector(option, { hidden: true });
+    }
+    async function capture(panel) {
+        if (!process.env.SEND_THEME_SCREENSHOTS) return;
+        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(a =>
+            a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        await page.screenshot({ path: path.join(process.env.SEND_THEME_SCREENSHOTS, panel + '-' + width + '.png') });
+    }
+
+    await page.goto('http://localhost/fixture', { waitUntil: 'networkidle2' });
+    await dark(false);
+    await open(0);
+    await page.waitForSelector('[role^="menuitem"]:focus');
+    // The company panel places the profile link before the theme choices.
+    if (!await page.$(option + ':focus')) await page.keyboard.press('ArrowDown');
+    await page.waitForSelector(option + ':focus');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await dark(true);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await dark(true);
+    await open(1);
+    await contrast('body');
+    await contrast(option + '.fi-active');
+    if (process.argv[2] === 'app') await contrast('[aria-labelledby="send-tasks"]');
+    await capture(process.argv[2]);
+    await choose(2);
+    await system('light');
+    await dark(false);
+    await system('dark');
+    await dark(true);
+
+    await page.reload({ waitUntil: 'networkidle2' });
+    await dark(true);
+    await open(2);
+    await choose(0);
+    await dark(false);
+    assert.deepEqual(errors, []);
+    await context.close();
+}
+
+(async () => {
+    const html = JSON.parse((await lines.next()).value);
+    const browser = await puppeteer.launch({ headless: true });
+    try {
+        for (const width of [1440, 390]) await check(browser, html, width);
+    } finally {
+        await browser.close();
+        process.stdin.destroy();
+    }
+})().catch(error => {
+    console.error(error);
+    process.exit(1);
+});

@@ -43,7 +43,7 @@ Registrar essas substituições nos documentos do projeto durante a implementaç
 
 ### ATD-01 · Lista de atendimentos
 
-Substituir **Solicitações**, **Propostas** e **Ordens de serviço** por **Atendimentos**. Tornar a entrada acessível ao comercial e ao operacional conforme suas atribuições. Preservar os acessos especializados de recebimento, execução e certificação já disponíveis. A navegação de volta deve recuperar o atendimento, a aba e os filtros de origem.
+Substituir **Solicitações**, **Propostas** e **Ordens de serviço** por **Atendimentos**. Tornar a entrada acessível ao comercial e ao operacional conforme suas atribuições. Concentrar as movimentações físicas na ficha. Preservar os acessos especializados de execução e a central global de certificados. A navegação de volta deve recuperar o atendimento, a aba e os filtros de origem.
 
 - A lista é a tela inicial. Botão **Novo atendimento** para quem pode iniciar um pedido. Um atendimento aparece uma vez, mesmo com vários equipamentos ou revisões.
 - Mostrar número, cliente, quantidade de equipamentos identificados ou quantidade solicitada claramente rotulada, situação, pendência principal, responsável e última atualização. Ação principal **Abrir**. Sem preços na lista geral.
@@ -53,9 +53,9 @@ Substituir **Solicitações**, **Propostas** e **Ordens de serviço** por **Aten
 
 ### ATD-02 · Abertura e edição da ficha
 
-1. **Novo atendimento** abre somente o seletor de cliente e o atalho autorizado para cadastro rápido. Ao selecionar o cliente, revelar os dados necessários para identificar o pedido.
+1. Na abertura por solicitação, **Novo atendimento** mostra o seletor de cliente e o atalho autorizado para cadastro rápido. Selecionar ou cadastrar o cliente revela **Solicitante** e **Unidade ou instalação** em **Dados do cliente**. O segundo bloco, **Informações do atendimento**, mostra modalidade padrão e observações gerais do pedido. Para abrir o atendimento, exigir um solicitante ativo do cliente. Selecionar automaticamente o único contato ativo. Com vários, pedir a escolha. O painel **Cadastrar novo cliente** registra somente o cliente e seus próprios dados. Para incluir o solicitante, usar **Cadastrar novo contato** abaixo do seletor. Ao salvar a pessoa, selecioná-la no atendimento. Ao confirmar a troca de cliente, aplicar a regra ao novo cadastro (RN-CLI-001).
 2. Permitir texto livre, itens, anexos privados e cadastro rápido de equipamento conforme a etapa. Preservar os mínimos de salvamento atuais. Uma cotação por tipo ou quantidade não exige TAG, preço, identificação física ou aprovação antecipada.
-3. No primeiro salvamento válido, criar uma única identidade e mostrar **Atendimento #14757**. Permanecer na ficha. Permitir encaminhar ao comercial ou preparar a proposta diretamente, conforme as regras existentes.
+3. **Salvar e ir para Itens** cria um único atendimento numerado com a solicitação em rascunho e abre a aba **Itens** da ficha. A lista começa vazia. Usar **Adicionar item** para registrar o pedido por texto ou serviço. O encaminhamento ao comercial exige pelo menos um item. Manter a preparação da proposta na ficha conforme a etapa e as permissões.
 4. Na reabertura, iniciar em consulta. **Editar** no bloco ou na aba abre o formulário autorizado. Salvar ou cancelar a edição devolve o usuário à aba de origem. **Salvar alterações** grava os dados em elaboração e recalcula o impacto. **Cancelar** descarta apenas alterações locais após a confirmação aplicável.
 5. Preservar os caminhos de proposta direta e de OS direta já autorizados. Criar ou recuperar a identidade do atendimento sem obrigar o preenchimento artificial de uma solicitação. Na SEND, manter a exigência de aprovação comercial.
 
@@ -63,7 +63,9 @@ Substituir **Solicitações**, **Propostas** e **Ordens de serviço** por **Aten
 
 **Ajuste visual de 22/12/2026.** Na consulta, a lateral do Filament substitui o menu da empresa por **Voltar aos atendimentos**, a identificação do atendimento e as áreas autorizadas. A área atual fica destacada. Nos editores de solicitação, proposta e OS vinculados, manter a navegação lateral e as ações de salvar e cancelar no formulário. A lista recupera o menu da empresa, a pesquisa, os filtros, a ordenação e a página de origem.
 
-**Proposta na lateral · 22/12/2026.** A própria página exibe a proposta conforme o formulário FM-COM-001, rev. 07, com os dados comerciais salvos no atendimento. O número da revisão do formulário é independente da revisão comercial. Antes do rascunho, **Gerar proposta** leva à etapa de preparação existente. Com rascunho apto, solicita confirmação e usa a emissão atual. A folha de consulta não altera o modelo do PDF, as regras de emissão ou as revisões preservadas (RN-PRO-001/003/004/005). Ver [campos e evidências](evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento).
+**Proposta na lateral · 22/12/2026.** **Preparar proposta** abre **Proposta → Informações** na ficha. Essa aba reúne o formulário comercial e sua tabela editável. Abre por padrão na conversão, no rascunho e na preparação de uma revisão. A primeira gravação converte a solicitação. A emissão exige uma ação própria. As alterações em propostas emitidas seguem a confirmação de impacto e preservam o original.
+
+**Visualizar** abre por padrão após a emissão e para consulta sem edição. Exibe os dados salvos na folha FM-COM-001, rev. 07, centralizada e ajustada à largura disponível. O cabeçalho e as abas acompanham a largura da ficha em ambas as telas. A revisão do formulário é independente da revisão comercial. Ao trocar de aba com alterações, oferecer **Salvar e visualizar**, **Descartar alterações** e **Continuar editando**. Manter a edição em caso de falha. Antes do rascunho, **Gerar proposta** leva a **Informações**. Com rascunho apto, solicita confirmação e usa a emissão atual. Preservar o modelo do PDF e as revisões anteriores (RN-PRO-001/003/004/005). Ver [campos e evidências](evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento).
 
 **Ordem de serviço na lateral · 22/12/2026.** Apresentar a folha FM-COM-002, rev. 07, sem valores comerciais. Antes do aceite, a prévia usa apenas dados autorizados do pedido ou da proposta. Exibir aviso persistente e **Gerar OS** desabilitado para quem tem permissão de liberação. Consultar a folha não cria OS, reserva numeração ou autoriza o serviço. O primeiro aceite válido continua criando o rascunho. Para o rascunho apto, **Gerar OS** abre a confirmação atual de liberação para execução. Após liberar, consultar a revisão vigente na folha e manter as demais revisões em Documentos (RN-OS-002/005/007). Ver [campos e evidências](evidencias/DEV-ATD/README.md#folha-da-ordem-de-serviço-no-atendimento).
 
@@ -74,41 +76,56 @@ Manter o cabeçalho persistente no desktop e o número visível na ficha no celu
 | Navegação | SEND › Atendimentos › #14757 |
 | Cabeçalho | Atendimento #14757 · OS liberada · JUNTU · data de abertura e responsável |
 | Edição na consulta | **Editar** no cabeçalho de cada bloco autorizado ou junto às ações da folha |
-| Áreas na lateral | **Atendimento** · Itens · Proposta · Ordem de serviço · Recebimento · Execução · Documentos · Histórico |
+| Áreas na lateral | **Atendimento** · Fluxo · Itens · Proposta · Ordem de serviço · Recebimentos e devoluções · Execução · Certificados · Documentos · Histórico |
 | Corpo inicial | Todos os blocos disponíveis abertos, com recolhimento manual. Equipamentos e serviços na aba Itens. |
 | Ações em edição | Cancelar · Salvar alterações |
 
 O exemplo descreve a simulação aprovada. Os estados exibidos em produção são calculados pelos registros reais. Não usar nomes, contatos ou identificadores fiscais reais em testes, sementes ou capturas de homologação.
 
-**Ações contextuais.** No bloco **Cliente e solicitante**, mostrar a data desejada pelo cliente e a justificativa de cancelamento quando informadas. Oferecer **Encaminhar ao comercial** no rascunho e **Preparar proposta** na solicitação encaminhada conforme permissão. Manter **Cancelar solicitação** no menu de contexto, com confirmação e justificativa obrigatória. A área **Proposta** substitui o atalho **Ver proposta**. Os documentos emitidos continuam acessíveis em **Documentos**. A área **Ordem de serviço** substitui o atalho **Ver OS**. A consulta operacional completa continua acessível no bloco de informações operacionais. Ao visualizar um documento, indicar de forma explícita a revisão e o estado. Na edição, evitar emitir ou liberar com dados locais ainda não salvos.
+**Ações contextuais.** No bloco **Cliente e solicitante**, mostrar a data desejada pelo cliente e a justificativa de cancelamento quando informadas. Oferecer **Encaminhar ao comercial** no rascunho e **Preparar proposta** na solicitação encaminhada conforme permissão. Manter **Cancelar atendimento** no menu de contexto, com confirmação e justificativa obrigatória. A área **Proposta** substitui o atalho **Ver proposta**. Os documentos emitidos continuam acessíveis em **Documentos**. A área **Ordem de serviço** substitui o atalho **Ver OS**. A consulta operacional completa continua acessível no bloco de informações operacionais. Ao visualizar um documento, indicar de forma explícita a revisão e o estado. Na edição, evitar emitir ou liberar com dados locais ainda não salvos.
 
 | Aba | Responsabilidade |
 |---|---|
 | Atendimento | Editar solicitante e local, condições comerciais e planejamento nos respectivos blocos conforme autorização. |
+| Fluxo | Localizar a etapa atual, consultar marcos e pendências e abrir as áreas autorizadas. A conclusão manual reutiliza a confirmação da ficha. |
 | Itens | Consultar e editar os equipamentos e serviços do atendimento, com quantidade, modalidade, instruções e valores conforme permissão. |
 | Proposta | Mostrar a folha atual com os dados salvos. Permitir editar o rascunho, preparar alterações para revisão ou gerar a proposta conforme o estado e a permissão. |
 | Ordem de serviço | Mostrar a prévia, o rascunho inicial ou a versão liberada conforme acesso. Oferecer edição do planejamento no rascunho inicial e liberação com confirmação. Preservar a folha liberada. |
-| Recebimento | Registrar e consultar entradas, conferência, integridade, evidências, devoluções e custódia por ativo. Manter o comprovante opcional quando disponível. |
+| Recebimentos e devoluções | Registrar e consultar entradas, conferência, integridade, evidências, devoluções e custódia por ativo. Manter o comprovante opcional quando disponível. |
 | Execução | Mostrar somente plano liberado como referência para trabalhar. Exibir itens, responsáveis, visitas, pendências e acesso às telas técnicas e certificados autorizados, com retorno ao mesmo contexto. |
+| Certificados | Listar serviços executados com obrigação documental ou documento existente na OS visível. Iniciar o rascunho elegível ou abrir o documento na etapa autorizada. Manter acesso ao PDF vigente durante uma revisão. |
 | Documentos | Agrupar proposta, OS e demais documentos existentes por tipo e revisão. Consultar, comparar, emitir, compartilhar, registrar decisão ou liberar, segundo estado e permissão. A edição volta ao bloco correspondente de Atendimento. |
 | Histórico | Linha do tempo com evento, autor, data local, revisão, justificativa e referência aplicável. Filtrar detalhes de acordo com cada permissão. |
+
+#### Fluxo do atendimento
+
+**Atendimento** continua como área inicial. **Fluxo** calcula a situação na consulta. No primeiro salvamento aparece **Atendimento iniciado**. O pedido pode seguir ao comercial ou iniciar a elaboração da proposta. A entrada direta autorizada conserva a origem real. As setas orientam a leitura e os cartões futuros representam possibilidades, sem liberar operações.
+
+- Registrar visualmente cada emissão e a decisão da revisão correspondente. Recusa e vencimento permitem avaliar nova proposta. Uma revisão em preparação pode coexistir com a versão emitida que aguarda decisão. Quando já existe OS visível, acompanhar a etapa operacional e indicar as revisões pendentes em paralelo.
+- Separar geração, liberação e execução da OS. Usar o plano liberado e o progresso reconhecido para as quantidades. Identificar o saldo com destinação própria, inclusive dispensa. Uma OS cancelada conserva as devoluções e o atendimento aberto até o encerramento manual.
+- Exibir o recebimento quando houver planejamento em laboratório ou movimentação física autorizada. Contar ativos distintos e consultar o último evento de cada um para as devoluções. Um novo recebimento do mesmo equipamento reabre a pendência.
+- Acompanhar os documentos exigidos pelos serviços executados conforme acesso. Uma revisão em preparação preserva a publicação vigente. O encerramento da OS depende das verificações próprias. **Concluir atendimento** continua sujeito à autorização e às verificações de ATD-06.
+
+[Critérios dos indicadores](produto/Catalogo_de_Status.md#etapa-atual-e-indicadores-do-fluxo) · [Verificação local](evidencias/DEV-ATD/README.md#fluxo-do-atendimento)
 
 ### ATD-04 · Blocos de Atendimento e Itens
 
 Na ficha salva, abrir por padrão todos os blocos aplicáveis e permitir recolhê-los individualmente. Preservar a exibição progressiva de **Novo atendimento**. Inserir **Anexos** após **Cliente e solicitante** sempre que a solicitação vinculada estiver acessível. Mostrar os arquivos privados do pedido com download autorizado ou indicar que a lista está vazia. No rascunho editável, **Anexar arquivo** abre o painel lateral. Atualizar a ficha após anexar, encaminhar ou cancelar. Remover os atalhos para a consulta antiga em Atendimento e Documentos, preservando a página dos fluxos legados.
 
-Na consulta, o bloco 2 fica em **Itens**, logo abaixo de **Atendimento** na lateral. Os demais blocos continuam na primeira aba. Os números abaixo identificam os blocos na especificação. A tela apresenta os títulos sem numeração. **Editar** abre o formulário existente com foco na seção de solicitante, itens ou condições comerciais correspondente. Quando o pedido já foi encaminhado e só permite ajustes comerciais dos itens, ocultar a edição de solicitante. Mostrar os dados em elaboração ao retornar. Manter o painel de planejamento autorizado no bloco operacional para ajustes posteriores à liberação.
+Na consulta, o bloco 2 fica em **Itens**, logo abaixo de **Fluxo** na lateral. Os demais blocos continuam na primeira aba. Os números abaixo identificam os blocos na especificação. A tela apresenta os títulos sem numeração. **Editar** nos demais blocos abre o formulário com foco na seção correspondente. Os editores de blocos mantêm os itens na aba lateral. A aba **Itens** e **Proposta → Informações** usam o mesmo card **Equipamentos e serviços**, com o mesmo resumo por linha e painel lateral. Em **Itens**, salvar grava só a linha. Na proposta, **Aplicar** atualiza o formulário e o resumo financeiro. Inclusões, edições e exclusões são gravadas com a proposta, respeitando as confirmações de revisão. Na etapa **Aguardando proposta**, quem pode gerenciar a solicitação pode editar o solicitante, o local, a data desejada e as observações enquanto a ficha não tiver proposta ou OS. O perfil com acesso apenas à conversão mantém o ajuste comercial dos itens. Mostrar os dados em elaboração ao retornar. Manter o painel de planejamento autorizado no bloco operacional para ajustes posteriores à liberação.
 
 | Bloco | Campos e comportamento |
 |---|---|
 | 1. Cliente e solicitante | Cliente, contato, solicitante, unidade, instalação, embarcação e local aplicáveis. Preservar o cliente do pedido após a criação. A abertura de um cadastro mestre usa a permissão própria. |
-| 2. Equipamentos e serviços | Itens em tabela editável, um por linha. Equipamento ou tipo, TAG/série quando conhecida, serviço, modalidade, classificação, quantidade, unidade e instruções. Valores unitários e totais apenas para autorizados. Ações de detalhe e cadastro rápido sob demanda. |
+| 2. Equipamentos e serviços | A aba **Itens** abre diretamente na tabela. Uma linha por item reúne identificação, equipamento, tipo e serviço em um resumo de leitura, usando a descrição do pedido quando faltar o serviço. Selecionar o resumo revela o texto completo. **Editar** na linha abre o painel lateral com os campos aplicáveis, incluindo modalidade, classificação e instruções. Valores e totais apenas para autorizados. |
 | 3. Condições comerciais | Valores, descontos, total calculado no servidor, validade, pagamento, frete, prazo, observações comerciais e responsabilidades das partes. Reaproveitar seleção automática do modelo comercial ou técnico-comercial. |
 | 4. Informações operacionais | Responsável, planejamento, local, previsão e notas internas. Distinguir **Instruções impressas na proposta e na OS** de **Observação interna do laboratório**. Indicar onde cada campo aparece. |
 | 5. Análise crítica | Exibir o responsável e o registro disponível da análise vinculada à revisão. Identificar pendências existentes. Não presumir aprovação nem criar novo bloqueio de qualidade. |
 | 6. Aprovação do cliente | Indicar número, revisão, situação e evidência autorizada. Registrar resposta sobre a versão emitida exata. Exibir o valor aprovado somente para quem pode consultá-lo, separado do valor em elaboração. |
 
-**Comportamento visual.** Mostrar dados e erros existentes na retomada. Não impor um assistente sequencial. Recolher blocos preserva valores e validações. Ao falhar, abrir o bloco, manter os dados e focar o primeiro erro. Em telas estreitas, adaptar cada linha para campos rotulados. Não esconder ações essenciais nem exigir rolagem horizontal da página.
+**Gravação por item · 22/12/2026.** Quantidade e valor negociado ou unitário podem ser ajustados na linha conforme a etapa, o equipamento e a permissão. Na solicitação encaminhada e ainda sem proposta ou OS, permitir também incluir, alterar e retirar itens a quem possui `customer_requests.view` e `customer_requests.manage`. Manter ao menos um item e quantidade 1 por equipamento identificado. Habilitar o valor negociado após selecionar o serviço e verificar `proposals.manage`. Salvar preserva a etapa e registra as mudanças. O cliente, a propriedade dos equipamentos, o número e os vínculos de origem permanecem protegidos. Em caso de cliente incorreto, usar o cancelamento permitido e abrir outro atendimento. **Salvar item** na linha alterada ou no painel grava somente aquele item e atualiza os totais. Preservar as alterações locais das demais linhas. Adicionar pelo painel e excluir com confirmação quando disponíveis. Após emissão, manter as alterações comerciais em elaboração até a formalização da revisão. Conservar o fluxo de criação e os formulários das empresas fora do Atendimento centralizado.
+
+**Comportamento visual.** Mostrar dados e erros existentes na retomada. Não impor um assistente sequencial. Recolher blocos preserva valores e validações. Ao falhar, abrir o bloco, manter os dados e focar o primeiro erro. Em telas estreitas, limitar a rolagem horizontal à tabela e manter as ações da linha visíveis. Não esconder ações essenciais nem exigir rolagem horizontal da página.
 
 Usar os componentes e a paleta do SEND. Na edição, uma única proteção contra saída com alterações, incluindo troca de aba, links, troca de empresa e retorno à lista. **Continuar editando** e Escape preservam os dados. Indicar processamento e bloquear clique duplo. Um aviso de revisão pendente permanece visível após recarregar a ficha.
 
@@ -145,7 +162,21 @@ Os números de revisão avançam independentemente. Distinguir **revisão do doc
 | Última OS liberada | Referência operacional para a execução. Uma nova revisão em preparo não altera o trabalho autorizado. |
 | Fatos registrados | Entradas físicas, medições, execução, locais efetivos, entregas e documentos publicados conservam seus próprios registros. |
 
-O Atendimento pode ter simultaneamente uma proposta aguardando resposta, uma OS em execução e certificados já publicados. Exibir um resumo no cabeçalho e estados independentes nas áreas autorizadas. Não implementar um único campo de situação que substitua os estados do domínio.
+O Atendimento pode ter simultaneamente uma proposta aguardando resposta, uma OS em execução e certificados já publicados. Exibir um resumo no cabeçalho e estados independentes nas áreas autorizadas. O status global complementa os estados do domínio. A lista oferece filtro próprio para ele.
+
+#### Ciclo de vida do atendimento · 22/12/2026
+
+| Ação | Permissão e condições | Efeito |
+|---|---|---|
+| Abrir | Primeiro salvamento válido | **Aberto**. Aprovação, recusa, vencimento, conclusão ou cancelamento da OS preservam o atendimento aberto. |
+| Cancelar antes da proposta | Acesso à ficha, justificativa obrigatória e nenhuma devolução pendente | Cancela a solicitação sem proposta e o atendimento na mesma transação. |
+| Cancelar após gerar a proposta | Acesso à ficha e `service_cases.cancel` desde o primeiro rascunho, justificativa e nenhuma devolução pendente | **Cancelado**. Preserva proposta, aceite, histórico e documentos. |
+| Cancelar OS | Acesso à OS ativa e `work_orders.cancel`, com justificativa | Interrompe execução, novas entradas, alterações e liberação da OS. Conserva o atendimento aberto e permite devolver equipamentos. |
+| Concluir atendimento | Ação manual com `service_cases.complete`, OS concluída, nenhuma devolução, aprovação ou revisão pendente | **Concluído**. Registra usuário e data de encerramento. |
+
+O cancelamento do atendimento com OS exige OS **Cancelada**. Nunca cancelar os dois em cascata. Com a OS concluída, usar a conclusão manual do atendimento. Desabilitar a ação quando houver bloqueios, explicar a pendência e reconferir o estado na transação. Cada equipamento com entrada física precisa terminar em **Devolvido**. Não exigir recebimento para serviço em campo. Cancelar ou concluir preserva os dados para consulta e auditoria. A retomada de OS continua em PV-02.
+
+Registros anteriores com solicitação cancelada sem proposta ou OS ficam cancelados e conservam a justificativa existente. Os demais começam abertos. A migração não presume quem cancelou nem atribui conclusão a partir da OS.
 
 ### ATD-07 · Regra de comparação
 
@@ -165,7 +196,8 @@ Considerar documentos já emitidos e OS liberada. Aplicar as linhas em conjunto 
 | Serviço, quantidade, inclusão ou retirada de item, classificação ou modalidade acordada | Revisar | Impactada | Exibir os dois impactos. Exigir novo aceite do escopo antes da aplicação à OS. |
 | TAG, identificação ou faixa impressa em ambos | Revisar | Impactada | Comparar o que foi documentado. Identificar fisicamente um ativo de uma cotação genérica não muda automaticamente o acordo. |
 | Instrução técnica compartilhada, responsabilidade impressa ou local acordado alterado | Revisar | Impactada | Conferir o escopo aceito e aplicar a revisão autorizada. |
-| Responsável interno, previsão ou nota exclusiva da OS que integre o plano liberado | Preservar | Revisar | Exigir a autorização operacional aplicável. Prazo contratual é avaliado separadamente. |
+| Responsável, previsões ou observação impressos na OS liberada | Preservar | Revisar | Exigir a autorização operacional aplicável. Prazo contratual é avaliado separadamente. |
+| Responsável interno e previsão interna de entrega da ficha | Preservar | Preservar | Salvar em **Acompanhamento interno**. Registrar no histórico sem alterar a execução ou o planejamento impresso. |
 | Anotação administrativa, anexo interno ou mudança de filtro sem reflexo documental | Preservar | Preservar | Registrar o evento pertinente, sem revisão artificial. |
 | Recebimento, devolução, medição, resultado ou local efetivo divergente | Preservar | Preservar | Registrar o fato no fluxo próprio. Caso o plano precise ser corrigido, iniciar a revisão correspondente de forma explícita. |
 | Retorno aos valores de referência antes da emissão | Recalcular | Recalcular | Retirar avisos sem diferença real. Preservar rascunhos existentes e indicar se precisam ser reconciliados ou descartados. |
@@ -173,6 +205,10 @@ Considerar documentos já emitidos e OS liberada. Aplicar as linhas em conjunto 
 Para valores que aparecem nos dois documentos com significados distintos, decidir pelo efeito efetivo. Por exemplo, “10 dias úteis” é um compromisso comercial e “01/01/2027” é uma previsão de operação. Alterar uma data não substitui a outra sem conferência.
 
 ### ATD-08 · Aviso persistente e comparação
+
+Antes de gravar a primeira diferença em relação à proposta emitida ou ao planejamento liberado, mostrar os valores alterados e os documentos afetados. Pedir uma confirmação ao salvar. **Continuar editando** e Escape preservam a digitação. A confirmação vale apenas para os valores conferidos, a versão da ficha e as revisões de referência. Usar uma única confirmação para exclusão e impacto documental.
+
+Acumular as edições posteriores na mesma pendência. Se o impacto comercial passar a alcançar a OS, solicitar nova confirmação. Reverter todos os campos aos valores de referência elimina a respectiva pendência de edição. A preparação da revisão continua explícita, com justificativa, sem emissão ou liberação automática.
 
 Exibir o aviso abaixo do cabeçalho, inclusive ao retornar à ficha. Mostrar apenas os documentos e campos autorizados para aquele usuário.
 
@@ -219,6 +255,8 @@ Agrupar em **Em preparação**, **Emitidos ou liberados** e **Histórico de revi
 - **Outros documentos.** Expor comprovantes, certificados e laudos já disponíveis por vínculo e permissão. Manter os fluxos especializados e as identidades próprias. Não criar acesso público à OS nem ampliar o acesso público a certificados.
 
 ### ATD-11 · Custódia e execução
+
+**Navegação aprovada em 22/12/2026.** Com a ficha ativa, receber, conferir, liberar e devolver exclusivamente em **Recebimentos e devoluções**. A origem vem do atendimento autorizado. A OS e a execução apontam para a mesma área. A lista independente de recebimentos permanece disponível apenas no fluxo anterior. O indicador de documentação em **Fluxo** leva a **Certificados** na própria ficha. A central global de certificados mantém pesquisa, filas e histórico de vários atendimentos.
 
 Antes da aprovação, registrar o recebimento por ativo na solicitação salva ou pela origem de recebimento já permitida para proposta direta. Depois, consultar os mesmos eventos pela OS e pelo atendimento. Não duplicar eventos, arquivos ou itens com a troca de etapa. A colocação de um número compartilhado não libera movimentações.
 

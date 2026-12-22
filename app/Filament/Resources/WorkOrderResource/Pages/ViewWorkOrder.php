@@ -79,7 +79,7 @@ class ViewWorkOrder extends ViewRecord
 
     public function getTitle(): string
     {
-        return $this->record->releasedRevision?->snapshot['number'] ?? 'Conferir rascunho';
+        return $this->record->releasedRevision?->snapshot['number'] ?? ($this->record->operational_status === WorkOrderStatus::Cancelled ? 'OS cancelada' : 'Conferir rascunho');
     }
 
     protected function getViewData(): array
@@ -347,6 +347,9 @@ class ViewWorkOrder extends ViewRecord
 
     public function needsCommercialApplication(): bool
     {
+        if ($this->record->operational_status === WorkOrderStatus::Cancelled) {
+            return false;
+        }
         $acceptance = $this->record->latestCommercialAcceptance()->first();
         if (! $acceptance) {
             return false;
@@ -383,6 +386,7 @@ class ViewWorkOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         $back = ServiceCaseResource::forSource($this->record, 'documentos');
+        $receipts = AssetCustodyEventResource::forSource($this->record);
 
         return [
             Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
@@ -391,9 +395,8 @@ class ViewWorkOrder extends ViewRecord
             Action::make('registerExecution')->label('Registrar execução')->icon('heroicon-m-plus')
                 ->visible(fn () => $this->tab !== 'executions' && Gate::allows('recordExecution', $this->record))
                 ->url(fn () => WorkOrderResource::getUrl('execution-item', ['record' => $this->record])),
-            Action::make('equipmentReceipts')->label('Recebimento')->icon('heroicon-o-inbox-arrow-down')->color('gray')
-                ->visible(fn () => AssetCustodyEventResource::canViewAny())
-                ->url(fn () => AssetCustodyEventResource::getUrl('index', ['filters' => ['work_order_id' => ['value' => $this->record->id]]])),
+            Action::make('equipmentReceipts')->label('Recebimentos e devoluções')->icon('heroicon-o-inbox-arrow-down')->color('gray')
+                ->visible((bool) $receipts)->url($receipts),
             EditAction::make()->label('Editar rascunho')->color('gray'),
             $this->initialReleaseAction($this->record, $this->fingerprint),
         ];

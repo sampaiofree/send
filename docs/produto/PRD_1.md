@@ -1,8 +1,14 @@
 # PRD — Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
 
 RF-05, RF-06, RF-07, RF-14 e RF-16 passam a compartilhar uma ficha por pedido. Após a ativação por empresa, o primeiro salvamento válido atribui o número do atendimento. O pedido em texto, a proposta direta e a OS direta autorizada preservam caminhos próprios. Uma alteração em elaboração pode coexistir com um aceite vigente, um plano liberado e certificados publicados. A decisão comercial continua restrita à revisão emitida. O laboratório trabalha com a revisão operacional liberada. Aplicam-se CA-ATD-01 a 20 e as validações de piloto já previstas.
+
+A ficha usa **Aberto**, **Concluído** e **Cancelado** como status globais. A conclusão manual exige OS concluída e ausência de pendências de devolução ou revisão. O cancelamento da OS interrompe a operação e mantém o atendimento aberto para devoluções. Os estados individuais permanecem disponíveis. [Catálogo de status](Catalogo_de_Status.md)
+
+Em empresas com Atendimento ativo, **Recebimentos e devoluções** é a única entrada para movimentações físicas (CA-05 e CA-ATD-05). **Certificados** reúne a situação e as ações por execução da OS, inclusive quando ainda falta elaborar o documento. O acesso à central de várias OS continua disponível. A publicação permanece individual (CA-06).
+
+A aba **Fluxo** permite acompanhar etapas, revisões, execução, equipamentos, certificados e pendências de um atendimento. A etapa atual deriva dos registros visíveis. Permanecem os três estados globais e as condições de encerramento. Ver [indicadores do fluxo](Catalogo_de_Status.md#etapa-atual-e-indicadores-do-fluxo).
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
@@ -84,7 +90,7 @@ Ver [RF-COM-01 a 09 e critérios de aceite](../modulos/integracoes/DEV-INT-02-en
 
 ### 5.1 Comercial e operacional
 
-**Solicitações.** Quem atende pode registrar texto livre sem conhecer o serviço e sem acesso a preços. Quem também pode criar propostas tem acesso ao preço sugerido e ao valor negociado. Após o encaminhamento, a precificação comercial preserva o relato e a identificação originais. A ação de salvar e gerar proposta requer autorização de conversão e criação. Veja [DEV-029A](../planejamento/Planejamento_Desenvolvimento_MVP.md) e [testes de atendimento](../../tests/Feature/CustomerRequests).
+**Solicitações.** Quem atende pode registrar texto livre sem conhecer o serviço e sem acesso a preços. Quem também pode criar propostas tem acesso ao preço sugerido e ao valor negociado. Após o encaminhamento, a permissão apenas de precificação comercial preserva o relato e a identificação originais. No Atendimento centralizado sem proposta ou OS, quem gerencia solicitações também pode corrigir o pedido e os itens, preservando o cliente e a propriedade dos equipamentos. A ação de salvar e gerar proposta requer autorização de conversão e criação. Veja [DEV-029A](../planejamento/Planejamento_Desenvolvimento_MVP.md) e [testes de atendimento](../../tests/Feature/CustomerRequests).
 
 ```text
 Cliente → Solicitação (opcional, com recebimento se houver entrega antecipada)

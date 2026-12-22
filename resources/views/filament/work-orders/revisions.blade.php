@@ -11,15 +11,15 @@
                     </div>
                 </div>
                 <dl class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    <div><dt class="text-xs text-gray-500">Criada por</dt><dd>{{ $revision->creator->user->name }} · {{ $revision->created_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>
-                    @if($revision->released_at)<div><dt class="text-xs text-gray-500">Liberada por</dt><dd>{{ $revision->releaser->user->name }} · {{ $revision->released_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
-                    @if($revision->abandoned_at)<div><dt class="text-xs text-gray-500">Abandonada por</dt><dd>{{ $revision->abandoner->user->name }} · {{ $revision->abandoned_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
-                    <div><dt class="text-xs text-gray-500">Alterações</dt><dd>{{ count($diff['items']) }} item(ns) · {{ count($diff['general']) }} campo(s) gerais</dd></div>
-                    <div><dt class="text-xs text-gray-500">Divergências vinculadas</dt><dd>{{ $revision->discrepancyLinks->count() }}</dd></div>
-                    @if($authorization = $revision->authorizations->whereIn('kind', ['direct_order','revision_release'])->first())<div><dt class="text-xs text-gray-500">Autorização</dt><dd>{{ $authorization->reference }} · {{ $authorization->authorized_by_name }}</dd></div>@endif
+                    <div><dt class="text-xs text-gray-500 dark:text-gray-400">Criada por</dt><dd>{{ $revision->creator->user->name }} · {{ $revision->created_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>
+                    @if($revision->released_at)<div><dt class="text-xs text-gray-500 dark:text-gray-400">Liberada por</dt><dd>{{ $revision->releaser->user->name }} · {{ $revision->released_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
+                    @if($revision->abandoned_at)<div><dt class="text-xs text-gray-500 dark:text-gray-400">Abandonada por</dt><dd>{{ $revision->abandoner->user->name }} · {{ $revision->abandoned_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
+                    <div><dt class="text-xs text-gray-500 dark:text-gray-400">Alterações</dt><dd>{{ count($diff['items']) }} item(ns) · {{ count($diff['general']) }} campo(s) gerais</dd></div>
+                    <div><dt class="text-xs text-gray-500 dark:text-gray-400">Divergências vinculadas</dt><dd>{{ $revision->discrepancyLinks->count() }}</dd></div>
+                    @if($authorization = $revision->authorizations->whereIn('kind', ['direct_order','revision_release'])->first())<div><dt class="text-xs text-gray-500 dark:text-gray-400">Autorização</dt><dd>{{ $authorization->reference }} · {{ $authorization->authorized_by_name }}</dd></div>@endif
                 </dl>
                 @if($revision->change_reason)<p class="whitespace-pre-line wrap-anywhere">{{ $revision->change_reason }}</p>@endif
-                @if($revision->abandon_reason)<p class="whitespace-pre-line wrap-anywhere text-gray-500">Abandono: {{ $revision->abandon_reason }}</p>@endif
+                @if($revision->abandon_reason)<p class="whitespace-pre-line wrap-anywhere text-gray-500 dark:text-gray-400">Abandono: {{ $revision->abandon_reason }}</p>@endif
             </article>
         @endforeach
     </div>

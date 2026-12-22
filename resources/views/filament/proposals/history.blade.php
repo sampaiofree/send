@@ -21,11 +21,11 @@
                 </label>
             @endforeach
         </div>
-        <div class="divide-y divide-gray-200">
+        <div class="divide-y divide-gray-200 dark:divide-white/10">
             @forelse($history as $delivery)
                 @php $batch = $delivery->batch; $p = $delivery->payload; @endphp
                 @if ($loop->first || $batch->id !== $lastBatch)
-                    <div class="flex flex-wrap gap-2 bg-gray-50 p-3 text-xs font-medium">
+                    <div class="flex flex-wrap gap-2 bg-gray-50 p-3 text-xs font-medium dark:bg-white/5">
                         Lote #{{ $batch->id }}
                         @foreach($batch->deliveries->countBy(fn($item)=>$item->status->label()) as $label=>$count)
                             <span>· {{ $label }} ({{ $count }})</span>
@@ -34,8 +34,8 @@
                 @endif
                 @php $lastBatch = $batch->id; @endphp
                 <div wire:key="delivery-{{ $delivery->id }}" class="grid min-w-0 items-center gap-3 py-4 lg:grid-cols-[1fr_1.4fr_auto_auto]">
-                    <div>{{ $batch->created_at->timezone($timezone)->format('d/m/Y H:i') }} · Rev. {{ $batch->document->revision->displayNumber() }}<p class="text-gray-500">{{ $batch->operator->user->name }}</p></div>
-                    <div class="min-w-0 break-words">{{ $delivery->channel->label() }} · {{ $p['name'] }}<p class="text-gray-500">{{ $p['kind']==='cc'?'CC · ':'' }}{{ $p['address'] }}</p></div>
+                    <div>{{ $batch->created_at->timezone($timezone)->format('d/m/Y H:i') }} · Rev. {{ $batch->document->revision->displayNumber() }}<p class="text-gray-500 dark:text-gray-400">{{ $batch->operator->user->name }}</p></div>
+                    <div class="min-w-0 break-words">{{ $delivery->channel->label() }} · {{ $p['name'] }}<p class="text-gray-500 dark:text-gray-400">{{ $p['kind']==='cc'?'CC · ':'' }}{{ $p['address'] }}</p></div>
                     <x-filament::badge class="w-fit" :color="$delivery->status->color()">{{ $delivery->status->label() }}</x-filament::badge>
                     <div class="flex flex-wrap gap-3">
                         {{ ($this->deliveryDetailsAction)(['id'=>$delivery->id]) }}
@@ -45,7 +45,7 @@
                     </div>
                 </div>
             @empty
-                <p class="py-3 text-gray-600">Nenhum envio encontrado.</p>
+                <p class="py-3 text-gray-600 dark:text-gray-300">Nenhum envio encontrado.</p>
             @endforelse
         </div>
         @if($history->hasPages()) {{ $history->links() }} @endif

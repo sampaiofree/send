@@ -1,14 +1,14 @@
 # Esquema físico local
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
 
-As bases `send_dev` e `send_test` receberam as migrations até 000063. Ver [modelo lógico](Modelagem_Banco_Dados_MVP.md).
+As bases `send_dev` e `send_test` receberam as migrations até 000066. Ver [modelo lógico](Modelagem_Banco_Dados_MVP.md).
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
 [Documentação](../README.md) · [Modelo lógico](Modelagem_Banco_Dados_MVP.md) · [Migrations](../../database/migrations)
 
-Em 21/12/2026, `php artisan migrate:status` indicou 68 migrations aplicadas em `send_dev`, até `2026_12_21_000063`. A consulta somente de metadados em `information_schema.columns` identificou **85 tabelas**. Os grupos abaixo refletem a finalidade das tabelas, sem reproduzir cadastros ou credenciais.
+Em 22/12/2026, `php artisan migrate:status` indicou 71 migrations aplicadas em `send_dev`, até `2026_12_22_000066`. A consulta anterior de metadados em `information_schema.columns` identificou **85 tabelas**. Os grupos abaixo refletem a finalidade das tabelas, sem reproduzir cadastros ou credenciais.
 
 | Domínio | Tabelas observadas |
 |---|---|
@@ -36,6 +36,9 @@ Em 21/12/2026, `php artisan migrate:status` indicou 68 migrations aplicadas em `
 | 000060 | `communication_batches.acting_role_id` preserva o perfil original para a revalidação do envio. |
 | 000061–062 | Criam a ficha e o contador de atendimentos e o registro de documentos de OS. |
 | [000063](../../database/migrations/2026_12_21_000063_add_execution_mode_defaults.php) | Acrescenta `default_mode` em `customer_requests`, `proposal_revisions` e `work_order_revisions`, `planned_mode` em `customer_request_items` e `mode_override` em `proposal_items` e `work_order_revision_items`. Os seis campos aceitam `laboratory`, `field` ou `NULL`. |
+| [000064](../../database/migrations/2026_12_22_000064_add_internal_follow_up_to_service_cases.php) | Adiciona `service_cases.internal_assignee_id` com FK composta por empresa e `internal_delivery_date`, ambos opcionais e exclusivos do acompanhamento interno. |
+| [000065](../../database/migrations/2026_12_22_000065_add_service_case_status.php) | Status independente, dados de encerramento da ficha, índice, FK por empresa, permissões de conclusão e cancelamento. |
+| [000066](../../database/migrations/2026_12_22_000066_enable_work_order_cancellation.php) | Cancelamento de OS com data, autoria, motivo e permissão própria. Conserva dados de liberação anteriores. |
 
 `tenant_settings` inclui `logo_file_id`, `requires_approved_proposal` e `allow_message_customization`. A autorização técnica usa `technical_authorizations.evidence_file_id`. A revisão vigente é apontada por `certificates.current_published_revision_id`. A existência de `password_reset_tokens` por si só não oferece um fluxo de recuperação de senha.
 

@@ -4,10 +4,11 @@
 
 Os relatórios registram os testes, imagens e limitações de cada entrega. Os resultados têm a data e o ambiente da execução original. As pastas mantêm seus identificadores para preservar referências em testes e documentação. Para validar o piloto, consultar o [roteiro DEV-043](DEV-043/README.md).
 
-[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md)
+[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
 
 ## Plataforma, acesso e provas técnicas
 
+- [Temas dos painéis empresarial e administrativo](Temas/README.md)
 - [DEV-005 · Evidências de homologação visual — DEV-005](DEV-005/README.md)
 - [DEV-006 · Evidências DEV-006 — administração SaaS e configurações](DEV-006/README.md)
 - [DEV-007 — Auditoria e armazenamento privado](DEV-007.md)

@@ -17,23 +17,30 @@
             @endif
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <button type="button" class="min-h-11 cursor-pointer px-2 text-sm font-medium text-gray-600 underline-offset-4 hover:underline" data-sheet-zoom aria-pressed="false" wire:ignore>Ampliar</button>
+            <button type="button" class="min-h-11 cursor-pointer px-2 text-sm font-medium text-gray-600 underline-offset-4 hover:underline dark:text-gray-300" data-sheet-zoom aria-pressed="false" wire:ignore>Ampliar</button>
             @if($edit['order'])
                 <x-filament::button tag="a" :href="$edit['order']" color="gray" icon="heroicon-o-pencil-square" :aria-label="$needsPlanning ? 'Completar planejamento' : 'Editar planejamento'">
                     {{ $needsPlanning ? 'Completar' : 'Editar' }}<span class="hidden sm:inline"> planejamento</span>
                 </x-filament::button>
             @endif
-            @if(!$order)
+            @if($order && $case->isOpen() && Gate::allows('cancel', $order))
+                <x-filament-actions::group :actions="[$this->cancelOrderAction]" label="Mais opções da OS" icon="heroicon-m-ellipsis-vertical" color="gray" icon-button />
+            @endif
+            @if(!$order && $case->isOpen())
                 @can(PermissionKey::WorkOrdersRelease->value)
                     <x-filament::button disabled icon="heroicon-m-check-circle" aria-describedby="os-pending">Gerar OS</x-filament::button>
                 @endcan
-            @elseif(!$released)
+            @elseif($order && !$released)
                 {{ $this->releaseAction }}
             @endif
         </div>
     </div>
-    @if(!$order)
-        <div id="os-pending" role="status" class="mb-4 flex gap-3 rounded-lg bg-warning-50 p-4 text-sm text-warning-800">
+    @if($order?->operational_status === \App\Enums\WorkOrderStatus::Cancelled)
+        <p class="mb-4 text-sm" role="status">OS cancelada em {{ $order->cancelled_at->timezone($zone)->format('d/m/Y H:i') }}. A execução está interrompida.
+            @can(PermissionKey::WorkOrdersCancel->value) {{ $order->cancellation_reason }} @endcan
+        </p>
+    @elseif(!$order && $case->isOpen())
+        <div id="os-pending" role="status" class="mb-4 flex gap-3 rounded-lg bg-warning-50 p-4 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200">
             <x-filament::icon icon="heroicon-o-clock" class="size-5 shrink-0" />
             <div>
                 <strong>{{ match ($working?->displayStatus()) {
@@ -45,7 +52,7 @@
             </div>
         </div>
     @elseif($needsPlanning)
-        <div role="status" class="mb-4 rounded-lg bg-warning-50 p-3 text-sm text-warning-800">
+        <div role="status" class="mb-4 rounded-lg bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200">
             Confira o responsável e o escopo antes de gerar a OS.
         </div>
     @endif

@@ -20,7 +20,10 @@ use Livewire\Attributes\Locked;
 class EditProposal extends EditRecord
 {
     use EditsItemDetails;
-    use EditsServiceCase;
+    use EditsServiceCase {
+        getView as private caseEditorView;
+    }
+    use EmbedsProposalForm;
 
     protected static string $resource = ProposalResource::class;
 
@@ -37,6 +40,11 @@ class EditProposal extends EditRecord
 
     #[Locked]
     public ?int $originRequestId = null;
+
+    public function getView(): string
+    {
+        return $this->proposalCaseId ? 'filament.service-cases.proposal-editor' : $this->caseEditorView();
+    }
 
     public function getTitle(): string
     {
@@ -97,6 +105,10 @@ class EditProposal extends EditRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($this->proposalCaseId) {
+            return $this->proposalTabUrl();
+        }
+
         if ($url = ServiceCaseResource::forSource($this->record, $this->caseTab)) {
             return $url;
         }

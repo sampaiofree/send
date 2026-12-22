@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\PermissionKey;
 use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\ServiceCases\CaseAccess;
@@ -20,6 +21,17 @@ class ServiceCasePolicy
     {
         return $this->viewAny($actor) && $case->tenant_id === app(TenantContext::class)->tenantId()
             && (new CaseAccess($actor))->visible(ServiceCase::query())->whereKey($case->id)->exists();
+    }
+
+    public function complete(User $actor, ServiceCase $case): bool
+    {
+        return $case->isOpen() && $this->view($actor, $case) && $actor->can(PermissionKey::ServiceCasesComplete->value);
+    }
+
+    public function cancel(User $actor, ServiceCase $case): bool
+    {
+        return $case->isOpen() && $this->view($actor, $case)
+            && (! $case->proposal_id || $actor->can(PermissionKey::ServiceCasesCancel->value));
     }
 
     public function create(User $actor): bool

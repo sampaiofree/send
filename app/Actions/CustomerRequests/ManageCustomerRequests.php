@@ -2,7 +2,9 @@
 
 namespace App\Actions\CustomerRequests;
 
+use App\Actions\ServiceCases\CloseCase;
 use App\Enums\CustomerRequestStatus as Status;
+use App\Enums\ServiceCaseStatus;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
@@ -25,6 +27,17 @@ use Illuminate\Validation\ValidationException;
 final readonly class ManageCustomerRequests
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private RequestEquipment $equipment) {}
+
+    public function startCase(User $actor, array $input, string $registrationKey): CustomerRequest
+    {
+        if (blank($input['customer_contact_id'] ?? null)) {
+            $this->invalid('customer_contact_id', 'Selecione um solicitante para abrir o atendimento.');
+        }
+
+        $input['items'] = [];
+
+        return $this->save($actor, $input, registrationKey: $registrationKey);
+    }
 
     public function save(User $actor, array $input, ?CustomerRequest $record = null, ?int $version = null, ?string $registrationKey = null): CustomerRequest
     {
@@ -81,7 +94,36 @@ final readonly class ManageCustomerRequests
         });
     }
 
-    /** After submission only service and price can change, never the original equipment or narrative. */
+    /** Change the submitted request in its case without submitting it again or moving custody. */
+    public function amend(User $actor, CustomerRequest $record, int $version, array $input): CustomerRequest
+    {
+        return $this->transaction->run(function () use ($actor, $record, $version, $input) {
+            $request = $this->locked($actor, $record, 'amend', $version);
+            $before = $request->draftData(includePrices: true);
+            $data = $this->validate($input, $request, $actor->can('create', Proposal::class));
+            if ((int) $data['customer_id'] !== $request->customer_id) {
+                $this->invalid('customer_id', 'O cliente da solicitação é permanente.');
+            }
+            if (! $data['items']) {
+                $this->invalid('items', 'Mantenha pelo menos um item no pedido encaminhado.');
+            }
+            CustomerRequestItem::query()->amendSubmittedItems($request, $data['items']);
+            $request->fill(Arr::only($data, CustomerRequest::FIELDS));
+            $request->version++;
+            $changes = Arr::only($request->getDirty(), array_diff(CustomerRequest::FIELDS, ['customer_id']));
+            $updated = CustomerRequest::query()->whereKey($request->id)->where('status', Status::AwaitingProposal)
+                ->where('version', $version)->toBase()->update($changes + ['version' => $request->version, 'updated_at' => now()]);
+            if ($updated !== 1) {
+                $this->invalid('version', 'A solicitação mudou. Reabra antes de continuar.');
+            }
+            $request->refresh();
+            $this->audit->current($actor, 'customer_request.updated', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
+
+            return $request;
+        });
+    }
+
+    /** Pricing alone never grants permission to change the original request. */
     public function price(User $actor, CustomerRequest $record, int $version, array $items): CustomerRequest
     {
         return $this->transaction->run(function () use ($actor, $record, $version, $items) {
@@ -161,6 +203,9 @@ final readonly class ManageCustomerRequests
             $request->status = $target;
             $request->version++;
             $request->save();
+            if ($cancel && ServiceCase::navigation() && $case = ServiceCase::whereCustomerRequestId($request->id)->lockForUpdate()->first()) {
+                app(CloseCase::class)->execute($actor, $case->id, $case->version, ServiceCaseStatus::Cancelled, $reason);
+            }
             $this->audit->current($actor, $cancel ? 'customer_request.cancelled' : 'customer_request.submitted', 'customer_request', $request->id, ['status' => $before], ['status' => $target->value, 'reason' => $reason], customerId: $request->customer_id);
 
             return $request;

@@ -30,7 +30,7 @@
 @else
     @if($documents->isEmpty() && $certificates->isEmpty())
         <x-filament::section compact heading="Documentos" icon="heroicon-o-document-duplicate">
-            <p class="text-sm text-gray-500">Nenhum documento disponível.</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">Nenhum documento disponível.</p>
         </x-filament::section>
     @endif
     @foreach(['Em preparação','Emitidos ou liberados','Histórico de revisões'] as $group=>$title)
@@ -54,6 +54,6 @@
         @endif
     @endforeach
     @foreach($certificates as $certificate)
-        <x-filament::link :href="CertificateResource::getUrl('edit',['record'=>$certificate])">Certificado ou laudo · {{ $certificate->number?->display_number??'Em elaboração' }}</x-filament::link>
+        <x-filament::link :href="CertificateResource::getUrl('edit',['record'=>$certificate, 'origem'=>'documentos'])">Certificado ou laudo · {{ $certificate->number?->display_number??'Em elaboração' }}</x-filament::link>
     @endforeach
 @endif

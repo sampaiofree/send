@@ -18,6 +18,8 @@ enum PermissionKey: string
     case AssetsManage = 'assets.manage';
     case LocationCatalogManage = 'location_catalog.manage';
     case SectorCreate = 'sectors.create';
+    case ServiceCasesComplete = 'service_cases.complete';
+    case ServiceCasesCancel = 'service_cases.cancel';
     case CustomerRequestsView = 'customer_requests.view';
     case CustomerRequestsManage = 'customer_requests.manage';
     case CustomerRequestsConvert = 'customer_requests.convert';
@@ -30,6 +32,7 @@ enum PermissionKey: string
     case WorkOrdersRelease = 'work_orders.release';
     case WorkOrdersRevise = 'work_orders.revise';
     case WorkOrdersReconcile = 'work_orders.reconcile';
+    case WorkOrdersCancel = 'work_orders.cancel';
     case WorkOrdersClose = 'work_orders.close';
     case WorkOrdersAssign = 'work_orders.assign';
     case CustodyRecord = 'asset_custody.record';
@@ -58,6 +61,8 @@ enum PermissionKey: string
             self::AssetsManage => 'Gerenciar equipamentos',
             self::LocationCatalogManage => 'Gerenciar tipos de instalação e setores',
             self::SectorCreate => 'Cadastrar novos setores',
+            self::ServiceCasesComplete => 'Concluir atendimentos',
+            self::ServiceCasesCancel => 'Cancelar atendimentos com proposta gerada',
             self::CustomerRequestsView => 'Consultar solicitações de clientes',
             self::CustomerRequestsManage => 'Gerenciar solicitações de clientes',
             self::CustomerRequestsConvert => 'Gerar propostas a partir de solicitações',
@@ -70,6 +75,7 @@ enum PermissionKey: string
             self::WorkOrdersRelease => 'Liberar ordens de serviço',
             self::WorkOrdersRevise => 'Revisar ordens de serviço',
             self::WorkOrdersReconcile => 'Conciliar divergências na execução',
+            self::WorkOrdersCancel => 'Cancelar ordens de serviço',
             self::WorkOrdersClose => 'Encerrar ordens de serviço',
             self::WorkOrdersAssign => 'Definir responsáveis pela OS e pela execução',
             self::CustodyRecord => 'Registrar recebimento e devolução de equipamentos',
@@ -100,7 +106,9 @@ enum PermissionKey: string
             self::AssetsManage => 'Cadastra equipamentos dos clientes e atualiza sua localização e especificações técnicas.',
             self::LocationCatalogManage => 'Cria e atualiza as opções de instalação e setor usadas nos cadastros dos clientes.',
             self::SectorCreate => 'Inclui setores durante o cadastro de locais, sem permitir a edição dos setores existentes.',
-            self::CustomerRequestsView => 'Consulta o que o cliente solicitou, os itens, os anexos e o andamento do pedido.',
+            self::CustomerRequestsView => 'Consulta o pedido, os itens, os anexos e o andamento. Na ficha centralizada, permite cancelar com justificativa antes da proposta.',
+            self::ServiceCasesComplete => 'Permite concluir manualmente o atendimento após a conferência das pendências.',
+            self::ServiceCasesCancel => 'Permite cancelar o atendimento após a geração da proposta, com justificativa e sem devoluções pendentes.',
             self::CustomerRequestsManage => 'Cria, edita, encaminha e cancela solicitações. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsConvert => 'Aproveita os itens do pedido para montar uma proposta. Exige consultar solicitações e elaborar propostas.',
             self::MessageTemplatesManage => 'Cria e edita os textos usados para enviar propostas aos clientes.',
@@ -112,6 +120,7 @@ enum PermissionKey: string
             self::WorkOrdersRelease => 'Libera a OS ou uma revisão para execução após a conferência das pendências.',
             self::WorkOrdersRevise => 'Prepara uma nova versão do planejamento da OS e preserva as versões anteriores.',
             self::WorkOrdersReconcile => 'Compara a OS com o serviço realizado e registra como tratar cada diferença.',
+            self::WorkOrdersCancel => 'Interrompe a operação com justificativa, preservando o histórico, as devoluções e o atendimento aberto.',
             self::WorkOrdersClose => 'Confere as pendências e encerra a OS quando os requisitos de conclusão forem atendidos.',
             self::WorkOrdersAssign => 'Permite indicar outra pessoa como responsável ao preparar a OS ou registrar a execução.',
             self::CustodyRecord => 'Registra a entrada, a conferência e a devolução de equipamentos. O recebimento não libera a OS.',

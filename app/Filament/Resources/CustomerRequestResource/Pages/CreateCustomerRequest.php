@@ -34,7 +34,7 @@ class CreateCustomerRequest extends CreateRecord
 
     protected function getCreatedNotificationTitle(): string
     {
-        return $this->successTitle('Solicitação registrada');
+        return ServiceCase::navigation() ? 'Atendimento criado' : $this->successTitle('Solicitação registrada');
     }
 
     protected function handleRecordCreation(array $data): Model

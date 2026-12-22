@@ -2,15 +2,33 @@
 
 ## Atendimento centralizado · 22/12/2026
 
-Ao abrir a ficha, **Voltar aos atendimentos** recupera a lista com pesquisa, filtros, ordenação e página. A lateral passa a mostrar **Atendimento #número** e as áreas autorizadas na ordem Atendimento, Itens, Proposta, Ordem de serviço, Recebimento, Execução, Documentos e Histórico. As ações ficam no conteúdo da aba. A ficha concentra as ações da solicitação sem atalhos para a consulta anterior.
+A lista exibe o status global com filtro **Status do atendimento** e o resumo da etapa autorizada. O cabeçalho da ficha distingue o estado do atendimento dos documentos. Registros encerrados ficam disponíveis para consulta.
 
-**Atendimento** exibe os blocos disponíveis abertos, na ordem Cliente e solicitante, Anexos, Condições comerciais, Informações operacionais, Análise crítica e Aprovação do cliente. Cada bloco pode ser recolhido. **Novo atendimento** continua revelando os campos após a seleção do cliente.
+Ao abrir a ficha, **Voltar aos atendimentos** recupera a lista com pesquisa, filtros, ordenação e página. A lateral passa a mostrar **Atendimento #número** e as áreas autorizadas na ordem Atendimento, Fluxo, Itens, Proposta, Ordem de serviço, Recebimentos e devoluções, Execução, Certificados, Documentos e Histórico. As ações ficam no conteúdo da aba. A ficha concentra as ações da solicitação sem atalhos para a consulta anterior.
 
-O bloco **Cliente e solicitante** reúne a data desejada e o motivo do cancelamento quando informados. **Encaminhar ao comercial** e **Preparar proposta** aparecem na etapa correspondente. **Cancelar solicitação** fica no menu de três pontos e exige justificativa. O bloco **Anexos** lista os arquivos privados da solicitação autorizada e permite baixar pelo nome do arquivo. Em rascunho editável, **Anexar arquivo** abre um painel lateral para JPEG, PNG ou PDF de até 10 MB.
+**Atendimento** exibe os blocos disponíveis abertos, na ordem Cliente e solicitante, Anexos, Condições comerciais, Informações operacionais, Análise crítica e Aprovação do cliente. Cada bloco pode ser recolhido.
 
-**Itens** (`?aba=itens`) reúne os equipamentos e serviços com os mesmos dados e permissões da ficha. **Editar** aparece no cabeçalho de cada bloco editável conforme a etapa e a permissão. O editor abre a seção correspondente para solicitante e local, condições comerciais ou itens. Salvar e cancelar retornam à aba de origem. O ajuste de planejamento da OS liberada usa o painel lateral do bloco operacional.
+Em **Novo atendimento** por solicitação, **Dados do cliente** começa com o seletor de cliente e o cadastro rápido autorizado. Selecionar um cliente revela solicitante e unidade ou instalação no mesmo bloco e abre **Informações do atendimento** com modalidade padrão e observações gerais. **Salvar e ir para Itens** grava o rascunho, atribui o número e abre a aba **Itens** vazia, com **Adicionar item**. O encaminhamento ao comercial exige um item salvo (ATD-02, CA-ATD-02/03).
 
-Em **Proposta**, a página mostra diretamente a folha A4, com ajuste à largura e ampliação. **Editar proposta** abre o rascunho. Após a emissão, **Editar para revisão** permite preparar alterações e preserva o original. **Gerar proposta** segue as etapas atuais de preparação e emissão conforme a situação do atendimento e as permissões. A consulta das revisões preservadas continua em **Documentos**.
+**Solicitante** é obrigatório na abertura por solicitação. Com um único contato ativo, o campo já vem preenchido. Com vários, o campo mostra **Selecione o solicitante**. Sem contatos ativos, mostra **Nenhum contato ativo** e oferece **Cadastrar novo contato** a quem tem permissão. Confirmar a troca de cliente limpa a unidade e recalcula a seleção. Cancelar a troca mantém o solicitante atual.
+
+O bloco **Cliente e solicitante** reúne a data desejada e o motivo do cancelamento quando informados. **Encaminhar ao comercial** e **Preparar proposta** aparecem na etapa correspondente. **Cancelar atendimento** fica no menu de três pontos e exige justificativa. O botão fica desabilitado durante pendências de devolução ou com OS ativa. A aba **Ordem de serviço** tem seu próprio menu **Cancelar OS**, com permissão e justificativa independentes. A aba **Recebimentos e devoluções** continua disponível para devolver os equipamentos. Após concluir a OS, **Concluir atendimento** aparece na ficha para o usuário autorizado. O bloco **Anexos** lista os arquivos privados da solicitação autorizada e permite baixar pelo nome do arquivo. Em rascunho editável, **Anexar arquivo** abre um painel lateral para JPEG, PNG ou PDF de até 10 MB.
+
+**Fluxo** (`?aba=fluxo`) mostra a etapa atual e os indicadores disponíveis. **Localizar etapa** move o foco até o cartão correspondente. Em telas largas, seguir as setas em linhas alternadas de três cartões. No celular, ler de cima para baixo. O ícone, o título e a marcação da etapa atual complementam as cores. Quando há mais de dez marcos anteriores, o primeiro cartão permite expandir os mais antigos. Os blocos de equipamentos, documentos e pendências oferecem atalhos conforme o perfil. **Histórico** continua disponível para a consulta detalhada.
+
+**Recebimentos e devoluções** (`?aba=recebimento`) mostra a última movimentação de cada equipamento. **Registrar recebimento** abre o painel com a origem fixa. No menu da linha, usar **Conferir condição**, **Liberar para devolução**, **Registrar devolução** ou **Histórico**, conforme a situação e a permissão.
+
+**Certificados** (`?aba=certificados`) fica entre Execução e Documentos quando a OS e os certificados estão acessíveis. Buscar equipamento ou serviço, consultar impedimentos, escolher **Elaborar** ou abrir o documento. As ações técnicas usam a página do certificado com retorno à aba de origem. A central global permanece em Operações.
+
+**Itens** (`?aba=itens`) abre diretamente na tabela compacta. Selecionar o resumo de equipamento, tipo e serviço revela o texto completo. Alterar quantidade ou valor na linha e usar **Salvar item**. **Editar** abre os detalhes no painel lateral com a mesma gravação individual. Ações e campos respeitam a etapa e as permissões. As ações ficam fixas à direita em telas estreitas.
+
+Em **Aguardando proposta**, o gestor da solicitação pode alterar os dados e itens da ficha sem proposta ou OS. Para negociar o preço, primeiro defina o serviço em **Editar**. O equipamento identificado tem quantidade fixa em 1.
+
+Em **Informações operacionais**, **Acompanhamento interno** abre o painel do responsável e da previsão de entrega da equipe. O botão **Editar** do planejamento indica quais campos são impressos. Ao salvar a primeira alteração documental ou ampliar o impacto para a OS, um modal mostra o que mudou e permite confirmar ou continuar editando. A exclusão incorpora o aviso ao mesmo modal. Na ficha, **Ver alterações** permite conferir a pendência antes de preparar a revisão.
+
+Os editores vinculados de solicitante, condições comerciais e planejamento mantêm a tabela na aba **Itens**. Links antigos de edição com `?aba=itens` levam à aba da ficha. O ajuste de planejamento da OS liberada usa o painel lateral do bloco operacional.
+
+Em **Proposta** (`?aba=proposta`), **Informações** (`subaba=informacoes`) reúne os campos e o mesmo card **Equipamentos e serviços** de **Itens**. A quantidade e o valor unitário são editáveis na linha, conforme o equipamento e as permissões. O painel **Editar** oferece os demais campos, incluindo o desconto. **Aplicar** atualiza a tabela e os totais. A gravação de todos os itens ocorre ao salvar a proposta. A aba lateral **Itens** mantém o salvamento por linha. **Preparar proposta** leva a essa aba. Ela abre durante a preparação e a revisão. **Visualizar** (`subaba=visualizar`) abre após a emissão e em modo de consulta. O título e as abas ocupam a mesma largura da ficha nas duas telas. A folha A4 fica centralizada e se ajusta à largura disponível, até 62 rem. Com edição pendente, a troca para a folha exige salvar ou descartar. **Continuar editando** e Escape mantêm o formulário. **Gerar proposta** segue as etapas de preparação e emissão conforme a situação do atendimento e as permissões. A consulta das revisões preservadas continua em **Documentos**.
 
 Em **Ordem de serviço** (`?aba=os`), a folha A4 fica disponível durante a espera pelo aceite. O aviso **Aguardando aprovação da proposta** permanece acima do documento e **Gerar OS** fica desabilitado. O rascunho inicial permite completar ou editar o planejamento conforme a permissão. O rascunho apto usa a confirmação de liberação. A ficha mantém a versão liberada como referência mesmo durante a preparação de uma revisão posterior. **Consultar OS** no bloco operacional mantém o acesso à página de gestão.
 
@@ -18,11 +36,11 @@ Os editores de solicitação, proposta e OS que pertencem à ficha usam a mesma 
 
 Na lista, **Novo atendimento** abre o pedido para quem pode cadastrar solicitações. Se a pessoa puder criar propostas e não puder cadastrar solicitações, o mesmo botão abre o formulário comercial. Sem nenhuma dessas permissões, o botão fica oculto. O atalho separado **Proposta direta** foi removido. A ação **OS direta** continua condicionada à política da empresa e à permissão operacional.
 
-Em **Itens solicitados**, o primeiro bloco reúne cliente e **Modalidade padrão**. Cada linha mostra o equipamento ou relato, serviço, modalidade e origem da escolha. Quantidade e valor negociado continuam acessíveis na linha quando permitido. **Editar** abre o painel lateral com a identificação, dados técnicos e instruções. A consulta preserva os dados informados. O tipo original permanece protegido na precificação.
+Em **Itens solicitados**, o primeiro bloco reúne cliente e **Modalidade padrão**. Na criação da solicitação, as opções indicam o local do serviço com **Laboratório (dentro da SEND)** e **Campo (fora da SEND)**. Cada linha mostra o equipamento ou relato, serviço, modalidade e origem da escolha. Quantidade e valor negociado continuam acessíveis na linha quando permitido. **Editar** abre o painel lateral com a identificação, dados técnicos e instruções. A consulta preserva os dados informados. O tipo original permanece protegido na precificação.
 
 A proposta no Atendimento e o planejamento da OS seguem o mesmo padrão de edição. A OS não exibe preços. Serviços de modalidade única prevalecem. Os demais acompanham o padrão até o operador definir uma exceção. Selecionar **Usar padrão** desfaz a exceção. A modalidade registrada em itens antigos é preservada. Alterações nos rascunhos não reescrevem documentos emitidos.
 
-Para a empresa ativada, Comercial → Atendimentos substitui as listas de Solicitações, Propostas e Ordens de serviço. A lista `/app/{tenant}/atendimentos` conduz a `/{record}` com o parâmetro `aba`. Atendimento reúne cliente e solicitante, equipamentos e serviços, condições comerciais, informações operacionais, análise crítica e aprovação do cliente conforme etapa e acesso. Recebimento, Execução, Documentos e Histórico respeitam os mesmos vínculos. A ficha não exibe preços ao laboratório.
+Para a empresa ativada, Comercial → Atendimentos substitui as listas de Solicitações, Propostas e Ordens de serviço. A lista `/app/{tenant}/atendimentos` conduz a `/{record}` com o parâmetro `aba`. Atendimento reúne cliente e solicitante, equipamentos e serviços, condições comerciais, informações operacionais, análise crítica e aprovação do cliente conforme etapa e acesso. Recebimentos e devoluções, Execução, Certificados, Documentos e Histórico respeitam os mesmos vínculos. A ficha não exibe preços ao laboratório.
 
 As páginas privadas dos formulários e documentos ficam acessíveis como etapas da ficha. O editor comercial após emissão usa `/proposals/{record}/atendimento`. As listas anteriores redirecionam para a fila unificada na empresa ativada. Os demais caminhos descritos neste mapa continuam para empresas sem transição. A validação de UX-16 continua obrigatória.
 
@@ -40,7 +58,7 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 
 ## 2. Sistema visual e shell
 
-- Proposta visual: corporativa, discreta, superfícies claras, azul petróleo como primária (`#203B56`), texto `#172B3A`, fundo `#F5F7FA`, bordas `#DDE4EC`; cores semânticas reservadas aos estados. Tokens são propostas, não identidade oficial da SEND. Verificar contraste WCAG AA nos componentes e estados reais, inclusive modo escuro se disponibilizado.
+- Proposta visual: corporativa, discreta, superfícies claras, azul petróleo como primária (`#203B56`), texto `#172B3A`, fundo `#F5F7FA`, bordas `#DDE4EC`; cores semânticas reservadas aos estados. Tokens são propostas, não identidade oficial da SEND. Verificar contraste WCAG AA nos componentes e estados reais dos temas claro e escuro.
 - Tipografia Inter Variable local, distribuída pelo próprio Filament 5; corpo 14–16 px, títulos 22–26 px, hierarquia consistente. Espaçamento em múltiplos de 4/8 px. Ícones acompanhados de texto quando a ação não for evidente. Sem gradientes e efeitos gratuitos.
 - Desktop: sidebar recolhível (aprox. 240 px), topo com empresa/contexto ativo e perfil, breadcrumb nas páginas internas, conteúdo fluido. Troca de tenant somente se houver vínculo autorizado. Em celular, menu em drawer, cabeçalho compacto, formulários de coluna única e ações acessíveis.
 - Páginas de lista: título, descrição opcional curta, ação primária no topo, busca, filtros, tabela e paginação. Formulário nunca aberto por padrão ao lado da tabela. Em listagens grandes, detalhes adicionais ficam na página do registro.
@@ -52,8 +70,9 @@ A unidade de navegação é a tarefa do usuário, não a tabela. Prioridade: loc
 
 ### 2.1 Padrão implementado na DEV-005
 
-- Painel Filament empresarial `app`, servido em `/app/{tenant:slug}`. A entrada do sistema encaminha ao painel, com login nativo, seletor de empresas exclusivamente autorizadas e menu de usuário. O painel administrativo global e o portal aguardam suas próprias tarefas.
-- A cor primária provisória é `#203B56` (azul escuro), com escala 50–950 registrada no provider oficial do painel, cinzas Slate, superfícies `#F5F7FA` e brancas, e Inter Variable local. O tema Vite utiliza a folha oficial do Filament, com ajustes localizados de densidade e espaçamento. O modo claro é o padrão em homologação; o escuro está desabilitado nesta tarefa. Avatares de iniciais são gerados localmente, sem serviço externo.
+- Painel Filament empresarial `app`, servido em `/app/{tenant:slug}`. A entrada do sistema encaminha ao painel, com login nativo, seletor de empresas exclusivamente autorizadas e menu de usuário. O painel administrativo global usa `/admin` e tem autenticação própria.
+- A cor primária provisória é `#203B56` (azul escuro), com escala 50–950 registrada no provider oficial do painel, cinzas Slate, superfícies `#F5F7FA` e brancas, e Inter Variable local. O tema Vite utiliza a folha oficial do Filament, com ajustes localizados de densidade e espaçamento. Avatares de iniciais são gerados localmente, sem serviço externo.
+- **Tema (RF-16, UX-16).** Nos painéis empresarial e administrativo, abrir o avatar no canto superior direito. O sol seleciona o tema claro, a lua seleciona o escuro e o monitor acompanha o sistema. Sem escolha salva, o tema inicial é claro. O Filament guarda a opção no navegador, compartilhada entre contas e painéis da mesma origem. O modo escuro usa superfícies Slate e tons claros de azul para realçar ações e foco. As folhas de proposta e OS conservam fundo branco. [Verificação local](../evidencias/Temas/README.md)
 - Sidebar de 240 px, recolhível no desktop e drawer em celular. Cabeçalho informa a empresa ativa, avatar/nome e conta; o seletor nativo troca apenas empresas autorizadas. Em telas menores, a identificação do usuário fica no menu de conta. Breadcrumbs nativos em páginas internas no desktop, título e navegação compacta no celular. O menu é reconstruído por contexto, com acesso ao backend protegido pelo middleware persistente do Livewire e Gates.
 - Páginas usam título de aproximadamente 24 px, subtítulo de 14 px, ação primária à direita no desktop e abaixo do título no celular; tabelas nativas usam busca com debounce de 400 ms, filtros, paginação limitada a 10/25/50 e colunas responsivas. A amostra usa 10 linhas para homologação visual; 25 por página continua como referência para listas de negócio. O formulário curto abre lateralmente com largura de aproximadamente 576 px e ocupa a tela em celular. Formulários complexos usam página dedicada, seções, colunas responsivas e confirmação de descarte em modal do Filament. Modais de remoção exigem confirmação.
 - Status sempre exibem rótulo e badge de cor. A demonstração inclui carregamento inicial, skeleton nativo durante busca, ausência de dados/resultados, erro, nova tentativa, sucesso e validação. Os componentes nativos mantêm rótulos, foco visível, diálogo/modal e navegação por teclado. Os pontos de toque das ações de linha em celular têm alvo de 44 px. A validação visual foi realizada em viewport desktop e celular emulado, sem overflow horizontal no celular; uma auditoria de acessibilidade completa fica para os fluxos reais.
@@ -81,11 +100,8 @@ As capturas reais de homologação estão em [Evidências DEV-005](../evidencias
 ```text
 Visão geral
 Comercial
-  Solicitações
-  Propostas
+  Atendimentos
 Operações
-  Ordens de serviço
-  Recebimentos
   Certificados
 Cadastros
   Clientes
@@ -103,7 +119,7 @@ Configurações
 Minha conta / Sair
 ```
 
-Os nomes acima seguem a apresentação local. Operações corresponde ao grupo Operacional, Recebimentos à custódia de equipamentos e Equipamentos inclui instrumentos. Exibir somente destinos autorizados, omitir grupos vazios e restringir Homologação visual às empresas de prévia habilitadas.
+O menu acima vale para empresas com Atendimento ativo. Antes da transição, Comercial mantém Solicitações e Propostas, e Operações também apresenta Ordens de serviço e Recebimentos. Equipamentos inclui instrumentos. Exibir somente destinos autorizados, omitir grupos vazios e restringir Homologação visual às empresas de prévia habilitadas.
 
 ### 3.2 Administração SaaS — `/admin`
 
@@ -141,7 +157,7 @@ Rotas relativas a `/app/{tenant}`, exceto caminhos iniciados por `/app/` ou `/ad
 | OS-01 | `/work-orders` | Listar, filtrar, criar OS direta ou originada de proposta | RF-06 |
 | OS-02 | `/work-orders/:id` | Central operacional da OS: planejamento, execução, divergências, certificados, histórico | RF-06–11 |
 | OS-03 | `/work-orders/create`, `/work-orders/:id/edit` e `/work-orders/:id/revisoes/:revision` | Planejamento e comparação de revisões | RF-06,08 |
-| REC-01 | `/equipment-receipts` | Custódia na solicitação salva e continuidade na OS | RF-06,07 |
+| REC-01 | `/atendimentos/:id?aba=recebimento` ou `/equipment-receipts` antes da transição | Custódia na solicitação salva e continuidade na OS | RF-06,07 |
 | EXE-01 | `/work-orders/:id` | Visitas e execuções na central da OS | RF-07 |
 | EXE-02 | `/work-orders/:id/itens-execucao/{item?}` | Registro do equipamento, serviço, anexos e divergências | RF-07 |
 | DIV-01 | Aba Divergências / detalhe contextual | Conciliar diferença, evidência, impacto e resolução | RF-08 |
@@ -182,6 +198,8 @@ Lista: busca por nome/razão social, documento e contato autorizado; filtros sit
 
 Cadastro integrado: identificação PF/PJ, documento, contato, endereço principal, observações. Contatos adicionais e outros endereços/unidades/embarcações entram em seções expansíveis acionadas por “Adicionar contato” e “Adicionar unidade ou instalação”. Não obrigar o usuário a sair do formulário para criar unidade. Um endereço principal, quando informado, deve manter vínculo estável com a localização correspondente; validação transacional, sem duplicar endereço entre tabelas indiscriminadamente. A modelagem permanece a mesma, mas a apresentação é unificada. Campos obrigatórios conforme BRD/modelagem, não obrigar TAG/série de ativos no cadastro de cliente.
 
+No painel **Cadastrar novo cliente** de solicitações, propostas e OS, preencher os dados do cliente e usar **Adicionar telefone** para os números gerais. **Salvar e selecionar** retorna ao formulário com o cliente escolhido. Para incluir uma pessoa e seus telefones, usar **Cadastrar novo contato** em **Solicitante**. O cadastro completo em **Clientes** mantém a seção **Pessoas de contato** (RF-02, RN-CLI-001).
+
 O formulário de unidade ou instalação começa pelo tipo e pelo nome. A classificação de embarcação muda o rótulo para **Nome da embarcação** e exibe tipo de embarcação e número IMO. Endereço e contato no local são opcionais. **Informações complementares** reúne o código usado pelo cliente e as observações. O código interno é gerado separadamente. O mesmo formulário atende aos atalhos de Solicitações, Propostas e OS. **Salvar e selecionar** mantém a instalação no cadastro do cliente mesmo que o usuário descarte o formulário de origem (RN-CLI-001–004, RN-INS-001–008, UX-02).
 
 Detalhe: cabeçalho cliente + status, editar; abas Resumo/Dados, Equipamentos, Propostas e OS, Certificados, Acesso ao portal. Contatos e endereços no resumo/dados, histórico sob demanda. Ações Novo equipamento/Nova proposta levam aos mesmos formulários com cliente preselecionado e validado. Acesso ao portal: criar/ativar/desativar conta única; enviar ou orientar definição segura de senha via mecanismo configurado, nunca exibir senha existente. Não compartilhar credenciais.
@@ -221,7 +239,7 @@ Conteúdo da aba selecionada (paginação e ações contextuais)
 
 - Resumo: dados principais, próximas ações, contagem e pendências com link para a aba correspondente.
 - Planejamento: revisão vigente, itens e quantidades, origem proposta, autorização. A DEV-027 permite criar revisão justificada em painel lateral, continuar a edição em página dedicada e conferir diferenças antes da liberação. O rascunho é identificado na central enquanto a anterior segue vigente.
-- Recebimento: atalho para REC-01 e histórico dos eventos de custódia associados à OS.
+- **Recebimentos e devoluções** abre REC-01 no atendimento vinculado à OS.
 - Execuções: itens de serviço por equipamento com modalidade de campo/laboratório, data real, técnico, local e situação. A ação Registrar execução abre o registro individual e o resumo acumulado facilita a comparação.
 - Comparativo (DEV-025): previsão, identificação, quantidade executada correspondente, saldo aberto e divergências lado a lado com motivo, data, responsável e link para a execução. A DEV-026 permite Avaliar divergência e consultar seu Histórico por painel lateral. Impacto, necessidade de novo aceite comercial, necessidade de revisão da OS e alcance do impedimento são avaliados independentemente. Exibe a última decisão e a condição de publicação.
 - Certificados: documentos por ocorrência, status, classificação, aprovação/pendência e publicação individual; atalhos para CER-02/CER-03. Um documento apto não aguarda toda a OS.
@@ -384,6 +402,6 @@ Em CER-01, **Certificados a elaborar** abre `/certificates/queue` para o elabora
 
 ### CFG-04 e atuação por perfil
 
-Listas em abas com edição sob demanda. Ao criar ou editar um perfil, o painel lateral agrupa as permissões delegáveis em até oito categorias expansíveis. Dentro de cada categoria, **Selecionar todas** marca as permissões disponíveis e **Desmarcar todas** retira essas marcações. Durante a busca por categoria, nome ou descrição, **Selecionar visíveis** e **Desmarcar visíveis** afetam somente os resultados da categoria aberta. Permissões ocultas pela busca e as demais categorias mantêm suas seleções. Os contadores por categoria e o total incluem as permissões marcadas fora da busca. Na aba **Perfis**, o menu da linha permite excluir um perfil. Marcar um ou mais perfis habilita **Excluir selecionados**. Só é possível marcar perfis que o usuário pode excluir. Antes de confirmar, o modal mostra os nomes, o total de usuários afetados sem duplicação e quantos ficarão sem perfil ativo. Cancelar preserva os perfis e a seleção. Convites internos usam e-mail configurado ou link local restrito à demonstração. ACC-01 usa `/app/profile` e POR-07 exige autenticação atual para mudar a senha.
+Listas em abas com edição sob demanda. Ao criar ou editar um perfil, o painel lateral agrupa as permissões delegáveis em até nove categorias expansíveis. Dentro de cada categoria, **Selecionar todas** marca as permissões disponíveis e **Desmarcar todas** retira essas marcações. Durante a busca por categoria, nome ou descrição, **Selecionar visíveis** e **Desmarcar visíveis** afetam somente os resultados da categoria aberta. Permissões ocultas pela busca e as demais categorias mantêm suas seleções. Os contadores por categoria e o total incluem as permissões marcadas fora da busca. Na aba **Perfis**, o menu da linha permite excluir um perfil. Marcar um ou mais perfis habilita **Excluir selecionados**. Só é possível marcar perfis que o usuário pode excluir. Antes de confirmar, o modal mostra os nomes, o total de usuários afetados sem duplicação e quantos ficarão sem perfil ativo. Cancelar preserva os perfis e a seleção. Convites internos usam e-mail configurado ou link local restrito à demonstração. ACC-01 usa `/app/profile` e POR-07 exige autenticação atual para mudar a senha.
 
 No topo do painel empresarial, o proprietário escolhe Acesso total ou um perfil ativo. Um aviso persistente identifica operações reais e oferece Voltar ao acesso total. Alterações pendentes exigem uma confirmação de descarte. A navegação conserva a página autorizada ou volta à visão geral. Portal, painel SaaS e funcionários não exibem o seletor.

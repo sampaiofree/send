@@ -17,6 +17,7 @@ use App\Actions\Discrepancies\ReconcileDiscrepancy;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Numbering\ConfigureDocumentNumbering;
 use App\Actions\Portal\ManageCustomerPortal;
+use App\Actions\ServiceCases\TransitionCases;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
 use App\Actions\WorkOrders\CompleteWorkOrder;
@@ -38,6 +39,7 @@ use App\Filament\Resources\CertificateResource\Pages\ListUnpublishedCertificates
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Jobs\PublishCertificate;
+use App\Livewire\ServiceCases\CaseCertificates;
 use App\Models\Asset;
 use App\Models\Certificate;
 use App\Models\CertificatePublicationRequest;
@@ -48,11 +50,13 @@ use App\Models\DocumentDisposition;
 use App\Models\DocumentNumber;
 use App\Models\SectorCatalog;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\ServiceDueRecord;
 use App\Models\ServiceExecutionItem;
 use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
 use App\Models\User;
+use App\Models\WorkOrder;
 use App\Services\Certificates\CertificateContent;
 use App\Services\Certificates\CertificateDraftEligibility;
 use App\Services\Certificates\CertificateReviewReadiness;
@@ -63,6 +67,7 @@ use App\Services\Documents\PdfValidator;
 use App\Services\Documents\QrCode;
 use App\Services\Interventions\CurrentDueDateQuery;
 use App\Services\Numbering\NumberingDefaults;
+use App\Services\ServiceCases\CaseFlowProgress;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -150,6 +155,80 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertStringEndsWith('/certificates/unpublished', $card['url']);
         Livewire::withQueryParams([])->test(ListUnpublishedCertificates::class)->assertCountTableRecords($card['count']);
         Livewire::test(ListCertificateQueue::class)->assertCountTableRecords($card['count']);
+    }
+
+    public function test_case_certificates_link_the_execution_to_the_draft_and_preserve_the_global_queue(): void
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::NumberingManage, PermissionKey::CertificatesApprove);
+        app(TransitionCases::class)->execute($actor, ['initial_counter' => 15000, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant->refresh());
+        $case = ServiceCase::sole();
+        $table = fn () => Livewire::test(CaseCertificates::class, ['caseId' => $case->id]);
+        $table()->assertSee('MAN-DOC')->assertSee('Não iniciado')->callTableAction('start', $this->item)->assertRedirect();
+        $certificate = Certificate::sole();
+        $table()->assertSee('Continuar')->assertSee('Rascunho')->assertTableActionHidden('start', $this->item);
+        Livewire::test(ListCertificates::class)->assertCanSeeTableRecords([$certificate]);
+        Livewire::withQueryParams(['origem' => 'certificados'])->test(EditCertificateDraft::class, ['record' => $certificate->id])
+            ->assertSee('Voltar ao atendimento')->assertSee('aba=certificados');
+        $base = '/app/'.$this->member->tenant->slug.'/certificates/'.$certificate->id;
+        $this->get($base.'?origem=certificados')->assertOk()->assertSee('Voltar aos atendimentos')->assertSee('aba=certificados');
+        $this->get($base)->assertOk()->assertSee('Voltar aos certificados')->assertDontSee('Voltar ao atendimento');
+        $this->activate($this->member);
+        Filament::setTenant($this->member->tenant);
+        $viewer = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->roleFor($viewer, PermissionKey::WorkOrdersManage);
+        $this->activate($viewer);
+        $this->actingAs($viewer->user);
+        $table()->assertForbidden();
+    }
+
+    public function test_case_certificate_keeps_the_published_pdf_during_revision_and_scopes_approval(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $member = $this->member;
+        $actor = $member->user;
+        $this->roleFor($member, PermissionKey::NumberingManage, PermissionKey::CertificatesApprove, PermissionKey::CertificatesPublish, PermissionKey::CertificatesRevise);
+        app(TransitionCases::class)->execute($actor, ['initial_counter' => 15000, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant->refresh());
+        $case = ServiceCase::sole();
+        $table = fn () => Livewire::test(CaseCertificates::class, ['caseId' => $case->id]);
+        $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove);
+        $admin = $this->reviewer(PermissionKey::TechnicalAuthorizationsManage);
+        $this->activate($admin);
+        app(ManageTechnicalAuthorization::class)->grant($admin->user, $signer, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($member);
+        $certificate = $this->completeDraft();
+        $review = app(ReviewCertificate::class);
+        $revision = $review->submit($actor, $certificate, $certificate->workingRevision->workflowFingerprint());
+        $this->activate($signer);
+        $revision = $review->check($signer->user, $certificate, $revision->workflowFingerprint());
+        $this->activate($member);
+        $table()->assertSee('Para aprovar')->assertDontSee('Avaliar para aprovação');
+        $this->activate($admin);
+        app(ManageTechnicalAuthorization::class)->grant($admin->user, $member, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
+        $this->activate($member);
+        $table()->assertSee('Avaliar para aprovação');
+        $this->activate($signer);
+        $revision = $review->approve($signer->user, $certificate, $revision->workflowFingerprint());
+        $this->activate($member);
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($actor, $certificate, $revision->workflowFingerprint());
+        $publish->process($actor, $request->id, $request->request_key);
+        $table()->assertSee('Publicado')->assertSee('Visualizar PDF');
+        app(CreateCertificateRevision::class)->execute($actor, $certificate, $revision->id, 'Revisão de teste');
+        $table()->assertSee('PDF vigente')->assertSee('Continuar');
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::WorkOrdersManage, PermissionKey::CertificatesDraft);
+        $this->actingAs($other->user);
+        Filament::setTenant($other->tenant);
+        $table()->assertNotFound();
     }
 
     public function test_draft_queue_counts_items_and_keeps_incomplete_obligations_visible(): void
@@ -541,6 +620,8 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($tenant);
+        $progress = app(CaseFlowProgress::class)->execution(WorkOrder::findOrFail($latestItem->work_order_id));
+        $this->assertSame(['total' => 1, 'published' => 1, 'states' => [], 'corrections' => 1], $progress['certificates']);
         Livewire::test(EditCertificateDraft::class, ['record' => $certificate->id, 'revision' => 0])->assertSee('Vigente')->assertActionHidden('createRevision')->assertActionVisible('download');
         $technical = $draft->technical_snapshot;
         $technical['observations'] = 'Correção fictícia de observações';

@@ -24,6 +24,7 @@ use Throwable;
 class CreateProposal extends CreateRecord
 {
     use EditsItemDetails;
+    use EmbedsProposalForm;
 
     protected static string $resource = ProposalResource::class;
 
@@ -46,9 +47,20 @@ class CreateProposal extends CreateRecord
     #[Locked]
     public array $sourceItems = [];
 
+    public function getView(): string
+    {
+        return $this->proposalCaseId ? 'filament.service-cases.proposal-editor' : parent::getView();
+    }
+
     protected function fillForm(): void
     {
-        $this->sourceRequestId = request()->integer('source_request');
+        if ($this->proposalCaseId) {
+            $case = ServiceCaseResource::getEloquentQuery()->findOrFail($this->proposalCaseId);
+            abort_unless($case->isOpen() && $case->customer_request_id && ! $case->proposal_id, 403);
+            $this->sourceRequestId = $case->customer_request_id;
+        } else {
+            $this->sourceRequestId = request()->integer('source_request');
+        }
         if (! $this->sourceRequestId && ServiceCase::navigation()) {
             $this->directKey = (string) Str::uuid();
             parent::fillForm();
@@ -130,6 +142,10 @@ class CreateProposal extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
+        if ($this->proposalCaseId) {
+            return $this->proposalTabUrl();
+        }
+
         if ($url = ServiceCaseResource::forSource($this->record)) {
             return $url;
         }

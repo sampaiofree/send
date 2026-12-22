@@ -8,11 +8,11 @@
         $fields = ['technical_scope' => 'Escopo dos serviços', 'payment_terms' => 'Condições de pagamento', 'delivery_terms' => 'Prazo de execução ou entrega', 'freight_terms' => 'Logística e frete', 'billing_instructions' => 'Instruções de faturamento', 'purchase_order_reference' => 'Referência do pedido ou solicitação', 'commercial_conditions' => 'Outras condições comerciais', 'notes' => 'Observações'] + ($terms['model_type'] === 'technical' ? ['supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente'] : []);
         $visibleTerms = array_filter($fields, fn ($key) => filled($terms[$key] ?? null), ARRAY_FILTER_USE_KEY);
     @endphp
-    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4">
+    <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-gray-900">
         <strong class="wrap-anywhere">{{ $snapshot['customer']['legal_name'] }}</strong>
-        <strong class="ms-auto tabular-nums text-primary-600">{{ $money($snapshot['totals']['grand_total']) }}</strong>
+        <strong class="ms-auto tabular-nums text-primary-600 dark:text-primary-300">{{ $money($snapshot['totals']['grand_total']) }}</strong>
         <x-filament::badge :color="$revision->statusColor()">{{ $revision->statusLabel() }}</x-filament::badge>
-        <span class="text-sm text-gray-500">{{ \App\Enums\ProposalModelType::from($terms['model_type'])->getLabel() }} · Revisão {{ $revision->displayNumber() }}</span>
+        <span class="text-sm text-gray-500 dark:text-gray-400">{{ \App\Enums\ProposalModelType::from($terms['model_type'])->getLabel() }} · Revisão {{ $revision->displayNumber() }}</span>
         @if($proposal->current_revision_id === $revision->id)
             <x-filament::badge color="success">Revisão vigente</x-filament::badge>
         @elseif(!$draft)
@@ -34,7 +34,7 @@
         <x-filament::section>
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <p class="text-sm text-gray-500">Ordem de serviço vinculada</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Ordem de serviço vinculada</p>
                     <p class="mt-1 font-semibold">{{ $linkedOrder->number?->display_number ?? 'Rascunho em preparação' }} · {{ $linkedOrder->operational_status->getLabel() }}</p>
                 </div>
                 @can('view', $linkedOrder)
@@ -46,27 +46,27 @@
     @if($decision = $revision->decision)
         <x-filament::section heading="Resposta do cliente">
             <div class="grid gap-4 sm:grid-cols-3">
-                <div><p class="text-sm text-gray-500">Decisão</p><p class="font-semibold">{{ $revision->statusLabel() }}</p><p class="text-sm">{{ $decision->authorized_by_name }}</p></div>
-                <div><p class="text-sm text-gray-500">Data e hora da resposta ({{ app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone }})</p><p class="font-medium">{{ $decision->decided_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
-                <div><p class="text-sm text-gray-500">Registrada por</p><p class="font-medium">{{ $decision->actor->user->name }}</p></div>
-                <div><p class="text-sm text-gray-500">Meio e referência da resposta</p><p>{{ \App\Actions\Proposals\RecordProposalDecision::METHODS[$decision->method] }}{{ $decision->reference ? ' · '.$decision->reference : '' }}</p>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Decisão</p><p class="font-semibold">{{ $revision->statusLabel() }}</p><p class="text-sm">{{ $decision->authorized_by_name }}</p></div>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Data e hora da resposta ({{ app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone }})</p><p class="font-medium">{{ $decision->decided_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Registrada por</p><p class="font-medium">{{ $decision->actor->user->name }}</p></div>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Meio e referência da resposta</p><p>{{ \App\Actions\Proposals\RecordProposalDecision::METHODS[$decision->method] }}{{ $decision->reference ? ' · '.$decision->reference : '' }}</p>
                     @if($decision->evidence)<x-filament::link icon="heroicon-o-paper-clip" :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $decision->evidence->identifier])">Baixar comprovante</x-filament::link>@endif
                 </div>
-                @if($decision->notes)<div class="sm:col-span-2"><p class="text-sm text-gray-500">Observações</p><p>{{ $decision->notes }}</p></div>@endif
+                @if($decision->notes)<div class="sm:col-span-2"><p class="text-sm text-gray-500 dark:text-gray-400">Observações</p><p>{{ $decision->notes }}</p></div>@endif
             </div>
         </x-filament::section>
     @endif
     <x-filament::section>
         <div class="grid gap-5 md:grid-cols-2">
             <div>
-                <p class="text-sm text-gray-500">Cliente</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Cliente</p>
                 <p class="mt-1 text-lg font-semibold">{{ $snapshot['customer']['legal_name'] }}</p>
                 @if($snapshot['contact'])<p class="mt-1 text-sm">{{ $snapshot['contact']['name'] }}</p>@endif
-                @if($snapshot['location'])<p class="text-sm text-gray-500">{{ $snapshot['location']['name'] }}</p>@endif
+                @if($snapshot['location'])<p class="text-sm text-gray-500 dark:text-gray-400">{{ $snapshot['location']['name'] }}</p>@endif
             </div>
             <div class="grid grid-cols-2 gap-3 md:text-right">
-                <div><p class="text-sm text-gray-500">Data</p><p class="mt-1 font-medium">{{ $date($terms['issue_date']) }}</p></div>
-                <div><p class="text-sm text-gray-500">Validade</p><p class="mt-1 font-medium">{{ $date($terms['valid_until']) }}</p></div>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Data</p><p class="mt-1 font-medium">{{ $date($terms['issue_date']) }}</p></div>
+                <div><p class="text-sm text-gray-500 dark:text-gray-400">Validade</p><p class="mt-1 font-medium">{{ $date($terms['valid_until']) }}</p></div>
             </div>
         </div>
     </x-filament::section>
@@ -76,28 +76,28 @@
                 <div class="grid gap-3 py-4 md:grid-cols-5">
                     <div class="min-w-0 md:col-span-2">
                         <p class="font-semibold break-words">{{ $item['description'] }}</p>
-                        <p class="text-sm text-gray-500">{{ implode(' · ', array_filter([$item['service']['name'], $item['asset']['tag'] ?? $item['asset']['internal_code'] ?? $item['type']['name'] ?? 'Sem equipamento', \App\Enums\ServiceExecutionMode::from($item['planned_mode'])->getLabel(), $item['location']['name'] ?? null])) }}</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">{{ implode(' · ', array_filter([$item['service']['name'], $item['asset']['tag'] ?? $item['asset']['internal_code'] ?? $item['type']['name'] ?? 'Sem equipamento', \App\Enums\ServiceExecutionMode::from($item['planned_mode'])->getLabel(), $item['location']['name'] ?? null])) }}</p>
                         @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 text-sm whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif
                         @if(filled($item['notes']))<p class="mt-2 text-sm whitespace-pre-line wrap-anywhere"><strong>{{ array_key_exists('technical_instructions', $item) ? 'Observações comerciais' : 'Observações do item' }}</strong><br>{{ $item['notes'] }}</p>@endif
                     </div>
-                    <div class="text-sm"><span class="text-gray-500">Quantidade</span><p class="font-medium">{{ $quantity($item['quantity']) }} · {{ $item['service']['billing_unit'] }}</p></div>
-                    <div class="text-sm"><span class="text-gray-500">Preço unitário</span><p class="font-medium">{{ $money($item['unit_price']) }}</p>@if(bccomp($item['discount'],'0',2)>0)<p class="text-gray-500">Desconto {{ $money($item['discount']) }}</p>@endif</div>
-                    <div class="md:text-right text-sm"><span class="text-gray-500">Total do item</span><p class="font-semibold">{{ $money($item['line_total']) }}</p></div>
+                    <div class="text-sm"><span class="text-gray-500 dark:text-gray-400">Quantidade</span><p class="font-medium">{{ $quantity($item['quantity']) }} · {{ $item['service']['billing_unit'] }}</p></div>
+                    <div class="text-sm"><span class="text-gray-500 dark:text-gray-400">Preço unitário</span><p class="font-medium">{{ $money($item['unit_price']) }}</p>@if(bccomp($item['discount'],'0',2)>0)<p class="text-gray-500 dark:text-gray-400">Desconto {{ $money($item['discount']) }}</p>@endif</div>
+                    <div class="md:text-right text-sm"><span class="text-gray-500 dark:text-gray-400">Total do item</span><p class="font-semibold">{{ $money($item['line_total']) }}</p></div>
                 </div>
             @endforeach
         </div>
         <div class="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3 dark:bg-white/5">
-            <div><p class="text-sm text-gray-500">Subtotal</p><p class="font-semibold">{{ $money($snapshot['totals']['subtotal']) }}</p></div>
-            <div><p class="text-sm text-gray-500">Descontos</p><p class="font-semibold">{{ $money($snapshot['totals']['discount_total']) }}</p></div>
-            <div class="sm:text-right"><p class="text-sm text-gray-500">Valor total</p><p class="text-xl font-semibold text-primary-600">{{ $money($snapshot['totals']['grand_total']) }}</p></div>
+            <div><p class="text-sm text-gray-500 dark:text-gray-400">Subtotal</p><p class="font-semibold">{{ $money($snapshot['totals']['subtotal']) }}</p></div>
+            <div><p class="text-sm text-gray-500 dark:text-gray-400">Descontos</p><p class="font-semibold">{{ $money($snapshot['totals']['discount_total']) }}</p></div>
+            <div class="sm:text-right"><p class="text-sm text-gray-500 dark:text-gray-400">Valor total</p><p class="text-xl font-semibold text-primary-600 dark:text-primary-300">{{ $money($snapshot['totals']['grand_total']) }}</p></div>
         </div>
     </x-filament::section>
     <x-filament::section heading="Escopo e condições" icon="heroicon-o-clipboard-document-list">
         <div class="grid gap-5 sm:grid-cols-2">
             @forelse($visibleTerms as $key => $label)
-                <div class="min-w-0 {{ $key === 'technical_scope' ? 'sm:col-span-2' : '' }}"><p class="text-sm font-medium text-gray-500">{{ $label }}</p><p class="mt-1 whitespace-pre-line break-words">{{ $terms[$key] }}</p></div>
+                <div class="min-w-0 {{ $key === 'technical_scope' ? 'sm:col-span-2' : '' }}"><p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $label }}</p><p class="mt-1 whitespace-pre-line break-words">{{ $terms[$key] }}</p></div>
             @empty
-                <p class="text-sm text-gray-500">Condições ainda não preenchidas.</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Condições ainda não preenchidas.</p>
             @endforelse
         </div>
     </x-filament::section>
@@ -108,12 +108,12 @@
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
                             <strong>Revisão {{ $version->displayNumber() }}</strong>
-                            <span class="text-gray-500">{{ $version->model_type->getLabel() }}</span>
+                            <span class="text-gray-500 dark:text-gray-400">{{ $version->model_type->getLabel() }}</span>
                             @if($version->decision)<x-filament::badge :color="$version->statusColor()">{{ $version->statusLabel() }}</x-filament::badge>@endif
                             @if($version->id === $revision->id)<x-filament::badge color="primary">Em consulta</x-filament::badge>@endif
                             <x-filament::badge :color="$version->status === 'draft' ? 'warning' : ($proposal->current_revision_id === $version->id ? 'success' : 'gray')">{{ $version->status === 'draft' ? 'Rascunho' : ($proposal->current_revision_id === $version->id ? 'Vigente' : 'Anterior') }}</x-filament::badge>
                         </div>
-                        <p class="text-sm text-gray-500">{{ $money($version->grand_total) }} · {{ $version->formalized_at?->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') ?? $version->created_at->format('d/m/Y') }} · {{ $version->formalizer?->user->name ?? $version->creator->user->name }}</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">{{ $money($version->grand_total) }} · {{ $version->formalized_at?->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') ?? $version->created_at->format('d/m/Y') }} · {{ $version->formalizer?->user->name ?? $version->creator->user->name }}</p>
                         @if($version->change_reason)<p class="text-sm mt-1">{{ $version->change_reason }}</p>@endif
                     </div>
                     <div class="flex items-center flex-wrap gap-3">

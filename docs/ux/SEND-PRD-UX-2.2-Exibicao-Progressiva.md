@@ -22,6 +22,8 @@ O restante da UX 2.1 continua válido. Não restaurar arquivos de versões antig
 
 ## 1. Experiência esperada em Nova solicitação
 
+A tabela descreve **Nova solicitação** nas empresas com navegação anterior. No [Atendimento centralizado](../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-02--abertura-e-edição-da-ficha), a seleção do cliente revela os campos do cliente e do atendimento diretamente. O primeiro item é incluído na aba **Itens** após salvar o rascunho.
+
 O atendente abre uma solicitação nova e vê o seletor de cliente e o atalho **Novo cliente**, quando autorizado. Após selecionar o cliente, já pode registrar o pedido. Não há botões de avançar, passos numerados ou troca de página.
 
 | Momento | O que o atendente vê | Condição exata |

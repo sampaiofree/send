@@ -19,7 +19,11 @@ use DOMDocument;
 use DOMXPath;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Vite;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Process\InputStream;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class ShellAccessTest extends TestCase
@@ -31,6 +35,48 @@ class ShellAccessTest extends TestCase
         parent::setUp();
 
         $this->seed(PermissionSeeder::class);
+    }
+
+    #[TestWith(['app'])]
+    #[TestWith(['admin'])]
+    public function test_panel_offers_the_native_theme_switcher_with_light_as_default(string $panel): void
+    {
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+        if ($panel === 'app') {
+            $member = $this->membership('tema', User::factory()->create(['name' => 'Operadora de teste']));
+            $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomersManage, PermissionKey::AssetsManage);
+            $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug);
+        } else {
+            $page = $this->actingAs(User::factory()->platformAdmin()->create(['name' => 'Administrador de teste']), 'platform')
+                ->get('/admin/empresas');
+        }
+
+        $page->assertOk()->assertSee('--default-theme-mode: light', false)
+            ->assertSeeInOrder(['Mudar para tema claro', 'Mudar para tema escuro', 'Mudar para tema do sistema']);
+
+        $input = new InputStream;
+        $input->write(json_encode($page->getContent(), JSON_THROW_ON_ERROR)."\n");
+        $browser = new Process(
+            ['node', base_path('tests/Browser/theme.cjs'), $panel],
+            base_path(),
+            config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null,
+            $input,
+        );
+        $buffer = '';
+        $browser->run(function ($type, $chunk) use (&$buffer, $input) {
+            if ($type !== Process::OUT) {
+                return;
+            }
+            $buffer .= $chunk;
+            while (($end = strpos($buffer, "\n")) !== false) {
+                $payload = json_decode(substr($buffer, 0, $end), true, flags: JSON_THROW_ON_ERROR);
+                $buffer = substr($buffer, $end + 1);
+                Livewire::flushState();
+                $response = $this->postJson(app('livewire')->getUpdateUri(), $payload, ['X-Livewire' => 'true'])->assertOk();
+                $input->write($response->getContent()."\n");
+            }
+        });
+        $this->assertTrue($browser->isSuccessful(), $browser->getErrorOutput());
     }
 
     public function test_shell_navigation_and_direct_page_access_follow_the_selected_memberships_permissions(): void

@@ -19,11 +19,13 @@ final class CaseNavigation
 {
     private const ICONS = [
         'atendimento' => 'heroicon-o-clipboard-document-list',
+        'fluxo' => 'heroicon-o-arrows-right-left',
         'itens' => 'heroicon-o-queue-list',
         'proposta' => 'heroicon-o-document-text',
         'os' => 'heroicon-o-clipboard-document-check',
         'recebimento' => 'heroicon-o-inbox-arrow-down',
         'execucao' => 'heroicon-o-wrench-screwdriver',
+        'certificados' => 'heroicon-o-document-check',
         'documentos' => 'heroicon-o-document-duplicate',
         'historico' => 'heroicon-o-clock',
     ];
@@ -31,7 +33,7 @@ final class CaseNavigation
     public static function areas(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order, bool $direct = false): array
     {
         $tabs = CaseAccess::tabs($request, $order, $direct);
-        $areas = ['atendimento' => $tabs['atendimento'], 'itens' => 'Itens'];
+        $areas = ['atendimento' => $tabs['atendimento'], 'fluxo' => 'Fluxo', 'itens' => 'Itens'];
         if ($proposal || ($request && Gate::allows('generateProposal', CustomerRequest::class))) {
             $areas['proposta'] = 'Proposta';
         }

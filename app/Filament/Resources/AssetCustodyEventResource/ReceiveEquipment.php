@@ -24,12 +24,12 @@ use Illuminate\Support\Str;
 
 final class ReceiveEquipment
 {
-    public static function make(?CustomerRequest $request = null): Action
+    public static function make(CustomerRequest|WorkOrder|null $fixedSource = null): Action
     {
-        $chooseRequest = ! $request && Gate::allows('viewAny', CustomerRequest::class);
-        $context = static function (Get $get) use ($request, $chooseRequest) {
-            if ($request) {
-                return $request;
+        $chooseRequest = ! $fixedSource && Gate::allows('viewAny', CustomerRequest::class);
+        $context = static function (Get $get) use ($fixedSource, $chooseRequest) {
+            if ($fixedSource) {
+                return $fixedSource;
             }
             $source = $chooseRequest && $get('origin') === 'request'
                 ? CustomerRequest::query()->find((int) $get('customer_request_id'))
@@ -39,13 +39,17 @@ final class ReceiveEquipment
         };
 
         return DrawerDiscard::protect(Action::make('receive')->label('Registrar recebimento')->icon('heroicon-m-plus')
-            ->authorize(fn () => $request ? Gate::allows('receive', $request) : Gate::allows('create', AssetCustodyEvent::class))
+            ->authorize(fn () => $fixedSource ? Gate::allows('receive', $fixedSource) : Gate::allows('create', AssetCustodyEvent::class))
             ->slideOver()->extraModalWindowAttributes(['novalidate' => true])->modalWidth(Width::TwoExtraLarge)->modalHeading('Registrar recebimento')
-            ->modalDescription(fn () => $request ? 'Solicitação #'.$request->id.' · '.$request->customer->legal_name : 'Antes do aceite, use a solicitação.')
+            ->modalDescription(fn () => match (true) {
+                $fixedSource instanceof WorkOrder => Receipts::orderLabel($fixedSource),
+                $fixedSource instanceof CustomerRequest => 'Solicitação #'.$fixedSource->id.' · '.$fixedSource->customer->legal_name,
+                default => 'Antes do aceite, use a solicitação.',
+            })
             ->modalSubmitActionLabel('Registrar recebimento'),
             'Descartar recebimento?', 'Os dados do recebimento ainda não salvo serão perdidos.', 'Descartar', 'discardReceipt')
-            ->fillForm(function ($livewire) use ($chooseRequest, $request) {
-                $filters = $request ? [] : $livewire->tableFilters;
+            ->fillForm(function ($livewire) use ($chooseRequest, $fixedSource) {
+                $filters = $fixedSource ? [] : $livewire->tableFilters;
                 $order = filled($filters['work_order_id']['value'] ?? null) ? WorkOrder::query()->find((int) $filters['work_order_id']['value']) : null;
                 $source = $chooseRequest && filled($filters['customer_request_id']['value'] ?? null)
                     ? CustomerRequest::query()->awaitingReceipt()->find((int) $filters['customer_request_id']['value']) : null;
@@ -64,9 +68,9 @@ final class ReceiveEquipment
                     ->visible(fn (Get $get) => $chooseRequest && $get('origin') === 'request')->searchable()->required()->rule('integer')->live()
                     ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
                 Select::make('work_order_id')->label('Ordem de serviço')->options(fn () => Receipts::orderOptions(true))
-                    ->visible(fn (Get $get) => ! $request && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
+                    ->visible(fn (Get $get) => ! $fixedSource && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
                     ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
-                Select::make('asset_ids')->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $request))->label('Equipamentos recebidos')
+                Select::make('asset_ids')->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $fixedSource))->label('Equipamentos recebidos')
                     ->placeholder('Buscar por código, nome, TAG ou série')
                     ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
                     ->multiple()->searchable()->required()->maxItems(100)->live()
@@ -93,8 +97,8 @@ final class ReceiveEquipment
                         return (new RegistrationActions($registration))->asset(customerPath: fn () => $source->customer_id);
                     }),
                 ...Receipts::eventFields(AssetCustodyEventType::Received),
-            ])->action(function (Action $action, array $data) use ($request, $chooseRequest) {
-                $source = $request ?? ($chooseRequest && ($data['origin'] ?? null) === 'request'
+            ])->action(function (Action $action, array $data) use ($fixedSource, $chooseRequest) {
+                $source = $fixedSource ?? ($chooseRequest && ($data['origin'] ?? null) === 'request'
                     ? CustomerRequest::query()->findOrFail($data['customer_request_id'])
                     : WorkOrder::query()->findOrFail($data['work_order_id']));
                 unset($data['customer_request_id'], $data['work_order_id'], $data['origin']);

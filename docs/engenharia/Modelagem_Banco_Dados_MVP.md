@@ -1,10 +1,14 @@
 # Modelagem lógica de dados — Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
 
 As migrations 000061 e 000062 acrescentam a configuração opcional em `tenants.service_case_format`, contador em `service_case_counters` por empresa e período, `service_cases` e `work_order_documents`. O atendimento tem unicidade por empresa e número normalizado, chave de origem e cada vínculo. As referências opcionais à solicitação, proposta e OS incluem empresa e cliente. Ao menos uma origem é obrigatória. O responsável pela abertura referencia o vínculo empresarial.
 
 A migração 000063 registra a modalidade padrão por solicitação e por revisão de proposta ou OS. Na solicitação, `planned_mode` guarda a escolha manual do item. Na proposta e na OS, `mode_override` guarda a exceção e `planned_mode` registra a modalidade efetiva. A modalidade fixa do serviço prevalece sobre a exceção e o padrão. A migração mantém os dados dos itens antigos e não recalcula documentos emitidos.
+
+As migrations 000065 e 000066 acrescentam `service_cases.status` (aberto por padrão), `closed_at`, `closed_by_membership_id` e `closure_reason`. O índice é por empresa, status e identificador. A OS usa `operational_status=cancelled`, o campo existente `cancelled_at`, `cancelled_by_membership_id` e `cancellation_reason`. As FKs de responsáveis incluem a empresa. As verificações do MySQL distinguem cancelamento antes e depois da liberação, sem retirar a referência à revisão liberada. A migração conserva as solicitações avulsas já canceladas sem inventar um responsável histórico.
+
+A migração 000064 acrescenta dois campos opcionais a `service_cases`. A chave estrangeira composta de `tenant_id` e `internal_assignee_id` referencia o vínculo em `tenant_user`. A data `internal_delivery_date` é uma previsão interna. Ambos usam a versão da ficha e o evento `service_case.follow_up`, sem integrar os dados impressos ou os snapshots. Nenhum valor anterior foi copiado.
 
 `commercial_changes` e `planning_changes` guardam alterações validadas com referência à revisão base e versão otimista. O rascunho documental existente continua sendo o conteúdo de trabalho na sua etapa. O número documental de origem `inherited` tem contador nulo e referência ao atendimento em `format_snapshot`. A saída privada `work_order_pdf` tem vínculo único à revisão, hash do snapshot e identificação e hash do modelo. A ausência do arquivo em uma linha de saída indica geração pendente. Revisões legadas sem linha continuam em consulta.
 
@@ -453,6 +457,8 @@ DEV-028 implementa as destinações excepcionais `substituted`, `waived` e `not_
 `customer_id! FK customers`, `execution_item_id! FK service_execution_items`, `document_kind! str(32)` (`certificate`,`report`), `document_number_id? FK document_numbers`, `current_published_revision_id? FK certificate_revisions`, `replaces_certificate_id? FK certificates` (reemissão com outro número, excepcional), `created_by_membership_id! FK`. `UQ(tenant_id,document_number_id)`, `IDX(tenant_id,execution_item_id,document_kind)`, `IDX(tenant_id,customer_id,current_published_revision_id)`. Um item pode originar N documentos por necessidade real; controlar duplicidade da emissão principal na aplicação com trava do item. Não criar um novo documento para mera correção. Um certificado pertence a uma ocorrência individual; se no futuro houver laudos que reúnam diversos ativos/serviços em um só documento, adicionar relacionamento N:N com itens — não presumir suporte multiativo no MVP. Confirmar necessidade de laudos agregados com SEND antes de fechar migrations.
 
 ### 11.3 `certificate_revisions` — conteúdo e estado da versão
+
+**Implementação em 22/12/2026.** O modelo lógico abaixo inclui `abandoned`. A [restrição em vigor](../../database/migrations/2026_12_19_000047_enable_certificate_cancellation.php) admite sete estados de revisão de certificado. Consulte o [catálogo de status](../produto/Catalogo_de_Status.md) para os códigos implementados e a distinção entre **Para conferir** e **Para aprovar**.
 
 | Colunas | Tipo / finalidade |
 |---|---|

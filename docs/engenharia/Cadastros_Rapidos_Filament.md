@@ -4,6 +4,8 @@ Use [RegistrationActions](../../app/Filament/Support/RegistrationActions.php) pa
 
 Veja o [exemplo executável sem OS](../../tests/Feature/Filament/Fixtures/RegistrationForm.php) e o [uso em um repetidor da OS](../../app/Filament/Resources/WorkOrderResource.php). O exemplo de teste não cria rota ou item de menu.
 
+O painel **Cadastrar novo cliente** grava somente os dados do cliente. **Telefones do cliente** usa o campo `phones` e a ação `RegisterFormOption::customer` ignora `new_contacts`. Para incluir uma pessoa e seus telefones, use **Cadastrar novo contato** no campo **Solicitante**. **Salvar e selecionar** vincula a pessoa ao cliente e a seleciona no formulário. Em **Novo atendimento** por solicitação, o solicitante é obrigatório. Ao escolher um cliente que já tem contatos ativos, a seleção é automática somente quando há uma opção.
+
 ## Como adicionar um atalho
 
 1. Implemente [RegistrationContext](../../app/Actions/Registrations/RegistrationContext.php) para o formulário que abre o painel. A seção de segurança abaixo explica as verificações.
@@ -37,7 +39,7 @@ O painel atualiza o próprio campo e dispara `afterStateUpdated`. Um `Select` si
 
 | Cadastro | Ação | Opções | Permissão do cadastro |
 |---|---|---|---|
-| Cliente básico | `customer()` | `customers()` | `customers.manage` |
+| Cliente | `customer()` | `customers()` | `customers.manage` |
 | Contato | `contact($customerPath)` | `contacts($customerId)` | Atualizar o cliente ativo |
 | Endereço ou instalação | `location($customerPath)` | `locations($customerId)` | Atualizar o cliente ativo |
 | Serviço ativo | `service()` | `services()->pluck('name', 'id')` | `services.manage` |

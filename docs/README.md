@@ -1,6 +1,6 @@
 # Documentação do SEND
 
-**21 de dezembro de 2026** · Gestão de serviços, inspeções e certificados · Cliente piloto SEND
+**22 de dezembro de 2026** · Gestão de serviços, inspeções e certificados · Cliente piloto SEND
 
 [O que funciona hoje](planejamento/estado-atual.md) · [O que falta decidir ou entregar](planejamento/pendencias.md) · [Evidências](evidencias/README.md)
 
@@ -11,6 +11,7 @@
 | Objetivo | Leitura recomendada |
 |---|---|
 | Entender o produto, o piloto e seus limites | [PRD e critérios de aceite](produto/PRD_1.md) · [BRD e regras de negócio](produto/BRD_2.md) |
+| Consultar os códigos e os nomes exibidos em cada etapa | [Catálogo de status do atendimento e dos certificados](produto/Catalogo_de_Status.md) |
 | Revisar um fluxo já entregue | [Estado por requisito](planejamento/estado-atual.md) · [Especificações por módulo](modulos/README.md) · [Roteiro da SEND](evidencias/DEV-043/README.md) |
 | Priorizar o que falta | [Pendências e decisões](planejamento/pendencias.md) · [Fases, tickets e definição de pronto](planejamento/Planejamento_Desenvolvimento_MVP.md) |
 | Desenvolver no projeto | [Instruções](../AGENTS.md) · [Ambiente local](../README.md) · [Arquitetura e ADRs](engenharia/Arquitetura_Laravel_MVP.md) |

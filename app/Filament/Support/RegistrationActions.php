@@ -162,7 +162,7 @@ final class RegistrationActions
             fn ($register, $actor, $data) => $register->customer($actor, $this->context, $data))
             ->authorize(Gate::allows('create', Customer::class))
             ->modalDescription('O cliente ficará cadastrado mesmo se você descartar o formulário. Você poderá completar os dados em Clientes.')
-            ->schema(fn (Schema $schema) => $schema->model(Customer::class)->components(CustomerResource::identificationFields())->columns(2));
+            ->schema(fn (Schema $schema) => $schema->model(Customer::class)->components(CustomerResource::quickRegistrationFields())->columns(2));
     }
 
     public function contact(string $customerPath = 'customer_id'): Action

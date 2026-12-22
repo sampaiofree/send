@@ -3,6 +3,7 @@
 namespace App\Actions\CustomerRequests;
 
 use App\Actions\Registrations\RegistrationContext;
+use App\Enums\CustomerRequestStatus;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Service;
@@ -23,7 +24,7 @@ final readonly class RequestRegistration implements RegistrationContext
             return;
         }
         $request = CustomerRequest::query()->lockForUpdate()->findOrFail($this->request->id);
-        Gate::forUser($actor)->authorize('update', $request);
+        Gate::forUser($actor)->authorize($request->status === CustomerRequestStatus::AwaitingProposal ? 'amend' : 'update', $request);
         throw_if($model === Customer::class || $customerId !== $request->customer_id, AuthorizationException::class);
     }
 }

@@ -3,6 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Enums\PermissionKey;
+use App\Enums\ServiceCaseStatus;
+use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\ServiceCaseResource\Pages;
 use App\Models\ServiceCase;
 use App\Models\TenantMembership;
@@ -79,6 +81,7 @@ class ServiceCaseResource extends Resource
         $access = new CaseAccess(Filament::auth()->user());
         $zone = app(TenantContext::class)->tenant()->timezone;
         $filters = [
+            SelectFilter::make('status')->label('Status do atendimento')->options(ServiceCaseStatus::class),
             Filter::make('period')->schema([DatePicker::make('from')->label('Abertura de'), DatePicker::make('until')->label('Até')])
                 ->query(fn (Builder $query, array $data) => $query->when($data['from'] ?? null, fn ($q, $date) => $q->where('created_at', '>=', Carbon::parse($date, $zone)->utc()))
                     ->when($data['until'] ?? null, fn ($q, $date) => $q->where('created_at', '<', Carbon::parse($date, $zone)->addDay()->utc()))),
@@ -93,14 +96,14 @@ class ServiceCaseResource extends Resource
                 ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('proposal', fn ($q) => ProposalResource::filterStatus($q, $value))));
         }
         if ($access->orders) {
-            $filters[] = SelectFilter::make('operation')->label('Situação operacional')->options(($access->drafts ? ['draft' => 'A liberar'] : []) + ['active' => 'Ativas', 'open' => 'Liberada', 'in_progress' => 'Em execução', 'completed' => 'Concluída'])
+            $filters[] = SelectFilter::make('operation')->label('Situação operacional')->options(($access->drafts ? ['draft' => 'A liberar'] : []) + ['active' => 'Ativas', 'open' => 'Liberada', 'in_progress' => 'Em execução', 'completed' => 'Concluída', 'cancelled' => 'Cancelada'])
                 ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('workOrder', fn ($q) => $access->order($q)->whereIn('operational_status', $value === 'active' ? ['open', 'in_progress'] : [$value]))));
         }
         if ($access->orders && Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
             $filters[] = Filter::make('pending_discrepancies')->label('Divergências pendentes')->query(fn (Builder $query) => $query->whereHas('workOrder', fn ($q) => WorkOrderResource::withPendingDiscrepancies($access->order($q))));
         }
         if ($access->commercial || $access->planning) {
-            $filters[] = Filter::make('review')->label('Com revisão pendente')->query(fn (Builder $query) => $query->where(function ($q) use ($access) {
+            $filters[] = Filter::make('review')->label('Com revisão pendente')->query(fn (Builder $query) => $query->where('service_cases.status', 'open')->where(function ($q) use ($access) {
                 $q->whereRaw('1=0');
                 if ($access->commercial) {
                     $q->orWhereNotNull('commercial_changes')->orWhereHas('proposal.draftRevision', fn ($q) => $q->where('revision_no', '>', 0));
@@ -124,16 +127,24 @@ class ServiceCaseResource extends Resource
         $state = function (ServiceCase $record) use ($access) {
             [$r,$p,$o] = $access->records($record);
 
-            return $o?->operational_status->getLabel() ?? $p?->draftRevision?->statusLabel() ?? $p?->currentRevision?->statusLabel() ?? $r?->status->getLabel();
+            return implode(' · ', array_filter([
+                $p ? 'Proposta '.($p->currentRevision?->statusLabel() ?? $p->draftRevision?->statusLabel()) : null,
+                $o ? 'OS '.$o->operational_status->getLabel() : null,
+            ])) ?: $r?->status->getLabel();
         };
         $pending = function (ServiceCase $record) use ($access) {
+            if (! $record->isOpen()) {
+                return '—';
+            }
             [$r,$p,$o] = $access->records($record);
 
+            $cancelledOrder = $o?->operational_status === WorkOrderStatus::Cancelled;
+
             return match (true) {
-                (bool) ($p && $record->commercial_changes || $access->planning && $o && $record->planning_changes) => 'Preparar revisão',
+                (bool) ($p && $record->commercial_changes || ! $cancelledOrder && $access->planning && $o && $record->planning_changes) => 'Preparar revisão',
                 (bool) $p?->draftRevision => 'Conferir proposta',
                 $p?->currentRevision?->displayStatus() === 'awaiting_approval' => 'Aguardando aprovação',
-                $access->planning && $o?->draftRevision => 'A liberar',
+                ! $cancelledOrder && $access->planning && $o?->draftRevision => 'A liberar',
                 $r?->status->value === 'awaiting_proposal' => 'Aguardando proposta',
                 default => '—',
             };
@@ -145,7 +156,8 @@ class ServiceCaseResource extends Resource
                 'record' => $record, 'quantity' => $quantity($record), 'state' => $state($record), 'pending' => $pending($record), 'zone' => $zone,
             ])),
             TextColumn::make('quantity')->label('Qtd. solicitada')->visibleFrom('md')->state($quantity),
-            TextColumn::make('state')->label('Situação')->badge()->visibleFrom('md')->state($state),
+            TextColumn::make('status')->label('Atendimento')->badge()->visibleFrom('md')->sortable(),
+            TextColumn::make('state')->label('Etapa')->visibleFrom('md')->wrap()->state($state),
             TextColumn::make('pending')->label('Pendência')->wrap()->visibleFrom('lg')->state($pending),
             TextColumn::make('owner.user.name')->label('Responsável')->wrap()->visibleFrom('lg'),
             TextColumn::make('last_activity')->label('Atualização')->visibleFrom('lg')->dateTime('d/m/Y H:i')->timezone($zone)->sortable(query: fn (Builder $query, string $direction) => $query->orderBy('last_activity', $direction)),

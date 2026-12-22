@@ -2,6 +2,8 @@
 
 namespace App\Services\ServiceCases;
 
+use App\Enums\CustomerRequestStatus;
+use App\Enums\ServiceCaseStatus;
 use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
@@ -56,15 +58,24 @@ final readonly class CaseRegistry
             if (! $case->isDirty()) {
                 return $case;
             }
+            if (! $case->isOpen()) {
+                $this->conflict();
+            }
             $case->version++;
             $case->save();
         } else {
             $number = $legacyNumber ?? $this->allocate();
-            $case = ServiceCase::query()->create($links + [
+            $case = new ServiceCase($links + [
                 'customer_id' => $source->customer_id, 'owner_id' => $source->created_by_membership_id,
                 'display_number' => $number, 'normalized_number' => NumberFormat::normalize($number),
                 'origin_key' => $key ?? array_key_first($links).':'.$source->id, 'created_at' => $source->created_at,
             ]);
+            if (! $proposal && ! $order && $request?->status === CustomerRequestStatus::Cancelled) {
+                $case->status = ServiceCaseStatus::Cancelled;
+                $case->closure_reason = $request->cancellation_reason;
+                $case->closed_at = $request->updated_at;
+            }
+            $case->save();
         }
         $this->audit->current($this->context->actor(), $case->wasRecentlyCreated ? 'service_case.created' : 'service_case.linked', 'service_case', $case->id, after: $links, customerId: $source->customer_id);
 

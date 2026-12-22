@@ -8,6 +8,7 @@ use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 final class CustomerRequestBuilder extends TenantBuilder
@@ -27,6 +28,39 @@ final class CustomerRequestBuilder extends TenantBuilder
 
             return $this->whereIn('status', ($transition || $versionOnly) ? ['draft', 'awaiting_proposal'] : ['draft']);
         });
+    }
+
+    /** Only the case amendment action can replace validated rows on a locked submitted request. */
+    public function amendSubmittedItems(CustomerRequest $request, array $items): void
+    {
+        throw_unless($this->model instanceof CustomerRequestItem && $this->getConnection()->transactionLevel() > 0
+            && app(TenantContext::class)->actor()->can('amend', $request)
+            && CustomerRequest::whereKey($request->id)->where('customer_id', $request->customer_id)
+                ->where('status', 'awaiting_proposal')->where('version', $request->version)->lockForUpdate()->first(), AuthorizationException::class);
+
+        $rows = $this->where('customer_request_id', $request->id)->where('customer_id', $request->customer_id);
+        $existing = $request->items->keyBy('id');
+        $new = [];
+        foreach ($items as $data) {
+            $id = $data['id'] ?? null;
+            $data = Arr::only($data, ['equipment_label', ...CustomerRequestItem::FIELDS, ...CustomerRequestItem::PRICES]);
+            if ($id) {
+                $item = $existing->pull($id) ?? throw new AuthorizationException;
+                $item->fill($data);
+                if ($item->isDirty()) {
+                    (clone $rows)->whereKey($id)->toBase()->update($item->getDirty());
+                }
+            } else {
+                $new[] = ['customer_request_id' => $request->id]
+                    + (new CustomerRequestItem(['customer_id' => $request->customer_id] + $data))->getAttributes();
+            }
+        }
+        if ($new) {
+            parent::insert($new);
+        }
+        if ($existing->isNotEmpty()) {
+            $rows->whereKey($existing->modelKeys())->toBase()->delete();
+        }
     }
 
     public function priceSubmittedItems(CustomerRequest $request, array $items): void

@@ -3,8 +3,8 @@
 namespace App\Services\ServiceCases;
 
 use App\Enums\PermissionKey;
-use App\Enums\WorkOrderStatus;
 use App\Models\Asset;
+use App\Models\Certificate;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ServiceCase;
@@ -52,7 +52,7 @@ final readonly class CaseAccess
 
     public function order($query)
     {
-        return $query->when(! $this->drafts, fn ($q) => $q->where('operational_status', '!=', 'draft'));
+        return $query->when(! $this->drafts, fn ($q) => $q->whereNotNull('current_released_revision_id'));
     }
 
     public function relations(): array
@@ -74,7 +74,7 @@ final readonly class CaseAccess
     /** Keep the work queue ordered by changes the current profile may see. */
     public function withActivity(Builder $query): Builder
     {
-        $times = ['service_cases.created_at'];
+        $times = ['service_cases.created_at', 'service_cases.closed_at'];
         if ($this->commercial || $this->planning) {
             $times[] = 'service_cases.updated_at';
         }
@@ -87,7 +87,7 @@ final readonly class CaseAccess
         if ($this->orders) {
             $states = $this->planning ? '' : " and status in ('released','superseded')";
             $times[] = "(select max(updated_at) from work_order_revisions where tenant_id = service_cases.tenant_id and work_order_id = service_cases.work_order_id{$states})";
-            $visible = $this->drafts ? '' : " and operational_status <> 'draft'";
+            $visible = $this->drafts ? '' : ' and current_released_revision_id is not null';
             $times[] = "(select updated_at from work_orders where tenant_id = service_cases.tenant_id and id = service_cases.work_order_id{$visible})";
         }
         $values = array_map(fn ($time) => "coalesce({$time}, service_cases.created_at)", $times);
@@ -120,10 +120,13 @@ final readonly class CaseAccess
     {
         $tabs = ['atendimento' => 'Atendimento'];
         if ($order || ($request && Gate::allows('recordCustody', $request)) || $direct) {
-            $tabs['recebimento'] = 'Recebimento';
+            $tabs['recebimento'] = 'Recebimentos e devoluções';
         }
         if ($order) {
             $tabs['execucao'] = 'Execução';
+            if (Gate::allows('viewAny', Certificate::class)) {
+                $tabs['certificados'] = 'Certificados';
+            }
         }
 
         return $tabs + ['documentos' => 'Documentos', 'historico' => 'Histórico'];
@@ -132,7 +135,7 @@ final readonly class CaseAccess
     public function records(ServiceCase $case): array
     {
         $order = $this->orders ? $case->workOrder : null;
-        if (! $this->drafts && $order?->operational_status === WorkOrderStatus::Draft) {
+        if (! $this->drafts && ! $order?->current_released_revision_id) {
             $order = null;
         }
 

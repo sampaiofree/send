@@ -7,6 +7,7 @@ use App\Enums\PermissionKey as Key;
 final class PermissionGroups
 {
     private const GROUPS = [
+        'Atendimentos' => ['briefcase', [Key::ServiceCasesComplete, Key::ServiceCasesCancel]],
         'Solicitações' => ['inbox', [
             Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomerRequestsConvert,
         ]],
@@ -15,7 +16,7 @@ final class PermissionGroups
         ]],
         'Ordens de serviço' => ['clipboard-document-list', [
             Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersRevise,
-            Key::WorkOrdersReconcile, Key::WorkOrdersClose, Key::WorkOrdersAssign,
+            Key::WorkOrdersReconcile, Key::WorkOrdersClose, Key::WorkOrdersCancel, Key::WorkOrdersAssign,
         ]],
         'Recebimento e execução' => ['cube', [Key::CustodyRecord, Key::ExecutionsRecord]],
         'Certificados' => ['document-check', [

@@ -11,14 +11,16 @@ use Illuminate\Support\Collection;
 
 final class ItemModes
 {
-    public static function header(Collection $services, string $kind): Select
+    public static function defaultMode(): Select
     {
         return Select::make('default_mode')->label('Modalidade padrão')
-            ->options(PlannedMode::OPTIONS)->default('laboratory')->placeholder('A definir')
-            ->live()->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($services, $kind) {
-                if ($kind === 'request') {
-                    return;
-                }
+            ->options(PlannedMode::OPTIONS)->default('laboratory')->placeholder('A definir')->live();
+    }
+
+    public static function header(Collection $services, string $kind): Select
+    {
+        return self::defaultMode()
+            ->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($services, $kind) {
                 foreach ($get('items') ?? [] as $key => $row) {
                     $mode = $services->get($row['service_id'] ?? null)?->execution_modes;
                     if (! $mode || filled($row['mode_override'] ?? null) || PlannedMode::fixed($mode)) {
@@ -35,6 +37,17 @@ final class ItemModes
         $field = Select::make($kind === 'request' ? 'planned_mode' : 'mode_override')
             ->label('Modalidade')->options(PlannedMode::OPTIONS)->live()
             ->disabled(fn (Get $get) => $fixed($get) !== null)
+            ->helperText(function (Get $get, $livewire, $state) use ($fixed) {
+                if (empty($livewire->caseItemsOnly) && empty($livewire->proposalCaseId)) {
+                    return null;
+                }
+                if ($fixed($get)) {
+                    return 'Modalidade definida pelo serviço.';
+                }
+                $default = PlannedMode::OPTIONS[$get('../../default_mode')] ?? 'A definir';
+
+                return $state ? 'Definida neste item.' : 'Padrão do atendimento · '.$default;
+            })
             ->placeholder(function (Get $get) use ($fixed) {
                 if ($mode = $fixed($get)) {
                     return PlannedMode::OPTIONS[$mode];

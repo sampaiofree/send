@@ -258,7 +258,7 @@ class ServiceExecutionItemPage extends Page
         $line = $item ? $item->plannedItem : (filled($plannedId) ? $this->record->releasedRevision->items()->find($plannedId) : null);
 
         return ['technicalInstructions' => $line?->planning_snapshot['technical_instructions'] ?? null, 'executionItem' => $item, 'technicalHistory' => $item?->technicalRecords()->latest('version_no')->limit(10)->get(),
-            'custody' => $custody, 'custodyUrl' => AssetCustodyEventResource::getUrl('index', ['filters' => ['work_order_id' => ['value' => $this->record->id]]])];
+            'custody' => $custody, 'custodyUrl' => AssetCustodyEventResource::forSource($this->record)];
     }
 
     protected function getHeaderActions(): array

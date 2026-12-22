@@ -6,6 +6,7 @@ use App\Actions\CustomerRequests\RequestRegistration;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource\EquipmentOptions;
 use App\Filament\Resources\CustomerRequestResource\Pages;
+use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
@@ -16,11 +17,13 @@ use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\TenantMembership;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -62,7 +65,7 @@ class CustomerRequestResource extends Resource
     public static function getEditAuthorizationResponse(Model $record): Response
     {
         return $record->status === CustomerRequestStatus::AwaitingProposal
-            ? Gate::inspect('convert', $record)
+            ? (Gate::allows('amend', $record) ? Response::allow() : Gate::inspect('convert', $record))
             : parent::getEditAuthorizationResponse($record);
     }
 
@@ -70,35 +73,26 @@ class CustomerRequestResource extends Resource
     {
         $record = $schema->getRecord();
         $options = new RegistrationActions(new RequestRegistration($record));
-        $equipment = new EquipmentOptions($record);
         $select = fn (Select $component, $livewire, $old, $state) => $livewire->selectEquipment($component, $old, $state);
+        $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal && ! Gate::allows('amend', $record);
+        $newCase = $record === null && ServiceCase::navigation();
+        $sections = self::requestSections($record, $options, $select, $pricing, $newCase);
+        if ($newCase) {
+            return $schema->components($sections);
+        }
+
+        $equipment = new EquipmentOptions($record);
         $fields = fn (Get $get, $livewire) => $equipment->fields($livewire, $get('asset_type_version_id'));
-        $context = app(TenantContext::class);
-        $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal;
         $commercial = Gate::allows('create', Proposal::class);
-        $generate = $commercial && Gate::allows('generateProposal', CustomerRequest::class);
+        $generate = ! ($schema->getLivewire()->caseItemsOnly ?? false) && $commercial && Gate::allows('generateProposal', CustomerRequest::class);
         $services = Service::query()->where('active', true)->orderBy('name')
             ->get(['id', 'name', 'execution_modes', 'requires_asset'])->keyBy('id');
         $needsProposalType = fn (Get $get) => $generate && $pricing && ! $get('asset_id') && ! $get('asset_type_id') && $services->get($get('service_id'))?->requires_asset;
         $suggestion = fn (Get $get) => $services->has($get('service_id')) ? $options->suggestedPrice($get, $record?->id, 'id') : null;
 
         return $schema->components([
-            Section::make('Atendimento')->disabled($pricing)->icon('heroicon-o-user-circle')->compact()->description('Registrado por '.($record?->attendant->user->name ?? $context->actor()->name).' · '.($record?->created_at ?? now())->timezone($context->tenant()->timezone)->format('d/m/Y'))->columns(2)->columnSpanFull()->schema([
-                Select::make('customer_id')->label('Cliente')->options(fn () => $options->customers())->searchable()->required()->live()
-                    ->disabled($record !== null)->dehydrated()->belowContent($options->customer()->visible(! $record))
-                    ->afterStateUpdated($select),
-                ItemModes::header($services, 'request'),
-                OptionalSection::make('Contato, local, prazo e observações', 'heroicon-o-calendar-days',
-                    ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])->tap(CaseNavigation::editTarget('case-contact'))->tap(Progressive::after('customer_id'))->columns(2)->schema([
-                        Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                            ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()->hidden($pricing)),
-                        Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                            ->options(fn (Get $get) => $options->locations($get('customer_id')))->belowContent($options->location()->hidden($pricing)),
-                        DatePicker::make('desired_date')->label('Data desejada pelo cliente'),
-                        Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull(),
-                    ]),
-            ]),
-            Section::make()->tap(CaseNavigation::editTarget('case-items'))->tap(Progressive::after('customer_id'))->compact()->columnSpanFull()->schema([
+            ...$sections,
+            CaseItemsSection::make()->tap(Progressive::after('customer_id'))->compact()->columnSpanFull()->schema([
                 EditableItems::make('items')->label('Itens solicitados')->maxItems(100)->addable(! $pricing)->deletable(! $pricing)
                     ->itemTable('request', $services, [
                         Hidden::make('id'),
@@ -179,6 +173,58 @@ class CustomerRequestResource extends Resource
                     ], ['quantity' => 'Qtd.', ...($commercial ? ['negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : [])]),
             ]),
         ]);
+    }
+
+    private static function requestSections(?CustomerRequest $record, RegistrationActions $options, Closure $select, bool $pricing, bool $newCase): array
+    {
+        $context = app(TenantContext::class);
+        $registeredBy = 'Registrado por '.($record?->attendant->user->name ?? $context->actor()->name).' · '
+            .($record?->created_at ?? now())->timezone($context->tenant()->timezone)->format('d/m/Y');
+        $customer = Select::make('customer_id')->label('Cliente')->options(fn () => $options->customers())->searchable()->required()->live()
+            ->disabled($record !== null)->dehydrated()->belowContent($options->customer()->visible(! $record))
+            ->afterStateUpdated($select);
+        $contact = Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+            ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()->hidden($pricing));
+        $location = Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+            ->options(fn (Get $get) => $options->locations($get('customer_id')))->belowContent($options->location()->hidden($pricing));
+        $mode = ItemModes::defaultMode()
+            ->when($record === null, fn (Select $field) => $field->options([
+                'laboratory' => 'Laboratório (dentro da SEND)',
+                'field' => 'Campo (fora da SEND)',
+            ]));
+        $notes = Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull();
+        $customerSelected = Progressive::after('customer_id');
+
+        if ($newCase) {
+            $contact->required()
+                ->placeholder(fn (Get $get) => $get('customer_id') && $options->contacts($get('customer_id'))->isEmpty()
+                    ? 'Nenhum contato ativo' : 'Selecione o solicitante')
+                ->validationMessages(['required' => 'Selecione um solicitante para abrir o atendimento.']);
+
+            return [
+                Section::make('Dados do cliente')->icon('heroicon-o-user-circle')->compact()->columns(['lg' => 3])->columnSpanFull()
+                    ->schema([$customer, $contact->tap($customerSelected), $location->tap($customerSelected)]),
+                Section::make('Informações do atendimento')->icon('heroicon-o-calendar-days')->compact()->description($registeredBy)
+                    ->tap($customerSelected)->columnSpanFull()->schema([$mode, $notes]),
+            ];
+        }
+
+        return [
+            Section::make('Atendimento')->disabled($pricing)->icon('heroicon-o-user-circle')->compact()->description($registeredBy)
+                ->columns(2)->columnSpanFull()->schema([
+                    $customer,
+                    $mode,
+                    OptionalSection::make('Contato, local, prazo e observações', 'heroicon-o-calendar-days',
+                        ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])
+                        ->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)
+                        ->schema([
+                            $contact,
+                            $location,
+                            DatePicker::make('desired_date')->label('Data desejada pelo cliente'),
+                            $notes,
+                        ]),
+                ]),
+        ];
     }
 
     public static function visibleStatuses(): Collection

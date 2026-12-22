@@ -6,6 +6,7 @@ use App\Enums\AssetCustodyEventType;
 use App\Enums\ExecutionItemStatus;
 use App\Models\DocumentDisposition;
 use App\Models\ExecutionDiscrepancy;
+use App\Models\ServiceCase;
 use App\Models\ServiceExecutionItem;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderItemDisposition;
@@ -28,6 +29,9 @@ final readonly class WorkOrderClosureReadiness
         $blockers = [];
         if (($acceptance = $order->latestCommercialAcceptance()->first()) && (! $acceptance->latestApplication || in_array($acceptance->latestApplication->revision->status, ['draft', 'abandoned'], true))) {
             $blockers[] = 'O aceite comercial vigente aguarda conclusão da revisão operacional.';
+        }
+        if (ServiceCase::whereWorkOrderId($order->id)->whereNotNull('planning_changes')->exists()) {
+            $blockers[] = 'Há alterações de planejamento pendentes na ficha do atendimento.';
         }
         if ($order->draftRevision()->exists()) {
             $blockers[] = 'Há uma revisão da OS em elaboração.';

@@ -12,9 +12,9 @@
     </div>
     <p class="font-medium">Prévia com dados fictícios</p>
     @isset($error)
-        <p class="text-danger-600" role="alert">{{ $error }}</p>
+        <p class="text-danger-600 dark:text-danger-300" role="alert">{{ $error }}</p>
     @else
-        <div class="rounded-xl bg-gray-50 p-4 break-words">
+        <div class="rounded-xl bg-gray-50 p-4 break-words dark:bg-white/5">
             @if($preview['subject'])<p class="mb-3 font-semibold">{{ $preview['subject'] }}</p>@endif
             <p class="whitespace-pre-wrap">{{ $preview['body'] }}</p>
         </div>

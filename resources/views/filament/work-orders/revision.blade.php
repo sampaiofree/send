@@ -2,7 +2,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
             <x-filament::badge :color="$revision->state()->getColor()">{{ $revision->state()->getLabel() }}</x-filament::badge>
-            <span class="text-sm text-gray-500">Vigente {{ $this->record->releasedRevision?->displayNumber() ?? '—' }} · {{ $this->record->customer->legal_name }}</span>
+            <span class="text-sm text-gray-500 dark:text-gray-400">Vigente {{ $this->record->releasedRevision?->displayNumber() ?? '—' }} · {{ $this->record->customer->legal_name }}</span>
         </div>
         <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $this->record, 'tab' => 'revisions'])" icon="heroicon-o-arrow-left">Voltar à OS</x-filament::link>
     </div>
@@ -12,10 +12,10 @@
     </x-filament::tabs>
     <x-filament::section heading="Informações da revisão">
         <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            <div><dt class="text-gray-500">Criada por</dt><dd>{{ $revision->creator->user->name }} · {{ $revision->created_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>
-            @if($revision->baseRevision)<div><dt class="text-gray-500">Referência</dt><dd>Revisão {{ $revision->baseRevision->displayNumber() }}</dd></div>@endif
-            @if($revision->released_at)<div><dt class="text-gray-500">Liberada por</dt><dd>{{ $revision->releaser->user->name }} · {{ $revision->released_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
-            @if($revision->abandoned_at)<div><dt class="text-gray-500">Abandonada por</dt><dd>{{ $revision->abandoner->user->name }} · {{ $revision->abandoned_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
+            <div><dt class="text-gray-500 dark:text-gray-400">Criada por</dt><dd>{{ $revision->creator->user->name }} · {{ $revision->created_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>
+            @if($revision->baseRevision)<div><dt class="text-gray-500 dark:text-gray-400">Referência</dt><dd>Revisão {{ $revision->baseRevision->displayNumber() }}</dd></div>@endif
+            @if($revision->released_at)<div><dt class="text-gray-500 dark:text-gray-400">Liberada por</dt><dd>{{ $revision->releaser->user->name }} · {{ $revision->released_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
+            @if($revision->abandoned_at)<div><dt class="text-gray-500 dark:text-gray-400">Abandonada por</dt><dd>{{ $revision->abandoner->user->name }} · {{ $revision->abandoned_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
         </dl>
         @if($revision->change_reason)<p class="mt-3 text-sm whitespace-pre-line wrap-anywhere"><strong>Justificativa</strong><br>{{ $revision->change_reason }}</p>@endif
         @if($revision->abandon_reason)<p class="mt-3 text-sm whitespace-pre-line wrap-anywhere"><strong>Motivo do abandono</strong><br>{{ $revision->abandon_reason }}</p>@endif
@@ -34,7 +34,7 @@
             <x-filament::section heading="Planejamento registrado">
                 <dl class="grid gap-3 text-sm sm:grid-cols-2">
                     @foreach(['Cliente' => $snapshot['customer']['legal_name'], 'Coordenador da OS' => $snapshot['coordinator'], 'Solicitante' => $snapshot['contact']['name'] ?? null, 'Local previsto para os serviços' => $snapshot['location']['name'] ?? null, 'Início previsto' => $snapshot['expected_start_date'], 'Entrega prevista' => $snapshot['expected_delivery_date'], 'Nº ou referência do pedido do cliente' => $snapshot['purchase_order_reference'], 'Escopo' => $snapshot['scope'], 'Observações' => $snapshot['notes']] as $label => $value)
-                        <div><dt class="text-gray-500">{{ $label }}</dt><dd class="whitespace-pre-line wrap-anywhere">{{ $value ?? '—' }}</dd></div>
+                        <div><dt class="text-gray-500 dark:text-gray-400">{{ $label }}</dt><dd class="whitespace-pre-line wrap-anywhere">{{ $value ?? '—' }}</dd></div>
                     @endforeach
                 </dl>
             </x-filament::section>
@@ -43,9 +43,9 @@
                     @foreach($snapshot['items'] as $item)
                         <div class="py-3 text-sm"><p class="font-medium">Item {{ $item['line_no'] }} · {{ $item['service']['name'] }}</p>
                             <p>{{ $item['asset']['internal_code'] ?? $item['type']['name'] ?? 'Sem equipamento' }} {{ $item['asset']['tag'] ?? '' }} · Quantidade {{ str_replace('.', ',', rtrim(rtrim(bcadd($item['quantity'], '0', 3), '0'), '.')) }}</p>
-                            <p class="text-gray-500">{{ $item['planned_mode'] === 'field' ? 'Campo' : 'Laboratório' }} · {{ $item['location']['name'] ?? '—' }}</p>
+                            <p class="text-gray-500 dark:text-gray-400">{{ $item['planned_mode'] === 'field' ? 'Campo' : 'Laboratório' }} · {{ $item['location']['name'] ?? '—' }}</p>
                             <p class="whitespace-pre-line wrap-anywhere">{{ $item['description'] }}</p>
-                            @if($item['notes'])<p class="text-gray-500 whitespace-pre-line wrap-anywhere">{{ $item['notes'] }}</p>@endif
+                            @if($item['notes'])<p class="text-gray-500 whitespace-pre-line wrap-anywhere dark:text-gray-400">{{ $item['notes'] }}</p>@endif
                             @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif
                         </div>
                     @endforeach
@@ -63,7 +63,7 @@
                     </x-filament::input.select></x-filament::input.wrapper></div>
                 @endif
             </div>
-            @if(!$comparison['general'] && !$comparison['items'])<p class="text-sm text-gray-500">Nenhuma alteração de planejamento entre estas revisões.</p>@endif
+            @if(!$comparison['general'] && !$comparison['items'])<p class="text-sm text-gray-500 dark:text-gray-400">Nenhuma alteração de planejamento entre estas revisões.</p>@endif
             @if($comparison['general'])
                 <div class="mb-4 rounded-lg border border-gray-200 dark:border-white/10 p-3"><p class="font-medium mb-3">Dados gerais <x-filament::badge color="warning">Alteração</x-filament::badge></p>
                     @include('filament.work-orders.revision-diff-fields', ['changes' => $comparison['general']])
@@ -85,22 +85,22 @@
                 @php($difference = $link->discrepancy)
                 <div class="py-3 text-sm space-y-1">
                     <div class="flex flex-wrap gap-2 items-center"><p class="font-medium">{{ $difference->label() }} · {{ $difference->executionItem?->asset_snapshot['tag'] ?? $difference->executionItem?->asset_snapshot['internal_code'] ?? 'Ocorrência '.$difference->execution_item_id }}</p><x-filament::badge :color="$difference->blocking_status === 'non_blocking' ? 'success' : 'warning'">{{ $difference->blockingLabel() }}</x-filament::badge></div>
-                    <p class="text-gray-500">{{ $difference->description }}</p>
+                    <p class="text-gray-500 dark:text-gray-400">{{ $difference->description }}</p>
                     @if($event = $difference->latestEvent)
                         <p>{{ $event->label() }} · Novo aceite comercial {{ $event->requires_commercial_acceptance ? 'necessário' : 'dispensado' }}</p>
-                        <p class="text-gray-500">{{ $event->authorization ? ['authorized' => 'Autorização registrada', 'refused' => 'Autorização recusada', 'acknowledged' => 'Ciência registrada'][$event->authorization->decision].' · '.$event->authorization->reference : 'Autorização ainda não registrada' }}</p>
+                        <p class="text-gray-500 dark:text-gray-400">{{ $event->authorization ? ['authorized' => 'Autorização registrada', 'refused' => 'Autorização recusada', 'acknowledged' => 'Ciência registrada'][$event->authorization->decision].' · '.$event->authorization->reference : 'Autorização ainda não registrada' }}</p>
                         @if($event->reconciled_revision_id === $revision->id)<x-filament::badge color="success">Resolvida nesta revisão</x-filament::badge>@endif
                     @endif
                 </div>
-            @empty<p class="text-sm text-gray-500">Nenhuma divergência associada.</p>@endforelse
+            @empty<p class="text-sm text-gray-500 dark:text-gray-400">Nenhuma divergência associada.</p>@endforelse
         </div>
-        @if($revision->status === 'draft')<p class="mt-3 text-sm text-gray-500">A OS possui {{ $blockingCount }} divergência(s) impeditiva(s). A liberação avaliará as divergências relacionadas e manterá as pendências cuja alteração ou autorização for insuficiente.</p>
+        @if($revision->status === 'draft')<p class="mt-3 text-sm text-gray-500 dark:text-gray-400">A OS possui {{ $blockingCount }} divergência(s) impeditiva(s). A liberação avaliará as divergências relacionadas e manterá as pendências cuja alteração ou autorização for insuficiente.</p>
             <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $this->record, 'tab' => 'comparison'])">Consultar todos os impedimentos</x-filament::link>
         @endif
     </x-filament::section>
     <x-filament::section heading="Autorizações da revisão">
         @forelse($revision->authorizations->whereIn('kind', ['direct_order','revision_release']) as $authorization)
-            <div class="text-sm py-2"><p class="font-medium">{{ $authorization->authorized_by_name }} · {{ $authorization->reference }}</p><p class="text-gray-500">{{ $authorization->occurred_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ \App\Actions\WorkOrders\ReleaseWorkOrder::METHODS[$authorization->method] ?? $authorization->method }}</p><p class="whitespace-pre-line wrap-anywhere">{{ $authorization->scope }}</p></div>
-        @empty<p class="text-sm text-gray-500">A autorização da revisão será registrada na liberação.</p>@endforelse
+            <div class="text-sm py-2"><p class="font-medium">{{ $authorization->authorized_by_name }} · {{ $authorization->reference }}</p><p class="text-gray-500 dark:text-gray-400">{{ $authorization->occurred_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ \App\Actions\WorkOrders\ReleaseWorkOrder::METHODS[$authorization->method] ?? $authorization->method }}</p><p class="whitespace-pre-line wrap-anywhere">{{ $authorization->scope }}</p></div>
+        @empty<p class="text-sm text-gray-500 dark:text-gray-400">A autorização da revisão será registrada na liberação.</p>@endforelse
     </x-filament::section>
 </x-filament-panels::page>

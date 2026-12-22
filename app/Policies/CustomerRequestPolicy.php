@@ -6,6 +6,7 @@ use App\Enums\CustomerRequestStatus as Status;
 use App\Enums\PermissionKey as Key;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
@@ -46,9 +47,25 @@ final readonly class CustomerRequestPolicy
         return $this->view($actor, $request) && $request->status === Status::Draft && $this->permissions->allows($actor, Key::CustomerRequestsManage);
     }
 
+    public function amend(User $actor, CustomerRequest $request): bool
+    {
+        return $request->status === Status::AwaitingProposal
+            && $this->view($actor, $request)
+            && $this->permissions->allows($actor, Key::CustomerRequestsManage)
+            && ServiceCase::navigation()
+            && ServiceCase::whereCustomerRequestId($request->id)->whereNull('proposal_id')->whereNull('work_order_id')->exists();
+    }
+
     public function cancel(User $actor, CustomerRequest $request): bool
     {
-        return $this->view($actor, $request) && in_array($request->status, [Status::Draft, Status::AwaitingProposal], true) && $this->permissions->allows($actor, Key::CustomerRequestsManage);
+        if (! $this->view($actor, $request) || ! in_array($request->status, Status::PENDING, true)) {
+            return false;
+        }
+        if (ServiceCase::navigation() && $case = ServiceCase::whereCustomerRequestId($request->id)->first()) {
+            return ! $case->proposal_id && ! $case->work_order_id && $actor->can('cancel', $case);
+        }
+
+        return $this->permissions->allows($actor, Key::CustomerRequestsManage);
     }
 
     public function generateProposal(User $actor): bool

@@ -13,6 +13,7 @@ use App\Models\AssetCustodyEvent;
 use App\Models\CustodyHistory;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
+use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\CommercialPolicy;
@@ -52,6 +53,22 @@ class AssetCustodyEventResource extends Resource
     protected static ?string $navigationLabel = 'Recebimento de equipamentos';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-inbox-arrow-down';
+
+    public static function canViewAny(): bool
+    {
+        return ! ServiceCase::navigation() && parent::canViewAny();
+    }
+
+    public static function forSource(CustomerRequest|WorkOrder $source): ?string
+    {
+        if (ServiceCase::navigation()) {
+            return ServiceCaseResource::forSource($source, 'recebimento');
+        }
+
+        $key = $source instanceof WorkOrder ? 'work_order_id' : 'customer_request_id';
+
+        return self::getUrl('index', ['filters' => [$key => ['value' => $source->id]]]);
+    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -138,28 +155,37 @@ class AssetCustodyEventResource extends Resource
 
     public static function table(Table $table): Table
     {
+        return self::custodyTable($table, inCase: false);
+    }
+
+    public static function custodyTable(Table $table, bool $inCase): Table
+    {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->latestPerAssetAndOrder()->with(['workOrder.number', 'customerRequest:id,tenant_id,customer_id,status', 'customer', 'recordedBy.user']))
             ->columns([
-                TextColumn::make('equipment')->label('Equipamento')->weight('semibold')->state(fn (CustodyHistory $event) => implode(' · ', array_filter([$event->asset_snapshot['internal_code'], $event->asset_snapshot['name'] ?? null], fn ($value) => filled($value))))->wrap()->description(fn (CustodyHistory $event) => view('filament.custody.row-description', ['event' => $event]))
+                TextColumn::make('equipment')->label('Equipamento')->weight('semibold')->state(fn (CustodyHistory $event) => implode(' · ', array_filter([$event->asset_snapshot['internal_code'], $event->asset_snapshot['name'] ?? null], fn ($value) => filled($value))))->wrap()->description(fn (CustodyHistory $event) => view('filament.custody.row-description', ['event' => $event, 'inCase' => $inCase]))
                     ->searchable(query: fn (Builder $query, string $search) => $query->where(fn ($q) => $q->where('asset_snapshot->internal_code', 'like', '%'.$search.'%')
                         ->orWhere('asset_snapshot->name', 'like', '%'.$search.'%')->orWhere('asset_snapshot->tag', 'like', '%'.$search.'%')->orWhere('asset_snapshot->serial_number', 'like', '%'.$search.'%'))),
-                TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->wrap()->visibleFrom('md'),
-                TextColumn::make('related_request_id')->label('Solicitação')->formatStateUsing(fn ($state) => '#'.$state)
-                    ->url(fn (CustodyHistory $event) => $event->related_request_id ? CustomerRequestResource::getUrl('view', ['record' => $event->related_request_id]) : null)
-                    ->visible(fn () => self::canSeeRequests())->visibleFrom('md')->searchable(),
-                TextColumn::make('order_label')->label('OS')->state(fn (CustodyHistory $event) => $event->related_order_id ? ($event->workOrder->number?->display_number ?? 'Rascunho #'.$event->related_order_id) : null)
-                    ->url(fn (CustodyHistory $event) => $event->related_order_id ? WorkOrderResource::getUrl('view', ['record' => $event->related_order_id]) : null)
-                    ->searchable(query: fn (Builder $query, string $search) => $query->whereHas('workOrder.number', fn ($number) => $number->where('display_number', 'like', '%'.$search.'%')))
-                    ->visibleFrom('md'),
+                ...($inCase ? [] : [
+                    TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->wrap()->visibleFrom('md'),
+                    TextColumn::make('related_request_id')->label('Solicitação')->formatStateUsing(fn ($state) => '#'.$state)
+                        ->url(fn (CustodyHistory $event) => $event->related_request_id ? CustomerRequestResource::getUrl('view', ['record' => $event->related_request_id]) : null)
+                        ->visible(fn () => self::canSeeRequests())->visibleFrom('md')->searchable(),
+                    TextColumn::make('order_label')->label('OS')->state(fn (CustodyHistory $event) => $event->related_order_id ? ($event->workOrder->number?->display_number ?? 'Rascunho #'.$event->related_order_id) : null)
+                        ->url(fn (CustodyHistory $event) => $event->related_order_id ? WorkOrderResource::getUrl('view', ['record' => $event->related_order_id]) : null)
+                        ->searchable(query: fn (Builder $query, string $search) => $query->whereHas('workOrder.number', fn ($number) => $number->where('display_number', 'like', '%'.$search.'%')))
+                        ->visibleFrom('md'),
+                ]),
                 TextColumn::make('event_type')->label('Situação')->badge(),
                 TextColumn::make('occurred_at')->label('Data da última movimentação')->dateTime('d/m/Y H:i')->timezone(fn () => app(TenantContext::class)->tenant()->timezone)->sortable()->visibleFrom('md'),
                 TextColumn::make('recordedBy.user.name')->label('Registrado por')->toggleable(isToggledHiddenByDefault: true)->wrap(),
                 TextColumn::make('external_person_name')->label('Pessoa de contato')->toggleable(isToggledHiddenByDefault: true)->wrap(),
             ])->filters([
                 SelectFilter::make('event_type')->label('Situação do recebimento e da devolução')->options(AssetCustodyEventType::class),
-                SelectFilter::make('work_order_id')->label('Ordem de serviço')->attribute('related_order_id')->options(fn () => self::orderOptions())->searchable(),
-                SelectFilter::make('customer_request_id')->label('Solicitação')->attribute('related_request_id')->options(fn () => self::requestOptions())->searchable()->visible(fn () => self::canSeeRequests()),
-                SelectFilter::make('customer_id')->label('Cliente')->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id'))->searchable(),
+                ...($inCase ? [] : [
+                    SelectFilter::make('work_order_id')->label('Ordem de serviço')->attribute('related_order_id')->options(fn () => self::orderOptions())->searchable(),
+                    SelectFilter::make('customer_request_id')->label('Solicitação')->attribute('related_request_id')->options(fn () => self::requestOptions())->searchable()->visible(fn () => self::canSeeRequests()),
+                    SelectFilter::make('customer_id')->label('Cliente')->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id'))->searchable(),
+                ]),
             ])->recordActions([
                 ActionGroup::make([
                     self::transitionAction(AssetCustodyEventType::ConditionChecked, 'Conferir condição', 'heroicon-o-clipboard-document-check'),

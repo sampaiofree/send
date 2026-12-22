@@ -32,6 +32,9 @@ final readonly class CreateWorkOrderFromProposal
             if ($order && $order->commercialAcceptances()->where('proposal_decision_id', $decision->id)->exists()) {
                 return $order;
             }
+            if ($order?->operational_status === WorkOrderStatus::Cancelled) {
+                throw ValidationException::withMessages(['decision' => 'A OS vinculada foi cancelada. Abra outro atendimento para novos serviços.']);
+            }
             if (! $order) {
                 $order = new WorkOrder([
                     'customer_id' => $proposal->customer_id, 'direct_reason' => 'Atendimento vinculado à proposta '.$proposal->number->display_number.'.',

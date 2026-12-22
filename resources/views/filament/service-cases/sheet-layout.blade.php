@@ -121,13 +121,13 @@
     const zoom = $wire.$el.querySelector('[data-sheet-zoom]')
     function fit() {
         const width = viewport.clientWidth - 6
-        const scale = zoom.getAttribute('aria-pressed') === 'true' ? Math.max(1.35, width / sheets.offsetWidth) : width / sheets.offsetWidth
+        const scale = zoom?.getAttribute('aria-pressed') === 'true' ? Math.max(1.35, width / sheets.offsetWidth) : width / sheets.offsetWidth
         canvas.style.width = (sheets.offsetWidth * scale) + 'px'
         canvas.style.height = Math.ceil(sheets.offsetHeight * scale) + 'px'
         sheets.style.transform = 'scale(' + scale + ')'
     }
-    zoom.addEventListener('click', () => {
-        const enlarged = zoom.getAttribute('aria-pressed') !== 'true'
+    zoom?.addEventListener('click', () => {
+        const enlarged = zoom?.getAttribute('aria-pressed') !== 'true'
         zoom.setAttribute('aria-pressed', String(enlarged))
         zoom.textContent = enlarged ? 'Ajustar à largura' : 'Ampliar'
         fit()

@@ -1,4 +1,7 @@
 @if (isset($this->savedDataHash))
+    @if($proposalPreview ?? false)
+        <div x-data="{ preview: false }" x-on:proposal-destination.window="preview = $event.detail.preview">
+    @endif
     <x-filament::modal
         id="discard-changes"
         data-discard-changes
@@ -7,16 +10,43 @@
         footer-actions-alignment="center"
         icon="heroicon-o-exclamation-triangle"
         icon-color="warning"
-        heading="Descartar alterações?"
-        description="Se você sair agora, perderá as alterações que ainda não salvou."
         :close-button="false"
         :close-by-clicking-away="false"
     >
+        <x-slot name="heading">
+            @if($proposalPreview ?? false)
+                <span x-show="preview">Salvar antes de visualizar?</span>
+                <span x-show="!preview">Descartar alterações?</span>
+            @else
+                Descartar alterações?
+            @endif
+        </x-slot>
+        <x-slot name="description">
+            @if($proposalPreview ?? false)
+                <span x-show="preview">A visualização mostra os dados salvos. Se descartar, você perderá as alterações desta edição.</span>
+                <span x-show="!preview">Se você sair agora, perderá as alterações que ainda não salvou.</span>
+            @else
+                Se você sair agora, perderá as alterações que ainda não salvou.
+            @endif
+        </x-slot>
         <x-slot name="footerActions">
             <x-filament::button color="gray" x-on:click="close()">Continuar editando</x-filament::button>
-            <x-filament::button color="danger" x-on:click="$dispatch('discard-form-changes')">Descartar e sair</x-filament::button>
+            <x-filament::button color="danger" x-on:click="$dispatch('discard-form-changes')">
+                @if($proposalPreview ?? false)
+                    <span x-show="preview">Descartar alterações</span>
+                    <span x-show="!preview">Descartar e sair</span>
+                @else
+                    Descartar e sair
+                @endif
+            </x-filament::button>
+            @if($proposalPreview ?? false)
+                <x-filament::button x-show="preview" x-on:click="close()" wire:click="saveAndPreview">Salvar e visualizar</x-filament::button>
+            @endif
         </x-slot>
     </x-filament::modal>
+    @if($proposalPreview ?? false)
+        </div>
+    @endif
 
     @script
     <script>
@@ -46,6 +76,10 @@
             if (pending) return;
 
             pending = proceed;
+            @if($proposalPreview ?? false)
+                const preview = Boolean(event.target.closest?.('[data-proposal-preview]'));
+                window.dispatchEvent(new CustomEvent('proposal-destination', { detail: { preview } }));
+            @endif
             window.dispatchEvent(new CustomEvent('open-modal', { detail: { id: modal.id } }));
         }
 

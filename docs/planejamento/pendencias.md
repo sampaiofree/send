@@ -2,7 +2,19 @@
 
 ## Atendimento centralizado · 22/12/2026
 
-Validar com a SEND a disposição dos blocos abertos, o painel de anexos e o acesso ao cancelamento pelo menu de três pontos. [Capturas locais](../evidencias/DEV-ATD/README.md#pedido-e-anexos-na-ficha)
+Validar com a SEND a localização das ações por equipamento, as devoluções parciais e o retorno da página do certificado à ficha. A consulta global de equipamentos que estão na empresa fica para definição posterior. [Verificação local](../evidencias/DEV-ATD/README.md#custódia-e-certificados-na-ficha)
+
+Homologar com a SEND o alinhamento de **Informações** e **Visualizar**, a confirmação de alterações pendentes e a distinção entre **Aplicar** no formulário de proposta e **Salvar item** na aba **Itens**. [Verificação local](../evidencias/DEV-ATD/README.md#folha-da-proposta-no-atendimento)
+
+Validar com a SEND a leitura das setas e dos indicadores de **Fluxo**, especialmente em atendimentos mistos, lotes sem identificação, revisões simultâneas e devoluções parciais. [Evidências locais](../evidencias/DEV-ATD/README.md#fluxo-do-atendimento)
+
+Homologar os três status globais, as permissões e as mensagens de impedimento. A retomada de uma OS encerrada permanece em PV-02. [Status global](../evidencias/DEV-ATD/README.md#status-global)
+
+Validar com a SEND o texto das confirmações por documento e a distinção entre acompanhamento interno e planejamento impresso. Definir em etapa posterior eventuais bloqueios adicionais por situação. [Edição e revisões](../evidencias/DEV-ATD/README.md#edição-e-revisões)
+
+Validar com a SEND a leitura do resumo em uma linha, a edição por item e o uso da rolagem horizontal da tabela no celular. [Tabela e painel lateral](../evidencias/DEV-ATD/README.md#tabela-da-aba-itens)
+
+Validar com a SEND os [dois blocos da criação e a abertura da aba Itens](../evidencias/DEV-ATD/README.md#novo-atendimento) e o [cadastro separado de cliente e contato](../evidencias/DEV-009/README.md#cliente-e-contato-em-painéis-separados). Conferir a [seleção do solicitante](../evidencias/DEV-ATD/README.md#solicitante-na-abertura) com um ou mais contatos ativos e o cadastro de uma pessoa quando não há opções. Conferir também a disposição dos blocos abertos, o painel de anexos e o acesso ao cancelamento pelo menu de três pontos. [Capturas locais](../evidencias/DEV-ATD/README.md#pedido-e-anexos-na-ficha)
 
 Validar com a SEND a posição de **Editar** nos blocos e nas folhas, o foco no formulário e o retorno à aba de origem. [Capturas de edição](../evidencias/DEV-ATD/README.md#edição-por-bloco-e-por-aba)
 
@@ -39,6 +51,7 @@ Conferir PV-09 com a SEND antes de definir a série e o primeiro número. Simula
 
 | Marco | O que falta comprovar | Evidência disponível |
 |---|---|---|
+| Temas · RF-16 e UX-16 | Homologar com a SEND a legibilidade em modo escuro nos fluxos reais, inclusive formulários, alertas e navegação por teclado. | [Verificação local](../evidencias/Temas/README.md) |
 | Equipe · RF-01 | Conferir pendências de titularidade com `php artisan send:identify-owners`, resolver casos de legado, verificar entrega de convites e alinhar a versão dos workers com a aplicação web. | [Equipe e perfis](../evidencias/Equipe-e-perfis/README.md) |
 | Modelos e aprovação técnica · PV-03/04 | Responsável técnico valida os dois modelos de manômetro, acreditado e não acreditado, campos, textos, unidades, arredondamentos, marcas e escopo dos aprovadores. | [Modelos](../evidencias/DEV-032/README.md) · [Autorização técnica](../../app/Services/Authorization/TechnicalAuthorizationResolver.php) |
 | Integrações · DEV-INT-01/02 | Validar recebimento em caixa controlada, acesso ao PDF por HTTPS e dois PDFs distintos para o mesmo telefone no Chait (CA-COM-23). O envio comercial pelo Chait vem desabilitado por padrão em `CHAIT_COMMERCIAL_ENABLED`. | [Canais](../evidencias/DEV-INT-01/README.md) · [Envio](../evidencias/DEV-INT-02/README.md) · [Restrições](../../app/Services/Proposals/ProposalChannels.php) |

@@ -6,7 +6,7 @@
     <x-filament::section icon="heroicon-o-chat-bubble-left-right" compact>
         <x-slot name="heading">Envio de proposta</x-slot>
         <x-slot name="description">Os modelos são preenchidos para cada destinatário. Salvar alterações não envia mensagens.</x-slot>
-        <div class="divide-y divide-gray-200">
+        <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach(IntegrationChannel::cases() as $channel)
                 @php
                     $current = ProposalMessage::current($channel);
@@ -18,7 +18,7 @@
                             <h2 class="font-semibold">{{ $channel->label() }}</h2>
                             <x-filament::badge :color="$current['custom'] ? 'primary' : 'gray'">{{ $current['custom'] ? 'Personalizado' : 'Padrão' }}</x-filament::badge>
                         </div>
-                        <p class="text-gray-600">Versão {{ $current['version'] }}
+                        <p class="text-gray-600 dark:text-gray-300">Versão {{ $current['version'] }}
                             @if ($current['changed']) · Alterado em {{ $current['changed']->timezone(app(TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }} @endif
                         </p>
                     </div>

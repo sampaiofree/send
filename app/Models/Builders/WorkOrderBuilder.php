@@ -19,7 +19,7 @@ final class WorkOrderBuilder extends TenantBuilder
     {
         parent::assertMutableColumns($columns);
         $columns = array_map(fn ($column) => Str::afterLast($column, '.'), $columns);
-        throw_if(array_intersect($columns, ['id', 'customer_id', 'work_order_id', 'work_order_revision_id', 'lineage_key', 'created_by_membership_id', 'revision_no', 'base_revision_id', 'registration_key', 'previous_item_id', 'discrepancy_id', 'source_proposal_id', 'source_proposal_revision_id', 'origin']), AuthorizationException::class);
+        throw_if(array_intersect($columns, ['id', 'customer_id', 'work_order_id', 'work_order_revision_id', 'lineage_key', 'created_by_membership_id', 'revision_no', 'base_revision_id', 'registration_key', 'previous_item_id', 'discrepancy_id', 'source_proposal_id', 'source_proposal_revision_id', 'origin', 'cancelled_at', 'cancelled_by_membership_id', 'cancellation_reason']), AuthorizationException::class);
         // Group existing OR conditions before applying the draft-only predicate.
         $this->callScope(fn () => match ($this->model::class) {
             WorkOrder::class => $this->where('operational_status', 'draft'),

@@ -26,7 +26,7 @@
     @if($cancellationEvent)
         <x-filament::section compact heading="Cancelamento da revisão">
             <div class="text-sm space-y-2">
-                <p class="text-gray-500">{{ $cancellationEvent->actor->user->name }} · {{ $cancellationEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
+                <p class="text-gray-500 dark:text-gray-400">{{ $cancellationEvent->actor->user->name }} · {{ $cancellationEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p>
                 <p class="whitespace-pre-wrap break-words">{{ $cancellationEvent->reason }}</p>
             </div>
         </x-filament::section>
@@ -43,7 +43,7 @@
         <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">A aprovação exige autorização técnica vigente para este serviço e classificação.</div>
     @endif
     @if($issues !== [])
-        <section aria-labelledby="certificate-pending" class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900">
+        <section aria-labelledby="certificate-pending" class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-200">
             <h2 id="certificate-pending" class="flex items-center gap-2 font-semibold">
                 <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-5 shrink-0"/>
                 Pendências do certificado salvo ({{ count($issues) }})
@@ -70,9 +70,9 @@
                                 @if($version->id === $currentPublishedId)<x-filament::badge color="success">Vigente</x-filament::badge>@endif
                                 @if($version->id === $revision->id)<x-filament::badge color="primary">Em consulta</x-filament::badge>@endif
                             </div>
-                            @if($version->change_reason)<p class="mt-1 text-gray-500">{{ $version->change_reason }}</p>@endif
+                            @if($version->change_reason)<p class="mt-1 text-gray-500 dark:text-gray-400">{{ $version->change_reason }}</p>@endif
                         </div>
-                        @if($version->id !== $revision->id)<x-filament::link :href="\App\Filament\Resources\CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $version->revision_no])">Consultar revisão</x-filament::link>@endif
+                        @if($version->id !== $revision->id)<x-filament::link :href="\App\Filament\Resources\CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $version->revision_no, 'origem' => $this->caseTab])">Consultar revisão</x-filament::link>@endif
                     </div>
                 @endforeach
             </div>
@@ -82,20 +82,20 @@
         <x-filament::section heading="PDF externo">
             <div class="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
-                    <p class="text-gray-500">Identificação</p>
+                    <p class="text-gray-500 dark:text-gray-400">Identificação</p>
                     <p class="font-medium">{{ $revision->certificate->number?->display_number ?? 'A preparar' }} · Revisão {{ str_pad((string) $revision->revision_no, 2, '0', STR_PAD_LEFT) }}</p>
                 </div>
                 <div>
-                    <p class="text-gray-500">Arquivo original</p>
+                    <p class="text-gray-500 dark:text-gray-400">Arquivo original</p>
                     @if($revision->sourcePdf)
                         <x-filament::link :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $revision->sourcePdf->identifier])">Baixar original preservado</x-filament::link>
-                        <p class="mt-1 {{ $revision->import_status === 'ready' ? 'text-success-600' : 'text-warning-600' }}">{{ $revision->import_status === 'ready' ? 'PDF importado e identidade informada' : 'Aguardando tratamento ou conferência' }}</p>
+                        <p class="mt-1 {{ $revision->import_status === 'ready' ? 'text-success-600 dark:text-success-300' : 'text-warning-600 dark:text-warning-300' }}">{{ $revision->import_status === 'ready' ? 'PDF importado e identidade informada' : 'Aguardando tratamento ou conferência' }}</p>
                     @else
                         <p>Aguardando importação</p>
                     @endif
                 </div>
             </div>
-            @if($revision->status === 'draft')<p class="mt-3 text-sm text-gray-500">Prepare a identidade, baixe o QR Code para inserir no documento externo e importe o PDF correspondente.</p>@endif
+            @if($revision->status === 'draft')<p class="mt-3 text-sm text-gray-500 dark:text-gray-400">Prepare a identidade, baixe o QR Code para inserir no documento externo e importe o PDF correspondente.</p>@endif
         </x-filament::section>
     @endif
     @if($missingIdentification)
@@ -127,11 +127,11 @@
             <div class="grid gap-4 text-sm sm:grid-cols-2">
                 @if($revision->checkedEvent)
                     <div><p class="text-gray-500 dark:text-gray-400">Conferido por</p><p class="font-medium">{{ $revision->checkedEvent->actor->user->name }}</p>
-                        <p class="text-xs text-gray-500">{{ $revision->checkedEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ $revision->checkedEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
                 @endif
                 @if($revision->approvedEvent)
                     <div><p class="text-gray-500 dark:text-gray-400">Aprovado por</p><p class="font-medium">{{ $revision->approvedEvent->actor->user->name }}</p>
-                        <p class="text-xs text-gray-500">{{ $revision->approvedEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">{{ $revision->approvedEvent->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
                 @endif
             </div>
         </x-filament::section>
@@ -142,7 +142,7 @@
             @if($this->canEditRevision())
                 <x-filament::button type="submit" wire:target="save">Salvar rascunho</x-filament::button>
             @endif
-            <x-filament::button tag="a" color="gray" :href="\App\Filament\Resources\CertificateResource::getUrl('index')">Voltar aos certificados</x-filament::button>
+            <x-filament::button tag="a" color="gray" :href="$caseUrl ?? \App\Filament\Resources\CertificateResource::getUrl('index')">{{ $caseUrl ? 'Voltar ao atendimento' : 'Voltar aos certificados' }}</x-filament::button>
         </div>
     </form>
 </x-filament-panels::page>

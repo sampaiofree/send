@@ -6,7 +6,9 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\CustomerRequests\RequestRegistration;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Registrations\RegisterFormOption;
 use App\Enums\CustomerRequestStatus as Status;
 use App\Enums\PermissionKey as Key;
 use App\Filament\Pages\Overview;
@@ -16,11 +18,13 @@ use App\Filament\Resources\CustomerRequestResource\Pages\ListCustomerRequests;
 use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
 use App\Filament\Resources\ProposalResource\Pages\CreateProposal;
 use App\Filament\Resources\ProposalResource\Pages\ListProposals;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
 use App\Models\Proposal;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Files\PrivateFiles;
@@ -30,6 +34,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -345,6 +350,140 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(0, DocumentNumber::count() + WorkOrder::count());
         $this->expectException(QueryException::class);
         $r->proposals()->attach($proposal->id, $r->only('customer_id', 'tenant_id'));
+    }
+
+    public function test_quick_customer_registration_ignores_nested_contacts(): void
+    {
+        $customer = app(RegisterFormOption::class)->customer($this->staff->user, new RequestRegistration(null), [
+            'person_type' => 'company', 'legal_name' => 'Empresa demo',
+            'phones' => [['country' => 'BR', 'number' => '2133334444']],
+            'new_contacts' => [['name' => 'Ana Demo', 'phones' => [['country' => 'BR', 'number' => '11912345678']]]],
+        ]);
+
+        $this->assertSame('552133334444', $customer->phones[0]['number']);
+        $this->assertFalse($customer->contacts()->exists());
+    }
+
+    private function enableCaseCreation(): void
+    {
+        $this->staff->tenant->service_case_format = ['initial_counter' => 100, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1];
+        $this->staff->tenant->save();
+        $this->activate($this->staff);
+        $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
+        $this->actingAs($this->staff->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->staff->tenant);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_new_case_requires_an_active_requester_and_rechecks_it_when_switching_customers(): void
+    {
+        $this->enableCaseCreation();
+        $actor = $this->staff->user;
+        $customers = app(ManageCustomers::class);
+        $inactive = $this->customer->contacts()->create(['name' => 'Inativo']);
+        $customers->changeStatus($actor, $this->customer, false, $inactive);
+        $other = $customers->save($actor, null, ['legal_name' => 'Oficina Demo', 'person_type' => 'company',
+            'new_contacts' => [['name' => 'Ana'], ['name' => 'Bia']],
+        ]);
+        $this->invalid(fn () => $this->requests->startCase($actor, ['customer_id' => $other->id], (string) Str::uuid()), 'customer_contact_id');
+
+        $page = Livewire::test(CreateCustomerRequest::class)
+            ->set('data.customer_id', $this->customer->id)->assertSet('data.customer_contact_id', null)
+            ->assertSee('Nenhum contato ativo')->call('create')->assertHasFormErrors(['customer_contact_id' => 'required'])
+            ->callAction(TestAction::make('registerContact')->schemaComponent('customer_contact_id'), ['name' => 'Rui'])
+            ->assertHasNoActionErrors();
+        $sole = $this->customer->contacts()->where('active', true)->sole();
+        $page->assertSet('data.customer_contact_id', $sole->id)
+            ->set('data.customer_id', $other->id)->assertActionMounted('replaceEquipment')->unmountAction()
+            ->assertSet('data.customer_id', $this->customer->id)->assertSet('data.customer_contact_id', $sole->id)
+            ->set('data.customer_id', $other->id)->callMountedAction()
+            ->assertSet('data.customer_contact_id', null)->call('create')->assertHasFormErrors(['customer_contact_id' => 'required'])
+            ->set('data.customer_contact_id', $sole->id)->call('create')->assertHasFormErrors(['customer_contact_id']);
+        $this->assertSame(0, ServiceCase::count());
+
+        $selected = $other->contacts()->where('name', 'Bia')->sole();
+        $page->set('data.customer_contact_id', $selected->id)->set('data.notes', 'Escolha manual')
+            ->call('create')->assertHasNoFormErrors();
+        $this->assertSame($selected->id, CustomerRequest::sole()->customer_contact_id);
+
+        Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $other->id)
+            ->set('data.customer_contact_id', $selected->id)->set('data.customer_id', $this->customer->id)
+            ->callMountedAction()->assertSet('data.customer_contact_id', $sole->id)
+            ->set('data.customer_contact_id', $inactive->id)->call('create')->assertHasFormErrors(['customer_contact_id']);
+        $this->assertSame(1, ServiceCase::count());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_new_case_registers_the_customer_and_requester_separately(): void
+    {
+        $this->enableCaseCreation();
+        $page = Livewire::test(CreateCustomerRequest::class)
+            ->mountAction(TestAction::make('registerCustomer')->schemaComponent('customer_id'))
+            ->assertMountedActionModalDontSee(['Pessoa de contato', 'Nome do contato', 'Telefone do contato com DDD'])
+            ->assertMountedActionModalSee(['Telefones do cliente', 'Adicionar telefone'])
+            ->fillForm(['legal_name' => 'Oficina Central', 'phones' => [['country' => 'BR', 'number' => '2133334444']]])
+            ->callMountedAction()->assertHasNoActionErrors()->assertActionNotMounted();
+        $customer = Customer::where('legal_name', 'Oficina Central')->sole();
+        $this->assertFalse($customer->contacts()->exists());
+
+        $page->assertSet('data.customer_id', $customer->id)->assertSet('data.customer_contact_id', null)
+            ->assertSee('Cadastrar novo contato')->call('create')->assertHasFormErrors(['customer_contact_id' => 'required'])
+            ->callAction(TestAction::make('registerContact')->schemaComponent('customer_contact_id'), [
+                'name' => 'Ana Demo', 'phones' => [['country' => 'BR', 'number' => '11912345678']],
+            ])->assertHasNoActionErrors();
+        $contact = $customer->contacts()->sole();
+        $this->assertSame($this->staff->tenant_id, $contact->tenant_id);
+        $this->assertSame('5511912345678', $contact->phones[0]['number']);
+        $this->assertSame('552133334444', $customer->refresh()->phones[0]['number']);
+        $page->assertSet('data.customer_contact_id', $contact->id)->call('create')->assertHasNoFormErrors();
+        $this->assertSame($contact->id, CustomerRequest::sole()->customer_contact_id);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_new_case_saves_the_header_and_opens_the_items_tab_without_submitting(): void
+    {
+        $this->enableCaseCreation();
+        $contact = $this->customer->contacts()->create(['name' => 'Ana Demo']);
+        $page = Livewire::test(CreateCustomerRequest::class)
+            ->assertSeeInOrder(['Dados do cliente', 'Solicitante', 'Unidade ou instalação', 'Informações do atendimento', 'Modalidade padrão', 'Observações gerais'])
+            ->assertFormFieldDoesNotExist('desired_date')
+            ->assertDontSee('Contato, local, prazo e observações')->assertFormFieldDoesNotExist('items')
+            ->assertDontSee('Encaminhar ao comercial')->assertDontSee('Salvar e gerar proposta')
+            ->assertSee('Salvar e ir para Itens')->call('create')->assertHasFormErrors(['customer_id']);
+        $this->assertSame(0, ServiceCase::count());
+        foreach (['saveAndSubmit', 'saveAndGenerate'] as $method) {
+            Livewire::test(CreateCustomerRequest::class)->call($method)->assertForbidden();
+        }
+
+        $input = $this->data;
+        unset($input['items'], $input['desired_date']);
+        $page->set('data.customer_id', $this->customer->id)->assertSet('data.customer_contact_id', $contact->id)
+            ->assertDontSee('Data desejada pelo cliente')->set('data.desired_date', '2027-01-10')
+            ->fillForm($input)->set('data.items', [['quantity' => 1, 'description' => 'Fora da aba']])
+            ->call('create')->assertHasNoFormErrors();
+        $request = CustomerRequest::sole();
+        $case = ServiceCase::sole();
+        $this->assertSame($request->id, $case->customer_request_id);
+        $this->assertSame($contact->id, $request->customer_contact_id);
+        $page->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'itens']));
+        $this->assertSame(Status::Draft, $request->status);
+        $this->assertSame($input['notes'], $request->notes);
+        $this->assertNull($this->customer->refresh()->notes);
+        $this->assertNull($request->desired_date);
+        $this->assertSame($input['customer_location_id'], $request->customer_location_id);
+        $this->assertCount(0, $request->items);
+        $this->invalid(fn () => $this->requests->submit($this->staff->user, $request, $request->version), 'items');
+
+        $editor = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])
+            ->assertSee('Ainda não há itens identificados.')->callAction(TestAction::make('add')->schemaComponent('items'));
+        $key = $editor->get('originalItem.key');
+        $editor->set("data.items.$key.description", 'Calibrar o manômetro')->call('saveCaseItem', $key)->assertHasNoErrors();
+        $this->assertSame('Calibrar o manômetro', $request->refresh()->items->sole()->description);
+        $this->assertSame($input['notes'], $request->notes);
     }
 
     #[RunInSeparateProcess]

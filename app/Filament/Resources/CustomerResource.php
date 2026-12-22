@@ -59,7 +59,10 @@ class CustomerResource extends Resource
             : Section::make('Identificação')->icon('heroicon-o-user')->compact();
 
         return $schema->components([
-            $identification->schema(self::identificationFields(false))->columns(2)->columnSpanFull(),
+            $identification->schema([
+                ...self::identificationFields(),
+                PhoneFields::make()->tap(Progressive::after('legal_name')),
+            ])->columns(2)->columnSpanFull(),
             OptionalSection::make('Endereço principal', 'heroicon-o-map-pin', ['primary_address'])->tap(Progressive::after('legal_name'))
                 ->description(fn (Get $get) => self::addressSummary((array) $get('primary_address')))->schema([
                     Group::make(self::addressFields())->statePath('primary_address')->columns(2),
@@ -96,7 +99,16 @@ class CustomerResource extends Resource
             ]);
     }
 
-    public static function identificationFields(bool $includeNotes = true): array
+    public static function quickRegistrationFields(): array
+    {
+        return [
+            ...self::identificationFields(),
+            PhoneFields::make()->label('Telefones do cliente')->tap(Progressive::after('legal_name')),
+            self::notesSection(),
+        ];
+    }
+
+    private static function identificationFields(): array
     {
         return [
             ToggleButtons::make('person_type')->label('Tipo de pessoa')->options([
@@ -106,8 +118,6 @@ class CustomerResource extends Resource
             TextInput::make('legal_name')->label(fn (Get $get) => self::isIndividual($get) ? 'Nome completo' : 'Razão social')->required()->maxLength(255),
             self::taxIdentifierField(),
             TextInput::make('email')->tap(Progressive::after('legal_name'))->label('E-mail')->placeholder('contato@empresa.com.br')->email()->maxLength(255)->columnSpanFull(),
-            PhoneFields::make()->tap(Progressive::after('legal_name')),
-            ...($includeNotes ? [self::notesSection()] : []),
         ];
     }
 

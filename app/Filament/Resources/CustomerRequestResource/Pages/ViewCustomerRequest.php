@@ -10,6 +10,7 @@ use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -59,7 +60,7 @@ class ViewCustomerRequest extends ViewRecord
             Action::make('convert')->label('Gerar proposta')->icon('heroicon-o-document-plus')
                 ->authorize(fn () => Gate::allows('convert', $this->record))
                 ->url(fn () => ProposalResource::getUrl('create', ['source_request' => $this->record->id])),
-            ReceiveEquipment::make($this->record),
+            ...(ServiceCase::navigation() ? [] : [ReceiveEquipment::make($this->record)]),
             EditAction::make()->label($this->record->status === CustomerRequestStatus::AwaitingProposal ? 'Editar serviços e valores' : 'Editar rascunho')->color('gray'),
             $this->attachAction(),
             ActionGroup::make([$this->cancelRequestAction()]),

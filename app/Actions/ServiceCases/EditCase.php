@@ -13,6 +13,8 @@ use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\ServiceCases\CaseImpact;
+use App\Services\ServiceCases\RevisionConfirmation;
+use App\Services\WorkOrders\ProposalOperationalPlan;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -27,7 +29,7 @@ final readonly class EditCase
     {
         $case = ServiceCase::query()->lockForUpdate()->findOrFail($id);
         $document = $commercial ? $case->proposal : $case->workOrder;
-        abort_unless($document, 403);
+        abort_unless($case->isOpen() && $document, 403);
         Gate::forUser($actor)->authorize('revise', $document);
         if ($case->version !== $version || $document->draftRevision()->exists()) {
             throw ValidationException::withMessages(['revision' => 'O atendimento mudou ou já há um rascunho. Reabra a ficha para conferir.']);
@@ -36,9 +38,9 @@ final readonly class EditCase
         return $case;
     }
 
-    public function commercial(User $actor, int $id, int $version, int $baseId, array $data): ServiceCase
+    public function commercial(User $actor, int $id, int $version, int $baseId, array $data, ?string $confirmed = null, bool $deleting = false): ServiceCase
     {
-        return $this->transaction->run(function () use ($actor, $id, $version, $baseId, $data) {
+        return $this->transaction->run(function () use ($actor, $id, $version, $baseId, $data, $confirmed, $deleting) {
             $case = $this->lock($actor, $id, $version, true);
             $base = $case->proposal->currentRevision;
             if ($base->id !== $baseId) {
@@ -61,16 +63,68 @@ final readonly class EditCase
                 }
                 $working['items'][] = $line;
             }
-            $diff = CaseImpact::compare(CaseImpact::commercial($base), $working);
+            $issued = CaseImpact::commercial($base);
+            $diff = CaseImpact::compare($issued, $working);
+            $prior = $case->commercial_changes['data'] ?? $issued;
+            $released = $case->workOrder?->releasedRevision;
+            $applied = $released ? (ProposalOperationalPlan::appliedTerms($released)['revision_id'] ?? $case->workOrder->source_proposal_revision_id) : null;
+            $agreement = $applied ? $case->proposal->revisions()->findOrFail($applied) : null;
+            $plan = $agreement ? CaseImpact::commercial($agreement) : null;
+            $impact = $plan && CaseImpact::compare($plan, $working, true);
+            $escalated = $impact && ! CaseImpact::compare($plan, $prior, true);
+            if ($confirmed !== null || $deleting || ($diff && (! $case->commercial_changes || $escalated))) {
+                $visible = $diff && $impact && Gate::forUser($actor)->allows('view', $case->workOrder);
+                RevisionConfirmation::check($case, $diff, (bool) $diff, $visible, [$baseId, $released?->id, $applied], [$working, $deleting], $confirmed);
+            }
+            if (! $diff && ! $case->commercial_changes) {
+                return $case;
+            }
             $case->commercial_changes = $diff ? ['base' => $baseId, 'data' => $working] : null;
 
             return $this->save($actor, $case, 'commercial', $baseId);
         });
     }
 
-    public function planning(User $actor, int $id, int $version, int $baseId, array $data): ServiceCase
+    public function followUp(User $actor, int $id, int $version, array $data): void
     {
-        return $this->transaction->run(function () use ($actor, $id, $version, $baseId, $data) {
+        $this->transaction->run(function () use ($actor, $id, $version, $data) {
+            $case = ServiceCase::query()->lockForUpdate()->findOrFail($id);
+            $gate = Gate::forUser($actor);
+            $gate->authorize('view', $case);
+            abort_unless($case->workOrder && $gate->any(['update', 'revise'], $case->workOrder), 403);
+            if ($case->version !== $version) {
+                $this->changed();
+            }
+            $fields = ['internal_assignee_id', 'internal_delivery_date'];
+            abort_if(array_diff(array_keys($data), $fields), 403);
+            $values = Validator::make($data, [
+                'internal_assignee_id' => 'nullable|integer|min:1',
+                'internal_delivery_date' => 'nullable|date_format:Y-m-d',
+            ])->validate();
+            $before = $case->only($fields);
+            if (array_key_exists('internal_assignee_id', $values)) {
+                $gate->authorize('assign', WorkOrder::class);
+                $member = $values['internal_assignee_id'];
+                if ($member && ! $case->tenant->memberships()->whereKey($member)->where('status', 'active')
+                    ->whereNull('disabled_at')->whereHas('user', fn ($q) => $q->whereNull('disabled_at'))->exists()) {
+                    throw ValidationException::withMessages(['internal_assignee_id' => 'Selecione um responsável ativo da empresa.']);
+                }
+                $case->internal_assignee_id = $member;
+            }
+            if (array_key_exists('internal_delivery_date', $values)) {
+                $case->internal_delivery_date = $values['internal_delivery_date'];
+            }
+            if ($case->isDirty($fields)) {
+                $case->version++;
+                $case->save();
+                $this->audit->current($actor, 'service_case.follow_up', 'service_case', $case->id, $before, $case->only($fields), customerId: $case->customer_id);
+            }
+        });
+    }
+
+    public function planning(User $actor, int $id, int $version, int $baseId, array $data, ?string $confirmed = null): ServiceCase
+    {
+        return $this->transaction->run(function () use ($actor, $id, $version, $baseId, $data, $confirmed) {
             $case = $this->lock($actor, $id, $version, false);
             $base = $case->workOrder->releasedRevision;
             if ($base?->id !== $baseId) {
@@ -86,7 +140,17 @@ final readonly class EditCase
                 Gate::forUser($actor)->authorize('assign', WorkOrder::class);
                 abort_unless($case->tenant->memberships()->where('status', 'active')->whereNull('disabled_at')->whereKey($changes['coordinator_membership_id'])->exists(), 403);
             }
-            $case->planning_changes = CaseImpact::fields($original, $changes, CaseImpact::PLAN) ? ['base' => $baseId, 'data' => $changes] : null;
+            if ($changes['expected_start_date'] && $changes['expected_delivery_date'] && $changes['expected_start_date'] > $changes['expected_delivery_date']) {
+                throw ValidationException::withMessages(['expected_delivery_date' => 'A entrega deve ocorrer a partir do início previsto.']);
+            }
+            $diff = CaseImpact::fields($original, $changes, CaseImpact::PLAN);
+            if (! $case->planning_changes) {
+                if (! $diff) {
+                    return $case;
+                }
+                RevisionConfirmation::check($case, $diff, false, true, [$baseId], $changes, $confirmed);
+            }
+            $case->planning_changes = $diff ? ['base' => $baseId, 'data' => $changes] : null;
 
             return $this->save($actor, $case, 'planning', $baseId);
         });

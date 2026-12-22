@@ -26,9 +26,14 @@ final readonly class ProposalPolicy
         return $this->viewAny($actor) && $proposal->tenant_id === $this->context->tenantId();
     }
 
+    private function active(Proposal $proposal): bool
+    {
+        return ! $proposal->serviceCase()->where('status', '!=', 'open')->exists();
+    }
+
     public function share(User $actor, Proposal $proposal): bool
     {
-        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsShare);
+        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsShare) && $this->active($proposal);
     }
 
     public function deliveryHistory(User $actor, Proposal $proposal): bool
@@ -43,27 +48,27 @@ final readonly class ProposalPolicy
 
     public function update(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal) && ($proposal->draft_revision_exists ?? $proposal->draftRevision()->exists());
+        return $this->create($actor) && $this->view($actor, $proposal) && ($proposal->draft_revision_exists ?? $proposal->draftRevision()->exists()) && $this->active($proposal);
     }
 
     public function issue(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal);
+        return $this->create($actor) && $this->view($actor, $proposal) && $this->active($proposal);
     }
 
     public function revise(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal) && $proposal->current_revision_id !== null;
+        return $this->create($actor) && $this->view($actor, $proposal) && $proposal->current_revision_id !== null && $this->active($proposal);
     }
 
     public function recordDecision(User $actor, Proposal $proposal): bool
     {
-        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision);
+        return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision) && $this->active($proposal);
     }
 
     public function linkDraft(User $actor, Proposal $proposal): bool
     {
-        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', WorkOrder::class);
+        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', WorkOrder::class) && $this->active($proposal);
     }
 
     public function delete(User $actor, Proposal $proposal): bool

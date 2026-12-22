@@ -6,6 +6,7 @@ use App\Enums\AssetStatus;
 use App\Filament\Resources\AssetResource;
 use App\Models\Asset;
 use App\Models\AssetType;
+use App\Models\ServiceCase;
 use App\Services\CustomerRequests\RequestEquipment;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -56,7 +57,7 @@ trait SelectsRequestEquipment
 
             return;
         }
-        if ($field !== 'customer_id' || $old) {
+        if ($field !== 'customer_id' || $old || ServiceCase::navigation()) {
             $this->applySelection(...$change);
         }
     }
@@ -67,9 +68,11 @@ trait SelectsRequestEquipment
 
         return Action::make('replaceEquipment')->requiresConfirmation()->color('danger')
             ->modalHeading(fn () => $customer() ? 'Trocar o cliente?' : 'Substituir os dados do equipamento?')
-            ->modalDescription(fn () => $customer()
-                ? 'O contato, a unidade, os equipamentos, as TAGs e os dados coletados serão limpos. As descrições e instruções serão mantidas.'
-                : 'A TAG e os dados do equipamento deste item serão substituídos. Um equipamento identificado usa quantidade 1. As instruções serão mantidas.')
+            ->modalDescription(fn () => match (true) {
+                ! $customer() => 'A TAG e os dados do equipamento deste item serão substituídos. Um equipamento identificado usa quantidade 1. As instruções serão mantidas.',
+                ServiceCase::navigation() => 'O solicitante e a unidade do cliente atual serão removidos. As informações do atendimento serão mantidas.',
+                default => 'O contato, a unidade, os equipamentos, as TAGs e os dados coletados serão limpos. As descrições e instruções serão mantidas.',
+            })
             ->modalSubmitActionLabel('Confirmar troca')->modalCancelActionLabel('Cancelar')
             ->action(function () {
                 if ($this->pendingSelection) {
@@ -88,6 +91,12 @@ trait SelectsRequestEquipment
             }
             $this->data['customer_id'] = $state;
             $this->data['customer_contact_id'] = $this->data['customer_location_id'] = null;
+            if (ServiceCase::navigation()) {
+                $contacts = filled($state) ? $this->form->getComponentByStatePath('customer_contact_id')->getOptions() : [];
+                $this->data['customer_contact_id'] = count($contacts) === 1 ? array_key_first($contacts) : null;
+
+                return;
+            }
             foreach (array_keys($this->data['items'] ?? []) as $index) {
                 $row = &$this->data['items'][$index];
                 if (! empty($row['asset_id'])) {

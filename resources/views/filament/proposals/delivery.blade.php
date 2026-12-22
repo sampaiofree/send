@@ -10,7 +10,7 @@
     @if($p['cc']) <p>Para {{ $p['to'] }} · CC {{ implode(', ', $p['cc']) }}</p> @endif
     <p>Modelo v{{ $delivery->template_version }} · {{ $delivery->customized ? 'Texto personalizado' : 'Texto do modelo' }}</p>
     @if($delivery->resent_from)<p>Reenvio da solicitação #{{ $delivery->resent_from }}</p>@endif
-    <div class="rounded-xl bg-gray-50 p-4">
+    <div class="rounded-xl bg-gray-50 p-4 dark:bg-white/5">
         @if($p['subject'])<p class="mb-3 font-semibold">{{ $p['subject'] }}</p>@endif
         <p class="whitespace-pre-wrap">{{ $p['body'] }}</p>
     </div>

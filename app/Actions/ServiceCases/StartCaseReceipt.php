@@ -20,6 +20,7 @@ final readonly class StartCaseReceipt
             $case = ServiceCase::query()->lockForUpdate()->findOrFail($id);
             $gate = Gate::forUser($actor);
             $gate->authorize('view', $case);
+            abort_unless($case->isOpen(), 403);
             $gate->authorize('create', CustomerRequest::class);
             $proposal = Proposal::query()->pendingFirstAcceptance()->lockForUpdate()->findOrFail($case->proposal_id);
             $gate->authorize('view', $proposal);

@@ -11,6 +11,7 @@ use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\CustomerRequest;
+use App\Models\ServiceCase;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -45,6 +46,13 @@ trait SavesRequestDraft
 
     protected function getFormActions(): array
     {
+        if ($this instanceof CreateCustomerRequest && ServiceCase::navigation()) {
+            return [
+                $this->getSubmitFormAction()->label('Salvar e ir para Itens'),
+                $this->getCancelFormAction(),
+            ];
+        }
+
         $pricing = $this->getRecord()?->status === CustomerRequestStatus::AwaitingProposal;
         $generate = Gate::allows('generateProposal', CustomerRequest::class);
         $actions = [];
@@ -82,6 +90,7 @@ trait SavesRequestDraft
     // Keep Filament's form validation, saving events, unsaved changes guard and redirect lifecycle.
     private function saveWithStep(string $step): void
     {
+        abort_if($this instanceof CreateCustomerRequest && ServiceCase::navigation(), 403);
         $this->nextStep = $step;
         try {
             $this instanceof CreateCustomerRequest ? $this->create() : $this->save();
@@ -102,6 +111,10 @@ trait SavesRequestDraft
     private function saveDraft(array $data, ?CustomerRequest $request = null, ?int $version = null): CustomerRequest
     {
         try {
+            if ($this instanceof CreateCustomerRequest && ServiceCase::navigation()) {
+                return app(ManageCustomerRequests::class)->startCase(Filament::auth()->user(), $data, $this->registrationKey);
+            }
+
             // Inspect raw keys too. Filament prunes unknown and hidden controls on dehydration.
             $rows = $this->data['items'] ?? [];
             $keys = array_keys($rows);
@@ -137,6 +150,9 @@ trait SavesRequestDraft
                 return $manage->saveAndSubmit($actor, $data, $request, $version, $key);
             }
             if ($request?->status === CustomerRequestStatus::AwaitingProposal) {
+                if (Gate::allows('amend', $request)) {
+                    return $manage->amend($actor, $request, $version, $data);
+                }
                 $items = array_map(fn ($row) => Arr::only($row, ['id', 'service_id', 'negotiated_price', 'planned_mode']), $data['items']);
 
                 return $manage->price($actor, $request, $version, $items);
@@ -166,7 +182,8 @@ trait SavesRequestDraft
 
     protected function getRedirectUrl(): string
     {
-        if ($url = ServiceCaseResource::forSource($this->record, $this->caseTab ?? 'atendimento')) {
+        $tab = $this instanceof CreateCustomerRequest ? 'itens' : $this->caseTab;
+        if ($url = ServiceCaseResource::forSource($this->record, $tab)) {
             return $url;
         }
         if ($this->generatedProposalId) {

@@ -5,6 +5,7 @@ namespace Tests\Feature\Filament;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\PermissionKey;
 use App\Filament\Admin\Resources\TenantResource\Pages\ListTenants;
 use App\Filament\Pages\CompanySettings;
@@ -110,6 +111,11 @@ class FeedbackTest extends AuthorizationTestCase
         $this->activate($member);
         $requests->submit($member->user, $source, 1);
         $fixtures['proposal'] = $this->get($base.'/proposals/create?source_request='.$source->id)->assertOk()->getContent();
+        Livewire::flushState();
+        $this->activate($member);
+        $this->roleFor($member, PermissionKey::NumberingManage);
+        app(TransitionCases::class)->execute($member->user, ['initial_counter' => 100, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $fixtures['newCase'] = $this->get($base.'/customer-requests/create')->assertOk()->assertSee('Novo atendimento')->getContent();
 
         $process = new Process(
             ['node', base_path('tests/Browser/discard-changes.cjs')],

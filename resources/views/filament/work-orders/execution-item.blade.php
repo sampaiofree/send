@@ -4,19 +4,19 @@
             <x-slot name="heading">{{ $executionItem->service_snapshot['name'] }}</x-slot>
             <x-slot name="afterHeader"><x-filament::badge :color="$executionItem->status->getColor()">{{ $executionItem->status->getLabel() }}</x-filament::badge></x-slot>
             <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                <div><dt class="text-gray-500">Equipamento</dt><dd class="font-medium">{{ $executionItem->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($executionItem->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</dd></div>
-                <div><dt class="text-gray-500">Local previsto para este item</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
-                <div><dt class="text-gray-500">Modalidade e local de atendimento registrados</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
-                <div><dt class="text-gray-500">Técnico</dt><dd>{{ $executionItem->responsible->user->name }}</dd></div>
-                <div><dt class="text-gray-500">Localização permanente registrada</dt><dd>{{ implode(' · ', array_filter([$executionItem->asset_snapshot['installation']['name'] ?? null, $executionItem->asset_snapshot['sector']['name'] ?? null, $executionItem->asset_snapshot['location_detail'] ?? null])) ?: 'Não informada' }}</dd></div>
-                <div><dt class="text-gray-500">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
-                <div><dt class="text-gray-500">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Equipamento</dt><dd class="font-medium">{{ $executionItem->asset_snapshot ? implode(' · ', array_filter(\Illuminate\Support\Arr::only($executionItem->asset_snapshot, ['internal_code', 'name', 'tag', 'serial_number']))) : 'Sem equipamento identificado' }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Local previsto para este item</dt><dd>{{ $executionItem->plannedItem?->planning_snapshot['location']['name'] ?? 'Não definido' }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Modalidade e local de atendimento registrados</dt><dd>{{ $executionItem->execution->mode->getLabel() }} · {{ $executionItem->location_snapshot['name'] }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Técnico</dt><dd>{{ $executionItem->responsible->user->name }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Localização permanente registrada</dt><dd>{{ implode(' · ', array_filter([$executionItem->asset_snapshot['installation']['name'] ?? null, $executionItem->asset_snapshot['sector']['name'] ?? null, $executionItem->asset_snapshot['location_detail'] ?? null])) ?: 'Não informada' }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Registrado em</dt><dd>{{ $executionItem->created_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">Registrado por</dt><dd>{{ $executionItem->registeredBy->user->name }}</dd></div>
             </dl>
             @if ($custody || ($executionItem->asset_id && $executionItem->execution->mode === \App\Enums\ServiceExecutionMode::Laboratory))
                 <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <span class="text-gray-500">Situação do recebimento e da devolução</span>
+                    <span class="text-gray-500 dark:text-gray-400">Situação do recebimento e da devolução</span>
                     <x-filament::badge :color="$custody?->event_type->getColor() ?? 'gray'">{{ $custody?->event_type->getLabel() ?? 'Sem registro físico' }}</x-filament::badge>
-                    <a class="font-medium text-primary-600 hover:underline" href="{{ $custodyUrl }}">Consultar recebimento</a>
+                    @if($custodyUrl)<a class="font-medium text-primary-600 hover:underline dark:text-primary-300" href="{{ $custodyUrl }}">Consultar recebimento</a>@endif
                 </div>
             @endif
             @foreach($executionItem->discrepancies as $difference)
@@ -30,9 +30,9 @@
             <x-filament::section heading="Versões do registro técnico" collapsible collapsed>
                 @foreach($technicalHistory as $version)
                     <details class="py-2 text-sm"><summary class="font-medium cursor-pointer">Versão {{ $version->version_no }} · {{ $version->created_at->format('d/m/Y H:i') }}</summary>
-                        @if($version->change_reason)<p class="text-gray-500 mt-2">{{ $version->change_reason }}</p>@endif
+                        @if($version->change_reason)<p class="text-gray-500 mt-2 dark:text-gray-400">{{ $version->change_reason }}</p>@endif
                         @if($executionItem->asset_id && ! isset($version->data['next_intervention']))
-                            <p class="mt-2 text-gray-500">Próxima intervenção não definida.</p>
+                            <p class="mt-2 text-gray-500 dark:text-gray-400">Próxima intervenção não definida.</p>
                         @endif
                         @foreach($version->data as $field => $value)
                             @if($field === 'next_intervention')
@@ -48,9 +48,9 @@
         @endif
         <x-filament::section heading="Anexos">
             @forelse($executionItem->attachments as $attachment)
-                <div class="py-2 text-sm"><a class="font-medium text-primary-600 hover:underline" href="{{ route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $attachment->file->identifier]) }}">{{ $attachment->file->original_name }}</a> {{ $attachment->description }}</div>
+                <div class="py-2 text-sm"><a class="font-medium text-primary-600 hover:underline dark:text-primary-300" href="{{ route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $attachment->file->identifier]) }}">{{ $attachment->file->original_name }}</a> {{ $attachment->description }}</div>
             @empty
-                <p class="text-sm text-gray-500">Nenhum arquivo anexado.</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">Nenhum arquivo anexado.</p>
             @endforelse
         </x-filament::section>
     @endif
@@ -59,7 +59,7 @@
             <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $technicalInstructions }}</p>
         </x-filament::section>
     @endif
-    @unless($executionItem)<p class="text-sm text-gray-500">Registre o serviço efetivamente realizado. O registro de diferenças ou serviços adicionais não autoriza a execução. A autorização será avaliada separadamente.</p>@endunless
+    @unless($executionItem)<p class="text-sm text-gray-500 dark:text-gray-400">Registre o serviço efetivamente realizado. O registro de diferenças ou serviços adicionais não autoriza a execução. A autorização será avaliada separadamente.</p>@endunless
     <form novalidate wire:submit="save" class="space-y-6">
         {{ $this->form }}
         <div class="send-form-actions flex flex-wrap items-center gap-3">

@@ -55,6 +55,15 @@ final class EditableItems extends Repeater
                         $livewire->originalItem['new'] = true;
                     }
                 }))
-            ->deleteAction(fn (Action $action) => $action->button()->outlined()->hiddenLabel()->tooltip('Excluir item'));
+            ->deleteAction(function (Action $action, $livewire) {
+                if (! empty($livewire->proposalCaseId)) {
+                    return $action->grouped()->label('Excluir item')->requiresConfirmation()
+                        ->modalHeading('Excluir item da proposta?')
+                        ->modalDescription('O item será retirado do formulário. A exclusão será gravada ao salvar a proposta.')
+                        ->modalSubmitActionLabel('Excluir item');
+                }
+
+                return $action->button()->outlined()->hiddenLabel()->tooltip('Excluir item');
+            });
     }
 }

@@ -6,6 +6,7 @@ Antes de alterar uma tela, conferir o [padrão obrigatório de formulários, ale
 
 | Referência | Aplicação | Evidência |
 |---|---|---|
+| Tema dos painéis | Seletor no menu do usuário, modo claro inicial e opção de acompanhar o sistema | [Desktop e celular](../evidencias/Temas/README.md) |
 | [UX 2.0](SEND-UX-2.0.md) | Diretrizes iniciais de simplificação | [Revisão transversal](../evidencias/DEV-040/README.md) |
 | [UX 2.1](SEND-PRD-UX-2.1/SEND-PRD-UX-2.1.md) | Linguagem visual e exemplos de solicitação, visão geral e cliente | [Comparações](../evidencias/UX-2.1/README.md) |
 | [UX 2.2](SEND-PRD-UX-2.2-Exibicao-Progressiva.md) | Campos condicionais, foco, mensagens e navegação | [Verificação por cenário](../evidencias/UX-2.2/README.md) |

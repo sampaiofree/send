@@ -100,8 +100,14 @@ async function check(browser, html, width) {
             document.querySelector('.send-permissions [role=status]').textContent.trim() === expected, {}, n + ' de ' + total + ' selecionadas');
         await count(0);
         await page.waitForFunction(() => document.activeElement.matches('input[id$=".name"]'));
-        assert.equal((await page.$$(heading)).length, 8);
-        assert.equal((await page.$$('.send-permissions button.fi-link')).length, 8);
+        const categories = await page.$$eval(heading, buttons => Object.fromEntries(buttons.map(button => {
+            const panel = document.getElementById(button.getAttribute('aria-controls'));
+            return [button.querySelector('span').textContent.trim(), [...panel.querySelectorAll('input[type=checkbox]')].map(input => input.value)];
+        })));
+        assert.deepEqual(categories.Atendimentos.sort(), ['service_cases.cancel', 'service_cases.complete']);
+        assert(categories['Ordens de serviço'].includes('work_orders.cancel'));
+        assert.equal(Object.keys(categories).length, 9);
+        assert.equal((await page.$$('.send-permissions button.fi-link')).length, Object.keys(categories).length);
         await filter('semresultado');
         await page.waitForSelector('.send-permissions p[role=status]', {visible:true});
         await filter('');

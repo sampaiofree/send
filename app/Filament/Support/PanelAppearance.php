@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -47,7 +48,7 @@ final class PanelAppearance
                 'danger' => Color::Red,
             ])
             ->viteTheme('resources/css/filament/app/theme.css')
-            ->darkMode(false)
+            ->defaultThemeMode(ThemeMode::Light)
             ->maxContentWidth(Width::Full)
             ->sidebarWidth('15rem')
             ->sidebarCollapsibleOnDesktop()

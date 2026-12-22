@@ -9,7 +9,7 @@
         </div>
         <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             @foreach(['Registrado por' => $request->attendant->user->name.' · '.$request->created_at->timezone($timezone)->format('d/m/Y H:i'), 'Solicitante' => $request->contact?->name, 'Unidade ou instalação' => $request->location?->name, 'Data desejada pelo cliente' => $request->desired_date?->format('d/m/Y')] as $label => $value)
-                <div><dt class="text-gray-500">{{ $label }}</dt><dd class="mt-1 break-words">{{ $value ?? '—' }}</dd></div>
+                <div><dt class="text-gray-500 dark:text-gray-400">{{ $label }}</dt><dd class="mt-1 break-words">{{ $value ?? '—' }}</dd></div>
             @endforeach
         </dl>
         @if(filled($request->notes))<p class="mt-4 text-sm whitespace-pre-line break-words">{{ $request->notes }}</p>@endif
@@ -21,7 +21,7 @@
     @if ($custody?->isNotEmpty())
         <x-filament::section heading="Recebimento de equipamentos" icon="heroicon-o-inbox-arrow-down">
             <x-slot name="afterHeader">
-                <x-filament::link :href="\App\Filament\Resources\AssetCustodyEventResource::getUrl('index', ['filters' => ['customer_request_id' => ['value' => $request->id]]])">Consultar e devolver</x-filament::link>
+                <x-filament::link :href="\App\Filament\Resources\AssetCustodyEventResource::forSource($request)">Consultar e devolver</x-filament::link>
             </x-slot>
             @if ($order = $custody->first()->first()->workOrder)
                 <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $order])">{{ $order->number?->display_number ?? 'OS em rascunho #'.$order->id }}</x-filament::link>
@@ -47,7 +47,7 @@
         <x-filament::section heading="Histórico" icon="heroicon-o-clock" collapsible collapsed>
             <ol class="space-y-3 text-sm">
                 @foreach($history as $event)
-                    <li><p class="font-medium">{{ $events[$event->action] ?? 'Atualização' }}</p><p class="text-gray-500">{{ $event->name }} · {{ \Carbon\CarbonImmutable::parse($event->occurred_at)->timezone($timezone)->format('d/m/Y H:i') }}</p></li>
+                    <li><p class="font-medium">{{ $events[$event->action] ?? 'Atualização' }}</p><p class="text-gray-500 dark:text-gray-400">{{ $event->name }} · {{ \Carbon\CarbonImmutable::parse($event->occurred_at)->timezone($timezone)->format('d/m/Y H:i') }}</p></li>
                 @endforeach
             </ol>
         </x-filament::section>

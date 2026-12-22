@@ -2,9 +2,11 @@
 
 namespace App\Services\ServiceCases;
 
+use App\Enums\ServiceClassification;
 use App\Models\ProposalItem;
 use App\Models\ProposalRevision;
 use App\Models\WorkOrderRevision;
+use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use Illuminate\Support\Arr;
 
@@ -66,14 +68,26 @@ final class CaseImpact
             if ($before === $after || (in_array($field, ['quantity', 'unit_price', 'discount']) && is_numeric($before) && is_numeric($after) && bccomp($before, $after, 3) === 0)) {
                 continue;
             }
-            if (in_array($field, ['unit_price', 'discount'], true)) {
-                $before = is_numeric($before) ? ProposalTotals::format($before) : $before;
-                $after = is_numeric($after) ? ProposalTotals::format($after) : $after;
-            }
-            $diff[] = [$prefix.self::LABELS[$field], $before, $after];
+            $diff[] = [$prefix.self::LABELS[$field], self::display($field, $before), self::display($field, $after)];
         }
 
         return $diff;
+    }
+
+    private static function display(string $field, string $value): string
+    {
+        if ($value === '') {
+            return '';
+        }
+
+        return match ($field) {
+            'unit_price', 'discount' => is_numeric($value) ? ProposalTotals::format($value) : $value,
+            'quantity' => str_contains($value, '.') ? str_replace('.', ',', rtrim(rtrim($value, '0'), '.')) : $value,
+            'planned_mode' => PlannedMode::OPTIONS[$value] ?? $value,
+            'classification_hint' => ServiceClassification::tryFrom($value)?->getLabel() ?? $value,
+            'expected_start_date', 'expected_delivery_date', 'issue_date', 'valid_until' => implode('/', array_reverse(explode('-', $value))),
+            default => str_ends_with($field, '_id') ? '#'.$value : $value,
+        };
     }
 
     public static function planning(WorkOrderRevision $revision): array

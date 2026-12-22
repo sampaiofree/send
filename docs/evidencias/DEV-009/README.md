@@ -4,6 +4,22 @@
 
 DEV-008 aprovada técnica e visualmente. Escopo RF-02, CLI-01/02/03, RN-CLI-001–004, RN-TEN-002/003, RN-ACL-001/006 e RN-AUD-001/002/008.
 
+## Cliente e contato em painéis separados
+
+**22/12/2026 · RF-02, RN-CLI-001, ATD-02.** O painel compartilhado **Cadastrar novo cliente** grava os dados e telefones do cliente. **Cadastrar novo contato** no campo **Solicitante** salva e seleciona a pessoa com seus próprios telefones. O cadastro completo em Clientes mantém a inclusão de contatos. Os dois atalhos continuam sujeitos a `customers.manage` em **Cadastros** e às permissões de origem. No novo atendimento, continuam valendo `customer_requests.view` e `customer_requests.manage` em **Solicitações**. Sem alteração de banco ou de permissões.
+
+[CustomerRequestTest](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) cobre o descarte de contatos enviados indevidamente no cadastro rápido de cliente, a exigência do solicitante, a inclusão pelo atalho próprio e a separação dos telefones. A regressão local em PHP 8.5.1 e MySQL passou com 32 testes e 605 asserções. Pint e as verificações do Composer passaram. A conferência visual fica com o responsável pelo produto.
+
+## Contato no cadastro rápido · 22/12/2026
+
+Registro da versão anterior à separação dos painéis.
+
+O painel **Cadastrar novo cliente** aceita uma pessoa de contato com nome e telefone independente do número geral. O cliente e o contato são gravados juntos com `customers.manage` em **Cadastros** e a autorização do formulário de origem (RF-02, RN-CLI-001, RN-TEN-002/003). Sem migração ou permissão nova.
+
+O [teste da solicitação](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) verifica a exigência de nome quando há telefone, o número inválido sem gravação parcial, a correção, a separação dos dois telefones e a disponibilidade em **Solicitante**. Um teste local temporário com Chrome, Livewire e MySQL `send_test` conferiu o painel em [desktop](contato-rapido-1440.png) e [celular](contato-rapido-390.png), inclusive abertura por teclado, fechamento sem mudanças, preservação ao pressionar Escape na confirmação, gravação e descarte. A homologação pela SEND segue pendente.
+
+Pint e `git diff --check` passaram nos arquivos alterados. Dos 87 testes de clientes, cadastros rápidos, feedback, solicitações, OS e permissões, 84 passaram na primeira execução. As três falhas passaram na repetição das classes de solicitações e OS, em que o teste de cartões pendentes, aprovado antes, sofreu um deadlock. Houve outras suítes simultâneas em `send_test`. O teste do novo contato passou em todas as execuções.
+
 ## Entrega
 
 - `customers`, `customer_contacts` e `customer_locations` conforme a modelagem, com chaves candidatas, índices, enums e FKs compostas. Código interno de cliente único por tenant, código de localização único por cliente/tenant, CPF/CNPJ com índice não único.

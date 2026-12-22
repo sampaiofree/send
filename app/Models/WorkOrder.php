@@ -15,11 +15,13 @@ class WorkOrder extends Model
 {
     use BelongsToWorkOrderPlan;
 
+    protected $hidden = ['cancellation_reason', 'cancelled_by_membership_id'];
+
     protected $fillable = ['customer_id', 'direct_reason', 'customer_request', 'coordinator_membership_id', 'created_by_membership_id'];
 
     protected function casts(): array
     {
-        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
+        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime'];
     }
 
     public function completedBy(): BelongsTo

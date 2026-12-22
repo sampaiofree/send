@@ -17,6 +17,7 @@ const contentTypes = {
 async function testViewport(browser, width, form, html) {
     const input = {
         request: 'input[id$=".quantity"]',
+        newCase: 'textarea[id="form.notes"]',
         proposal: 'textarea[id="form.technical_scope"]',
         visit: 'textarea',
         preview: 'input[id="form.title"]',
@@ -74,7 +75,11 @@ async function testViewport(browser, width, form, html) {
         }
         if (form === 'pricing' || form === 'request') {
             assert.ok(await page.$('.send-details'));
-            assert.ok(await page.$('[id$=".default_mode"]'));
+            const modes = await page.$$eval('select[id$=".default_mode"] option', options =>
+                options.filter(option => option.value).map(option => [option.value, option.text.trim()]));
+            assert.deepEqual(modes, form === 'request'
+                ? [['laboratory', 'Laboratório (dentro da SEND)'], ['field', 'Campo (fora da SEND)']]
+                : [['laboratory', 'Laboratório'], ['field', 'Campo']]);
             const actions = '[id="content.form-actions"]';
             await page.waitForSelector(actions, { visible: true });
             await page.$eval(actions, el => el.scrollIntoView({ block: 'end' }));
@@ -122,6 +127,24 @@ async function testViewport(browser, width, form, html) {
             assert.ok(await page.evaluate(() => document.activeElement.matches('.send-details')));
             assert.deepEqual(errors, []);
             return;
+        }
+        if (form === 'newCase') {
+            await page.waitForSelector('button[id="form.customer_id"]', { visible: true });
+            await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
+            const fields = ['customer_contact_id', 'customer_location_id', 'default_mode', 'notes'];
+            assert.equal(await page.$('[id="form.desired_date"]'), null);
+            for (const key of fields) {
+                assert.equal(await page.$eval(`[id="form.${key}"]`, field => field.offsetWidth), 0);
+            }
+            assert.equal(await page.$('.send-item-fields'), null);
+            await page.evaluate(() => {
+                const page = Livewire.all().find(component => component.$wire.$get('data')?.default_mode);
+                page.$wire.$set('data.customer_id', 1, false);
+            });
+            for (const key of fields) {
+                await page.waitForSelector(`[id="form.${key}"]`, { visible: true });
+            }
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         }
         if (form === 'request') {
             await page.waitForSelector('button[id="form.customer_id"]', { visible: true });

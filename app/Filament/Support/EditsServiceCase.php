@@ -11,15 +11,38 @@ use Livewire\Attributes\Locked;
 /** Keep the existing editor and its single unsaved-changes guard inside the case navigation. */
 trait EditsServiceCase
 {
+    use SavesCaseItems;
+
     #[Locked]
     public string $caseTab = 'atendimento';
 
     public function mountEditsServiceCase(): void
     {
+        if ($this->caseItemsOnly) {
+            $this->caseTab = 'itens';
+            $this->authorizeCaseItems();
+            $this->itemBaseline = $this->data;
+
+            return;
+        }
+
         $tab = request()->query('aba');
+        if ($tab === 'itens' && ($url = $this->caseItemsUrl())) {
+            $this->redirect($url);
+        }
         if (in_array($tab, ['itens', 'proposta', 'os'], true)) {
             $this->caseTab = $tab;
         }
+    }
+
+    public function caseItemsUrl(): ?string
+    {
+        return ($case = $this->editingCase()) ? ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'itens']) : null;
+    }
+
+    public function getView(): string
+    {
+        return $this->caseItemsOnly ? 'filament.service-cases.items-editor' : parent::getView();
     }
 
     protected function editingCase(): ?ServiceCase
@@ -42,7 +65,7 @@ trait EditsServiceCase
 
     protected function getLayoutData(): array
     {
-        if ($case = $this->editingCase()) {
+        if (! $this->caseItemsOnly && ($case = $this->editingCase())) {
             [$request, $proposal, $order] = (new CaseAccess(auth()->user()))->records($case);
             $areas = CaseNavigation::areas($request, $proposal, $order);
             CaseNavigation::register($case, $areas, isset($areas[$this->caseTab]) ? $this->caseTab : 'atendimento');

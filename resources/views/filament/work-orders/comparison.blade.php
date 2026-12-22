@@ -93,10 +93,10 @@
                             <p class="text-xs text-gray-500 dark:text-gray-400">{{ $event->created_at->setTimezone($timezone)->format('d/m/Y H:i') }} · {{ $event->actor->user->name }}</p>
                         </div>
                         <dl class="grid gap-2 grid-cols-2 sm:grid-cols-4">
-                            <div><dt class="text-xs text-gray-500">Impacto</dt><dd>{{ \App\Models\ExecutionDiscrepancy::impactOptions()[$event->impact] }}</dd></div>
-                            <div><dt class="text-xs text-gray-500">Novo aceite comercial</dt><dd>{{ $event->requires_commercial_acceptance ? 'Necessário' : 'Dispensado' }}</dd></div>
-                            <div><dt class="text-xs text-gray-500">Revisão da OS</dt><dd>{{ $event->requires_revision ? 'Necessária' : 'Dispensada' }}</dd></div>
-                            <div><dt class="text-xs text-gray-500">Alcance</dt><dd>{{ $event->scope === 'whole_order' ? 'Toda a OS' : $difference->affected_items_count.' execução(ões)' }}</dd></div>
+                            <div><dt class="text-xs text-gray-500 dark:text-gray-400">Impacto</dt><dd>{{ \App\Models\ExecutionDiscrepancy::impactOptions()[$event->impact] }}</dd></div>
+                            <div><dt class="text-xs text-gray-500 dark:text-gray-400">Novo aceite comercial</dt><dd>{{ $event->requires_commercial_acceptance ? 'Necessário' : 'Dispensado' }}</dd></div>
+                            <div><dt class="text-xs text-gray-500 dark:text-gray-400">Revisão da OS</dt><dd>{{ $event->requires_revision ? 'Necessária' : 'Dispensada' }}</dd></div>
+                            <div><dt class="text-xs text-gray-500 dark:text-gray-400">Alcance</dt><dd>{{ $event->scope === 'whole_order' ? 'Toda a OS' : $difference->affected_items_count.' execução(ões)' }}</dd></div>
                         </dl>
                         <p class="whitespace-pre-line wrap-anywhere">{{ $event->reason }}</p>
                     </div>
@@ -129,7 +129,7 @@
             </article>
         @empty
             <div class="flex items-center gap-3 py-2 text-sm text-gray-500 dark:text-gray-400">
-                <x-filament::icon icon="heroicon-o-check-circle" class="size-5 shrink-0 text-success-500"/> Nenhuma divergência registrada nos itens da OS.
+                <x-filament::icon icon="heroicon-o-check-circle" class="size-5 shrink-0 text-success-500 dark:text-success-300"/> Nenhuma divergência registrada nos itens da OS.
             </div>
         @endforelse
     </div>

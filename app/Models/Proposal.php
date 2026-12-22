@@ -44,11 +44,17 @@ class Proposal extends Model
         return $this->belongsToMany(CustomerRequest::class, 'customer_request_conversions');
     }
 
+    public function serviceCase(): HasOne
+    {
+        return $this->hasOne(ServiceCase::class);
+    }
+
     public function scopePendingFirstAcceptance(Builder $query): Builder
     {
         $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
 
-        return $query->whereDoesntHave('workOrder', fn ($order) => $order->where('origin', 'proposal'))
+        return $query->whereDoesntHave('serviceCase', fn ($case) => $case->where('status', '!=', 'open'))
+            ->whereDoesntHave('workOrder', fn ($order) => $order->where('origin', 'proposal'))
             ->where(fn ($pending) => $pending->whereHas('draftRevision', fn ($revision) => $revision->select('id'))
                 ->orWhereHas('currentRevision', fn ($revision) => $revision->select('id')->where('status', 'awaiting_approval')->where('valid_until', '>=', $today)));
     }

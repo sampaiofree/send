@@ -72,7 +72,8 @@ final readonly class ConvertCustomerRequest
     {
         return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
             Gate::forUser($actor)->authorize('generateProposal', CustomerRequest::class);
-            $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal;
+            $submitted = $record?->status === CustomerRequestStatus::AwaitingProposal;
+            $pricing = $submitted && ! Gate::forUser($actor)->allows('amend', $record);
             Validator::make($input, ['items' => 'required|array|list|max:100', 'items.*' => 'array'], [
                 'items.required' => 'Inclua pelo menos um item para gerar a proposta.',
             ])->validate();
@@ -84,9 +85,11 @@ final readonly class ConvertCustomerRequest
                     ? Arr::only($row, ['id', 'service_id', 'negotiated_price', 'planned_mode'])
                     : Arr::except($row, ['proposal_asset_type_id']);
             }
-            $request = $pricing
-                ? $this->requests->price($actor, $record, $version, $input['items'])
-                : $this->requests->saveAndSubmit($actor, $input, $record, $version, $registrationKey);
+            $request = match (true) {
+                $pricing => $this->requests->price($actor, $record, $version, $input['items']),
+                $submitted => $this->requests->amend($actor, $record, $version, $input),
+                default => $this->requests->saveAndSubmit($actor, $input, $record, $version, $registrationKey),
+            };
 
             if (! $record && ServiceCase::enabled() && $request->status === CustomerRequestStatus::Converted) {
                 return $request->load('proposals');

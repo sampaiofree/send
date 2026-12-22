@@ -31,6 +31,10 @@ class EditCustomerRequest extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $this->version = $this->record->version;
+        $this->equipmentVersions = [];
+        $this->legacyRanges = [];
+        $this->suggestedItems = [];
+        $this->savedItemIds = [];
 
         $this->record->load('items.schemaVersion');
         $data = $this->record->draftData();

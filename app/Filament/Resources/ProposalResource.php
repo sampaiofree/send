@@ -9,6 +9,7 @@ use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ProposalResource\EquipmentLocation;
 use App\Filament\Resources\ProposalResource\Pages;
+use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
@@ -196,6 +197,7 @@ class ProposalResource extends Resource
             TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
                 ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
             TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
+                ->formatStateUsing(fn ($state, $livewire) => (! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId)) && filled($state) ? str_replace('.', ',', (string) $state) : $state)
                 ->helperText(fn (Get $get, $livewire) => ($price = $suggestion($get, $livewire)) !== null ? 'Sugestão '.ProposalTotals::format($price) : null)
                 ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
             TextInput::make('discount')->label('Desconto do item')->prefix('R$')->default('0.00')->inputMode('decimal')->live(onBlur: true)
@@ -216,7 +218,7 @@ class ProposalResource extends Resource
         if (ServiceCase::navigation()) {
             array_pop($main); // The legacy repeater edits planned_mode directly.
 
-            return Section::make()->tap(CaseNavigation::editTarget('case-items'))->compact()->columnSpanFull()->schema([
+            return CaseItemsSection::make()->compact()->columnSpanFull()->schema([
                 EditableItems::make('items')->label('Equipamentos e serviços')->minItems(1)->maxItems(100)
                     ->itemTable('proposal', $services, [
                         ...$main, ...ItemModes::fields($services, 'proposal'), ...$equipment, $description,

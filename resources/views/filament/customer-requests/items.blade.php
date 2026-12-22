@@ -2,7 +2,7 @@
 <x-filament::section icon="heroicon-o-inbox" compact>
     <x-slot name="heading">Itens solicitados ({{ $items->count() }})</x-slot>
     @if ($items->isEmpty())
-        <p class="text-sm text-gray-500">Edite o rascunho para incluir itens antes de encaminhar.</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">Edite o rascunho para incluir itens antes de encaminhar.</p>
     @else
         @php
             $commercial = Gate::allows('create', \App\Models\Proposal::class);

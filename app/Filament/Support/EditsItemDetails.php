@@ -11,6 +11,11 @@ trait EditsItemDetails
     #[Locked]
     public ?array $originalItem = null;
 
+    private function itemDrawerId(string $key): string
+    {
+        return ! empty($this->caseItemsOnly) || ! empty($this->proposalCaseId) ? 'case-item-drawer' : "details-$key";
+    }
+
     public function openItemDetails(string $key): void
     {
         $this->authorizeAccess();
@@ -22,7 +27,7 @@ trait EditsItemDetails
         if (property_exists($this, 'suggestedItems')) {
             $this->originalItem['suggestions'] = $this->suggestedItems[$key] ?? null;
         }
-        $this->dispatch('open-modal', id: "details-$key");
+        $this->dispatch('open-modal', id: $this->itemDrawerId($key));
     }
 
     public function cancelItemDetails(): void
@@ -78,7 +83,7 @@ trait EditsItemDetails
             }
         }
         $this->originalItem = null;
-        $this->dispatch('close-modal', id: "details-$key");
+        $this->dispatch('close-modal', id: $this->itemDrawerId($key));
     }
 
     public function discardItemDetailsAction(): Action

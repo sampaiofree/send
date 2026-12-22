@@ -3,6 +3,10 @@
 **PRD complementar • Equipe e permissões • v1.0 • 21/12/2026**
 **Destino** Codex · **Área** CFG-04 e administração SaaS · **Base** DEV-004, DEV-006 e DEV-040
 
+## Atualização de 22/12/2026 · Encerramento de atendimentos
+
+Em **Perfis**, a categoria **Atendimentos** reúne **Concluir atendimentos** e **Cancelar atendimentos com proposta gerada**. A categoria **Ordens de serviço** inclui **Cancelar ordens de serviço**. Os perfis existentes continuam com suas atribuições. O proprietário em acesso total possui as novas permissões. Em modo de atuação, vale o perfil selecionado. O acesso à ficha permite cancelar antes do primeiro rascunho da proposta, inclusive com perfil de consulta. As condições de encerramento aplicam-se a todos os perfis. [Regras de transição](../../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-06--referências-que-a-tela-deve-distinguir)
+
 ## 1. Resultado esperado
 
 O Super Admin cadastra a empresa e convida seu único proprietário. Quem aceita o convite inicia a operação, configura os perfis e cadastra a equipe. O proprietário pode delegar a gestão de usuários. Mesmo se excluir todos os perfis, continua capaz de administrar a empresa.

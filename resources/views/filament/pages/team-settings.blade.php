@@ -5,7 +5,7 @@
         @endforeach
     </x-filament::tabs>
     @if($this->tab === 'technical')
-        <p class="text-sm text-gray-600">Confira o serviço, a classificação, a vigência e eventuais revogações. O papel do profissional por si só não autoriza uma aprovação técnica.</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">Confira o serviço, a classificação, a vigência e eventuais revogações. O papel do profissional por si só não autoriza uma aprovação técnica.</p>
     @endif
     <div wire:key="team-table-{{ $this->tab }}" class="min-w-0">
         {{ $this->table }}

@@ -19,7 +19,7 @@ final class CaseHistory
         Gate::authorize('view', $case);
         $subjects = [];
         $labels = [];
-        $changes = [];
+        $changes = ['service_case.completed' => 'Atendimento concluído', 'service_case.cancelled' => 'Atendimento cancelado'];
         if ($request) {
             Gate::authorize('view', $request);
             $subjects['customer_request'] = [$request->id];
@@ -37,15 +37,13 @@ final class CaseHistory
             $subjects['work_order_revision'] = $order->revisions->modelKeys();
             $subjects['service_execution'] = $order->executions()->pluck('id')->all();
             $subjects['service_execution_item'] = $order->executionItems()->pluck('id')->all();
-            $labels += ['work_order.draft_updated' => 'Planejamento atualizado', 'work_order.execution_started' => 'Execução iniciada', 'work_order.completed' => 'OS concluída', 'work_order_revision.abandoned' => 'Revisão da OS abandonada', 'work_order_revision.draft_updated' => 'Revisão da OS atualizada', 'service_execution.recorded' => 'Visita registrada', 'service_execution_item.recorded' => 'Item de execução registrado', 'service_execution_item.updated' => 'Item de execução atualizado'];
+            $labels += ['work_order.draft_updated' => 'Planejamento atualizado', 'work_order.execution_started' => 'Execução iniciada', 'work_order.cancelled' => 'OS cancelada', 'work_order.completed' => 'OS concluída', 'work_order_revision.abandoned' => 'Revisão da OS abandonada', 'work_order_revision.draft_updated' => 'Revisão da OS atualizada', 'service_execution.recorded' => 'Visita registrada', 'service_execution_item.recorded' => 'Item de execução registrado', 'service_execution_item.updated' => 'Item de execução atualizado'];
             if ($proposal) {
                 $labels += ['work_order.commercial_planning_applied' => 'Aceite aplicado ao planejamento', 'work_order.commercial_linked' => 'Aceite vinculado à OS', 'work_order.commercial_planning_pending' => 'Aplicação do aceite pendente'];
             }
-            $changes += ['service_case.planning' => 'Planejamento do atendimento atualizado'];
+            $changes += ['service_case.follow_up' => 'Acompanhamento interno atualizado', 'service_case.planning' => 'Planejamento do atendimento atualizado'];
         }
-        if ($changes) {
-            $subjects['service_case'] = [$case->id];
-        }
+        $subjects['service_case'] = [$case->id];
         $labels += $changes;
         $events = DB::table('activity_logs as log')->join('users', 'users.id', '=', 'log.actor_user_id')
             ->where('log.tenant_id', $case->tenant_id)->where('log.customer_id', $case->customer_id)

@@ -12,14 +12,18 @@ use App\Actions\Certificates\SaveCertificateDraft;
 use App\Enums\PermissionKey;
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CertificateResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\FormErrors;
 use App\Models\CertificateRevision;
 use App\Models\CustomerLocation;
 use App\Models\CustomerLocationSector;
+use App\Models\ServiceCase;
 use App\Services\Certificates\CertificateReviewReadiness;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Interventions\NextIntervention;
+use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
@@ -67,12 +71,57 @@ class EditCertificateDraft extends Page
     #[Locked]
     public int $viewRevisionNo;
 
+    #[Locked]
+    public ?string $caseTab = null;
+
     public function mount(int|string $record, ?int $revision = null): void
     {
+        $origin = request()->query('origem');
+        $this->caseTab = in_array($origin, ['certificados', 'documentos'], true) ? $origin : null;
         $this->record = $this->resolveRecord($record);
         $this->authorizeDraft();
         $this->viewRevisionNo = $revision ?? $this->record->workingRevision()->firstOrFail()->revision_no;
         $this->fillDraft($this->revision());
+    }
+
+    private function sourceCase(): ?ServiceCase
+    {
+        return once(function () {
+            if (! $this->caseTab || ! ServiceCase::navigation()) {
+                return null;
+            }
+            $order = $this->record->item->execution->workOrder;
+
+            return Gate::allows('view', $order) ? ServiceCaseResource::sourceQuery($order)?->first() : null;
+        });
+    }
+
+    private function caseUrl(): ?string
+    {
+        return ($case = $this->sourceCase()) ? ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $this->caseTab]) : null;
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        if (! $case = $this->sourceCase()) {
+            return parent::getBreadcrumbs();
+        }
+
+        return [
+            ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos',
+            $this->caseUrl() => '#'.$case->display_number,
+            $this->getTitle(),
+        ];
+    }
+
+    protected function getLayoutData(): array
+    {
+        if ($case = $this->sourceCase()) {
+            [$request, $proposal, $order] = (new CaseAccess(auth()->user()))->records($case);
+            CaseNavigation::register($case, CaseNavigation::areas($request, $proposal, $order), $this->caseTab);
+        }
+
+        return parent::getLayoutData();
     }
 
     public function hydrate(): void
@@ -272,6 +321,7 @@ class EditCertificateDraft extends Page
         $revision = $this->revision();
 
         return [
+            'caseUrl' => $this->caseUrl(),
             'revision' => $revision,
             'revisions' => $this->record->revisions()->orderByDesc('revision_no')->get(),
             'currentPublishedId' => $this->record->fresh()->current_published_revision_id,
@@ -318,7 +368,7 @@ class EditCertificateDraft extends Page
                         throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                     }
                     Notification::make()->success()->title('Revisão criada')->send();
-                    $this->redirect(CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $revision->revision_no]));
+                    $this->redirect(CertificateResource::getUrl('revision', ['record' => $this->record, 'revision' => $revision->revision_no, 'origem' => $this->caseTab]));
                 }),
             Action::make('prepareIdentification')->label('Preparar número e QR Code')->icon('heroicon-o-identification')
                 ->visible(fn () => $this->revision()->generation_mode === 'imported' && ! $this->revision()->public_token && $this->canEditRevision())

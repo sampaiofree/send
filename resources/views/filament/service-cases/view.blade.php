@@ -1,17 +1,25 @@
     @php
-        use App\Filament\Resources\{AssetCustodyEventResource,CertificateResource,ProposalResource,WorkOrderResource};
+        use App\Filament\Resources\{ProposalResource,ServiceCaseResource,WorkOrderResource};
         use App\Services\Proposals\ProposalTotals;
         $orderUrl = $order ? WorkOrderResource::getUrl('view',['record'=>$order]) : null;
         $money = fn($amount) => ProposalTotals::format($amount);
         $date = fn($value) => $value?->timezone($zone)->format('d/m/Y H:i');
     @endphp
 <x-filament-panels::page>
-    @if($applicationPending)
+    @if(!$case->isOpen())
+        <x-filament::section compact :heading="'Atendimento '.mb_strtolower($case->status->getLabel())">
+            <p class="text-sm">{{ $date($case->closed_at) }} @if($case->closedBy) · {{ $case->closedBy->user->name }} @endif</p>
+            @if($case->closure_reason && (!$case->proposal_id || Gate::allows(\App\Enums\PermissionKey::ServiceCasesCancel->value)))
+                <p class="mt-1 text-sm wrap-anywhere"><strong>Justificativa do cancelamento</strong> · {{ $case->closure_reason }}</p>
+            @endif
+        </x-filament::section>
+    @endif
+    @if($active !== 'fluxo' && $applicationPending)
         <x-filament::section compact icon="heroicon-o-exclamation-triangle" icon-color="warning" heading="Aplicação pendente">
             <x-filament::link :href="$orderUrl">Conferir o plano e aplicar o aceite na OS</x-filament::link>
         </x-filament::section>
     @endif
-    @if($active !== 'os' && ($commercial || $operational || $proposal?->draftRevision?->revision_no || ($plan?->status==='draft' && $plan->revision_no)))
+    @if($case->isOpen() && !in_array($active, ['os', 'fluxo'], true) && ($commercial || $operational || $proposal?->draftRevision?->revision_no || ($plan?->status==='draft' && $plan->revision_no)))
         <x-filament::section compact icon="heroicon-o-exclamation-triangle" icon-color="warning"
             :heading="$commercial && $operational ? 'A mudança afeta a proposta e a OS' : ($commercial ? 'A proposta precisa de revisão' : ($operational ? 'A OS precisa de revisão' : 'Revisão em preparação'))">
             <div class="grid gap-3 text-sm">
@@ -57,24 +65,36 @@
                         <p class="mt-2">Data desejada pelo cliente · {{ $request->desired_date->format('d/m/Y') }}</p>
                     @endif
                     @if($request?->notes)<p class="mt-2 whitespace-pre-line">{{ $request->notes }}</p>@endif
-                    @if($request?->cancellation_reason)
+                    @if($case->isOpen() && $request?->cancellation_reason)
                         <p class="mt-2 whitespace-pre-line"><strong>Justificativa do cancelamento</strong> · {{ $request->cancellation_reason }}</p>
                     @endif
                 </div>
-                @if($request && Gate::any(['update', 'convert', 'cancel'], $request))
+                @if($case->isOpen())
                     <div class="flex flex-wrap items-center gap-2">
-                        @can('update', $request)
-                            {{ $this->submitRequestAction }}
-                        @endcan
-                        @can('convert', $request)
-                            <x-filament::button tag="a" :href="ProposalResource::getUrl('create', ['source_request' => $request->id])" icon="heroicon-o-document-plus">Preparar proposta</x-filament::button>
-                        @endcan
-                        @can('cancel', $request)
-                            <x-filament-actions::group :actions="[$this->cancelRequestAction]" label="Mais opções da solicitação" icon="heroicon-m-ellipsis-vertical" color="gray" icon-button />
+                        @if($request)
+                            @can('update', $request)
+                                {{ $this->submitRequestAction }}
+                            @endcan
+                            @can('convert', $request)
+                                <x-filament::button tag="a" :href="ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes'])" icon="heroicon-o-document-plus">Preparar proposta</x-filament::button>
+                            @endcan
+                        @endif
+                        {{ $this->completeCaseAction }}
+                        @can('cancel', $case)
+                            <x-filament-actions::group :actions="[$case->proposal_id || $case->work_order_id ? $this->cancelCaseAction : $this->cancelRequestAction]" label="Mais opções do atendimento" icon="heroicon-m-ellipsis-vertical" color="gray" icon-button />
                         @endcan
                     </div>
                 @endif
             </div>
+            @if($case->isOpen())
+                @php
+                    $concluding = $order?->operational_status === \App\Enums\WorkOrderStatus::Completed;
+                    $target = $concluding ? \App\Enums\ServiceCaseStatus::Completed : \App\Enums\ServiceCaseStatus::Cancelled;
+                @endphp
+                @if(Gate::allows($concluding ? 'complete' : 'cancel', $case) && $blocker = $this->closureBlocker($target))
+                    <p class="mt-2 text-sm text-gray-600 dark:text-gray-300" role="status">{{ $blocker }}</p>
+                @endif
+            @endif
         </x-filament::section>
         @if($request)
             <x-filament::section compact collapsible class="case-editable" heading="Anexos" icon="heroicon-o-paper-clip">
@@ -110,10 +130,14 @@
                     @endif
                 </x-slot>
                 <div class="grid gap-3 text-sm">
-                    <p>Previsão de entrega · {{ ($planning ? $planning['expected_delivery_date'] : $plan?->expected_delivery_date) ?: 'A definir' }}</p>
+                    @if($case->internal_assignee_id || $case->internal_delivery_date)
+                        <p>Acompanhamento interno · {{ $case->internalAssignee?->user->name ?? 'Sem responsável' }} · Entrega {{ $case->internal_delivery_date ? \Carbon\Carbon::parse($case->internal_delivery_date)->format('d/m/Y') : 'a definir' }}</p>
+                    @endif
+                    <p>Previsão de entrega na OS · {{ ($planning ? $planning['expected_delivery_date'] : $plan?->expected_delivery_date) ?: 'A definir' }}</p>
                     <p>Observação interna do laboratório · {{ ($planning ? $planning['notes'] : $plan?->notes) ?: '—' }}</p>
                     <div>
                         <x-filament::button tag="a" color="gray" :href="$orderUrl">Consultar OS</x-filament::button>
+                        {{ $this->followUpAction }}
                     </div>
                 </div>
             </x-filament::section>
@@ -130,57 +154,38 @@
                 @if($issued)
                     <x-filament::link :href="ProposalResource::getUrl('view',['record'=>$proposal,'revision'=>$issued->id])">Consultar resposta da revisão {{ $issued->displayNumber() }}</x-filament::link>
                 @else
-                    <p class="text-sm text-gray-500">A proposta ainda não foi emitida.</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">A proposta ainda não foi emitida.</p>
                 @endif
             </x-filament::section>
         @endif
+    @elseif($active==='fluxo')
+        @include('filament.service-cases.flow')
     @elseif($active==='itens')
-        <x-filament::section compact class="case-editable" heading="Equipamentos e serviços" icon="heroicon-o-queue-list" :description="count($lines) === 1 ? '1 item' : count($lines).' itens'">
-            <x-slot name="afterHeader">
-                @if($edit['items'])
-                    <x-filament::button tag="a" :href="$edit['items']" color="gray" size="sm" icon="heroicon-o-pencil-square" aria-label="Editar itens">Editar</x-filament::button>
-                @endif
-            </x-slot>
-            <div class="case-lines">
-                @forelse($lines as $line)
-                    @php($asset=$line['asset_snapshot']??$line['service_snapshot']['asset']??$line['planning_snapshot']['asset']??[])
-                    <div>
-                        <div><small>Serviço ou equipamento</small><strong>{{ $line['description'] ?? $line['equipment_label'] ?? 'A definir' }}</strong>
-                            <p>{{ implode(' · ',array_filter([$line['service_snapshot']['type']['name']??$line['planning_snapshot']['type']['name']??null,$line['tag']??$asset['tag']??null,$asset['serial_number']??null,\App\Enums\ServiceClassification::tryFrom($line['classification_hint']??'')?->getLabel(),$line['service_snapshot']['service']['billing_unit']??$line['planning_snapshot']['service']['billing_unit']??null])) }}</p>
-                            @if(!empty($line['technical_instructions']))<p class="whitespace-pre-line">{{ $line['technical_instructions'] }}</p>@endif
-                        </div>
-                        <div><small>Modalidade</small>{{ match($line['planned_mode']??null){'field'=>'Campo','laboratory'=>'Laboratório',default=>'A definir'} }}</div>
-                        <div><small>Quantidade</small>{{ rtrim(rtrim(number_format($line['quantity'],3,',','.'),'0'),',') }}</div>
-                        @if($proposal && isset($line['unit_price']))
-                            <div><small>Valor unitário</small>{{ $money($line['unit_price']) }}
-                                <small>Total do item</small>{{ $money($line['line_total']??$working->items[$loop->index]->line_total) }}
-                            </div>
-                        @endif
-                    </div>
-                @empty
-                    <p>Ainda não há itens identificados.</p>
-                @endforelse
-            </div>
-        </x-filament::section>
+        @php($source = $proposal ?? $order ?? $request)
+        @if($edit['items'])
+            @livewire($edit['items'], ['record' => $source->id, 'caseItemsOnly' => true], key($edit['items'].'-'.$source->id))
+        @else
+            @include('filament.service-cases.items-table', ['editable' => false, 'customer' => $case->customer, 'defaultMode' => $workingData['default_mode'] ?? $plan?->default_mode ?? $request?->default_mode])
+        @endif
     @elseif($active==='proposta')
         @include('filament.service-cases.proposal')
     @elseif($active==='os')
         @include('filament.service-cases.work-order')
     @elseif($active==='recebimento')
-        <x-filament::section heading="Custódia por equipamento">
-            <div class="flex flex-wrap gap-3">
-                @if($direct) {{ $this->startReceiptAction }} @endif
-                @if($request && Gate::allows('receive',$request)) {{ $this->receiveAction }} @endif
-                @if($order || $request)
-                    <x-filament::button tag="a" color="gray" :href="AssetCustodyEventResource::getUrl('index',['filters'=>[($order?'work_order_id':'customer_request_id')=>['value'=>($order??$request)->id]]])">Recebimentos e devoluções</x-filament::button>
-                @endif
-            </div>
-            @forelse($events as $event)
-                <p class="mt-3">{{ $event->event_type->getLabel() }} · {{ $event->asset->tag??$event->asset->internal_code }} · {{ $date($event->occurred_at) }} · {{ $event->recordedBy->user->name }} · {{ $event->condition_notes }}</p>
-            @empty <p class="mt-3">Nenhuma movimentação registrada.</p> @endforelse
-        </x-filament::section>
+        @if($direct)
+            <x-filament::section heading="Recebimentos e devoluções">
+                {{ $this->startReceiptAction }}
+            </x-filament::section>
+        @else
+            @livewire(\App\Livewire\ServiceCases\CaseCustody::class, ['caseId' => $case->id], key('custody-'.$case->id))
+        @endif
+    @elseif($active==='certificados')
+        @livewire(\App\Livewire\ServiceCases\CaseCertificates::class, ['caseId' => $case->id], key('certificates-'.$case->id))
     @elseif($active==='execucao')
-        <x-filament::section heading="Plano liberado">
+        <x-filament::section :heading="$order?->operational_status === \App\Enums\WorkOrderStatus::Cancelled ? 'OS cancelada' : 'Plano liberado'">
+            @if($order?->operational_status === \App\Enums\WorkOrderStatus::Cancelled)
+                <p class="mb-2 text-sm">A execução foi interrompida. As movimentações anteriores permanecem no histórico.</p>
+            @endif
             @if($released)
                 <p>OS {{ $order->number->display_number }} · rev. {{ $released->displayNumber() }} · {{ $order->coordinator?->user->name }}</p>
                 @foreach($released->items as $line)<p class="mt-2">{{ $line->quantity }} × {{ $line->description }} · {{ $line->technical_instructions }}</p>@endforeach
@@ -191,7 +196,9 @@
                     <x-filament::button tag="a" color="gray" :href="$orderUrl">Visitas e pendências</x-filament::button>
                     @can('recordExecution',$order)<x-filament::button tag="a" :href="WorkOrderResource::getUrl('execution-item',['record'=>$order])">Registrar execução</x-filament::button>@endcan
                 </div>
-            @else <p>A execução depende da liberação da OS.</p> @endif
+            @elseif($order?->operational_status !== \App\Enums\WorkOrderStatus::Cancelled)
+                <p>A execução depende da liberação da OS.</p>
+            @endif
         </x-filament::section>
     @else
         @include('filament.service-cases.documents')

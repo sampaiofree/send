@@ -1,10 +1,12 @@
 # BRD — Regras de Negócio | Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 22/12/2026
 
 Para empresas conciliadas, RN-NUM-001–008 e em especial RN-NUM-006 passam a distinguir a atribuição do número do pedido no primeiro salvamento da associação tipada da proposta na emissão e da OS na liberação. As revisões avançam de forma independente. Preservar identificadores históricos, inclusive divergentes, sem consumir outro contador em revisões. PV-09 continua aplicável ao formato e ao início da série.
 
-RN-PRO-005–009, RN-OS-001–013 e RN-EXE-005 continuam em vigor. Alteração só de preço exige revisão comercial e preserva a OS. Alteração do escopo acordado requer aceite e aplicação antes da liberação. Previsão e observação interna do plano afetam a OS. Salvar uma edição não autoriza trabalho nem altera custódia. Na proposta direta, iniciar o recebimento explicitamente cria apenas a origem de custódia. Na SEND a OS nasce em rascunho no primeiro aceite válido.
+RN-PRO-005–009, RN-OS-001–013 e RN-EXE-005 continuam em vigor. Alteração só de preço exige revisão comercial e preserva a OS. Alteração do escopo acordado requer aceite e aplicação antes da liberação. Responsável, datas e observação do laboratório impressos afetam a OS. O responsável interno e a previsão interna de entrega, registrados separadamente na ficha, dispensam revisão. A primeira mudança com impacto e a ampliação do impacto para a OS exigem confirmação ao salvar. Salvar uma edição não autoriza trabalho nem altera custódia. Na proposta direta, iniciar o recebimento explicitamente cria apenas a origem de custódia. Na SEND a OS nasce em rascunho no primeiro aceite válido.
+
+**Decisão de 22/12/2026 · ATD-06, RN-OS-010, RN-OS-011 e RN-OS-013.** O encerramento global é manual e independente da OS. Na ficha centralizada, antes da proposta, qualquer pessoa com acesso à ficha pode cancelar com justificativa. Desde a criação da proposta, inclusive em rascunho, exigir `service_cases.cancel`. Cancelar o atendimento exige que cada equipamento recebido tenha sido devolvido e que a OS, se existente, esteja cancelada. A ação separada `work_orders.cancel` pode interromper a operação antes das devoluções. Concluir exige `service_cases.complete`, OS concluída e ausência de devoluções e revisões pendentes. Registrar motivo do cancelamento, data e responsável sem apagar registros ou revogar certificados automaticamente. A reabertura permanece em PV-02.
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 

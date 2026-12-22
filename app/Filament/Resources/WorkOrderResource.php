@@ -6,7 +6,7 @@ use App\Actions\WorkOrders\WorkOrderRegistration;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
-use App\Filament\Support\CaseNavigation;
+use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
@@ -134,7 +134,7 @@ class WorkOrderResource extends Resource
 
         $serviceSelected = Progressive::after('service_id');
 
-        return Section::make()->tap(CaseNavigation::editTarget('case-items'))->compact()->columnSpanFull()->schema([
+        return CaseItemsSection::make()->compact()->columnSpanFull()->schema([
             EditableItems::make('items')->label('Itens e serviços')->defaultItems(0)
                 ->itemTable('order', $services, [
                     Hidden::make('id'),
@@ -194,7 +194,7 @@ class WorkOrderResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->when(! Gate::allows('canViewDrafts', WorkOrder::class),
-            fn (Builder $query) => $query->whereIn('operational_status', ['open', 'in_progress', 'completed']));
+            fn (Builder $query) => $query->whereNotNull('current_released_revision_id'));
     }
 
     public static function activeOrders(Builder $query): Builder

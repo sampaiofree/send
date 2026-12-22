@@ -32,8 +32,8 @@
             }
         }">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <span class="text-base font-semibold text-gray-950" aria-hidden="true">{{ $getLabel() }}</span>
-            <span class="text-xs text-gray-600 tabular-nums sm:text-sm" role="status">
+            <span class="text-base font-semibold text-gray-950 dark:text-white" aria-hidden="true">{{ $getLabel() }}</span>
+            <span class="text-xs text-gray-600 tabular-nums sm:text-sm dark:text-gray-300" role="status">
                 <span x-text="selected.length">{{ count($getState() ?? []) }}</span> de {{ count($options) }} selecionadas
             </span>
         </div>
@@ -42,10 +42,10 @@
                 :aria-label="$getSearchPrompt()" x-on:input="filter($event.target.value)" x-on:keydown.enter.prevent />
         </x-filament::input.wrapper>
 
-        <div class="grid gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200" role="group" aria-label="{{ $getLabel() }}" x-show="visible.length">
+        <div class="grid gap-px overflow-hidden rounded-xl border border-gray-200 bg-gray-200 dark:border-white/10 dark:bg-gray-700" role="group" aria-label="{{ $getLabel() }}" x-show="visible.length">
             @foreach ($groups as $category => $group)
                 @php $id = $getId().'-group-'.$loop->index; @endphp
-                <div wire:key="{{ $id }}" class="min-w-0 bg-white"
+                <div wire:key="{{ $id }}" class="min-w-0 bg-white dark:bg-gray-900"
                     x-data="{
                         keys: @js($group['keys']),
                         get count() { return this.keys.filter(key => this.selected.includes(key)).length },
@@ -68,15 +68,15 @@
                     x-show="keys.some(key => visible.includes(key))">
                     <button type="button" x-on:click="toggle()" x-bind:aria-expanded="open" aria-controls="{{ $id }}"
                         class="send-permission-heading group">
-                        <x-filament::icon :icon="$group['icon']" class="size-5 shrink-0 text-gray-500 group-aria-expanded:text-primary-600" />
+                        <x-filament::icon :icon="$group['icon']" class="size-5 shrink-0 text-gray-500 group-aria-expanded:text-primary-600 dark:text-gray-400 dark:group-aria-expanded:text-primary-300" />
                         <span class="flex-1">{{ $category }}</span>
                         <span class="send-permission-count" x-bind:class="{ 'has-selection': count > 0 }">
                             <span x-text="count"></span> de {{ count($group['keys']) }}
                         </span>
-                        <x-filament::icon icon="heroicon-m-chevron-down" class="size-4 shrink-0 text-gray-500 group-aria-expanded:rotate-180" />
+                        <x-filament::icon icon="heroicon-m-chevron-down" class="size-4 shrink-0 text-gray-500 group-aria-expanded:rotate-180 dark:text-gray-400" />
                     </button>
                     <div id="{{ $id }}" x-show="open" x-cloak>
-                        <div class="border-t border-gray-100 px-3 sm:ps-12" x-show="selectable.length">
+                        <div class="border-t border-gray-100 px-3 sm:ps-12 dark:border-white/10" x-show="selectable.length">
                             <x-filament::link tag="button" type="button" class="py-3" x-on:click="toggleSelection()">
                                 <span x-text="selectionLabel"></span>
                                 <span class="sr-only"> em {{ $category }}</span>
@@ -98,6 +98,6 @@
                 </div>
             @endforeach
         </div>
-        <p x-show="! visible.length" x-cloak role="status" class="text-sm text-gray-600">{{ $getNoSearchResultsMessage() }}</p>
+        <p x-show="! visible.length" x-cloak role="status" class="text-sm text-gray-600 dark:text-gray-300">{{ $getNoSearchResultsMessage() }}</p>
     </div>
 </x-dynamic-component>
