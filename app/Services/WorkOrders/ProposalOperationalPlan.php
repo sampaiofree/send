@@ -57,7 +57,7 @@ final class ProposalOperationalPlan
         $terms = $snapshot['terms'];
         $printed = match ($snapshot['template']) {
             'pdf.proposal-technical-v1' => true,
-            'pdf.proposal-v2' => $terms['model_type'] === ProposalModelType::Technical->value,
+            'pdf.proposal-v2', 'pdf.proposal-v3', ProposalSnapshot::CURRENT_TEMPLATE => $terms['model_type'] === ProposalModelType::Technical->value,
             default => false,
         };
 
@@ -121,13 +121,14 @@ final class ProposalOperationalPlan
         if (! $central) {
             unset($plan['purchase_order_reference']);
         }
-        $plan['items'] = collect($plan['items'])->map(function ($line) use ($central) {
+        $includeClassification = $central || ProposalSnapshot::usesSharedSheet($revision->snapshot['template']);
+        $plan['items'] = collect($plan['items'])->map(function ($line) use ($includeClassification) {
             // A missing instruction must produce the original, pre-instructions hash.
             if (blank($line['technical_instructions'])) {
                 unset($line['technical_instructions']);
             }
 
-            return Arr::except($line, $central ? ['source_proposal_item_id'] : ['source_proposal_item_id', 'classification_hint']);
+            return Arr::except($line, $includeClassification ? ['source_proposal_item_id'] : ['source_proposal_item_id', 'classification_hint']);
         })->all();
 
         return ProposalSnapshot::hash($plan);
@@ -137,8 +138,10 @@ final class ProposalOperationalPlan
     {
         $plan = self::from($commercial);
         $fields = ['service_id', 'asset_type_id', 'asset_id', 'quantity', 'planned_mode', 'description', 'technical_instructions', 'customer_location_id', 'location_kind', 'location_name'];
-        if (ServiceCase::enabled()) {
+        if (ServiceCase::enabled() || ProposalSnapshot::usesSharedSheet($commercial->snapshot['template'])) {
             $fields[] = 'classification_hint';
+        }
+        if (ServiceCase::enabled()) {
             if ($operational->customer_contact_id !== $plan['customer_contact_id'] || $operational->purchase_order_reference !== $plan['purchase_order_reference']) {
                 return false;
             }

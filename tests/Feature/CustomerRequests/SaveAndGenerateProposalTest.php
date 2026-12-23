@@ -51,7 +51,8 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Oficina fictícia', 'new_locations' => [['name' => 'Oficina', 'type' => 'site']]]);
-        $this->service = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'laboratory', 'compatibility_mode' => 'all', 'suggested_price' => '1234.56']);
+        $this->service = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'laboratory', 'compatibility_mode' => 'all', 'default_classification' => 'non_accredited']);
+        $this->service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '1234.56']);
         $this->input = [
             'customer_id' => $customer->id, 'customer_contact_id' => $customer->contacts()->create(['name' => 'João Demo'])->id,
             'customer_location_id' => $customer->locations()->sole()->id, 'desired_date' => '2027-02-16', 'notes' => 'Contato por telefone',
@@ -64,7 +65,8 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
     public function test_default_mode_keeps_manual_and_service_specific_choices_during_conversion(): void
     {
         $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage);
-        $both = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'both', 'compatibility_mode' => 'all', 'suggested_price' => '20.00']);
+        $both = Service::factory()->create(['active' => true, 'requires_asset' => false, 'execution_modes' => 'both', 'compatibility_mode' => 'all', 'default_classification' => 'non_accredited']);
+        $both->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '20.00']);
         $this->input['default_mode'] = 'field';
         $this->input['items'][] = ['service_id' => $both->id, 'quantity' => 1];
         $this->input['items'][] = ['service_id' => $both->id, 'quantity' => 1, 'planned_mode' => 'laboratory'];
@@ -96,6 +98,9 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame('draft', $revision->status);
         $this->assertSame('1234.56', $revision->grand_total);
         $this->assertSame('0.00', $revision->items[0]->unit_price);
+        $this->assertSame(['manual', 'automatic'], $revision->items->pluck('price_source')->all());
+        $this->assertSame(['non_accredited', 'non_accredited'], $revision->items->pluck('classification_hint')->all());
+        $this->assertSame(['1234.56', '1234.56'], $revision->items->pluck('suggested_price')->all());
         $this->assertSame('2.000', $revision->items[0]->quantity);
         $this->assertSame($asset->id, $revision->items[1]->asset_id);
         $this->assertSame($request->items->modelKeys(), $revision->items->pluck('source_request_item_id')->all());
@@ -156,7 +161,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         Storage::fake(config('filesystems.private_disk'));
         $request = $this->requests->save($actor, $this->input);
         $file = app(PrivateFiles::class)->attachRequestFile($actor, $request, UploadedFile::fake()->image('teste.png'));
-        $this->service->update(['suggested_price' => '5.00']);
+        $this->service->classificationPrices()->update(['suggested_price' => '5.00']);
         DB::enableQueryLog();
         $page = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertSee('R$ 1.234,56')
             ->set('data.notes', 'Editada')->call('saveAndGenerate')->assertHasNoFormErrors();
@@ -176,7 +181,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
     public function test_awaiting_request_requires_only_actual_draft_fields_and_preserves_original_values_on_failure(): void
     {
         $actor = $this->member->user;
-        $this->service->update(['execution_modes' => 'both', 'suggested_price' => null]);
+        $this->service->update(['execution_modes' => 'both', 'default_classification' => 'accredited']);
         $request = $this->requests->saveAndSubmit($actor, $this->input, null, null, (string) Str::uuid());
         $sales = TenantMembership::factory()->for($this->member->tenant)->create();
         $this->roleFor($sales, Key::CustomerRequestsView, Key::CustomerRequestsConvert, Key::ProposalsManage);

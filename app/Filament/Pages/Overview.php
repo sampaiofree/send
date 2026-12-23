@@ -9,6 +9,7 @@ use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\RendersPermissionSnapshot;
+use App\Models\ServiceCase;
 use App\Services\Certificates\CertificateWorkQueue;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -68,10 +69,12 @@ class Overview extends Page
 
     private function requestCard(): array
     {
-        $counts = CustomerRequestResource::getEloquentQuery()->whereIn('status', CustomerRequestStatus::PENDING)
-            ->selectRaw('status, COUNT(*) AS total')->groupBy('status')->toBase()->pluck('total', 'status');
+        $includeQueue = ! ServiceCase::enabled() || ProposalResource::canViewAny();
+        $counts = CustomerRequestResource::getEloquentQuery()
+            ->where(fn ($q) => $q->where('status', 'draft')->when($includeQueue, fn ($q) => $q->orWhere(fn ($q) => $q->waitingForProposal())))
+            ->selectRaw("IF(status='draft','draft','awaiting_proposal') AS queue, COUNT(*) AS total")->groupBy('queue')->toBase()->pluck('total', 'queue');
         $segments = [];
-        foreach (CustomerRequestStatus::PENDING as $status) {
+        foreach ($includeQueue ? CustomerRequestStatus::PENDING : [CustomerRequestStatus::Draft] as $status) {
             $segments[$status->value] = [
                 'label' => $status === CustomerRequestStatus::Draft ? 'Rascunhos' : $status->getLabel(),
                 'count' => $counts->get($status->value, 0),

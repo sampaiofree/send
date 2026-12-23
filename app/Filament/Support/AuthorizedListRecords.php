@@ -34,6 +34,13 @@ abstract class AuthorizedListRecords extends ListRecords
             'commercial' => data_get($filters, 'status.value'),
             'operation' => data_get($filters, 'active_orders.isActive') ? 'active' : data_get($filters, 'operational_status.value'),
         };
+        if ($area === 'request' && in_array($value, ['pending', 'awaiting_proposal'], true)) {
+            if (ProposalResource::canViewAny()) {
+                $area = 'queue';
+            } else {
+                $value = 'draft';
+            }
+        }
         if (is_string($value) && $value !== 'all') {
             $args['filters'][$area] = ['value' => $value];
         }

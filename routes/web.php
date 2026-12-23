@@ -15,6 +15,7 @@ use App\Http\Controllers\PrivateFileController;
 use App\Http\Controllers\ProposalDocumentController;
 use App\Http\Controllers\PublicCertificateVerificationController;
 use App\Http\Controllers\SharedProposalController;
+use App\Http\Controllers\WorkOrderPrintController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -38,6 +39,9 @@ Route::middleware(['auth:web', 'tenant.context'])->prefix('private-files/{tenant
     Route::post('/upload/{purpose}', [PrivateFileController::class, 'upload'])->name('private-files.upload')->middleware('throttle:20,1');
     Route::get('/{identifier}', [PrivateFileController::class, 'download'])->whereUuid('identifier')->name('private-files.download');
 });
+
+Route::get('/work-orders/{tenant}/{case}/{revision}/print', WorkOrderPrintController::class)
+    ->whereNumber(['case', 'revision'])->middleware(['auth:web', 'tenant.context'])->name('work-orders.print');
 
 Route::get('/proposal-documents/{tenant}/{proposal}/{revision}', ProposalDocumentController::class)
     ->whereNumber(['proposal', 'revision'])->middleware(['auth:web', 'tenant.context', 'throttle:10,1'])->name('proposals.document');

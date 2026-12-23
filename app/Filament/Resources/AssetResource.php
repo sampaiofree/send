@@ -3,18 +3,20 @@
 namespace App\Filament\Resources;
 
 use App\Actions\Assets\SaveAsset;
-use App\Actions\Locations\ManageLocationCatalog;
+use App\Actions\Registrations\CatalogRegistration;
+use App\Actions\Registrations\RegistrationContext;
 use App\Enums\AssetStatus;
-use App\Enums\PermissionKey;
 use App\Enums\SpecificationType;
 use App\Filament\Resources\AssetResource\Pages\CreateAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
+use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
@@ -37,9 +39,9 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
@@ -51,9 +53,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
 class AssetResource extends Resource
@@ -79,13 +79,16 @@ class AssetResource extends Resource
         return self::basicForm($schema);
     }
 
-    public static function basicForm(Schema $schema, ?int $customerId = null, ?array $compatibleTypes = null, ?int $preferredType = null): Schema
+    public static function basicForm(Schema $schema, ?int $customerId = null, ?int $serviceId = null, ?int $preferredType = null, ?RegistrationContext $origin = null): Schema
     {
         $identification = $schema->getLivewire() instanceof ListAssets
             ? Group::make()
             : Section::make('Identificação')->icon('heroicon-o-cube')->compact();
 
         $editing = $schema->getRecord() instanceof Asset;
+        $registrations = new RegistrationActions(new CatalogRegistration(
+            Asset::class, $editing ? $schema->getRecord()->id : null, $origin, $customerId, $serviceId,
+        ));
         $identified = Progressive::after('asset_type_id');
         $codeAndStatus = [
             TextEntry::make('internal_code')->tap($identified)->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
@@ -96,35 +99,42 @@ class AssetResource extends Resource
             $identification->schema([
                 ...($editing ? $codeAndStatus : []),
                 Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled(fn (?Asset $record) => $customerId !== null || $record !== null)->dehydrated()
+                    ->when(! $editing && $customerId === null, fn (Select $field) => $field->belowContent($registrations->customer()))
                     ->options(fn (?Asset $record) => Customer::query()->when($customerId, fn (Builder $query) => $query->whereKey($customerId))->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->afterStateUpdated(function (Set $set): void {
                         $set('customer_location_id', null);
                         $set('sector_catalog_id', null);
                         $set('confirm_duplicates', false);
                     }),
-                Select::make('asset_type_id')->tap(Progressive::after('customer_id'))->label('Tipo de equipamento')->required()->searchable()->live()
-                    ->default(isset($compatibleTypes[$preferredType]) ? $preferredType : (count($compatibleTypes ?? []) === 1 ? array_key_first($compatibleTypes) : null))
-                    ->options(fn (?Asset $record) => $compatibleTypes ?? AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
-                    ->helperText(fn (?Asset $record) => $record ? 'A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.' : null)
+                Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->tap(Progressive::after('customer_id'))->label('Tipo de equipamento')->required()->live()
+                    ->belowContent([
+                        $registrations->assetType($customerId, $serviceId),
+                        Text::make('A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.')->visible($editing),
+                    ])
+                    ->default(function () use ($origin, $registrations, $serviceId, $preferredType) {
+                        if (! $origin) {
+                            return null;
+                        }
+                        $types = $registrations->compatibleTypes($serviceId);
+
+                        return $types->has($preferredType) ? $preferredType : ($types->count() === 1 ? $types->keys()->first() : null);
+                    })
+                    ->options(fn (?Asset $record) => $origin ? $registrations->compatibleTypes($serviceId) : AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
                     ->afterStateUpdated(fn (Set $set) => $set('confirm_type_change', false)),
                 Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
                     ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
                 ...($editing ? [] : $codeAndStatus),
-                TextInput::make('name')->tap($identified)->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
-                TextInput::make('tag')->tap($identified)->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
-                TextInput::make('serial_number')->tap($identified)->label('Número de série')->helperText('Número gravado pelo fabricante.')->maxLength(120)->live(onBlur: true)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false)),
-                Callout::make('Possíveis equipamentos duplicados')->warning()->extraAttributes(['role' => 'alert'])
-                    ->description(fn (Get $get, ?Asset $record) => new HtmlString(view('filament.assets.duplicates', ['matches' => self::duplicates($get, $record)])->render()))
-                    ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
-                Checkbox::make('confirm_duplicates')->label('Verifiquei os possíveis duplicados e quero salvar o equipamento.')->default(false)
-                    ->visible(fn (Get $get, ?Asset $record) => self::duplicates($get, $record)->isNotEmpty())->columnSpanFull(),
+                TextInput::make('name')->tap(CatalogFields::watch(...))->tap($identified)->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
+                TextInput::make('tag')->tap(CatalogFields::watch(...))->tap($identified)->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120),
+                TextInput::make('serial_number')->tap(CatalogFields::watch(...))->tap($identified)->label('Número de série')->helperText('Número gravado pelo fabricante.')->maxLength(120),
+                ...CatalogFields::review(Asset::class, $origin !== null, $customerId, $serviceId),
                 OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->tap($identified)->columns(2)->schema([
-                    TextInput::make('manufacturer')->label('Fabricante')->maxLength(160),
-                    TextInput::make('model')->label('Modelo')->maxLength(160),
+                    TextInput::make('manufacturer')->tap(CatalogFields::watch(...))->label('Fabricante')->maxLength(160),
+                    TextInput::make('model')->tap(CatalogFields::watch(...))->label('Modelo')->maxLength(160),
                 ]),
             ])->columns(2)->columnSpanFull(),
             OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'sector_catalog_id', 'location_detail', 'movement_reason'])->tap($identified)->schema([
-                ...self::locationFields($customerId),
+                ...self::locationFields($customerId, registrations: $registrations),
                 Textarea::make('movement_reason')->label('Motivo da movimentação (opcional)')->visible(fn (?Asset $record) => $record !== null)->maxLength(10000),
             ])->columns(2)->columnSpanFull(),
             OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->tap($identified)->schema([
@@ -133,7 +143,7 @@ class AssetResource extends Resource
         ]);
     }
 
-    public static function locationFields(?int $customerId = null, bool $bulk = false): array
+    public static function locationFields(?int $customerId = null, ?RegistrationActions $registrations = null): array
     {
         $sector = Select::make('sector_catalog_id')->label('Setor')->searchable()
             ->disabled(fn (Get $get) => ! $get('customer_location_id'))
@@ -148,26 +158,13 @@ class AssetResource extends Resource
                     ->where(fn ($query) => $query->where(fn ($q) => $q->where('active', true)->whereHas('locationType', fn ($t) => $t->where('active', true)))->when($current, fn ($q) => $q->orWhereKey($current)))
                     ->orderBy('name')->get()->mapWithKeys(fn ($item) => [$item->id => $item->name.($item->active ? '' : ' (inativo)')]);
             });
-        if (! $bulk && (Gate::allows(PermissionKey::SectorCreate->value) || Gate::allows(PermissionKey::LocationCatalogManage->value))) {
-            $sector->createOptionForm([TextInput::make('name')->label('Nome do setor')->required()->maxLength(160)])->createOptionModalHeading('Cadastrar setor')
-                ->createOptionAction(fn (Action $action) => $action->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false))
-                ->createOptionUsing(function (array $data, Get $get, Schema $schema) use ($customerId) {
-                    Gate::authorize('create', Asset::class);
-                    $location = CustomerLocation::query()->where('customer_id', $customerId ?? $get('customer_id'))->where('active', true)->findOrFail($get('customer_location_id'));
-
-                    try {
-                        $sector = app(ManageLocationCatalog::class)->saveSector(Filament::auth()->user(), $location->customer_location_type_id, null, $data);
-                    } catch (ValidationException $failure) {
-                        throw FormErrors::forSchema($failure, $schema);
-                    }
-                    Notification::make()->success()->title('Setor cadastrado')->send();
-
-                    return $sector->id;
-                });
+        if ($registrations) {
+            $sector->belowContent($registrations->sector($customerId));
         }
 
         return [
             Select::make('customer_location_id')->label('Unidade ou instalação do equipamento')->searchable()->live()
+                ->when($registrations, fn (Select $field) => $field->belowContent($registrations->location($customerId ?? 'customer_id')))
                 ->afterStateUpdated(fn (Set $set) => $set('sector_catalog_id', null))
                 ->options(fn (Get $get, ?Asset $record) => CustomerLocation::query()->where('customer_id', $customerId ?? $get('customer_id'))
                     ->where(fn (Builder $query) => $query->where(fn ($q) => $q->where('active', true)->whereHas('locationType', fn ($t) => $t->where('active', true)))->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_location_id)))
@@ -200,20 +197,6 @@ class AssetResource extends Resource
         }
 
         return $components;
-    }
-
-    private static function duplicates(Get $get, ?Asset $record): Collection
-    {
-        Gate::authorize('viewAny', Asset::class);
-        $customer = $get('customer_id');
-        $tag = $get('tag');
-        $serial = $get('serial_number');
-        if (! is_numeric($customer) || (! is_string($tag) && ! is_string($serial))) {
-            return collect();
-        }
-
-        return Asset::query()->possibleDuplicates((int) $customer, is_string($tag) ? $tag : null, is_string($serial) ? $serial : null, $record?->id)
-            ->orderBy('internal_code')->get();
     }
 
     public static function infolist(Schema $schema): Schema
@@ -327,7 +310,7 @@ class AssetResource extends Resource
                             return [TextEntry::make('notice')->state('Selecione equipamentos de um único cliente.')];
                         }
 
-                        return [...self::locationFields($customer->first(), true), Textarea::make('movement_reason')->label('Motivo (opcional)')->maxLength(10000)];
+                        return [...self::locationFields($customer->first()), Textarea::make('movement_reason')->label('Motivo (opcional)')->maxLength(10000)];
                     })
                     ->action(function (BulkAction $action, $records, array $data, SaveAsset $save): void {
                         if ($records->pluck('customer_id')->unique()->count() !== 1) {

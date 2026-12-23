@@ -2,11 +2,18 @@
 
 ## Atendimento centralizado · 21/12/2026
 
-O plano DEV-ATD-00–05 coordena inventário e simulação, identidade e séries, fila e ficha, edição e impacto, ciclo documental e compatibilidade. Complementa DEV-029A e DEV-029–031. As entregas locais dependem da verificação de CA-ATD-01–20 e da homologação pela SEND para o corte. Manter a configuração anterior nas empresas sem conciliação e registrar exceções e comparação de arquivos por empresa.
+As etapas DEV-ATD-00 a 05 têm implementação e evidências locais. A DEV-ATD complementa a DEV-029A e as entregas DEV-029 a DEV-031. Antes de ativar o piloto, validar CA-ATD-01 a CA-ATD-20 com a SEND. Manter a navegação anterior nas empresas sem conciliação e registrar exceções e comparações de arquivos por empresa. A [situação por empresa](estado-atual.md#o-que-muda-conforme-a-empresa) e as [decisões prioritárias](pendencias.md#decisões-prioritárias) orientam a próxima revisão do piloto.
+
+| Frente | O que conferir antes de considerar a entrega homologada |
+|---|---|
+| DEV-ATD-00/01 · RF-14 | Simular associação por empresa, identificar colisões e reservas, preservar históricos, conferir a prévia única em Numeração e validar a série de produção em PV-09. |
+| DEV-ATD-02/03 · RF-04/05/16 | Conferir navegação, consulta, edição, cancelamento e sigilo por perfil. Fazer a jornada com itens incompletos e repetir após complementação. Testar mudanças de classificação e preço conforme CA-PRC-01 a 18. |
+| DEV-ATD-04/05 · RF-06 a RF-11 | Percorrer o [exemplo 14757](../SEND-PRD-Atendimento-Centralizado-v1.0.md#roteiro-prioritário-para-o-responsável-pelo-produto), imprimir a OS liberada com PDF pendente, repetir a geração sem alterar a revisão e conferir histórico, custódia, execução e certificados. |
+| DEV-042 a 045 · Operação | Repetir backup e restauração com o esquema atualizado e registrar aceite da SEND, ambiente de destino, implantação e verificações posteriores. |
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-**Base v0.1 de 17/12/2026** · Revisão documental de 21/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
+**Base v0.1 de 17/12/2026** · Revisão documental de 23/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
 
 [Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -69,7 +76,7 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | DEV-009 | Cadastro de clientes, contatos e endereços | 005/007 | CLI-01–03; PF/PJ, um endereço principal com opção de adicionar; unidades gerenciadas dentro do cliente, sem menu próprio; tenant isolado; RF-02 |
 | DEV-010 | Tipos e schemas técnicos versionados | 009 | CFG-01; campos tipados, chave estável, validação server-side, versão histórica; RF-03 |
 | DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro básico sem especificações, seção técnica independente com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
-| DEV-012 | Catálogo de serviços | 010 | CFG-02; categorias, compatibilidade, preço sugestivo, padrão de documento e classificação; RN-SRV |
+| DEV-012 | Catálogo de serviços | 010 | CFG-02; categorias, compatibilidade, preços sugeridos por classificação, padrão de documento e classificação; RN-SRV |
 | DEV-013 | Numeração transacional e configuração | 003/007, G02 | Séries por tenant/período/tipo, reserva única sob concorrência MySQL, sem reutilização cancelada; CT-22, RF-14 |
 
 ### F03 — Operação básica
@@ -80,7 +87,7 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | DEV-015 | Central da OS e visita técnica | 014 | OS-02/EXE-01; múltiplas visitas, indicadores de planejamento e execução; atendimento em campo não exige recebimento; CT-08 |
 | DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, selecionar/cadastrar ativo, complementar especificações permanentes por técnico autorizado, guardar resultados metrológicos manuais na execução e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
 | DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar o legado e o modo direto. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
-| DEV-018 | Registro estruturado de próxima intervenção | 016 | Prazo opcional por ativo + serviço; origem, histórico; não presumir 12 meses nem sobrescrever com registro antigo; CT-20/21 |
+| DEV-018 | Registro estruturado de próxima intervenção | 016 | Conferir herança opcional do serviço, cálculo pela data real, ajuste manual, retirada e histórico. Testar confirmação no item sem documento e na publicação quando exigida. Preservar CT-20/21 e CA-11. |
 
 ### F04 — Primeira jornada completa (demonstração)
 
@@ -125,7 +132,7 @@ Na aba **Comparativo**, um usuário com permissão de conciliação avalia cada 
 - Ao encaminhar para revisão, manter a revisão liberada e o histórico intactos. Ao reabrir, exigir motivo, preservar a decisão anterior e voltar a impedir a publicação afetada enquanto a avaliação estiver pendente.
 - Impedir decisão sem permissão, vínculo com item de outra OS e acesso a evidência de outro cliente ou empresa. Revalidar as pendências aplicáveis antes de efetivar a publicação.
 
-**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A solicitação do cliente é opcional e pode ser registrada sem acesso a preços. A análise crítica permanece externa. A empresa configura se exige proposta aprovada para criar e liberar a OS. Para a SEND, iniciar com a exigência ativa, sem criação direta ou novo vínculo manual. Registrar a custódia antecipada na solicitação salva. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Preservar os números próprios de proposta, OS e certificados e os vínculos históricos. Não implementar rateio entre várias OS no MVP.
+**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A proposta direta pode começar sem solicitação nas empresas habilitadas para Atendimento. Na empresa sem conciliação, a criação exige uma solicitação. O atendimento pode registrar o pedido sem acesso a preços. A análise crítica permanece externa. A empresa configura se exige proposta aprovada para criar e liberar a OS. Para a SEND, iniciar com a exigência ativa, sem criação direta ou novo vínculo manual. Registrar a custódia antecipada na solicitação salva. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Nos novos atendimentos das empresas conciliadas, usar o número comum e manter registros tipados distintos na emissão da proposta e na liberação da OS. Preservar números e vínculos históricos e séries próprias de certificados e laudos. Não implementar rateio entre várias OS no MVP.
 
 Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, RN-NUM-001 a 008, CT-06, CT-07, CT-10 e CT-11.
 
@@ -136,19 +143,23 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 | DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento sem preços, precificação por perfil autorizado, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
 | DEV-029A.1 | Instruções técnicas por item | 029A/029/030/031 | **Implementada localmente, em homologação.** [Roteiro e evidências](../evidencias/DEV-029A.1/README.md) do pedido à execução, incluindo revisões e sigilo comercial. |
 | DEV-029A.2 | Campos do equipamento na solicitação | 010/011/029A/029A.1 | **Implementada localmente, em homologação.** [Roteiro e evidências](../evidencias/DEV-029A.2/README.md) da configuração por tipo, histórico por item e conversão. |
-| DEV-029 | Proposta e itens | 009/012/013 | Formulário único, PDF comercial ou técnico-comercial automático, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
+| DEV-029 | Proposta e itens | 009/012/013 | Formulário único, folha de proposta FM-COM-001 Rev. 07 para novas emissões, compatibilidade com versões comercial e técnico-comercial anteriores, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
 | DEV-030 | PDFs comerciais e revisões | 029/008 | PDF por modelo, snapshot, preços originais e histórico preservados; CT-05 |
 | DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS no primeiro aceite, reaproveitamento de vínculo legado e continuidade da custódia, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
 
+#### Preços por classificação · RF-04 e RF-05
+
+**Implementado localmente, em homologação.** Conferir CA-PRC-01 a 18 do [PRD complementar](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md). Cobrir catálogo e cadastro rápido, conversão, negociação, emissão, folha A4, revisão e efeito no plano da mesma OS. Reutilizar as permissões vigentes de Cadastros, Solicitações e Propostas comerciais. [Verificações](../evidencias/Precos-por-classificacao/README.md).
+
 #### DEV-029A — Atendimento e precificação comercial
 
-O atendimento pode registrar e encaminhar texto livre sem acesso a valores. A permissão para criar propostas permite consultar e negociar preços dos itens. No pedido encaminhado, a edição comercial preserva os dados originais do atendimento. A geração exige também autorização de conversão. O fluxo de salvar e gerar proposta preserva o pedido e protege contra repetição.
+O atendimento pode registrar e encaminhar texto livre sem acesso a valores. A permissão para criar propostas permite consultar e negociar preços dos itens. Nos dois fluxos, testar cancelamento do rascunho com consulta e `customer_requests.cancel` na categoria **Solicitações**. Negar com apenas consulta ou gestão e após encaminhamento. Na ficha centralizada, conferir também a devolução antes do cancelamento e a imutabilidade após o encaminhamento. A precificação seguinte pertence à proposta. Validar o status por etapa com acesso total e restrito (ATD-06). A geração exige também autorização de conversão. Validar **Iniciar proposta** sem edição prévia, com repetição do clique, dados incompletos, ausência de número documental da proposta antes da emissão, referência do Atendimento já atribuída e preservação do pedido.
 
 Ver [escopo inicial](../historico/solicitacao-inicial.md), [cenários de atendimento](../../tests/Feature/CustomerRequests/CustomerRequestTest.php) e [salvar e gerar proposta](../../tests/Feature/CustomerRequests/SaveAndGenerateProposalTest.php).
 
 #### DEV-029A.1 — Preservação das instruções técnicas por item
 
-**Implementada em 19/12/2026, aguardando homologação do desenvolvedor.** O comercial confere e pode corrigir no rascunho a faixa, TAG, pontos, local informado e observações técnicas copiadas da solicitação. O mesmo campo está disponível em propostas diretas. A formalização preserva os dois textos destinados ao cliente, com identificação separada no PDF.
+**Implementada em 19/12/2026, aguardando homologação do desenvolvedor.** O comercial confere e pode corrigir no rascunho a faixa, TAG, pontos e observações técnicas copiadas da solicitação. Desde 22/12/2026, a unidade do serviço é um vínculo separado, conforme [regra de localização por item](../produto/BRD_2.md#5-propostas-comerciais-e-técnicas-rf-05). O mesmo campo está disponível em propostas diretas. A formalização preserva os dois textos destinados ao cliente, com identificação separada no PDF.
 
 O aceite transfere as instruções para o planejamento. Mudanças técnicas seguem o processo de revisão e liberação da OS. Valores, descontos, pagamento, faturamento e observações comerciais ficam fora da execução. O técnico consulta a instrução da linha liberada. A observação operacional manual é independente. Se não for possível identificar seu destino com segurança, a aplicação do aceite aguarda conferência.
 
@@ -212,7 +223,8 @@ Um ticket só pode ser marcado concluído quando:
 5. Testes relevantes executados, Pint/lint e build quando aplicável. Registrar comandos, resultado e limitações; MySQL para FKs/concorrência, não só SQLite.
 6. Auditoria quando aplicável, documentação atualizada e alterações revisadas. Sem dependência adicional não justificada ou segredo no Git.
 7. Pendências de homologação explicitadas; não marcar uma funcionalidade técnica como validada pela SEND apenas porque passou testes.
-8. Para módulos e funcionalidades empresariais novos ou alterados, concluir a verificação de permissões abaixo.
+8. Atualizar o [estado atual](estado-atual.md), as [pendências](pendencias.md) e as evidências afetadas. Manter rastreáveis os critérios ainda não atendidos, as verificações anteriores e os limites do ambiente.
+9. Para módulos e funcionalidades empresariais novos ou alterados, concluir a verificação de permissões abaixo.
 
 ### Verificação de permissões antes da entrega
 

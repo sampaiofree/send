@@ -1,14 +1,20 @@
 # Arquitetura Laravel — Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 21/12/2026
+## Atendimento centralizado · 23/12/2026
 
-A transição é optativa por empresa de demonstração. `TransitionCases` verifica a série e os vínculos antes de ativar. `CaseRegistry` usa o lock da empresa em AuthorizationTransaction e o contador do período. `DocumentNumberAllocator` preserva os registros de tipos distintos e a rota de certificados. `CaseAccess` limita consultas conforme as Policies de origem. `EditCase` revalida versão, permissão e base documental, delegando o preparo às Actions existentes. `CaseImpact` calcula diferenças para consulta, sem conceder autorização.
+| Ponto de entrada | Comportamento local |
+|---|---|
+| [Transição](../../app/Actions/ServiceCases/TransitionCases.php) | O [comando](../../app/Console/Commands/TransitionServiceCases.php) `send:service-cases` simula por padrão e opera no contexto do titular. A Action exige `numbering.manage` e ambiente de testes ou demonstração local autorizada. Confere série, vínculos, reservas e colisões antes da ativação explícita. Enquanto houver exceções no relatório, a aplicação fica bloqueada. |
+| [Configuração](../../app/Models/ServiceCase.php) | `enabled()` verifica `tenants.service_case_format`. `navigation()` exige também [`SERVICE_CASE_NAVIGATION`](../../config/ui.php). Desativar apenas a navegação mantém a identidade, a numeração e o ciclo documental da empresa conciliada. |
+| [Acesso](../../app/Policies/ServiceCasePolicy.php) | [CaseAccess](../../app/Services/ServiceCases/CaseAccess.php) filtra fichas, documentos e rascunhos pelas permissões de origem. A [lista de Atendimentos](../../app/Filament/Resources/ServiceCaseResource.php) tem uma exceção de demonstração em `ui-preview-atlas`. Com prévia ativa em ambiente local ou de testes e exigência de proposta aprovada, exclui da consulta as fichas de OS direta, preservando o histórico. |
+| [Fluxo](../../app/Services/ServiceCases/CaseFlow.php) | A etapa e as pendências são calculadas a partir dos documentos visíveis, custódia e execução. [CaseNavigation](../../app/Filament/Support/CaseNavigation.php) organiza as áreas da ficha. O [catálogo de status](../produto/Catalogo_de_Status.md) distingue rótulos calculados e estados persistidos. |
+| [Edição](../../app/Actions/ServiceCases/EditCase.php) | Revalida versão, permissão e revisão de referência. Delega o preparo às Actions de cada documento. [CaseImpact](../../app/Services/ServiceCases/CaseImpact.php) calcula diferenças para consulta, sem conceder autorização. |
 
-ADR-02 e seção 7.2 continuam aplicáveis. Nenhuma chave nova. Solicitações protege demanda e conversão, Propostas comerciais rege elaboração, resposta e compartilhamento, Ordens de serviço rege planejamento e liberação, Recebimento e execução protege movimentação e execução, Certificados mantém a autorização própria e Configurações da empresa inclui a numeração. O PDF de OS usa o snapshot da liberação, modelo Blade versionado, geração após commit, PrivateFiles e nova autorização na gravação e download. Uma falha mantém a saída pendente.
+O processamento de propostas usa `lazyById(200)`. A conciliação reúne os grupos e outras coleções em memória, dentro de uma transação por empresa. Medir consumo e duração das travas em volume representativo antes de definir o processamento em lotes para o piloto. A ativação em produção e a escolha da série inicial continuam pendentes (PV-09 e PV-12).
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-**Base v0.3 de 17/12/2026** · Revisão documental de 21/12/2026 · Stack e ADRs conforme ratificações registradas. A homologação técnica segue os pontos PV do BRD.
+**Base v0.3 de 17/12/2026** · Revisão documental de 23/12/2026 · Stack e ADRs conforme ratificações registradas. A homologação técnica segue os pontos PV do BRD.
 
 [Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -31,7 +37,7 @@ As seções 4, 7, 8 e 14 indicam pontos de entrada do código local. Confira `co
 | Banco | MySQL 8.4 LTS, InnoDB | Banco compartilhado e integridade por chaves compostas; mesma versão nos testes de integração |
 | Painel interno | Filament 5.x | Resources para CRUD e páginas específicas para operações |
 | Frontend | Livewire 4.x, Blade, Alpine e Tailwind CSS 4.x | Não adicionar React/Vue/Inertia em paralelo sem necessidade |
-| Portal | Blade + Livewire, layout próprio | Experiência simples, sem funções administrativas |
+| Portal | [Rotas e controllers](../../routes/web.php) com [views Blade](../../resources/views/portal) e layout próprio | Sessão e cliente autorizados, sem funções administrativas |
 | RBAC | Laravel Gates/Policies + RBAC relacional da modelagem | Uma única fonte de permissões; ver ADR-02 |
 | Filas/cache | Redis e Laravel Queue | Publicação, envio de propostas e PDF de demonstração. O ZIP do portal é gerado sob demanda. |
 | PDF | Spatie Browsershot 5.x, Puppeteer e Chrome | Geração local com `PdfRenderer`. Validar fontes, paginação e dependências no destino. |
@@ -174,7 +180,9 @@ Policies verificam vínculo ativo + contexto + permissão + propriedade/estado d
 - **DEV-012 implementada:** catálogo com `SaveService` e `SaveServiceCategory` sob a transação de autorização existente, Policies associadas à permissão `services.manage`, auditoria por entidade e FKs compostas. A identidade `services` permanece vinculada às autorizações técnicas. A indicação de acreditação do catálogo usa enum próprio para admitir `not_applicable` sem alterar as classificações da autorização técnica. O catálogo grava defaults importados sem template nativo; a aprovação de certificado continua obrigatória.
 - `ActivityRecorder` registra mudanças de perfis, atribuições e autorizações técnicas nas Actions. A gravação em pivôs de autorização é centralizada nessas operações.
 
-Validação DEV-004 local: três migrations incrementais aplicadas em MySQL 8.4.13 exclusivamente no banco de testes. A suíte completa passou com 43 testes e 223 asserções; Pint e build Vite passaram. O banco de desenvolvimento permanece vazio. PV-03, o armazenamento de evidências, a auditoria persistente e a integração com os fluxos documentais permanecem nas respectivas etapas.
+Na validação inicial da DEV-004, três migrations incrementais foram aplicadas somente no MySQL 8.4.13 de testes. Naquela etapa o banco de desenvolvimento estava vazio e passaram 43 testes, 223 asserções, Pint e build Vite. A implementação posterior inclui armazenamento de evidências, auditoria e fluxos documentais. PV-03 continua em aberto.
+
+O [catálogo](../../app/Enums/PermissionKey.php) de 23/12 contém 38 chaves ativas em oito categorias. `work_orders.cancel` é independente de `work_orders.close`. As chaves históricas `service_cases.complete` e `service_cases.cancel` constam em `RETIRED`. [SaveRole](../../app/Actions/Authorization/SaveRole.php) preserva os vínculos anteriores dessas chaves ao editar um perfil. [PermissionResolver](../../app/Services/Authorization/PermissionResolver.php) as ignora no acesso efetivo. Nas listas com [RendersPermissionSnapshot](../../app/Filament/Support/RendersPermissionSnapshot.php), o reaproveitamento de consultas de autorização termina com a renderização. Gravações e downloads exigem nova verificação.
 
 ### 7.2 Permissões de novos módulos e funcionalidades
 
@@ -189,7 +197,7 @@ Aplicam-se ADR-02, RN-TEN-002/003, RN-ACL-001/002/006 e EQ-01 a EQ-07. Ao projet
 |---|---|
 | Solicitações | Consultar, tratar e converter solicitações de clientes |
 | Propostas comerciais | Elaborar, enviar e acompanhar propostas e decisões |
-| Ordens de serviço | Planejar, liberar, atribuir, revisar, conciliar e encerrar ordens |
+| Ordens de serviço | Planejar, liberar, atribuir, revisar, conciliar, concluir e cancelar ordens |
 | Recebimento e execução | Registrar custódia, atendimento, execução e evidências |
 | Certificados | Elaborar, conferir, aprovar, publicar, revisar e cancelar certificados |
 | Cadastros | Manter clientes, equipamentos, tipos, serviços, locais e setores |
@@ -202,6 +210,7 @@ Aplicam-se ADR-02, RN-TEN-002/003, RN-ACL-001/002/006 e EQ-01 a EQ-07. Ao projet
 |---|---|---|
 | Administração SaaS | `/admin` | Administradores da plataforma |
 | Gestão empresarial | `/app/{tenant}` | Funcionários com vínculo ativo |
+| Atendimento | `/app/{tenant}/atendimentos` e `/app/{tenant}/atendimentos/{record}` | Navegação ativa e autorização sobre os documentos de origem |
 | Portal | `/portal/{tenant}` | Prévia autorizada, conta e cliente vinculados |
 | Validação | `/certificate-verification/{token}` | Prévia pública restrita à demonstração, projeção mínima e limite de requisições |
 
@@ -212,6 +221,8 @@ Usabilidade: listas limpas, filtros de busca, formulários abertos sob demanda (
 ### 8.1 Shell implementado na DEV-005
 
 O painel empresarial usa o provider oficial do Filament, login nativo, contexto revalidado a cada requisição com middleware persistente, tema Vite e Inter Variable local. O menu é montado novamente com Gates por contexto; as páginas e ações revalidam acesso no servidor. A demonstração está limitada ao ambiente local/de testes, configuração explícita e tenants fictícios de prefixo reservado. A identidade fictícia para homologação pode ser preparada pelo comando local `send:preview`; ele não é o provisionamento empresarial do SaaS. O mecanismo de provisionamento e recuperação administrativa e o painel SaaS foram implementados na DEV-006, descrita a seguir.
+
+[PanelAppearance](../../app/Filament/Support/PanelAppearance.php) define o tema compartilhado dos painéis empresarial e SaaS. O modo inicial é claro. O seletor nativo também oferece escuro e sistema. Ver [evidências de tema](../evidencias/Temas/README.md).
 
 O padrão inicial teve aprovação técnica e visual em 17/12/2026. As [capturas e verificações da DEV-005](../evidencias/DEV-005/README.md) registram a primeira versão. O [mapa de telas](../ux/Mapa_Telas_Navegacao_MVP.md) acompanha a navegação atual.
 
@@ -243,7 +254,7 @@ A consulta sem sessão `GET /p/{token}` é exclusiva da proposta compartilhada n
 ## 9. Campos técnicos e templates
 
 - `asset_type_versions` e `certificate_template_versions` preservam schemas com chaves estáveis e tipos permitidos (`text`, decimal, integer, date, enum, boolean, etc.). Especificações e resultados são JSON validados no servidor contra a versão associada.
-- Um `SpecificationValidator` interpreta apenas tipos declarativos conhecidos; sem `eval`, PHP, Blade ou JavaScript informado por empresa. Regras de tamanho, faixa e obrigatoriedade; validação cruzada quando prevista no schema. O cadastro permanente valida os valores preenchidos e admite campos ausentes; a completude dos campos técnicos aplicáveis será exigida na conferência e aprovação. Não aceitar campos desconhecidos sem política explícita de migração.
+- Um `SpecificationValidator` interpreta apenas tipos declarativos conhecidos; sem `eval`, PHP, Blade ou JavaScript informado por empresa. Regras de tamanho, faixa e obrigatoriedade; validação cruzada quando prevista no schema. O cadastro permanente valida os valores preenchidos e admite campos ausentes; [CertificateReviewReadiness](../../app/Services/Certificates/CertificateReviewReadiness.php) confere a presença dos campos obrigatórios na cópia dos dados do equipamento e valida os valores segundo a versão vinculada. Não aceitar campos desconhecidos sem política explícita de migração.
 - Resultados metrológicos são dados de entrada da execução (strings decimais com unidade explícita onde necessário). Preservar precisão e representação; não recalcular nem inferir conformidade. Valores comerciais usam decimal/centavos e regra de arredondamento explícita.
 - Templates nativos `pressure_gauge_accredited` e `pressure_gauge_non_accredited` mapeiam para views versionadas e allowlist de renderer. Não montar caminho de view com dados recebidos do usuário.
 - Padrões utilizados são lista estruturada manual em snapshot técnico. Não criar módulo de padrões neste momento.
@@ -257,19 +268,42 @@ A consulta sem sessão `GET /p/{token}` é exclusiva da proposta compartilhada n
 
 Manter status operacionais, comerciais, técnicos e documentais separados conforme modelo. Encerramento deriva dos itens e disposições válidas, não de um botão que altera `status` arbitrariamente. Não implementar motor de regras genérico nem conciliação comercial de saldo antes de PV-01/02/10. Autorizações técnicas e comerciais são distintas.
 
+Na ficha, [ManageCustomerRequests](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) conclui a solicitação ao encaminhá-la. A partir daí, o comercial completa os itens no rascunho da proposta. A precificação da própria solicitação encaminhada é exclusiva do fluxo anterior. A [Policy da solicitação](../../app/Policies/CustomerRequestPolicy.php) exige consulta e `customer_requests.cancel` em ambos os fluxos. A ação exige rascunho e justificativa. Na ficha, é preciso ainda permitir mudanças, não ter proposta ou OS e devolver os equipamentos pendentes.
+
+[CancelWorkOrder](../../app/Actions/WorkOrders/CancelWorkOrder.php) exige acesso à ficha e autorização para cancelar a OS. Confere a versão da ficha, a revisão liberada e a justificativa. A [Policy](../../app/Policies/WorkOrderPolicy.php) restringe a operação aos estados `draft`, `open` e `in_progress`. Uma OS cancelada admite devoluções pendentes. A conclusão usa [CompleteWorkOrder](../../app/Actions/WorkOrders/CompleteWorkOrder.php) e preserva os critérios de encerramento. Os [cenários de integração](../../tests/Feature/Proposals/CommercialIntegrationTest.php) cobrem solicitações, custódia, aplicação do aceite e cancelamentos.
+
+### 10.1 Preço por classificação do serviço
+
+Os comportamentos a seguir refletem a implementação local. O preço negociado cabe ao comercial (D1). As decisões D2 e D3 no [PRD de preços](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) ainda dependem de homologação.
+
+- **Cadastro.** [SaveService](../../app/Actions/Services/SaveService.php) grava o padrão e as sugestões na transação autorizada por `services.manage` em **Cadastros**. Registra em auditoria o mapa de valores por classificação antes e depois da alteração. [Service](../../app/Models/Service.php) resolve apenas a classificação solicitada em `suggestedPriceFor()`. O preço único anterior serve à [revisão dos dados migrados](schema.md). Os campos de preço e a relação de preços ficam ocultos na serialização comum do serviço.
+- **Solicitação.** [ManageCustomerRequests](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) carrega as sugestões em lote e fixa a classificação e a sugestão ao selecionar ou substituir o serviço. Manter o serviço preserva a referência salva. O acesso ao pedido ou ao catálogo, isoladamente, não concede poder de negociação. Na conversão, [CustomerRequestItem](../../app/Models/CustomerRequestItem.php) prioriza o preço negociado, inclusive zero, depois a sugestão registrada e, se ausente, o valor atual da mesma classificação. Um preço legado sem classificação segue como manual para conferência.
+- **Rascunho.** [ResolveProposalDraft](../../app/Actions/Proposals/ResolveProposalDraft.php) confere os itens sob a autorização comercial existente em **Propostas comerciais**. A referência é obtida do documento, da solicitação ou do catálogo da empresa. A troca de classificação com preço negociado exige decisão do comercial. A escolha de manter o valor ou usar a sugestão determina a origem salva. `CreateProposalRevision` copia classificação, referência, origem e valores da revisão de base.
+- **Emissão.** [IssueProposalRevision](../../app/Actions/Proposals/IssueProposalRevision.php) confere a revisão e os impedimentos antes da reserva de número e revalida o conteúdo antes da formalização. A prévia em PDF e a emissão exigem classificação definida. **Não aplicável** é admitida se o serviço dispensa documento ou prevê laudo nessa classificação. A proposta comunica a previsão e o preço acordados. A OS recebe a previsão sem os preços comerciais. A confirmação técnica permanece na execução e na aprovação.
+
 ## 11. Numeração e concorrência (ADR-04)
 
-`DocumentNumberAllocator` reserva número em transação curta com `SELECT ... FOR UPDATE` (`lockForUpdate`) no contador de `document_sequence_counters`. Chave única por tenant/série/período; contador inicial criado com restrição única e estratégia explícita para corrida de inicialização. Persistir reserva em `document_numbers`, número formatado e snapshot da configuração. Restrições únicas são a última defesa contra duplicatas.
+Com Atendimento ativado, [CaseRegistry](../../app/Services/ServiceCases/CaseRegistry.php) reúne os vínculos na transação da origem sob trava da empresa. O primeiro salvamento válido atribui a referência da ficha com trava em `service_case_counters` por empresa e período. Na conciliação, referências legadas inequívocas são aproveitadas. Referências documentais distintas permanecem nos documentos originais.
+
+| Operação | Método de [DocumentNumberAllocator](../../app/Services/Numbering/DocumentNumberAllocator.php) |
+|---|---|
+| [Emissão da proposta](../../app/Actions/Proposals/IssueProposalRevision.php) | `reserveForProposal` reserva antes da geração e `assignToProposal` confirma na formalização. |
+| [Liberação da OS](../../app/Actions/WorkOrders/ReleaseWorkOrder.php) | `assignToWorkOrder` exige autorização da liberação e confirma o número na transação da OS. |
+| [Identificação de certificado ou laudo](../../app/Actions/Certificates/PrepareCertificateIdentification.php) | `assignToCertificate` usa a identidade documental própria e confere a classificação com a execução. |
+
+Proposta e OS novas da empresa ativada usam a mesma referência da ficha em registros tipados distintos com origem `inherited` e contador nulo. Sem ativação, seguem as séries documentais independentes. Certificados e laudos mantêm suas séries nos dois fluxos. A [prévia de Atendimento](../../app/Filament/Pages/NumberingSettings.php) lê o último contador da empresa e período sem reservá-lo. Com herança ativa, a página impede configurar ou ajustar isoladamente as séries de proposta e OS.
+
+Para números gerados pela série documental, `DocumentNumberAllocator` reserva número em transação curta com `SELECT ... FOR UPDATE` (`lockForUpdate`) no contador de `document_sequence_counters`. Chave única por tenant/série/período; contador inicial criado com restrição única e estratégia explícita para corrida de inicialização. Persistir reserva em `document_numbers`, número formatado e snapshot da configuração. Restrições únicas são a última defesa contra duplicatas.
 
 Período anual usa fuso do tenant; contínuo usa chave 0. Revisões mantêm número base. Reservas abandonadas e canceladas não são reutilizadas. Idempotência por identidade/solicitação evita nova reserva em reenvio. Não usar `MAX(number)+1`, contagem de registros ou timestamp como sequência.
 
 Locks de domínio em ordem consistente (OS → item → certificado → revisão; reserva de número em transação própria quando necessário). Deadlocks podem ser repetidos de forma limitada apenas em operações idempotentes; evitar rede, Chromium e uploads em transações longas. Testar simultaneidade com conexões/processos distintos no MySQL, não com SQLite em memória.
 
-**DEV-013 (17/12/2026):** `DocumentNumberAllocator` utiliza a transação de autorização existente para serializar a configuração e as reservas por tenant, seguida da trava da série e do contador. A inicialização de período ocorre sob essas travas, com restrição única no MySQL. Chave de solicitação única no tenant é consultada sob lock antes de alocar e vincula a tentativa à série/origem. Reserva persistida é devolvida nas repetições, inclusive se abandonada ou em período anterior. Configuração e ajuste verificam colisões com números registrados no período aplicável e outras séries ativas. Cada nova reserva verifica novamente a identificação normalizada, com constraint como defesa final. Ajuste de contador audita motivo e período; se a confirmação aberta no navegador pertencer a período anterior, a operação é recusada. A prévia utiliza somente leituras. O fuso civil é consultado da empresa sob lock durante a reserva e registrado no snapshot. Para futuras emissões, a reserva deve estar confirmada por commit antes de uso em PDF, QR ou outros efeitos externos. A transição de atribuição verifica o tipo documental e as futuras identidades aplicarão suas próprias FKs únicas. Revisões usarão a mesma referência da identidade. Numeração real, momento de reserva no fluxo e reclassificação sujeitam-se a G02/PV-09.
+**DEV-013 (17/12/2026):** `DocumentNumberAllocator` utiliza a transação de autorização existente para serializar a configuração e as reservas por tenant, seguida da trava da série e do contador. A inicialização de período ocorre sob essas travas, com restrição única no MySQL. Chave de solicitação única no tenant é consultada sob lock antes de alocar e vincula a tentativa à série/origem. Reserva persistida é devolvida nas repetições, inclusive se abandonada ou em período anterior. Configuração e ajuste verificam colisões com números registrados no período aplicável e outras séries ativas. Cada nova reserva verifica novamente a identificação normalizada, com constraint como defesa final. Ajuste de contador audita motivo e período; se a confirmação aberta no navegador pertencer a período anterior, a operação é recusada. A prévia utiliza somente leituras. O fuso civil é consultado da empresa sob lock durante a reserva e registrado no snapshot. A reserva deve estar confirmada por commit antes do uso em PDF, QR ou outros efeitos externos. A atribuição verifica o tipo documental e as revisões mantêm a referência da identidade. Numeração real, momento de reserva no fluxo e reclassificação sujeitam-se a G02/PV-09.
 
 **Seleção automática na DEV-013.** A prévia e a primeira reserva usam os mesmos formatos de `NumberingDefaults`. A leitura da tela não grava registros. Para um tipo principal sem sequências, a primeira edição ou reserva cria o padrão sob a trava do tenant. `ConfigureDocumentNumbering` valida as escolhas, o formato e os conflitos, preserva os contadores e audita cada mudança de vínculo em uma transação. A página Filament `NumberingSettings` expõe somente edição e ajuste de contador. O servidor resolve os vínculos por tenant, tipo e finalidade sob trava. Ao salvar de novo ou retornar a um modo de certificados, recupera o vínculo existente, inclusive se estava pausado. Apenas uma finalidade prevista e ainda ausente pode ser inicializada. O ajuste revalida o modo de emissão e o período na confirmação. Se o tipo só tiver sequências legadas sem vínculo, a edição fica bloqueada até a conferência e vinculação inicial explícita pela operação interna. Essa operação é separada dos dados Livewire e não permite substituir vínculos configurados. A aplicação não deduz a finalidade a partir do prefixo ou da chave.
 
-O ponto de entrada para as emissões é `DocumentNumberAllocator::reserveForIssuance`. Recebe ator, tipo e chave idempotente. Para certificados exige ainda `TechnicalClassification` confirmada na execução (RN-SRV-005 e RN-CER-006), inclusive no modo único. A identificação do documento e a aprovação técnica pertencem aos fluxos futuros. A reserva seleciona a sequência dentro da transação, sem receber identificador de sequência do navegador. Configuração ambígua, incompleta ou sequência escolhida inativa bloqueia a nova reserva. A seleção e a classificação ficam no snapshot. Tentativas repetidas recuperam a reserva original antes de consultar a configuração atual. Tipo, origem ou classificação incompatíveis são recusados. Revisões preservam o vínculo original, conforme RN-NUM-004/008. A API interna da DEV-013 mantém a autorização de numeração e o uso de dados fictícios até G02.
+A API genérica de reserva da DEV-013 é `DocumentNumberAllocator::reserveForIssuance`. Recebe ator, tipo e chave idempotente. Para certificados exige ainda `TechnicalClassification` confirmada na execução (RN-SRV-005 e RN-CER-006), inclusive no modo único. A identificação e a aprovação seguem as operações próprias descritas nesta seção e na seção 12. A reserva seleciona a sequência dentro da transação, sem receber identificador de sequência do navegador. Configuração ambígua, incompleta ou sequência escolhida inativa bloqueia a nova reserva. A seleção e a classificação ficam no snapshot. Tentativas repetidas recuperam a reserva original antes de consultar a configuração atual. Tipo, origem ou classificação incompatíveis são recusados. Revisões preservam o vínculo original, conforme RN-NUM-004/008. A API interna da DEV-013 mantém a autorização de numeração e o uso de dados fictícios até G02.
 
 ## 12. Certificados: publicação e revisão (ADR-05)
 
@@ -284,10 +318,9 @@ stateDiagram-v2
     approved --> published: validar e publicar PDF final
     published --> superseded: publicar nova revisão
     published --> cancelled: cancelamento autorizado
-    superseded --> cancelled: conforme regra aplicável
 ```
 
-O diagrama é resumido; abandono e demais transições seguem BRD e modelagem. `Certificate` é identidade; `CertificateRevision` é versão. A publicação parcial é por documento/ocorrência apta, não por conclusão da OS inteira.
+O diagrama resume as transições implementadas. [CancelCertificateRevision](../../app/Actions/Certificates/CancelCertificateRevision.php) admite apenas a revisão publicada vigente. O eventual cancelamento de revisão já substituída e o estado conceitual `abandoned` exigiriam definição e implementação próprias. `Certificate` é identidade; `CertificateRevision` é versão. A publicação parcial é por documento/ocorrência apta, não por conclusão da OS inteira.
 
 Fluxo técnico:
 
@@ -302,13 +335,15 @@ Não implementar bypass de aprovação. PDF gerado/importado não significa docu
 
 ## 13. PDF, QR e armazenamento (ADR-06)
 
-O [PdfRenderer](../../app/Services/Documents/PdfRenderer.php) usa Browsershot com templates locais para a prova técnica, as revisões de certificado e as propostas. A saída contém marcas de demonstração ou rascunho. A publicação do certificado passa pela fila. Requisitos de operação incluem rede externa desabilitada ou restrita, sem URLs arbitrárias, sem HTML/PHP de tenant, escape Blade e assets locais confiáveis. Executar Chromium com isolamento e usuário não privilegiado; não desabilitar sandbox indiscriminadamente. Homologar A4, tabelas multipágina, fontes, logotipos, caracteres e legibilidade do QR impresso. Para importação, não presumir suporte de FPDI a todos os formatos; rejeitar arquivo criptografado/ilegível ou encaminhar a tratamento manual.
+O [PdfRenderer](../../app/Services/Documents/PdfRenderer.php) usa Browsershot com templates locais para a prova técnica, as revisões de certificado, as propostas e as ordens de serviço. A prova técnica isolada conserva sua identificação. Nas novas emissões de proposta e OS, não há marca de demonstração. O [modelo de manômetro v2](../../resources/views/pdf/pressure-gauge-reference-v2.blade.php) preserva o aviso de ausência de validade técnica. As prévias de rascunho continuam identificadas. A publicação do certificado passa pela fila. Requisitos de operação incluem rede externa desabilitada ou restrita, sem URLs arbitrárias, sem HTML/PHP de tenant, escape Blade e assets locais confiáveis. Executar Chromium com isolamento e usuário não privilegiado; não desabilitar sandbox indiscriminadamente. Homologar A4, tabelas multipágina, fontes, logotipos, caracteres e legibilidade do QR impresso. Para importação, não presumir suporte de FPDI a todos os formatos; rejeitar arquivo criptografado/ilegível ou encaminhar a tratamento manual.
 
-Arquivos: validar tamanho, extensão e MIME por conteúdo, armazenamento em quarentena quando aplicável, verificação antimalware antes de liberar (motor operacional a definir), nomes aleatórios, metadados de `stored_files`, checksum e prefixo `tenants/{tenant}/...`. Nunca aceitar path arbitrário do cliente. Sem `storage:link` para certificados privados. Downloads por controller/policy com revalidação ou URL temporária curta somente se política aceitar a janela de acesso após revogação; streaming autenticado é padrão conservador. Logs não incluem URLs secretas nem conteúdo técnico completo.
+Para novas propostas, [ProposalSnapshot](../../app/Services/Proposals/ProposalSnapshot.php) identifica `pdf.proposal-v4`. O hash do modelo cobre as duas views da proposta, a marca da ficha, o CSS e o [paginador](../../resources/js/proposal-pagination.js). O driver executa esse paginador com o JavaScript do documento desabilitado. A [folha compartilhada](../../resources/views/pdf/proposal-page-v4.blade.php) identifica a prévia como rascunho. Os modelos anteriores seguem reconhecidos para integridade do histórico.
+
+Para arquivos, validar tamanho, extensão e MIME por conteúdo, armazenamento em quarentena quando aplicável, verificação antimalware antes de liberar (motor operacional a definir), nomes aleatórios, metadados de `stored_files`, checksum e prefixo `tenants/{tenant}/...`. Nunca aceitar path arbitrário do cliente. Sem `storage:link` para certificados privados. Downloads por controller/policy com revalidação ou URL temporária curta somente se política aceitar a janela de acesso após revogação; streaming autenticado é padrão conservador. Logs não incluem URLs secretas nem conteúdo técnico completo.
 
 Storage e BD não formam uma transação única. Persistir arquivo imutável, verificar existência/hash e estado antes de publicar; reconciliar órfãos privados e falhas; não regenerar PDF publicado a partir de cadastros atuais. Validar backup e restauração conjunta de BD/arquivos.
 
-`PublicCertificateVerification` consulta token UUIDv4 global e retorna projeção allowlist (emissor, número, revisão, datas e status autorizado). Token de rascunho não mostra autenticidade; sem PDF público, cliente/TAG sensível ou resultados técnicos por padrão até PV-06. Aplicar rate limit, `noindex` e `Cache-Control: no-store` para impedir estado público obsoleto; não expor relações Eloquent/JSON completas. Data de próxima intervenção e autenticidade são conceitos independentes.
+[PublicCertificateVerification](../../app/Services/Certificates/PublicCertificateVerification.php) consulta o token UUIDv4 por revisão e devolve emissor, número, revisão, data de emissão, tipo de documento e situação. A consulta exige empresa de demonstração ativa, prévia habilitada e ambiente local ou de teste. Token de rascunho não mostra autenticidade; sem PDF público, cliente/TAG sensível ou resultados técnicos por padrão até PV-06. Aplicar rate limit, `noindex` e `Cache-Control: no-store` para impedir estado público obsoleto; não expor relações Eloquent/JSON completas. Data de próxima intervenção e autenticidade são conceitos independentes.
 
 ## 14. Filas, jobs e eventos
 
@@ -316,16 +351,20 @@ Storage e BD não formam uma transação única. Persistir arquivo imutável, ve
 |---|---|
 | Publicação de certificado | `PublishCertificate` delega a `PublishCertificateRevision` com identificação da solicitação e revalidação na fila. |
 | Envio de proposta | `DeliverProposal` processa entregas. `send:recover-proposals {tenant}` é um comando de recuperação explícito. O lote mantém o perfil usado na solicitação. |
+| PDF da OS | [GenerateOrderPdf](../../app/Actions/WorkOrders/GenerateOrderPdf.php) programa a geração após o commit da liberação em empresas ativadas. O callback executa diretamente, verifica autorização e hashes do snapshot e do modelo `pdf.work-order-v1` e usa armazenamento privado. Falhas deixam a saída pendente. |
+| Via operacional da OS | A [rota de impressão](../../app/Http/Controllers/WorkOrderPrintController.php) exige autenticação, contexto da empresa e consulta à ficha e à OS. Valida a revisão liberada vigente e o hash do plano quando há registro de saída. Reutiliza a [folha da ficha](../../resources/views/filament/service-cases/work-order-page.blade.php) e o paginador local sem depender do arquivo privado ou da permissão de liberar. Uma OS cancelada não oferece a via operacional. |
 | PDF fictício | `RenderDemoPdf` atende a prova técnica. O PDF comercial é tratado na emissão por `IssueProposalRevision`. |
 | ZIP no portal | `PortalDownloadBatches` prepara o arquivo a pedido. `portal:expire-downloads` está agendado a cada dez minutos em `routes/console.php`. Conferir a execução do agendador no ambiente alvo. |
 
 Jobs só são despachados depois do commit (`after_commit`/`afterCommit`). Usar retries/backoff, timeout inferior ao `retry_after` e chaves idempotentes persistentes; locks de fila/cache são auxiliares, não substitutos de constraints e estado. Registrar `failed_jobs`, contexto técnico não sensível e mecanismos de reprocessamento. Operação assíncrona mostra andamento, erro recuperável e botão de tentar novamente quando autorizado. Não prometer publicação automática por retry sem aprovação vigente.
 
-ZIP: limitar quantidade/tamanho, revalidar acesso na geração e no download, não disponibilizar arquivo com certificado revogado/substituído ou agora proibido conforme PV-07. Expirar e limpar temporários com scheduler auditado. Para lotes pequenos, avaliar geração síncrona com limites; evitar carregar todos os PDFs em RAM.
+[PortalDownloadBatches](../../app/Services/Portal/PortalDownloadBatches.php) prepara o ZIP de forma síncrona. Aceita até 15 revisões distintas e 20 MiB somados de PDFs, com expiração em 10 minutos. O download exige o vínculo do portal, a versão de acesso e a conferência de cada item do manifesto. Uma alteração de vigência ou perda de acesso impede a entrega. O eventual processamento em fila depende de medições e deve conservar essas verificações (PV-07).
 
 ## 15. Vencimentos
 
-`DueDateRecorder` mantém `service_due_records` append-only associado ao ativo + serviço + ocorrência/revisão. `CurrentDueDateQuery` considera data real da execução e política de revisão/cancelamento; não escolher pelo último upload. Ausência de data é situação explícita. Registros distintos por serviço coexistem no mesmo ativo. Preservar periodicidade, fonte e justificativa. Implementar filtros simples; não construir dashboard avançado, disparos ou previsão de receita nesta entrega. Regras de empate/ausência precisam de PV-08.
+[SaveService](../../app/Actions/Services/SaveService.php) valida a periodicidade opcional em `services.manage` (Cadastros). [RecordExecutionItem](../../app/Actions/Executions/RecordExecutionItem.php) usa `executions.record` (Recebimento e execução) e as regras de responsabilidade da OS. Congela período e origem na ocorrência. [NextIntervention](../../app/Services/Interventions/NextIntervention.php) calcula em dias, meses ou anos sobre `performed_on`, sem passar para o mês seguinte quando o dia não existe. A interface reutiliza o cálculo do servidor. Omissão preserva os ajustes existentes e remoção explícita limpa o prazo.
+
+Com documento obrigatório, [PublishCertificateRevision](../../app/Actions/Certificates/PublishCertificateRevision.php) registra `service_due_records` para a revisão publicada com equipamento. Sem documento, o registro da execução confirma a data na mesma transação da versão técnica, com autoria e vínculo à versão. [CurrentDueDateQuery](../../app/Services/Interventions/CurrentDueDateQuery.php) considera a cronologia real e só aceita confirmação vigente. [PortalInterventions](../../app/Services/Portal/PortalInterventions.php) continua restrito ao histórico documental publicado. As confirmações internas sem documento não ampliam o acesso do portal. Empates, cancelamentos e ausência de prazo mantêm os critérios de PV-08.
 
 ## 16. Auditoria e segurança
 

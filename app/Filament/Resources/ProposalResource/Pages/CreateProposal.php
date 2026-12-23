@@ -24,7 +24,6 @@ use Throwable;
 class CreateProposal extends CreateRecord
 {
     use EditsItemDetails;
-    use EmbedsProposalForm;
 
     protected static string $resource = ProposalResource::class;
 
@@ -47,20 +46,16 @@ class CreateProposal extends CreateRecord
     #[Locked]
     public array $sourceItems = [];
 
-    public function getView(): string
+    public function mount(?int $proposalCaseId = null): void
     {
-        return $this->proposalCaseId ? 'filament.service-cases.proposal-editor' : parent::getView();
+        abort_if($proposalCaseId, 403);
+        parent::mount();
     }
 
     protected function fillForm(): void
     {
-        if ($this->proposalCaseId) {
-            $case = ServiceCaseResource::getEloquentQuery()->findOrFail($this->proposalCaseId);
-            abort_unless($case->isOpen() && $case->customer_request_id && ! $case->proposal_id, 403);
-            $this->sourceRequestId = $case->customer_request_id;
-        } else {
-            $this->sourceRequestId = request()->integer('source_request');
-        }
+        $this->sourceRequestId = request()->integer('source_request');
+        abort_if($this->sourceRequestId && ServiceCase::navigation(), 403);
         if (! $this->sourceRequestId && ServiceCase::navigation()) {
             $this->directKey = (string) Str::uuid();
             parent::fillForm();
@@ -114,6 +109,7 @@ class CreateProposal extends CreateRecord
     protected function handleRecordCreation(array $data): Model
     {
         try {
+            abort_if($this->sourceRequestId && ServiceCase::navigation(), 403);
             if (! $this->sourceRequestId && ServiceCase::navigation()) {
                 return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ['registration_key' => $this->directKey] + ProposalResource::normalize($data));
             }
@@ -142,10 +138,6 @@ class CreateProposal extends CreateRecord
 
     protected function getRedirectUrl(): string
     {
-        if ($this->proposalCaseId) {
-            return $this->proposalTabUrl();
-        }
-
         if ($url = ServiceCaseResource::forSource($this->record)) {
             return $url;
         }

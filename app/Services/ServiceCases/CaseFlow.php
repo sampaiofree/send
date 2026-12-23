@@ -2,9 +2,9 @@
 
 namespace App\Services\ServiceCases;
 
-use App\Actions\ServiceCases\CloseCase;
+use App\Enums\AssetCustodyEventType;
+use App\Enums\CaseAdvance;
 use App\Enums\CustomerRequestStatus;
-use App\Enums\ServiceCaseStatus;
 use App\Enums\WorkOrderStatus;
 use App\Models\ActivityLog;
 use App\Models\Proposal;
@@ -18,38 +18,48 @@ final readonly class CaseFlow
 {
     public function __construct(private CaseFlowProgress $progress) {}
 
-    public function build(ServiceCase $case, array $tabs, bool $applicationPending, bool $commercial, bool $operational): array
+    public function build(ServiceCase $case, array $tabs, bool $applicationPending = false, bool $commercial = false, bool $operational = false, bool $currentOnly = false): array
     {
         Gate::authorize('view', $case);
         $access = new CaseAccess(auth()->user());
         [$request, $proposal, $order] = $access->records($case);
         $status = $order?->operational_status;
         $cancelled = $status === WorkOrderStatus::Cancelled;
-        $active = $case->isOpen() && ! $cancelled;
-        $plan = $order?->releasedRevision ?? ($access->drafts ? $order?->draftRevision : null);
-        $lines = $plan?->items ?? $proposal?->currentRevision?->items ?? $proposal?->draftRevision?->items ?? $request?->items ?? collect();
-        $equipment = isset($tabs['recebimento']) ? $this->progress->equipment($order ?? $request, $lines) : null;
+        $active = $case->allowsChanges() && ! $cancelled && $request?->status !== CustomerRequestStatus::Cancelled;
+        $equipment = null;
+        if (! $currentOnly && isset($tabs['recebimento'])) {
+            $plan = $order?->releasedRevision ?? ($access->drafts ? $order?->draftRevision : null);
+            $lines = $plan?->items ?? $proposal?->currentRevision?->items ?? $proposal?->draftRevision?->items ?? $request?->items ?? collect();
+            $equipment = $this->progress->equipment($order ?? $request, $lines);
+        }
         $returns = $equipment ? $equipment['received'] - $equipment['returned'] : 0;
-        $execution = $order?->releasedRevision ? $this->progress->execution($order) : null;
+        $needsExecution = ! $currentOnly || ($active && in_array($status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true));
+        $execution = $needsExecution && $order?->releasedRevision ? $this->progress->execution($order) : null;
+        // The heading only needs to know whether a return is pending, never the movement history.
+        if ($currentOnly && $order && $case->allowsChanges() && isset($tabs['recebimento']) && ($cancelled || ($execution['finished'] ?? false))) {
+            Gate::authorize('view', $order);
+            $returns = (int) $order->custodyEvents()->latestPerAssetAndOrder()->where('event_type', '!=', AssetCustodyEventType::Returned)->exists();
+        }
         $certificates = $execution['certificates'] ?? null;
         $documents = $certificates ? $certificates['total'] - $certificates['published'] : 0;
         $pending = $history = [];
         $state = $proposal?->currentRevision?->displayStatus();
-        $canComplete = $status === WorkOrderStatus::Completed && Gate::allows('complete', $case)
-            && ! CloseCase::blocker($case, ServiceCaseStatus::Completed);
-        $current = $this->step('Atendimento aberto', $case->created_at, 'atendimento');
+        $current = $this->step(CaseAccess::stageLabel($request, $proposal, $order), $case->created_at, 'atendimento');
 
-        if ($request && $request->status !== CustomerRequestStatus::Linked) {
-            $sent = $this->event($case, 'customer_request', $request->id, 'customer_request.submitted');
-            if ($sent && $request->status !== CustomerRequestStatus::AwaitingProposal) {
-                $history[] = $this->step('Encaminhado ao comercial', $sent);
+        if ($request) {
+            $sent = $currentOnly ? null : $this->event($case, 'customer_request', $request->id, 'customer_request.submitted');
+            $requestStatus = $request->status->forCase();
+            $awaitingProposal = $access->commercial && ! $proposal && ! $order;
+            if (! $currentOnly && $requestStatus === CustomerRequestStatus::Completed
+                && ($awaitingProposal || ($sent && ($proposal || $order)))) {
+                $history[] = $this->step('Solicitação concluída', $sent, detail: $sent ? 'Encaminhada ao comercial' : null);
             }
-            $current = match ($request->status) {
-                CustomerRequestStatus::Draft => $this->step('Solicitação em rascunho', $request->created_at, 'atendimento'),
-                CustomerRequestStatus::AwaitingProposal => $this->step('Aguardando proposta', $sent, isset($tabs['proposta']) ? 'proposta' : 'atendimento'),
-                CustomerRequestStatus::Converted => $this->step('Solicitação convertida', null, 'atendimento'),
-                CustomerRequestStatus::Cancelled => $this->step('Solicitação cancelada', null, 'atendimento', tone: 'danger'),
-                default => $current,
+            $current = match ($requestStatus) {
+                CustomerRequestStatus::Draft => $this->step('Solicitação em rascunho', $request->created_at, 'atendimento', advance: CaseAdvance::SubmitRequest),
+                CustomerRequestStatus::Cancelled => $this->step('Solicitação cancelada', $request->updated_at, 'atendimento', tone: 'danger'),
+                default => ! $awaitingProposal
+                    ? $this->step('Solicitação concluída', $sent, 'atendimento', tone: 'done')
+                    : $this->step('Aguardando proposta', $sent, isset($tabs['proposta']) ? 'proposta' : 'atendimento', advance: CaseAdvance::StartProposal),
             };
         }
 
@@ -60,28 +70,30 @@ final readonly class CaseFlow
             }
         }
 
-        if ($proposal) {
-            $history = array_merge($history, $this->commercialHistory($proposal));
+        if ($proposal && (! $currentOnly || ! $order)) {
+            if (! $currentOnly) {
+                $history = array_merge($history, $this->commercialHistory($proposal));
+            }
             $issued = $proposal->currentRevision;
             $draft = $proposal->draftRevision;
             if ($active && ($draft || $commercial)) {
                 $pending['proposta'] = $draft ? 'Finalizar a proposta · Rev. '.$draft->displayNumber() : 'Preparar a revisão da proposta';
             }
             if ($state === 'awaiting_approval') {
-                $current = $this->step('Aguardando aprovação do cliente', $issued->formalized_at, 'proposta', 'Rev. '.$issued->displayNumber().' · Válida até '.$issued->valid_until->format('d/m/Y'));
+                $current = $this->step('Aguardando aprovação do cliente', $issued->formalized_at, 'proposta', 'Rev. '.$issued->displayNumber().' · Válida até '.$issued->valid_until->format('d/m/Y'), advance: CaseAdvance::RecordDecision);
                 if ($order && $active) {
                     $pending['decisao'] = 'Aguardar decisão do cliente sobre a revisão '.$issued->displayNumber();
                 }
             } elseif ($draft) {
-                $current = $this->step($draft->revision_no ? 'Revisão da proposta em elaboração' : 'Proposta em elaboração', $draft->created_at, 'proposta', 'Rev. '.$draft->displayNumber(), $draft->creator?->user?->name);
+                $current = $this->step($draft->revision_no ? 'Revisão da proposta em elaboração' : 'Proposta em elaboração', $draft->created_at, 'proposta', 'Rev. '.$draft->displayNumber(), $draft->creator?->user?->name, advance: CaseAdvance::IssueProposal);
             } elseif ($state === 'rejected' || $state === 'expired') {
-                $current = $this->step('Avaliar nova proposta', $state === 'rejected' ? $issued->decision?->created_at : null, 'proposta', tone: 'warning');
+                $current = $this->step('Avaliar nova proposta', $state === 'rejected' ? $issued->decision?->created_at : null, 'proposta', tone: 'warning', advance: CaseAdvance::ReviseProposal);
             } elseif ($state === 'approved' && ! $order) {
                 $current = $this->step('Aceite registrado', $issued->decision?->created_at, 'proposta');
             }
         }
 
-        if ($order) {
+        if ($order && ! $currentOnly) {
             $history = array_merge($history, $this->operationalHistory($case, $order, $access->planning, $execution));
             if ($active && $access->planning && ($applicationPending || $operational || $order->draftRevision?->revision_no)) {
                 $pending['os'] = match (true) {
@@ -102,15 +114,19 @@ final readonly class CaseFlow
                     $pending['divergencias'] = 'Avaliar divergências · '.$differences;
                 }
             }
-            $current = $this->orderStage($case, $order, $execution, $returns, $documents, $canComplete);
         }
 
-        if ($case->isOpen() && $returns) {
+        if ($order) {
+            if ($cancelled && $returns && ! $currentOnly) {
+                $history[] = $this->step('OS cancelada', $order->cancelled_at, tone: 'danger');
+            }
+            $current = $this->orderStage($case, $order, $execution, $returns, $documents);
+        }
+        if ($case->allowsChanges() && $returns) {
             $pending['recebimento'] = 'Equipamentos a devolver · '.$returns;
         }
-        if (! $case->isOpen()) {
-            $complete = $case->status === ServiceCaseStatus::Completed;
-            $current = $this->step($complete ? 'Atendimento concluído' : 'Atendimento cancelado', $case->closed_at, 'historico', actor: $case->closedBy?->user?->name, tone: $complete ? 'done' : 'danger');
+        if ($currentOnly) {
+            return compact('current');
         }
 
         $future = [];
@@ -141,18 +157,12 @@ final readonly class CaseFlow
             if ($access->orders && $status !== WorkOrderStatus::Completed && ! ($execution['ready'] ?? false)) {
                 $future[] = 'Conclusão da OS';
             }
-            if ($status !== WorkOrderStatus::Completed) {
-                $future[] = 'Conclusão do atendimento';
-            }
         }
 
         // Sort by registration for backdated decisions. Derived milestones have no invented timestamp.
         $steps = collect($history)->sortBy(fn ($step) => ($step['recorded'] ?? $step['at'])?->format('U.u') ?? PHP_INT_MAX)->values();
         if ($execution && $execution['finished'] && ! $cancelled) {
             $steps->push($this->step($execution['fulfilled'] ? 'Serviços concluídos' : 'Saldo com destinação registrada'));
-        }
-        if ($status === WorkOrderStatus::Completed) {
-            $steps->push($this->step('OS concluída', $order->completed_at, actor: $order->completedBy?->user?->name));
         }
         $earlier = $steps->count() > 10 ? $steps->splice(0, $steps->count() - 6) : collect();
         $steps->prepend($this->step('Atendimento iniciado', $case->created_at, actor: $case->owner->user->name));
@@ -161,7 +171,7 @@ final readonly class CaseFlow
             $steps->push($this->step($title, tone: 'future'));
         }
 
-        return compact('steps', 'earlier', 'canComplete', 'current', 'pending', 'execution', 'equipment', 'certificates');
+        return compact('steps', 'earlier', 'current', 'pending', 'execution', 'equipment', 'certificates');
     }
 
     private function commercialHistory(Proposal $proposal): array
@@ -204,37 +214,34 @@ final readonly class CaseFlow
                 $history[] = $this->step('Execução iniciada', $started);
             }
         }
-        if ($order->operational_status === WorkOrderStatus::Cancelled) {
-            $history[] = $this->step('OS cancelada', $order->cancelled_at, tone: 'danger');
-        }
 
         return $history;
     }
 
-    private function orderStage(ServiceCase $case, WorkOrder $order, ?array $execution, int $returns, int $documents, bool $canComplete): array
+    private function orderStage(ServiceCase $case, WorkOrder $order, ?array $execution, int $returns, int $documents): array
     {
         $status = $order->operational_status;
         if ($status === WorkOrderStatus::Completed) {
-            return $this->step($canComplete ? 'Pronto para concluir atendimento' : 'Encerramento do atendimento', $order->completed_at, 'atendimento');
+            return $this->step('OS concluída', $order->completed_at, 'os', actor: $order->completedBy?->user?->name, tone: 'done');
         }
         if ($status === WorkOrderStatus::Cancelled) {
-            return $returns ? $this->step('Aguardando devolução', null, 'recebimento')
-                : $this->step('Atendimento aberto com OS cancelada', $order->cancelled_at, 'atendimento', tone: 'warning');
+            return $returns ? $this->step('Aguardando devolução', null, 'recebimento', advance: CaseAdvance::Returns)
+                : $this->step('OS cancelada', $order->cancelled_at, 'os', tone: 'danger');
         }
         if ($status === WorkOrderStatus::Draft) {
-            return $this->step('Aguardando liberação da OS', $order->created_at, 'os');
+            return $this->step('Aguardando liberação da OS', $order->created_at, 'os', advance: CaseAdvance::ReleaseOrder);
         }
         if (! $execution['finished']) {
             return $status === WorkOrderStatus::Open
-                ? $this->step('Aguardando execução', $order->opened_at, 'execucao')
-                : $this->step('Em execução', $this->event($case, 'work_order', $order->id, 'work_order.execution_started'), 'execucao', actor: $order->coordinator?->user?->name);
+                ? $this->step('Aguardando execução', $order->opened_at, 'execucao', advance: CaseAdvance::StartExecution)
+                : $this->step('Em execução', $this->event($case, 'work_order', $order->id, 'work_order.execution_started'), 'execucao', actor: $order->coordinator?->user?->name, advance: CaseAdvance::ContinueExecution);
         }
 
         return match (true) {
-            $documents > 0 => $this->step('Documentação pendente', null, 'certificados'),
-            $returns > 0 => $this->step('Aguardando devolução', null, 'recebimento'),
-            ! $execution['ready'] => $this->step('Verificar pendências da OS', null, 'execucao', tone: 'warning'),
-            default => $this->step('Aguardando conclusão da OS', null, 'execucao'),
+            $documents > 0 => $this->step('Documentação pendente', null, 'certificados', advance: CaseAdvance::Certificates),
+            $returns > 0 => $this->step('Aguardando devolução', null, 'recebimento', advance: CaseAdvance::Returns),
+            ! $execution['ready'] => $this->step('Verificar pendências da OS', null, 'execucao', tone: 'warning', advance: CaseAdvance::CheckClosure),
+            default => $this->step('Aguardando conclusão da OS', null, 'execucao', advance: CaseAdvance::CloseOrder),
         };
     }
 
@@ -244,10 +251,10 @@ final readonly class CaseFlow
             ->where('subject_type', $type)->where('subject_id', $id)->where('action', $action)->oldest('id')->first(['occurred_at'])?->occurred_at;
     }
 
-    private function step(string $title, ?CarbonInterface $at = null, ?string $tab = null, ?string $detail = null, ?string $actor = null, ?string $tone = null): array
+    private function step(string $title, ?CarbonInterface $at = null, ?string $tab = null, ?string $detail = null, ?string $actor = null, ?string $tone = null, ?CaseAdvance $advance = null): array
     {
         $tone ??= $tab ? 'current' : 'done';
 
-        return compact('title', 'at', 'tab', 'detail', 'actor', 'tone');
+        return compact('title', 'at', 'tab', 'detail', 'actor', 'tone', 'advance');
     }
 }

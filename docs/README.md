@@ -1,16 +1,21 @@
 # Documentação do SEND
 
-**22 de dezembro de 2026** · Gestão de serviços, inspeções e certificados · Cliente piloto SEND
+**23 de dezembro de 2026** · Gestão de serviços, inspeções e certificados · Cliente piloto SEND
 
 [O que funciona hoje](planejamento/estado-atual.md) · [O que falta decidir ou entregar](planejamento/pendencias.md) · [Evidências](evidencias/README.md)
 
-[Atendimento centralizado · PRD v1.0](SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Implementação e verificação local](evidencias/DEV-ATD/README.md)
+## Revisão de 23/12/2026
+
+- **Para decidir com a SEND**, consulte a [decisão prioritária sobre emissão oficial](planejamento/pendencias.md#decisões-prioritárias) e os pontos PV-01 a PV-12. As escolhas implementadas localmente ainda podem exigir aceite.
+- **Para entender a operação**, veja [quando a ficha centralizada aparece](planejamento/estado-atual.md#o-que-muda-conforme-a-empresa), o [PRD de Atendimento](SEND-PRD-Atendimento-Centralizado-v1.0.md) e o [catálogo de status](produto/Catalogo_de_Status.md). A solicitação concluída permanece em consulta. Os ajustes comerciais passam para a proposta.
+- **Para revisar uma entrega**, compare [cobertura por requisito](planejamento/estado-atual.md#cobertura-por-requisito), [verificação local](evidencias/README.md) e [lacunas de implementação](planejamento/pendencias.md#1-lacunas-de-implementação). Os critérios ainda sem evidência continuam no planejamento.
 
 ## Por onde começar
 
 | Objetivo | Leitura recomendada |
 |---|---|
 | Entender o produto, o piloto e seus limites | [PRD e critérios de aceite](produto/PRD_1.md) · [BRD e regras de negócio](produto/BRD_2.md) |
+| Consultar preços por classificação e regras de emissão | [PRD de preços por classificação do serviço · v1.0](modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) |
 | Consultar os códigos e os nomes exibidos em cada etapa | [Catálogo de status do atendimento e dos certificados](produto/Catalogo_de_Status.md) |
 | Revisar um fluxo já entregue | [Estado por requisito](planejamento/estado-atual.md) · [Especificações por módulo](modulos/README.md) · [Roteiro da SEND](evidencias/DEV-043/README.md) |
 | Priorizar o que falta | [Pendências e decisões](planejamento/pendencias.md) · [Fases, tickets e definição de pronto](planejamento/Planejamento_Desenvolvimento_MVP.md) |

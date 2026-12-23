@@ -47,25 +47,20 @@ final readonly class CustomerRequestPolicy
         return $this->view($actor, $request) && $request->status === Status::Draft && $this->permissions->allows($actor, Key::CustomerRequestsManage);
     }
 
-    public function amend(User $actor, CustomerRequest $request): bool
-    {
-        return $request->status === Status::AwaitingProposal
-            && $this->view($actor, $request)
-            && $this->permissions->allows($actor, Key::CustomerRequestsManage)
-            && ServiceCase::navigation()
-            && ServiceCase::whereCustomerRequestId($request->id)->whereNull('proposal_id')->whereNull('work_order_id')->exists();
-    }
-
     public function cancel(User $actor, CustomerRequest $request): bool
     {
-        if (! $this->view($actor, $request) || ! in_array($request->status, Status::PENDING, true)) {
+        if ($request->status !== Status::Draft || ! $this->view($actor, $request)
+            || ! $this->permissions->allows($actor, Key::CustomerRequestsCancel)) {
             return false;
         }
-        if (ServiceCase::navigation() && $case = ServiceCase::whereCustomerRequestId($request->id)->first()) {
-            return ! $case->proposal_id && ! $case->work_order_id && $actor->can('cancel', $case);
+        if (! ServiceCase::enabled()) {
+            return true;
         }
 
-        return $this->permissions->allows($actor, Key::CustomerRequestsManage);
+        $case = ServiceCase::whereCustomerRequestId($request->id)->first();
+
+        return $case && ! $case->proposal_id && ! $case->work_order_id && $case->allowsChanges()
+            && (! ServiceCase::navigation() || $actor->can('view', $case));
     }
 
     public function generateProposal(User $actor): bool
@@ -75,7 +70,8 @@ final readonly class CustomerRequestPolicy
 
     public function convert(User $actor, CustomerRequest $request): bool
     {
-        return $this->generateProposal($actor) && $request->tenant_id === $this->context->tenantId() && $request->status === Status::AwaitingProposal;
+        return $this->generateProposal($actor) && $request->tenant_id === $this->context->tenantId() && $request->awaitingProposal()
+            && ! ServiceCase::whereCustomerRequestId($request->id)->whereNotNull('closed_at')->exists();
     }
 
     public function delete(User $actor, CustomerRequest $request): bool

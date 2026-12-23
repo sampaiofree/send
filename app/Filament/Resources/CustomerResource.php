@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Actions\Registrations\CatalogRegistration;
+use App\Actions\Registrations\RegistrationContext;
 use App\Enums\CustomerLocationType as Classification;
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource\Pages\CreateCustomer;
@@ -15,8 +17,8 @@ use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\PhoneFields;
 use App\Filament\Support\Progressive;
+use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
-use App\Models\CustomerLocationType;
 use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
 use BackedEnum;
@@ -163,19 +165,16 @@ class CustomerResource extends Resource
         ];
     }
 
-    public static function locationFields(): array
+    public static function locationFields(?RegistrationContext $context = null): array
     {
-        // Share the tenant's catalog across the fields and repeater rows of this schema only.
-        $types = function () {
-            static $catalog;
-
-            return $catalog ??= CustomerLocationType::query()->orderBy('name')->get()->keyBy('id');
-        };
+        $registrations = new RegistrationActions($context ?? new CatalogRegistration(Customer::class));
+        $types = $registrations->locationTypes(...);
         $isVessel = fn (Get $get): bool => $types()->get((int) $get('customer_location_type_id'))?->type === Classification::Vessel;
 
         return [
             Section::make('Identificação')->compact()->columnSpanFull()->schema([
                 Select::make('customer_location_type_id')->label('Tipo de instalação')->required()->searchable()->live()
+                    ->belowContent($registrations->locationType())
                     ->options(fn (Get $get) => $types()
                         ->filter(fn ($type) => $type->active || $type->id === (int) $get('customer_location_type_id'))
                         ->map(fn ($type) => $type->name.($type->active ? '' : ' (inativo)')))

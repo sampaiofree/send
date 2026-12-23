@@ -28,7 +28,7 @@ final readonly class ProposalPolicy
 
     private function active(Proposal $proposal): bool
     {
-        return ! $proposal->serviceCase()->where('status', '!=', 'open')->exists();
+        return ! $proposal->serviceCase()->whereNotNull('closed_at')->exists();
     }
 
     public function share(User $actor, Proposal $proposal): bool

@@ -1,12 +1,12 @@
 # Modelagem lógica de dados — Gestão de Serviços de Inspeção e Certificados
 
-## Atendimento centralizado · 22/12/2026
+## Atendimento centralizado · 23/12/2026
 
 As migrations 000061 e 000062 acrescentam a configuração opcional em `tenants.service_case_format`, contador em `service_case_counters` por empresa e período, `service_cases` e `work_order_documents`. O atendimento tem unicidade por empresa e número normalizado, chave de origem e cada vínculo. As referências opcionais à solicitação, proposta e OS incluem empresa e cliente. Ao menos uma origem é obrigatória. O responsável pela abertura referencia o vínculo empresarial.
 
 A migração 000063 registra a modalidade padrão por solicitação e por revisão de proposta ou OS. Na solicitação, `planned_mode` guarda a escolha manual do item. Na proposta e na OS, `mode_override` guarda a exceção e `planned_mode` registra a modalidade efetiva. A modalidade fixa do serviço prevalece sobre a exceção e o padrão. A migração mantém os dados dos itens antigos e não recalcula documentos emitidos.
 
-As migrations 000065 e 000066 acrescentam `service_cases.status` (aberto por padrão), `closed_at`, `closed_by_membership_id` e `closure_reason`. O índice é por empresa, status e identificador. A OS usa `operational_status=cancelled`, o campo existente `cancelled_at`, `cancelled_by_membership_id` e `cancellation_reason`. As FKs de responsáveis incluem a empresa. As verificações do MySQL distinguem cancelamento antes e depois da liberação, sem retirar a referência à revisão liberada. A migração conserva as solicitações avulsas já canceladas sem inventar um responsável histórico.
+A migration 000065 acrescentou `service_cases.status` (aberto por padrão), `closed_at`, `closed_by_membership_id` e `closure_reason`. A migração 000068 renomeia o campo para `legacy_status` e mantém o índice e os encerramentos antigos. Novas fichas deixam o campo nulo. A restrição de `customer_requests.status` admite `completed` e preserva os códigos anteriores. A criação da proposta registra o vínculo em `customer_request_conversions` sem alterar a solicitação concluída. A migration 000066 trata do cancelamento da OS com `operational_status=cancelled`, o campo existente `cancelled_at`, `cancelled_by_membership_id` e `cancellation_reason`. As FKs de responsáveis incluem a empresa. As verificações do MySQL distinguem cancelamento antes e depois da liberação, sem retirar a referência à revisão liberada. A 000065 conservou os cancelamentos anteriores de solicitações avulsas sem inventar um responsável histórico. Em [ServiceCase](../../app/Models/ServiceCase.php), `closed_at` preserva o bloqueio de mudanças em fichas encerradas no fluxo anterior. A etapa visível da ficha é derivada dos documentos autorizados. Ver o [catálogo de status](../produto/Catalogo_de_Status.md).
 
 A migração 000064 acrescenta dois campos opcionais a `service_cases`. A chave estrangeira composta de `tenant_id` e `internal_assignee_id` referencia o vínculo em `tenant_user`. A data `internal_delivery_date` é uma previsão interna. Ambos usam a versão da ficha e o evento `service_case.follow_up`, sem integrar os dados impressos ou os snapshots. Nenhum valor anterior foi copiado.
 
@@ -14,7 +14,7 @@ A migração 000064 acrescenta dois campos opcionais a `service_cases`. A chave 
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-**Base v0.1 de 16/12/2026** · Revisão documental de 21/12/2026 · Modelo lógico e decisões de integridade. Para os nomes físicos, consulte o [inventário do MySQL](schema.md).
+**Base v0.1 de 16/12/2026** · Revisão documental de 23/12/2026 · Modelo lógico e decisões de integridade. Para os nomes físicos, consulte o [inventário do MySQL](schema.md).
 
 [Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -61,10 +61,17 @@ erDiagram
     ASSET_TYPES ||--o{ ASSET_TYPE_VERSIONS : defines
     ASSET_TYPES ||--o{ ASSET_TYPE_SERVICE : supports
     SERVICES ||--o{ ASSET_TYPE_SERVICE : accepts
+    SERVICES ||--o{ SERVICE_CLASSIFICATION_PRICES : suggests
+    CUSTOMERS ||--o{ SERVICE_CASES : requests
+    SERVICE_CASES o|--o| CUSTOMER_REQUESTS : tracks
+    SERVICE_CASES o|--o| PROPOSALS : tracks
+    SERVICE_CASES o|--o| WORK_ORDERS : tracks
+    CUSTOMER_REQUESTS ||--o{ CUSTOMER_REQUEST_ITEMS : contains
     CUSTOMERS ||--o{ PROPOSALS : receives
     PROPOSALS ||--o{ PROPOSAL_REVISIONS : versions
     PROPOSAL_REVISIONS ||--o{ PROPOSAL_ITEMS : contains
-    PROPOSAL_REVISIONS o|--o{ WORK_ORDERS : originates
+    PROPOSALS o|--o| WORK_ORDERS : originates
+    PROPOSAL_REVISIONS o|--o| WORK_ORDERS : initial_acceptance
     CUSTOMERS ||--o{ WORK_ORDERS : requests
     WORK_ORDERS ||--o{ WORK_ORDER_REVISIONS : plans
     WORK_ORDER_REVISIONS ||--o{ WORK_ORDER_REVISION_ITEMS : contains
@@ -72,7 +79,9 @@ erDiagram
     SERVICE_EXECUTIONS ||--o{ SERVICE_EXECUTION_ITEMS : records
     WORK_ORDER_REVISION_ITEMS o|--o{ SERVICE_EXECUTION_ITEMS : planned_origin
     ASSETS o|--o{ SERVICE_EXECUTION_ITEMS : serviced
-    WORK_ORDERS ||--o{ ASSET_CUSTODY_EVENTS : custody
+    WORK_ORDER_REVISIONS ||--o| WORK_ORDER_DOCUMENTS : generates
+    CUSTOMER_REQUESTS o|--o{ ASSET_CUSTODY_EVENTS : custody
+    WORK_ORDERS o|--o{ ASSET_CUSTODY_EVENTS : custody
     ASSETS ||--o{ ASSET_CUSTODY_EVENTS : received
     SERVICE_EXECUTION_ITEMS o|--o{ ASSET_CUSTODY_EVENTS : reference
     SERVICES ||--o{ SERVICE_EXECUTION_ITEMS : performed
@@ -103,6 +112,7 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 | `email`, `phone` | str(255)? / str(40)? |
 | `address` | json? endereço estruturado |
 | `timezone` | str(64)! |
+| `service_case_format` | json? formato que ativa a identidade centralizada do Atendimento |
 | `status` | str(32)! `active`, `inactive` |
 
 `IDX(status)`. Um único perfil de empresa emissora por tenant. Outros CNPJs de faturamento podem ser descritos em texto comercial; não modelar filiais fiscais agora.
@@ -209,7 +219,7 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 | `status` | str(32)! `active`, `inactive`, `out_of_service` |
 | `notes` | text? |
 
-`UQ(tenant_id,internal_code)`. `IDX(tenant_id,customer_id,tag)`, `IDX(tenant_id,customer_id,serial_number)`, `IDX(tenant_id,customer_id,customer_location_id)`, `IDX(tenant_id,asset_type_id,status)`. TAG/série não são únicos; pesquisa de possíveis duplicidades é alerta. Identificador interno gerado mesmo se TAG desconhecida. Não armazenar `expiration_date` genérico. Local e especificações históricos ficam nos snapshots da execução e documento. A base permanente admite especificações vazias ou incompletas; os valores informados são validados pela versão vinculada. Resultados metrológicos pertencem aos registros técnicos da execução.
+`UQ(tenant_id,internal_code)`. `IDX(tenant_id,customer_id,tag)`, `IDX(tenant_id,customer_id,serial_number)`, `IDX(tenant_id,customer_id,customer_location_id)`, `IDX(tenant_id,asset_type_id,status)`. TAG e série podem se repetir. Coincidências no mesmo cliente, inclusive com variações de espaços ou pontuação, exigem confirmação auditada. Identificador interno gerado mesmo se TAG desconhecida. Não armazenar `expiration_date` genérico. Local e especificações históricos ficam nos snapshots da execução e documento. A base permanente admite especificações vazias ou incompletas; os valores informados são validados pela versão vinculada. Resultados metrológicos pertencem aos registros técnicos da execução.
 
 ## 6. Catálogo de serviços
 
@@ -219,7 +229,7 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 ### 6.2 `services`
 
-`service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money`, `billing_unit! str(32)` (unidade, hora, diária etc.), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
+`service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money` (histórico), `legacy_price_pending? bool`, `billing_unit! str(32)` (unidade, hora, diária etc.), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
 
 **Evolução DEV-004 e DEV-012.** A tabela `services` começou com a identidade necessária à autorização técnica. A DEV-012 completou o catálogo, os índices e a FK composta da categoria, preservando os IDs.
 
@@ -228,7 +238,14 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 ### 6.3 `asset_type_service` e `service_document_defaults`
 
 - `asset_type_service`: `asset_type_id! FK`, `service_id! FK`, UQ(tenant_id,asset_type_id,service_id). Ausência de relação não implica compatibilidade geral de serviço que exige ativo; avaliar explicitamente.
+- `services.recurrence_value`, `recurrence_unit` e `recurrence_source` são opcionais em conjunto. O valor é inteiro de 1 a 9999, a unidade é `days`, `months` ou `years` e a origem é `customer`, `procedure` ou `technical`. Copiar os três para `service_execution_items.service_snapshot` ao registrar a ocorrência.
 - `service_document_defaults`: `service_id! FK`, `classification! str(32)`, `template_key? str(100)` (catálogo global de modelos nativos), `document_kind! str(32)` (`certificate`,`report`), `generation_mode! str(16)` (`native`,`imported`); UQ(tenant_id,service_id,classification). Permite modelos diferentes por acreditação. Se nativo, o template deve estar habilitado para o tenant e ser compatível. Importação não requer template Blade. Na DEV-012, a configuração documental por classificação é gravada com `generation_mode=imported` e `template_key=NULL`; certificado é o padrão quando há exigência de documento, com opção de laudo. Serviços sem documento não precisam de defaults documentais. Quando houver certificado esperado, a aprovação técnica é obrigatória. A escolha de modelos nativos fica sujeita à habilitação e homologação na etapa documental.
+
+### 6.4 `service_classification_prices`
+
+A [migration 000100](../../database/migrations/2026_12_23_000100_create_service_classification_prices.php) registra `tenant_id`, `service_id`, `classification VARCHAR(32)` e `suggested_price DECIMAL(14,2)` obrigatórios, com FK composta para o serviço da empresa e chave única `(tenant_id,service_id,classification)`. Cada serviço admite até três sugestões independentes de documento, na mesma `billing_unit`. O banco aceita `accredited`, `non_accredited` e `not_applicable` com preço maior ou igual a zero. Sem linha, a sugestão está ausente. **A confirmar** corresponde a `NULL` no padrão ou na previsão do item.
+
+`services.suggested_price` conserva o valor anterior para consulta restrita. A migração processa os preços por empresa e deixa `legacy_price_pending = 0` para o valor copiado ao padrão válido e `1` para os que precisam de classificação. Salvar um preço explícito no catálogo resolve a pendência. O marcador fica nulo quando não houve preço a migrar. A reexecução ignora linhas processadas, inclusive após remover uma sugestão ou trocar o padrão. Consulte a [simulação e a contagem de pendências](schema.md).
 
 ## 7. Propostas comerciais
 
@@ -254,13 +271,17 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 | `pdf_file_id` | id? FK stored_files; obrigatório quando formalizada |
 | `created_by_membership_id`, `change_reason`, `formalized_at` | id! FK tenant_user; text?; ts? |
 
-`UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Estados: `draft`, `awaiting_approval`, `approved`, `rejected`, `expired`. Revisão anterior mantém seu aceite; vigência para nova OS depende de ponteiro e política comercial. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
+`UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Os estados persistidos são `draft`, `awaiting_approval`, `approved` e `rejected`. [ProposalRevision::displayStatus()](../../app/Models/ProposalRevision.php) exibe `expired` quando a revisão aguarda aprovação e a validade já passou no fuso da empresa. Revisão anterior mantém seu aceite; vigência para nova OS depende de ponteiro e política comercial. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
 
 **Decisão de 19/12/2026 — RF-05, RN-PRO-001/004.** O servidor deriva `model_type` de `supplier_responsibilities` e `customer_responsibilities` ao salvar, com limite de 10.000 caracteres por campo. Mantém-se o valor original em cópias até a conferência de eventual divergência. Não há migração nem reclassificação de documentos. Os snapshots operacionais novos incluem `responsibilities` somente quando há texto impresso e aplicado. Nesse objeto cabem apenas as duas chaves de responsabilidade preenchidas. A ausência do objeto preserva o hash dos planos sem responsabilidades. Aceites, aplicações e autorizações existentes identificam a versão acordada inclusive para consulta de revisões anteriores.
 
 ### 7.3 `proposal_items`
 
-`proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id! FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price! money`, `discount! money`, `line_total! money`, `classification_hint? str(32)`, `notes? text`, `technical_instructions? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
+A migração 000069 admite pendências nos itens da solicitação importados por **Iniciar proposta**. A restrição `pi_import_check` exige uma origem e ausência de snapshot de emissão para `needs_completion`. Permite serviço e modalidade pendentes, além de preço unitário e total da linha ambos nulos quando falta preço. Preservam-se vínculos compostos, quantidade e cálculos. Enquanto faltar preço, a soma das linhas precificadas fica interna e a interface indica total a definir. A edição validada remove a pendência. A prévia em PDF e a emissão exigem todos os itens completos.
+
+`proposal_revision_id! FK`, `customer_id! FK`, `line_no! uint`, `service_id? FK services`, `asset_type_id? FK asset_types`, `asset_id? FK assets`, `description! text`, `quantity! qty`, `unit_price? money`, `discount! money`, `line_total? money`, `classification_hint? str(32)`, `suggested_price? money`, `price_source! enum`, `notes? text`, `technical_instructions? text`, `service_snapshot? json`. `UQ(tenant_id,proposal_revision_id,line_no)`. Quantidade >0, valores >=0, desconto <= subtotal; ativo específico implica quantidade 1. Usar aritmética decimal e política única de arredondamento monetário. Total da proposta derivado de itens menos desconto adicional, se houver; definir `discount_total` como soma dos descontos de itens no MVP, sem duplicar desconto no cabeçalho. Snapshot obrigatório na formalização.
+
+A [migration 000102](../../database/migrations/2026_12_23_000102_add_proposal_item_pricing.php) preserva a sugestão de referência e a origem do unitário por linha. `automatic` indica uso da sugestão. `manual` indica negociação ou origem anterior desconhecida. As linhas antigas mantêm valores e classificação, com origem manual e sugestão nula. Uma nova revisão copia os três campos de preço e a classificação. Só o unitário efetivo entra no cálculo. A emissão exige classificação definida.
 
 ### Implementação DEV-029A — Solicitações do cliente
 
@@ -268,12 +289,12 @@ A migration incremental `2026_12_19_000050_create_customer_requests` cria quatro
 
 | Tabela | Responsabilidade |
 |---|---|
-| `customer_requests` | Identificação, atendente, datas, versão, observações e situação. Cancelamento exige justificativa. O ID é interno e não consome sequência documental. |
+| `customer_requests` | Identificação, atendente, datas, versão, observações e situação. Cancelamento exige justificativa. O ID é interno. Quando há Atendimento, o primeiro salvamento válido registra a referência em `service_cases` e usa o contador da ficha. |
 | `customer_request_items` | Serviço opcional, equipamento ou tipo, quantidade positiva e detalhes informados. Sem serviço, o relato é obrigatório. Equipamento individual exige quantidade 1. |
 | `customer_request_files` | Vínculo exclusivo do arquivo privado com a solicitação. A finalidade `customer_request_attachment` admite JPEG, PNG e PDF até 10 MiB por arquivo. |
 | `customer_request_conversions` | Unicidade por empresa e solicitação e por empresa e proposta. A coluna `link_type` distingue `conversion` (padrão e vínculos anteriores) de `receipt` (solicitação iniciada explicitamente para proposta direta). Sem solicitação não há linha. |
 
-A trilha de alterações usa `activity_logs`. Os estados são `draft`, `awaiting_proposal`, `converted`, `linked` e `cancelled`. Os dados financeiros permanecem na proposta. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
+A trilha de alterações usa `activity_logs`. Em empresas com Atendimento ativo, a solicitação usa `draft`, `completed` e `cancelled`. [CustomerRequestStatus::forCase()](../../app/Enums/CustomerRequestStatus.php) apresenta os códigos anteriores `awaiting_proposal`, `converted` e `linked` como concluídos na ficha, preservando as linhas originais. Para saber se ainda cabe gerar proposta, [CustomerRequest::awaitingProposal()](../../app/Models/CustomerRequest.php) considera também a ausência de vínculo comercial. As migrations 000057 e [000101](../../database/migrations/2026_12_23_000101_add_classification_hint_to_customer_request_items.php) permitem guardar `suggested_price`, `negotiated_price` e `classification_hint` na linha da solicitação. Os três campos são opcionais. A classificação só pode ser definida quando há serviço. Preservam-se os valores das linhas legadas sem atribuir retroativamente o padrão atual. A proposta mantém seus próprios unitários e totais. O texto legado `work_orders.customer_request` mantém a finalidade e os dados anteriores.
 
 ### Implementação DEV-029A.1 — Instruções por item
 
@@ -300,9 +321,9 @@ As tabelas `proposals`, `proposal_revisions` e `proposal_items` são disponibili
 
 A revisão passa de `draft` a `awaiting_approval` na confirmação da formalização. `base_revision_id` referencia a revisão anterior da mesma proposta, `draft_slot` derivado do estado garante um único rascunho por proposta, `formalized_by_membership_id` identifica o responsável e `content_hash` registra SHA-256 do snapshot canônico. A combinação de snapshot, PDF privado obrigatório e metadados de formalização é protegida por constraints. `proposal_items.service_snapshot` conserva os dados da linha na formalização. O arquivo `proposal_pdf` tem vínculo composto por tenant/cliente e referência única por revisão. O número comercial reservado em `document_numbers` usa chave estável por proposta e é atribuído em transação junto à revisão formalizada. Revisões subsequentes mantêm o mesmo número, substituindo apenas o ponteiro comercial corrente após formalização bem-sucedida. O estado de aceite e o vínculo com a OS foram ampliados na DEV-031.
 
-**Localização na proposta (migration 000053).** `proposal_items.asset_location_hash` é opcional e calculado no servidor para equipamentos em campo. A comparação inclui equipamento, unidade, vínculo setorial e detalhe permanente. Linhas antigas ficam intactas. O campo `customer_location_id` registra a unidade do equipamento ou a escolha manual. Para linhas genéricas, o valor nulo acompanha mudanças no cabeçalho até a emissão.
+**Local solicitado por item (migração 000067).** A FK de `customer_request_items` para `customer_locations` combina `tenant_id`, `customer_id` e `customer_location_id`. Na solicitação e na proposta, `customer_location_id` do item guarda somente uma escolha explícita para campo. Nulo herda a unidade do cabeçalho em campo. As demais modalidades descartam a escolha. O texto legado `execution_location` permanece no registro original e fica fora das novas conversões.
 
-O snapshot registra `location_source` (`asset`, `item`, `header` ou `laboratory`) e a unidade resolvida em `location`. A constraint `woi_planned_location_check` permite `work_order_revision_items.location_kind = asset_unlocated` para equipamento identificado em campo sem unidade e sem nome alternativo. Esse item tem snapshot de local nulo mesmo com local geral preenchido. As FKs compostas existentes permanecem em vigor.
+A emissão registra a origem em `location_source` (`item`, `header` ou `laboratory`) e a unidade resolvida em `location`. A OS usa essa revisão aceita. A origem antiga `asset` continua válida nas revisões emitidas. O campo `proposal_items.asset_location_hash` da migração 000053 identifica rascunhos da regra anterior para conferência antes da emissão. A constraint `woi_planned_location_check` permite `work_order_revision_items.location_kind = asset_unlocated` para equipamento identificado em campo sem unidade e sem nome alternativo. Esse item tem snapshot de local nulo mesmo com local geral preenchido. As FKs compostas existentes permanecem em vigor.
 
 ### DEV-INT-02 · Comunicação manual da revisão emitida
 
@@ -319,7 +340,7 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 
 ### 7.4 `proposal_decisions` (append-only)
 
-`proposal_revision_id! FK`, `customer_id! FK`, `decision! str(16)` (`approved`,`rejected`), `decided_at! ts` (data real do aceite), `recorded_by_membership_id! FK tenant_user`, `method! str(32)` (e-mail, pedido de compra, telefone, escrito, outro), `authorized_by_name? str(255)`, `reference? str(255)`, `evidence_file_id? FK stored_files`, `notes? text`. `IDX(tenant_id,proposal_revision_id,decided_at)`. Decisão tardia preserva data efetiva e data do registro. Aceite válido e revisão comercial utilizável devem ser validados antes de abrir OS. Alterar aceite requer novo evento autorizado; não editar fato histórico.
+`proposal_revision_id! FK`, `customer_id! FK`, `decision! str(16)` (`approved`,`rejected`), `decided_at! ts` (data real do aceite), `recorded_by_membership_id! FK tenant_user`, `method! str(32)` (e-mail, pedido de compra, telefone, escrito, outro), `authorized_by_name! str(255)`, `reference? str(255)`, `evidence_file_id? FK stored_files`, `notes? text`. `IDX(tenant_id,proposal_revision_id,decided_at)`. A resposta guarda a data efetiva e a de registro. [RecordProposalDecision](../../app/Actions/Proposals/RecordProposalDecision.php) exige referência ou evidência e recusa o aceite se a data da resposta ou a data de registro ultrapassar a validade. Exceções dependem de PV-10. O histórico de cada decisão é preservado.
 
 ### Implementação DEV-031 — decisão e conversão
 
@@ -333,6 +354,7 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 |---|---|
 | `customer_id` | id! FK customers |
 | `document_number_id` | id? FK document_numbers, atribuído na liberação |
+| `source_proposal_id` | id? FK proposals, único por empresa quando informado |
 | `source_proposal_revision_id` | id? FK proposal_revisions aprovada, mesmo cliente |
 | `origin` | str(16)! `proposal`,`direct` |
 | `direct_reason` | text? exigido quando `direct` |
@@ -340,13 +362,14 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 | `operational_status` | str(32)! `draft`,`open`,`in_progress`,`completed`,`cancelled` |
 | `coordinator_membership_id`, `created_by_membership_id` | id? / id! FKs tenant_user |
 | `opened_at`, `completed_at`, `cancelled_at` | ts? cada |
-| `closure_reason` | text? para cancelamento e disposições excepcionais |
+| `closure_reason`, `completed_by_membership_id` | Motivo e vínculo responsável pela conclusão |
+| `cancellation_reason`, `cancelled_by_membership_id` | Motivo e vínculo responsável pelo cancelamento |
 
-`UQ(tenant_id,document_number_id)`; `IDX(tenant_id,customer_id,operational_status)`; `IDX(tenant_id,coordinator_membership_id,operational_status)`. ORIGEM `proposal` exige FK; `direct` exige justificativa e evidência/autorização aplicável. Uma proposta pode originar mais de uma OS estruturalmente; política de saldo ainda não homologada (PV-10). Andamentos comercial, técnico e documental derivados, não campos livres editáveis.
+`UQ(tenant_id,document_number_id)`; `IDX(tenant_id,customer_id,operational_status)`; `IDX(tenant_id,coordinator_membership_id,operational_status)`. ORIGEM `proposal` exige FK; `direct` exige justificativa e evidência/autorização aplicável. A [restrição `wo_one_per_proposal_uq`](../../database/migrations/2026_12_19_000043_enable_proposal_decisions_and_work_orders.php) limita o vínculo a uma OS por proposta e empresa. Permitir várias OS e controlar saldo contratado exigiria decisão em PV-10 e revisão dessa restrição. Andamentos comercial, técnico e documental derivados, não campos livres editáveis.
 
 ### 8.2 `work_order_revisions`
 
-`work_order_id! FK`, `customer_id! FK`, `revision_no! uint`, `status! str(32)` (`draft`,`released`,`superseded`,`abandoned`), `customer_contact_id? FK`, `default_location_id? FK customer_locations`, `scope? text`, `expected_start_date? date`, `expected_delivery_date? date`, `purchase_order_reference? str(120)`, `notes? text`, `snapshot? json`, `pdf_file_id? FK stored_files`, `created_by_membership_id! FK`, `released_by_membership_id? FK`, `released_at? ts`, `change_reason? text`. UQ(tenant_id,work_order_id,revision_no). Snapshot e dados de liberação obrigatórios ao liberar. Nova revisão não toma o lugar da liberada até transação de aprovação. Revisão inicial pode ser 0. Ponteiro da OS referencia a última liberada, mesmo se existir rascunho. Revisão liberada anterior passa a `superseded` sem alterar conteúdo.
+`work_order_id! FK`, `customer_id! FK`, `revision_no! uint`, `status! str(32)` (`draft`,`released`,`superseded`,`abandoned`), `customer_contact_id? FK`, `default_location_id? FK customer_locations`, `scope? text`, `expected_start_date? date`, `expected_delivery_date? date`, `purchase_order_reference? str(120)`, `notes? text`, `snapshot? json`, `created_by_membership_id! FK`, `released_by_membership_id? FK`, `released_at? ts`, `change_reason? text`. UQ(tenant_id,work_order_id,revision_no). Snapshot e dados de liberação obrigatórios ao liberar. Nova revisão não toma o lugar da liberada até transação de aprovação. Revisão inicial pode ser 0. Ponteiro da OS referencia a última liberada, mesmo se existir rascunho. Revisão liberada anterior passa a `superseded` sem alterar conteúdo. O campo legado `work_order_revisions.pdf_file_id` permanece nulo pela [restrição da 000034](../../database/migrations/2026_12_19_000034_enable_work_order_revisions.php). A saída privada de cada revisão tem vínculo em [`work_order_documents.stored_file_id`](../../database/migrations/2026_12_21_000062_create_work_order_documents.php).
 
 ### 8.3 `work_order_revision_items`
 
@@ -525,13 +548,17 @@ Não criar módulo de notificações nem tabela duplicada com data atualizada ma
 
 ### 12.1 `service_due_records` (append-only)
 
-`execution_item_id! FK`, `customer_id! FK`, `asset_id! FK`, `service_id! FK`, `certificate_revision_id? FK`, `technical_record_id? FK`, `next_due_date? date`, `source? str(32)`, `recurrence_value? uint`, `recurrence_unit? str(16)`, `notes? text`, `confirmed_by_membership_id! FK`, `confirmed_at! ts`. UQ(tenant_id,certificate_revision_id) para registros documentais; UQ(tenant_id,technical_record_id) para registros sem documento quando aplicável. IDX(tenant_id,asset_id,service_id,execution_item_id), IDX(tenant_id,customer_id,next_due_date). Para certificado, inserir a linha na mesma transação da publicação, copiando os dados da revisão (incluindo data nula). Para serviço sem documento, vincular a versão técnica aprovada. Ambas as origens são mutuamente exclusivas. O prazo de certificado tem como fonte de verdade a revisão; esta tabela é histórico relacional derivado, não cadastro paralelo editável.
+**Origem documental.** A [migration 000029](../../database/migrations/2026_12_17_000029_create_certificate_publication.php) introduziu uma linha por revisão e empresa. A [publicação](../../app/Actions/Certificates/PublishCertificateRevision.php) cria essa linha para revisão com equipamento, inclusive sem data de próxima intervenção. A versão técnica fornece a sugestão inicial do rascunho.
+
+**Origem na execução · 23/12/2026.** A [migration 000106](../../database/migrations/2026_12_23_000106_confirm_service_due_dates_from_execution.php) permite `certificate_revision_id` nulo e adiciona `technical_record_id`. O banco exige exatamente uma origem e vincula a versão técnica à mesma empresa, cliente e ocorrência com FK composta. [RecordExecutionItem](../../app/Actions/Executions/RecordExecutionItem.php) cria a confirmação ao gravar a versão técnica de um item realizado com equipamento, data prevista e `requires_document = false`. Remover a data cria versão sem prazo e deixa a confirmação anterior apenas no histórico. Não há confirmação retroativa.
+
+`execution_item_id! FK`, `customer_id! FK`, `asset_id! FK`, `service_id! FK`, `certificate_revision_id? FK`, `technical_record_id? FK`, `next_due_date? date`, `source? str(32)`, `recurrence_value? uint`, `recurrence_unit? str(16)`, `notes? text`, `confirmed_by_membership_id! FK`, `confirmed_at! ts`. UQ(tenant_id,certificate_revision_id) para registros documentais; UQ(tenant_id,technical_record_id) para registros sem documento. IDX(tenant_id,asset_id,service_id,execution_item_id), IDX(tenant_id,customer_id,next_due_date). Para certificado, inserir a linha na mesma transação da publicação, copiando os dados da revisão (incluindo data nula). Para serviço sem documento, vincular a versão técnica salva pelo técnico autorizado. Ambas as origens são mutuamente exclusivas. O prazo de certificado tem como fonte de verdade a revisão; esta tabela é histórico relacional derivado, não cadastro paralelo editável.
 
 ### 12.2 Consulta de prazo atual
 
 1. Selecionar ocorrências realmente executadas para `tenant_id + asset_id + service_id`, usando `performed_on` e, quando conhecido, horário real, não `created_at` nem data de publicação.
 2. Identificar a ocorrência concluída mais recente apta conforme procedimento e revisar qualquer ocorrência posterior pendente: não apresentar prazo antigo como confirmação de que a intervenção mais recente foi válida.
-3. Considerar prazo de revisão publicada vigente daquela ocorrência ou de registro técnico apto se não há documento exigido. Cancelamento/invalidação, ausência de prazo, empate sem resolução ou documentos vigentes conflitantes produzem estado sem confirmação, nunca retorno silencioso ao prazo antigo. Uma nova revisão substitui somente a definição do mesmo documento, não cria nova intervenção.
+3. Considerar o prazo da revisão publicada vigente daquela ocorrência. Para serviço sem documento exigido, considerar somente a confirmação ligada a `current_technical_record_id`. Cancelamento/invalidação, ausência de prazo, empate sem resolução ou documentos vigentes conflitantes produzem estado sem confirmação, nunca retorno silencioso ao prazo antigo. Uma nova revisão substitui somente a definição do mesmo documento, não cria nova intervenção.
 4. Classificar a data no fuso do tenant: `overdue` (< hoje), `due_today`, `upcoming` (> hoje), `undefined` (sem definição), `unconfirmed` (invalidação/ambiguidade/pendência relevante).
 
 No MVP, realizar consulta/serviço de leitura com índices, sem materialização de dashboard. Futuramente uma projeção `asset_service_due_status` pode acelerar indicadores; manter o histórico como fonte. Não confundir vencimento da próxima intervenção com autenticidade documental.
@@ -550,9 +577,9 @@ No MVP, realizar consulta/serviço de leitura com índices, sem materialização
 
 ### 13.3 `document_numbers` — registro de reservas
 
-`sequence_id! FK`, `document_type! str(32)`, `period_key! uint`, `counter_value? id` (nulo para legado sem contador reconhecível), `display_number! str(160)`, `normalized_number! str(160)`, `format_snapshot! json`, `source! str(16)` (`generated`,`imported`), `reserved_by_membership_id! FK`, `reserved_at! ts`, `state! str(16)` (`reserved`,`assigned`,`abandoned`), `request_key! str(128)` (chave opaca de solicitação persistente para idempotência). UQ(tenant_id,sequence_id,period_key,counter_value), UQ(tenant_id,document_type,normalized_number), UQ(tenant_id,request_key). Número canônico deve distinguir séries/anos na apresentação; impedir colisão mesmo se a configuração mudar. Propostas, OS e certificados apontam para a reserva com FK única por tipo. Atribuição deve ser validada contra tipo correto; `certificates` admite `certificate` ou `report` conforme `document_kind`. Reserva abandonada permanece ocupada. Importar número existente sem renumerar exige verificação de duplicidade e compatibilidade com sequência. Se número externo corresponder a contador futuro, ajustar contador sob lock ou impedir colisão com nova reserva. Não prometer sequência sem lacunas.
+`sequence_id! FK`, `document_type! str(32)`, `period_key! uint`, `counter_value? id` (nulo para origem herdada ou legado sem contador reconhecível), `display_number! str(160)`, `normalized_number! str(160)`, `format_snapshot! json`, `source! str(16)` (`generated`, `imported`, `inherited`), `reserved_by_membership_id! FK`, `reserved_at! ts`, `state! str(16)` (`reserved`,`assigned`,`abandoned`), `request_key! str(128)` (chave opaca de solicitação persistente para idempotência). UQ(tenant_id,sequence_id,period_key,counter_value), UQ(tenant_id,document_type,normalized_number), UQ(tenant_id,request_key). Número canônico deve distinguir séries/anos na apresentação; impedir colisão mesmo se a configuração mudar. Propostas, OS e certificados apontam para a reserva com FK única por tipo. Atribuição deve ser validada contra tipo correto; `certificates` admite `certificate` ou `report` conforme `document_kind`. Reserva abandonada permanece ocupada. Importar número existente sem renumerar exige verificação de duplicidade e compatibilidade com sequência. Se número externo corresponder a contador futuro, ajustar contador sob lock ou impedir colisão com nova reserva. Não prometer sequência sem lacunas.
 
-**Implementação DEV-013 (17/12/2026).** FKs compostas de tenant para série/contador/membership. A FK de número inclui o tipo documental da série. Chave candidata (tenant, ID, tipo) preparada para os vínculos futuros. Número normalizado em Unicode NFC, maiúsculas e sem espaços externos, com unicidade também pela collation MySQL. Snapshot registra formato, ano civil, fuso, origem identificada pelo campo próprio e configuração aplicada. Reservas geradas começam como `reserved`; a atribuição e o abandono são transições definitivas e idempotentes. O cancelamento documental mantém a reserva atribuída ocupada. A API interna de legado recebe a identificação externa exata e o ano civil explícito; quando o contador puder ser reconhecido no formato da série, sua posição é ocupada e o limite avança se necessário. Identificações sem contador reconhecível permanecem com contador nulo. Colisões de número normalizado impedem reserva sem consumir o contador. A DEV-013 disponibiliza apenas a configuração de séries na interface. A numeração real e os procedimentos de revisão/reclassificação seguem pendentes de PV-09/G02.
+**Implementação DEV-013 (17/12/2026).** FKs compostas de tenant para série/contador/membership. A FK de número inclui o tipo documental da série. A chave candidata (tenant, ID, tipo) delimita a identidade documental. Com a [000061](../../database/migrations/2026_12_21_000061_create_service_cases.php), `inherited` é exclusiva de `proposal` e `work_order` e exige `service_case_id` em `format_snapshot`. O mesmo número visível identifica duas reservas distintas, uma por tipo, sem avançar novamente o contador da ficha. Número normalizado em Unicode NFC, maiúsculas e sem espaços externos, com unicidade também pela collation MySQL. Snapshot registra formato, ano civil, fuso, origem identificada pelo campo próprio e configuração aplicada. Reservas geradas começam como `reserved`; a atribuição e o abandono são transições definitivas e idempotentes. O cancelamento documental mantém a reserva atribuída ocupada. A API interna de legado recebe a identificação externa exata e o ano civil explícito; quando o contador puder ser reconhecido no formato da série, sua posição é ocupada e o limite avança se necessário. Identificações sem contador reconhecível permanecem com contador nulo. Colisões de número normalizado impedem reserva sem consumir o contador. A DEV-013 disponibiliza apenas a configuração de séries na interface. A numeração real e os procedimentos de revisão/reclassificação seguem pendentes de PV-09/G02.
 
 ## 14. Arquivos e auditoria
 
@@ -602,7 +629,9 @@ Exemplo conceitual: `FOREIGN KEY (tenant_id, customer_id, customer_location_id) 
 
 ### 16.1 Liberação/revisão de OS
 
-Lock da OS; validar revisão em rascunho e autorização; reservar número inicial quando necessário (reserva persistida, não reutilizada se emissão abortar); gerar snapshot e persistir PDF quando exigido; confirmar revisão liberada, atualizar ponteiro e situação da anterior, gravar evento/auditoria. Revisão anterior mantém itens. Se PDF necessário falhar, não marcar revisão liberada. Nenhuma linha de execução é atualizada por mudança de planejamento.
+[ReleaseWorkOrder](../../app/Actions/WorkOrders/ReleaseWorkOrder.php) valida o rascunho sob trava, registra a autorização, atribui o número inicial e confirma o snapshot, a revisão e o ponteiro da OS. Revisões preservam itens e fatos executados. Com Atendimento ativo, [GenerateOrderPdf](../../app/Actions/WorkOrders/GenerateOrderPdf.php) cria o registro de saída dentro da transação e tenta gerar o PDF após o commit. A falha de geração deixa a saída pendente e conserva a liberação.
+
+**Decisão de 23/12/2026.** O PDF da OS é uma saída documental. A consulta, a impressão operacional e a execução autorizada dependem do plano liberado, inclusive quando a geração do arquivo falha. A [impressão](../../app/Http/Controllers/WorkOrderPrintController.php) é uma leitura da revisão vigente. O certificado continua exigindo aprovação e arquivo íntegro antes da publicação.
 
 ### 16.2 Registro e conciliação da execução
 
@@ -620,7 +649,7 @@ BD e storage não compartilham a mesma transação: arquivo é persistido antes 
 
 ### 16.4 Cancelamento e QR
 
-Lock da identidade e revisão; evento de cancelamento com motivo; status cancelado, remover ponteiro se era vigente e preservar arquivo/hash/token. Não restaurar automaticamente revisão substituída. A consulta pública busca apenas o token opaco e estado; campos permitidos por lista explícita, sem PDF, dados técnicos completos, cliente/TAG sensível por padrão. Token reservado/rótulo de rascunho não prova autenticidade. A decisão de continuidade de validação pública com tenant desativado está pendente (PV-06).
+Travar a identidade e conferir se a revisão é a publicada vigente. [CancelCertificateRevision](../../app/Actions/Certificates/CancelCertificateRevision.php) registra o motivo, cancela a revisão e retira o ponteiro de vigência. Preservar o arquivo, o hash e o token sem reativar revisão anterior. A consulta pública busca apenas o token opaco e estado; campos permitidos por lista explícita, sem PDF, dados técnicos completos, cliente/TAG sensível por padrão. Token reservado/rótulo de rascunho não prova autenticidade. A [consulta atual](../../app/Services/Certificates/PublicCertificateVerification.php) exige empresa ativa de demonstração. A política para empresa desativada no uso oficial depende de PV-06.
 
 ### 16.5 Download do portal
 
@@ -644,7 +673,7 @@ Não contar certificados para medir progresso de equipamentos sem distinguir ite
 
 ## 18. Evolução do esquema
 
-O [inventário por módulo](schema.md) cobre a base local até a migration 000060. A criação e atualização usam as migrations incrementais versionadas. A [sequência planejada originalmente](../historico/dados.md) fica como referência histórica.
+O [inventário por módulo](schema.md) cobre os arquivos de migration até 000106 e distingue os registros de aplicação por ambiente. A criação e atualização usam as migrations incrementais versionadas. A [sequência planejada originalmente](../historico/dados.md) fica como referência histórica.
 
 ## 19. Cobertura de requisitos e testes de integridade
 

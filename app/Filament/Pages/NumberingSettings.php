@@ -9,9 +9,11 @@ use App\Enums\DocumentYearFormat;
 use App\Enums\IssuanceScope;
 use App\Filament\Support\FormErrors;
 use App\Models\DocumentSequence;
+use App\Models\ServiceCase;
 use App\Services\Numbering\NumberFormat;
 use App\Services\Numbering\NumberingDefaults;
 use App\Services\Numbering\SequenceCounters;
+use App\Services\Tenancy\TenantContext;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -25,7 +27,9 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -47,6 +51,39 @@ class NumberingSettings extends Page
     public function getBreadcrumbs(): array
     {
         return [Overview::getUrl() => 'Visão geral', 'Configurações', 'Numeração de documentos'];
+    }
+
+    protected function configurableTypes(): array
+    {
+        return ServiceCase::enabled()
+            ? Arr::except(NumberingDefaults::TYPES, [DocumentType::Proposal->value, DocumentType::WorkOrder->value])
+            : NumberingDefaults::TYPES;
+    }
+
+    protected function casePreview(Collection $configured): ?array
+    {
+        if (! ServiceCase::enabled()) {
+            return null;
+        }
+
+        $tenant = app(TenantContext::class)->tenant();
+        $sequence = new DocumentSequence($tenant->service_case_format);
+        $counters = app(SequenceCounters::class);
+        $year = $counters->year();
+        $last = DB::table('service_case_counters')->where('tenant_id', $tenant->id)
+            ->where('period_key', NumberFormat::period($sequence, $year))->value('last_allocated') ?? 0;
+        try {
+            $preview = NumberFormat::display($sequence, $counters->nextAfter($sequence, $last), $year);
+        } catch (ValidationException) {
+            $preview = 'Contador esgotado';
+        }
+
+        // Inherited numbers still require active document routes on issuance.
+        $blocked = $configured->except(array_keys($this->configurableTypes()))
+            ->reject(fn (Collection $routes) => $routes->contains('active', true))
+            ->keys()->map(fn (string $type) => NumberingDefaults::TYPES[$type]);
+
+        return ['number' => $preview, 'annual' => $sequence->reset_annually, 'blocked' => $blocked];
     }
 
     protected function overview(): Collection
@@ -215,7 +252,7 @@ class NumberingSettings extends Page
     private function type(array $arguments): DocumentType
     {
         $type = $arguments['type'] ?? null;
-        abort_unless(is_string($type) && isset(NumberingDefaults::TYPES[$type]), 403);
+        abort_unless(is_string($type) && isset($this->configurableTypes()[$type]), 403);
 
         return DocumentType::from($type);
     }

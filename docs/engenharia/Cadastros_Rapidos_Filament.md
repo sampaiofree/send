@@ -1,5 +1,7 @@
 # Cadastros rápidos em formulários Filament
 
+[Documentação](../README.md) · [Fluxo por empresa](../planejamento/estado-atual.md) · [Evidências de cadastros](../evidencias/Cadastros/README.md) · Revisão de 23/12/2026
+
 Use [RegistrationActions](../../app/Filament/Support/RegistrationActions.php) para oferecer **Cadastrar novo…** abaixo de um `Select` em uma página de formulário. O painel lateral usa os campos do cadastro de origem. **Salvar e selecionar** cria o registro permanente e atualiza a seleção. O vínculo com o documento depende da gravação do formulário principal. Descartar o documento preserva os cadastros já salvos.
 
 Veja o [exemplo executável sem OS](../../tests/Feature/Filament/Fixtures/RegistrationForm.php) e o [uso em um repetidor da OS](../../app/Filament/Resources/WorkOrderResource.php). O exemplo de teste não cria rota ou item de menu.
@@ -43,9 +45,35 @@ O painel atualiza o próprio campo e dispara `afterStateUpdated`. Um `Select` si
 | Contato | `contact($customerPath)` | `contacts($customerId)` | Atualizar o cliente ativo |
 | Endereço ou instalação | `location($customerPath)` | `locations($customerId)` | Atualizar o cliente ativo |
 | Serviço ativo | `service()` | `services()->pluck('name', 'id')` | `services.manage` |
+| Tipo de equipamento | `assetType($customerId, $service)` | `compatibleTypes($serviceId)` | `asset_types.manage` |
+| Categoria de serviço | `serviceCategory()` | Categorias ativas | `services.manage` |
+| Tipo de instalação | `locationType()` | `locationTypes()` com filtro de ativos | `location_catalog.manage` |
+| Setor | `sector()` | Setores ativos do tipo da instalação | `sectors.create` ou `location_catalog.manage` |
 | Equipamento básico | `asset($customerPath, $servicePath, $typePath)` | `assets($customerId, $serviceId)` | `assets.manage` |
 
-Os métodos de ação recebem **caminhos relativos**. Os métodos de consulta recebem **IDs**. O caminho padrão do cliente é `customer_id`. Em um item de repetidor, `../../customer_id` aponta para o cliente do formulário. Para cadastrar o local de uma linha, use `$actions->location('../../customer_id')` no campo dessa linha.
+### Permissão do formulário de origem
+
+Na solicitação, `service()` exige **Cadastros → Gerenciar o catálogo de serviços** (`services.manage`). O serviço pertence à empresa. Cada atalho exige a autorização do formulário de origem e a do cadastro de destino.
+
+| Origem | Verificação no servidor |
+|---|---|
+| [Solicitação](../../app/Actions/CustomerRequests/RequestRegistration.php) | Para nova solicitação, confere `create`. Em registro salvo, o serviço admite `update` ou `convert`. Os demais atalhos exigem `update` e o mesmo cliente, sem criar outro cliente no lugar do já vinculado. |
+| [Proposta](../../app/Actions/Proposals/ProposalRegistration.php) | Exige `create` na abertura. Em proposta salva, exige `revise` quando a navegação centralizada está ativa e não há rascunho, ou `update` nos demais casos. O cliente permanece fixo. |
+| [OS](../../app/Actions/WorkOrders/WorkOrderRegistration.php) | Revalida o planejamento e o cliente. O cadastro de equipamento nessa origem depende de serviço selecionado. |
+
+O acesso para cadastrar um serviço durante a conversão não autoriza reescrever a solicitação concluída. Em empresa com Atendimento ativo, os ajustes posteriores pertencem ao rascunho da proposta. A ação separada de [precificação de pedido encaminhado](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) permanece no fluxo anterior.
+
+Ao abrir o painel, sugerir o tipo ativo associado à versão do equipamento selecionado ou, sem equipamento, o tipo indicado no item. Sem tipo ativo, manter **Sem restrição de tipo**. A seleção do serviço recém-criado segue as mesmas regras de uma troca manual, inclusive para modalidade, local e limpeza do valor negociado. A permissão de catálogo não libera os valores comerciais dos itens.
+
+O cadastro rápido reutiliza [ServiceResource::serviceForm](../../app/Filament/Resources/ServiceResource.php). Em **Preços sugeridos por classificação**, a unidade de cobrança é comum aos três campos opcionais `prices.accredited`, `prices.non_accredited` e `prices.not_applicable`. Campo vazio deixa a classificação sem sugestão. Zero é um preço válido. O padrão é opcional e define a seleção inicial dos novos itens. A validação de [SaveService](../../app/Actions/Services/SaveService.php) devolve erros por campo, inclusive no painel aberto pela linha.
+
+Na aba **Itens** da solicitação, `assetType($customerId)` recebe o ID do cliente do registro salvo para validar a origem. O tipo pertence à empresa. O atalho aceita somente nome e descrição, cria a primeira versão sem campos técnicos com `SaveAssetType` e atualiza as opções da linha. O cadastro não modifica as compatibilidades dos serviços.
+
+Em **Equipamento**, o campo de tipo oferece o mesmo atalho, inclusive no painel aberto por outro formulário. Na proposta avulsa e na OS, passe o caminho `service: 'service_id'` na linha ou o ID do serviço no painel do equipamento. O link aparece quando o serviço aceita todos os tipos e a gravação revalida essa condição. No próprio cadastro de **Serviço**, o seletor múltiplo de tipos específicos acrescenta o novo tipo. O vínculo depende de salvar o serviço.
+
+Para combinar uma ação e uma orientação no mesmo campo, passe ambas em um único `belowContent([...])`. Uma chamada posterior a `helperText()` substitui o conteúdo anterior.
+
+As ações de contato, instalação e equipamento aceitam **caminhos relativos**. Em localização de equipamento com cliente fixo, `location()` e `sector()` recebem o ID desse cliente. Os métodos de consulta recebem **IDs**. O caminho padrão do cliente é `customer_id`. Em um item de repetidor, `../../customer_id` aponta para o cliente do formulário. Para cadastrar o local de uma linha, use `$actions->location('../../customer_id')` no campo dessa linha.
 
 ### Equipamentos com serviço definido no item
 
@@ -62,16 +90,29 @@ Select::make('asset_ids')->label('Equipamentos')->multiple()->searchable()
     ));
 ```
 
-Com `servicePath`, o painel aguarda a seleção do serviço e restringe os tipos compatíveis. `typePath` sugere um tipo já indicado, se compatível. Para listar tipos, use `compatibleTypes((int) $get('service_id'))`. O valor zero representa uma seleção pendente. Omitir `servicePath` e passar `null` como ID do serviço nas consultas permite todos os tipos ativos. Use essa combinação somente em fluxos que admitem equipamentos sem serviço. A OS exige serviço também no servidor.
+Com `servicePath`, o painel aguarda a seleção do serviço e restringe os tipos compatíveis. `typePath` sugere um tipo já indicado, se compatível. Para listar tipos, use `compatibleTypes((int) $get('service_id'))`. O valor zero representa uma seleção pendente. Omitir `servicePath` e passar `null` como ID do serviço nas consultas permite todos os tipos ativos. Use essa combinação somente em fluxos que admitem equipamentos sem serviço. Na ficha de Atendimento, a solicitação e a proposta vinculada permitem selecionar ou cadastrar o equipamento primeiro. O cliente é o do registro salvo. O painel compartilhado [CaseItemFields](../../app/Filament/Support/CaseItemFields.php) usa o catálogo ativo e a compatibilidade do tipo para restringir o serviço. A seleção automática passa pelos mesmos callbacks da escolha manual. A OS exige serviço também no servidor.
+
+## Busca e verificação de duplicidade
+
+[CatalogFields](../../app/Filament/Support/CatalogFields.php) integra o aviso e a confirmação aos formulários principais e rápidos. A consulta aguarda 450 ms após a digitação. A busca de um seletor usa as opções autorizadas do próprio campo. A solicitação também fixa o cliente salvo na pesquisa de equipamento.
+
+[CatalogSearch](../../app/Services/Catalog/CatalogSearch.php) compara palavras sem distinção de caixa, acentuação, pontuação e preposições de ligação. Nomes equivalentes por ordem de palavras ou espaços exigem confirmação. Pequenos erros de digitação e palavras em comum geram sugestões. A categoria, a modalidade e os tipos compatíveis ajudam a ordenar serviços. A descrição ajuda a desempatar tipos. Em equipamentos, TAG ou série coincidente tem prioridade sobre semelhança de nome ou de fabricante e modelo no mesmo tipo.
+
+[DuplicateCheck](../../app/Services/Catalog/DuplicateCheck.php) mantém até cinco sugestões e lê os campos de comparação em lotes. O MySQL compara TAG e série dentro do cliente. As quatro ações de gravação verificam novamente as coincidências na transação da empresa. A auditoria guarda `duplicates_confirmed` e até cinco IDs em `duplicate_ids` para uma confirmação. Alterações de um cadastro de catálogo sem mudança do nome dispensam nova confirmação.
+
+A opção de reaproveitar um cadastro existente cobre serviço, categoria de serviço, tipo de equipamento e equipamento. `RegisterFormOption::existing` revalida a origem, a permissão do cadastro, a situação e os vínculos da opção. A ação de reaproveitar usa os mesmos eventos da seleção manual. Na seleção múltipla evita inserir o mesmo ID duas vezes. Não grava o formulário de origem nem altera o cadastro existente.
 
 ## Segurança e responsabilidades
 
 - O formulário de origem decide quem pode abrir a página, quais seleções são editáveis e quais registros podem ser consultados. As listas compartilhadas contemplam cadastros ativos do tenant. Se a página tiver acesso mais restrito, filtre também as opções e valide a restrição no servidor.
 - [RegisterFormOption](../../app/Actions/Registrations/RegisterFormOption.php) chama `RegistrationContext::authorize()` dentro de `AuthorizationTransaction`. O contexto recebe o ator, a classe do cadastro, o ID do cliente e o do serviço quando aplicáveis. Use a Policy do formulário de origem e lance uma exceção em caso de recusa. Na edição, recarregue o registro do tenant com bloqueio, confirme a situação editável e confira vínculos fixos. Não confie em IDs enviados pelo navegador.
 - [WorkOrderRegistration](../../app/Actions/WorkOrders/WorkOrderRegistration.php) exemplifica o contrato. Na OS, o contexto recebe `$schema->getRecord()`, protege o cliente do rascunho salvo e recusa alterações após a liberação. Cada novo fluxo deve fornecer seu próprio contexto.
-- `ManageCustomers`, `SaveService` e `SaveAsset` mantêm as permissões de destino, validações, códigos automáticos e auditoria. Mantenha a validação final dos vínculos no salvamento do documento, inclusive para seleções manuais.
-- O componente centraliza mensagens de sucesso, erros nos campos e confirmação de descarte. Evite repetir notificações ou abrir outro formulário dentro do painel. Edição e inativação ficam nos módulos de origem.
+- [CatalogRegistration](../../app/Actions/Registrations/CatalogRegistration.php) revalida o formulário que abriu o cadastro, inclusive quando ele próprio foi aberto pela solicitação, proposta, OS, custódia ou execução. O cliente fixo continua protegido. Os atalhos reutilizam permissões da categoria **Cadastros**.
+- `ManageCustomers`, `SaveService`, `SaveServiceCategory`, `SaveAssetType`, `ManageLocationCatalog` e `SaveAsset` mantêm as permissões de destino, validações, códigos automáticos e auditoria. Mantenha a validação final dos vínculos no salvamento do documento, inclusive para seleções manuais.
+- O componente centraliza mensagens de sucesso, erros nos campos e confirmação de descarte. Cada atalho abre um painel curto e devolve a seleção ao campo de origem. Preserve os valores já digitados e mostre apenas uma notificação por gravação. Edição e inativação ficam nos módulos de origem.
 
 ## Verificação
+
+O [teste de busca](../../tests/Unit/CatalogSearchTest.php) cobre a comparação dos nomes. A [verificação de serviços](../../tests/Feature/Services/ServiceCatalogTest.php) inclui confirmação auditada de duplicidade e preços por classificação. A [integração comercial](../../tests/Feature/Proposals/CommercialIntegrationTest.php) cobre a criação de equipamento antes do serviço na proposta vinculada. Conferir os resultados da busca e o tempo de resposta com volume representativo antes da homologação.
 
 Execute `php artisan test --filter='RegistrationActionsTest|WorkOrderTest'`. Ao integrar um formulário, cubra permissão de origem e destino, cliente de outra empresa, seleção anterior preservada em caso de erro, troca de cliente e atualização da linha correta. Confira em desktop e celular o fechamento sem alterações e, com dados digitados, Cancelar, Escape, continuar editando e descartar apenas o cadastro.

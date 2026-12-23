@@ -2,17 +2,21 @@
 
 ## Atendimento centralizado · 22/12/2026
 
-RF-05, RF-06, RF-07, RF-14 e RF-16 passam a compartilhar uma ficha por pedido. Após a ativação por empresa, o primeiro salvamento válido atribui o número do atendimento. O pedido em texto, a proposta direta e a OS direta autorizada preservam caminhos próprios. Uma alteração em elaboração pode coexistir com um aceite vigente, um plano liberado e certificados publicados. A decisão comercial continua restrita à revisão emitida. O laboratório trabalha com a revisão operacional liberada. Aplicam-se CA-ATD-01 a 20 e as validações de piloto já previstas.
+**Como ler esta revisão.** Os requisitos e critérios de aceite continuam sendo referências para o piloto. Os [fluxos locais](../planejamento/estado-atual.md) têm restrições de demonstração. A operação oficial depende das [validações da SEND](../planejamento/pendencias.md).
 
-A ficha usa **Aberto**, **Concluído** e **Cancelado** como status globais. A conclusão manual exige OS concluída e ausência de pendências de devolução ou revisão. O cancelamento da OS interrompe a operação e mantém o atendimento aberto para devoluções. Os estados individuais permanecem disponíveis. [Catálogo de status](Catalogo_de_Status.md)
+RF-05, RF-06, RF-07, RF-14 e RF-16 passam a compartilhar uma ficha por pedido. Após a ativação por empresa, o primeiro salvamento válido atribui o número do atendimento. O pedido em texto, a proposta direta e a OS direta autorizada preservam caminhos próprios. Na fila **Aguardando proposta**, a ficha permanece em consulta até que **Iniciar proposta** crie o rascunho a partir da solicitação concluída e abra a edição. Uma alteração em elaboração pode coexistir com um aceite vigente, um plano liberado e certificados publicados. A decisão comercial continua restrita à revisão emitida. O laboratório trabalha com a revisão operacional liberada. Aplicam-se CA-ATD-01 a 20 e as validações de piloto já previstas.
+
+**Via operacional · RF-06 e RF-07.** O técnico autorizado consulta a OS liberada, pode imprimi-la pela ficha e pode executar o serviço mesmo com o PDF pendente. A impressão da folha não modifica o documento original nem substitui a liberação.
+
+A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. **Encaminhar ao comercial** exige cliente ativo, solicitante ativo desse cliente e pelo menos um item salvo. A confirmação conclui a solicitação e preserva seus dados, itens e anexos para consulta. Os ajustes seguintes são feitos na proposta. Cancelar a solicitação requer rascunho, acesso de consulta, permissão própria e justificativa. Na ficha, é necessário devolver os equipamentos pendentes antes do cancelamento. [Catálogo de status](Catalogo_de_Status.md)
 
 Em empresas com Atendimento ativo, **Recebimentos e devoluções** é a única entrada para movimentações físicas (CA-05 e CA-ATD-05). **Certificados** reúne a situação e as ações por execução da OS, inclusive quando ainda falta elaborar o documento. O acesso à central de várias OS continua disponível. A publicação permanece individual (CA-06).
 
-A aba **Fluxo** permite acompanhar etapas, revisões, execução, equipamentos, certificados e pendências de um atendimento. A etapa atual deriva dos registros visíveis. Permanecem os três estados globais e as condições de encerramento. Ver [indicadores do fluxo](Catalogo_de_Status.md#etapa-atual-e-indicadores-do-fluxo).
+A aba **Fluxo** permite acompanhar etapas, revisões, execução, equipamentos, certificados e pendências de um atendimento. A etapa atual deriva dos registros visíveis. Ver [indicadores do fluxo](Catalogo_de_Status.md#etapa-atual-e-indicadores-do-fluxo).
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-**Base v0.1 de 16/12/2026** · Revisão documental de 21/12/2026 · Escopo acordado com o desenvolvedor e critérios de aceite. Uso oficial sujeito à validação da SEND e do responsável técnico.
+**Base v0.1 de 16/12/2026** · Revisão documental de 23/12/2026 · Escopo acordado com o desenvolvedor e critérios de aceite. Uso oficial sujeito à validação da SEND e do responsável técnico.
 
 [Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -62,17 +66,17 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 | RF-01 | Multiempresa | Banco compartilhado, isolamento por `tenant_id`, cadastro administrativo de empresas, razão social, CNPJ, endereço, logotipo, contatos, informações de acreditação, responsáveis técnicos, configurações e sequências próprias. Um cadastro de empresa emissora por tenant; outros CNPJs de faturamento tratados manualmente. |
 | RF-02 | Clientes | Cadastro de clientes PF/PJ, contatos, solicitantes, endereços e unidades/instalações (inclusive embarcações). Consulta e histórico. |
 | RF-03 | Equipamentos e instrumentos | Base permanente de equipamentos dos clientes (`assets`), com cliente, tipo, identificador interno automático, TAG, série, fabricante, modelo, unidade/local, situação e observações. Cadastro básico independente das especificações, que ficam em seção própria para usuários autorizados. Schemas configuráveis e versionados por tenant; valores preenchidos validados em JSON (`specifications`). Exigir as informações técnicas aplicáveis na conferência e aprovação. Permitir cadastrar ou selecionar equipamento durante o recebimento ou a execução em campo. |
-| RF-04 | Serviços | Categorias, código, nome, descrição, preço sugerido, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
-| RF-05 | Propostas | Formulário único com itens, quantidades, preços negociados, descontos, escopo, instruções técnicas, prazos, condições, validade e revisão. Sem responsabilidades, o PDF se intitula “Proposta comercial”. Com responsabilidades da empresa, do cliente ou de ambos, o PDF se intitula “Proposta técnico-comercial” e mostra as partes preenchidas. A equipe autorizada consulta na OS as responsabilidades aceitas e aplicadas à revisão exibida. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Em campo, usar a unidade do equipamento identificado, inclusive quando ausente. Nos demais itens em campo, aceitar escolha opcional ou herdar o local geral. Em laboratório, planejar o laboratório próprio. Permitir movimentação permanente e autorizada pelo formulário. Aprovação registrada manualmente com evidências quando aplicáveis. |
+| RF-04 | Serviços | Categorias, código, nome, descrição, preços sugeridos por classificação, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
+| RF-05 | Propostas | Formulário único com itens, quantidades, preços negociados, descontos, escopo, instruções técnicas, prazos, condições, validade e revisão. Sem responsabilidades, o PDF se intitula “Proposta comercial”. Com responsabilidades da empresa, do cliente ou de ambos, o PDF se intitula “Proposta técnico-comercial” e mostra as partes preenchidas. A equipe autorizada consulta na OS as responsabilidades aceitas e aplicadas à revisão exibida. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Em campo, usar a unidade escolhida para o item ou herdar a unidade geral. Se ambas faltarem, deixar a definir. A regra também vale para equipamentos identificados. A escolha do local do serviço preserva o cadastro do equipamento. Em laboratório, planejar o laboratório próprio. Permitir movimentação permanente e autorizada pelo formulário. Aprovação registrada manualmente com evidências quando aplicáveis. |
 | RF-06 | Ordens de serviço | Com exigência comercial ativa, o primeiro aceite válido gera uma OS em rascunho ou aproveita um vínculo legado válido. Permitir OS direta somente quando a política da empresa permitir, com permissão, justificativa e autorização aplicável. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
 | RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. Antes do aceite, vincular a custódia à solicitação salva e aos equipamentos entregues. Após o aceite, continuar pela OS sem duplicar entradas ou anexos. Recebimento e devolução são registrados quando aplicáveis e facultativos em campo. Permitir selecionar/cadastrar equipamento durante recebimento ou execução e complementar especificações durante a execução por técnico autorizado. Registrar técnico, datas, ativos identificados, serviços, resultados metrológicos da execução, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
 | RF-08 | Divergências | Comparar planejado e executado, sinalizar diferenças por item e quantidade, registrar motivo, autorização/evidência, responsável e resolução. Revisar a OS quando necessário, preservando versões anteriores e sem alterar os fatos registrados na execução. |
 | RF-09 | Documentos técnicos | Geração nativa de dois modelos Blade para manômetros: acreditado e não acreditado. Reutilizar dados da empresa, cliente, ativo, OS e execução; preencher manualmente resultados, padrões utilizados, rastreabilidade, procedimento, condições ambientais e observações. Importação de PDF para demais certificados/laudos. Modelos controlados e versionados, sem editor visual. |
 | RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Exigir a completude das informações técnicas aplicáveis na conferência e aprovação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
 | RF-11 | Revisões e autenticidade | Número permanente, revisão independente e identificador público não sequencial por revisão. QR Code, hash SHA-256 do PDF final, status publicado/substituído/cancelado e motivo de revisão ou cancelamento. Página pública sem download de PDF, com somente metadados autorizados, sem expor resultados confidenciais. |
-| RF-12 | Próximas intervenções | Registrar data prevista por ativo + serviço, periodicidade quando definida, origem da data e observações, preservando histórico e permitindo consulta/filtros por prazo. Data opcional quando não definida. Não presumir validade anual universal. |
+| RF-12 | Próximas intervenções | Configurar periodicidade opcional no serviço. Sugerir a data por equipamento a partir da realização, permitir ajuste manual e manter o histórico. Confirmar na publicação do certificado ou laudo exigido ou na conclusão autorizada do serviço sem documento. |
 | RF-13 | Portal do cliente | Login, lista de certificados publicados, histórico, consulta a equipamentos, filtros por TAG, série, unidade, OS e próxima intervenção; download individual e em lote (ZIP). Página inicial simples com documentos recentes e atalhos. Sem dashboard visual avançado ou notificações. |
-| RF-14 | Numeração | Configurar prefixo, sequência inicial, formatação, ano e reinício anual opcional. Sequências independentes por tenant/tipo/série documental (inclusive acreditado e não acreditado quando configurado). Não reutilizar números cancelados; revisões preservam número original. Emissão concorrente sem duplicidades. |
+| RF-14 | Numeração | Configurar prefixo, sequência inicial, formatação, ano e reinício anual opcional. Com Atendimento ativo, numerar no primeiro salvamento válido. Proposta e OS recebem a mesma referência em registros próprios na emissão e na liberação. Preservar números anteriores e as séries independentes de certificados e laudos. Sem ativação, manter sequências por empresa, tipo e série documental. Não reutilizar números cancelados; revisões preservam número original. Emissão concorrente sem duplicidades. |
 | RF-15 | Auditoria | Registrar ações críticas, autoria, data/hora, alterações, aprovações, revisões, cancelamentos e conciliações. Proteger o histórico contra alterações e exclusões indevidas. |
 | RF-16 | Interface | Web responsiva para computador, tablet e celular; sem funcionamento offline. Interface operacional simplificada para técnicos. Painel inicial básico, sem análises avançadas. |
 
@@ -82,7 +86,7 @@ O administrador com `company.manage` pode cadastrar e testar uma conta SMTP e um
 
 ### DEV-INT-02 · Compartilhar proposta emitida
 
-Em **Comercial → Propostas → Detalhes**, a equipe autorizada pode copiar um link ou confirmar o envio por e-mail, WhatsApp ou ambos. O cliente consulta o PDF original da revisão vigente sem login. A empresa mantém modelos por canal e pode liberar a edição pontual. Reenvios são individuais e exigem nova confirmação. A abertura do PDF é independente da decisão comercial, que continua manual. Emissão, recebimento, aceite, OS e publicação de certificado não enviam mensagens. Permanecem fora do escopo os avisos automáticos e o acesso público ao PDF de certificados.
+Na revisão emitida da proposta, a equipe autorizada pode copiar um link ou confirmar o envio por e-mail, WhatsApp ou ambos. A ficha centralizada reúne os documentos do pedido. Na navegação anterior, a entrada é **Comercial → Propostas → Detalhes**. O cliente consulta o PDF original da revisão vigente sem login. A empresa mantém modelos por canal e pode liberar a edição pontual. Reenvios são individuais e exigem nova confirmação. A abertura do PDF é independente da decisão comercial, que continua manual. Emissão, recebimento, aceite, OS e publicação de certificado não enviam mensagens. Permanecem fora do escopo os avisos automáticos e o acesso público ao PDF de certificados.
 
 Ver [RF-COM-01 a 09 e critérios de aceite](../modulos/integracoes/DEV-INT-02-envio-de-propostas.md) e [homologação local](../evidencias/DEV-INT-02/README.md).
 
@@ -90,7 +94,19 @@ Ver [RF-COM-01 a 09 e critérios de aceite](../modulos/integracoes/DEV-INT-02-en
 
 ### 5.1 Comercial e operacional
 
-**Solicitações.** Quem atende pode registrar texto livre sem conhecer o serviço e sem acesso a preços. Quem também pode criar propostas tem acesso ao preço sugerido e ao valor negociado. Após o encaminhamento, a permissão apenas de precificação comercial preserva o relato e a identificação originais. No Atendimento centralizado sem proposta ou OS, quem gerencia solicitações também pode corrigir o pedido e os itens, preservando o cliente e a propriedade dos equipamentos. A ação de salvar e gerar proposta requer autorização de conversão e criação. Veja [DEV-029A](../planejamento/Planejamento_Desenvolvimento_MVP.md) e [testes de atendimento](../../tests/Feature/CustomerRequests).
+**Busca e prevenção de duplicidade.** Os seletores de equipamentos, tipos, serviços e categorias ajudam a localizar registros mesmo com pequenas variações de escrita. No cadastro principal ou rápido, avisar sobre semelhantes e pedir confirmação para coincidências prováveis. No cadastro rápido, permitir usar a opção existente sem criar outro registro.
+
+**Preços por classificação · RF-04 e RF-05.** Um serviço pode ter uma classificação padrão e até três sugestões independentes de preço. Na solicitação, selecionar o serviço registra a classificação inicial e a referência correspondente. O comercial pode ajustar a classificação na proposta. A indicação **A confirmar** permite salvar o rascunho e impede a emissão. Zero informado e preço ausente têm significados diferentes. A proposta usa a mesma folha de **Visualizar** para emitir. O plano aceito preserva a previsão sem exibir os preços. A execução confirma a classificação efetiva. O comercial decide o valor da negociação. A alteração de uma proposta emitida, inclusive visual, requer nova revisão. Laudos e dados anteriores aguardam validação em [D2 e D3](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
+
+**Solicitações.** O atendimento pode registrar uma necessidade em texto livre, sem escolher serviço ou consultar valores. Quem pode alterar o serviço e gerenciar o catálogo pode cadastrá-lo diretamente na linha em edição. No rascunho, negociar o valor de um serviço selecionado requer também autorização para elaborar propostas.
+
+| Etapa | Atendimento centralizado | Empresa ainda sem conciliação |
+|---|---|---|
+| Antes do encaminhamento | Quem gerencia solicitações pode corrigir o pedido e os itens, preservando o cliente e a propriedade dos equipamentos. | O pedido também admite edição enquanto estiver em rascunho. |
+| Após o encaminhamento | A solicitação fica **Concluída** e seus dados ficam disponíveis para consulta, inclusive para quem gerencia solicitações. **Iniciar proposta** cria o rascunho comercial. Os ajustes passam para a proposta. | O pedido fica **Aguardando proposta**. A precificação autorizada preserva o relato e a identificação originais. |
+| Conversão | Exige consulta e conversão da solicitação e permissão para elaborar a proposta. O rascunho pode receber itens incompletos para complementação. | A ação de salvar e gerar proposta exige autorização de conversão e criação, além da autorização aplicável à gravação. |
+
+Ver [DEV-029A](../planejamento/Planejamento_Desenvolvimento_MVP.md), [cenários de atendimento](../../tests/Feature/CustomerRequests) e [integração comercial](../../tests/Feature/Proposals/CommercialIntegrationTest.php).
 
 ```text
 Cliente → Solicitação (opcional, com recebimento se houver entrega antecipada)
@@ -101,7 +117,7 @@ Cliente → Solicitação (opcional, com recebimento se houver entrega antecipad
         → Publicação → Portal do cliente
 ```
 
-Sem entrega antecipada, a proposta pode ser criada diretamente. Se a entrega ocorrer depois, iniciar uma solicitação vinculada à proposta existente. A custódia não reserva número, não define o escopo e permanece consultável, mesmo sem aceite. A execução continua sujeita à autorização aplicável. O técnico pode complementar especificações do cadastro permanente durante o atendimento; os resultados metrológicos são mantidos na ocorrência de execução. A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
+Sem entrega antecipada, a proposta pode ser criada diretamente. Se a entrega ocorrer antes do primeiro aceite de uma proposta direta, iniciar o recebimento cria um vínculo de custódia com a proposta existente. Esse vínculo preserva a origem direta. A movimentação física mantém a referência já atribuída, não define o escopo e permanece consultável, mesmo sem aceite. A execução continua sujeita à autorização aplicável. O técnico pode complementar especificações do cadastro permanente durante o atendimento; os resultados metrológicos são mantidos na ocorrência de execução. A conciliação e a elaboração dos documentos podem avançar em paralelo. A publicação de um documento depende apenas das aprovações e pendências impeditivas aplicáveis a ele.
 
 **Cenário de campo:** OS prevê dois manômetros A e B. No local, A é atendido, B não é localizado, C o substitui e D é adicionado. O técnico registra os fatos, justificativas e autorizações aplicáveis. O sistema sinaliza as diferenças. O responsável concilia e revisa a mesma OS, preservando a versão original. A e os demais itens aptos podem ter certificados liberados separadamente.
 
@@ -113,16 +129,18 @@ Dados da execução → Rascunho (nativo ou PDF importado)
  → Validação pública / download autenticado
 ```
 
-Em caso de correção, criar nova revisão; a versão anterior continua acessível ao histórico autorizado, identificada como substituída, após a publicação da nova. Cancelamento deve ser justificado. Não alterar PDFs já assinados. Para arquivos importados, inserir QR Code antes da assinatura final, seguindo o processo aprovado pelo laboratório; a sequência exata de aprovação, assinatura e publicação deve ser validada.
+Em caso de correção, criar nova revisão; a versão anterior continua acessível ao histórico autorizado, identificada como substituída, após a publicação da nova. Cancelamento deve ser justificado. Não alterar PDFs já assinados. O procedimento previsto exige o QR Code antes da assinatura final. Na [importação local](../../app/Actions/Certificates/ImportCertificatePdf.php), a equipe confere a identidade e o QR preparados previamente. Documentos assinados ou incompatíveis dependem de tratamento homologado. A sequência de aprovação, assinatura e publicação aguarda PV-03 a PV-05.
 
 ### 5.3 Estados independentes
 
-- Proposta: rascunho, enviada/aguardando aprovação, aprovada, recusada, vencida.
-- OS: acompanhar dimensão operacional, comercial, técnica e documental separadamente; divergência não deve impedir o registro da execução.
-- Item executado: acompanhamento individual (pendente, em execução, executado, não realizado, em conferência, aprovado, conforme o fluxo aplicável).
-- Documento: rascunho, aguardando aprovação, devolvido, publicado, substituído, cancelado.
+A ficha apresenta os estados por documento, a tarefa atual e os indicadores de execução. O [catálogo de status](Catalogo_de_Status.md) detalha os códigos e rótulos locais.
 
-Os nomes definitivos, transições e critérios de encerramento serão definidos nas regras de negócio; não constituem nesta versão uma máquina de estados final.
+- A emissão da proposta inicia a espera pela decisão do cliente. Compartilhar a proposta é uma ação separada.
+- A OS mantém seu andamento operacional enquanto a equipe acompanha divergências, execução, documentação e custódia.
+- A visita e cada item executado têm estados próprios. A conferência e a aprovação técnica pertencem ao fluxo documental.
+- Em revisão de certificado, a publicação anterior permanece vigente até substituição ou cancelamento.
+
+Os critérios de encerramento e retomada da OS aguardam validação em PV-02. As transições previstas permanecem no [BRD](BRD_2.md).
 
 ## 6. Requisitos técnicos e não funcionais
 
@@ -137,7 +155,7 @@ Os nomes definitivos, transições e critérios de encerramento serão definidos
 | Operação | Backups, restauração testada, logs, monitoramento de erros e HTTPS antes da entrada em produção. |
 | Qualidade | Testes automatizados de isolamento multiempresa/cliente, permissões, versionamento, concorrência de numeração, publicação, divergências, downloads e vencimentos. |
 
-Stack complementar sugerida anteriormente: Blade/Livewire, Tailwind, Redis, Spatie Permission/Activitylog, armazenamento S3 compatível e Browsershot. A seleção definitiva de bibliotecas e versões pertence à etapa de arquitetura, não é um compromisso deste PRD.
+A [arquitetura](../engenharia/Arquitetura_Laravel_MVP.md) registra a stack selecionada. O sistema usa RBAC próprio com Gates e Policies e auditoria em `activity_logs`. A sugestão inicial de pacotes Spatie para essas funções ficou superada pelo desenho adotado.
 
 ## 7. Mapa funcional de dados (conceitual)
 
@@ -145,6 +163,7 @@ Stack complementar sugerida anteriormente: Blade/Livewire, Tailwind, Redis, Spat
 Tenant → usuários / permissões / configurações / sequências
        → clientes → contatos / unidades → ativos → tipo / especificações
        → catálogo de serviços ↔ tipos de ativos
+       → atendimento (quando ativado) → solicitação opcional / proposta / OS
        → propostas → revisões / itens
        → OS → revisões / itens planejados
             → execuções → itens executados → divergências / registros técnicos
@@ -153,9 +172,11 @@ Tenant → usuários / permissões / configurações / sequências
        → auditoria
 ```
 
-Os registros de padrões usados no certificado serão preenchidos manualmente e preservados de modo estruturado, sem cadastro central de padrões. Vencimentos não pertencem exclusivamente ao ativo: diferentes serviços no mesmo ativo podem possuir datas diferentes. A modelagem relacional definitiva será elaborada após as regras de negócio.
+Os registros de padrões usados no certificado serão preenchidos manualmente e preservados de modo estruturado, sem cadastro central de padrões. Vencimentos não pertencem exclusivamente ao ativo: diferentes serviços no mesmo ativo podem possuir datas diferentes. Consultar o [modelo lógico](../engenharia/Modelagem_Banco_Dados_MVP.md) e o [inventário físico](../engenharia/schema.md).
 
 ## 8. Critérios de aceite essenciais
+
+Os cenários abaixo são complementados por [CA-ATD-01 a 20](../SEND-PRD-Atendimento-Centralizado-v1.0.md#9-homologação-funcional) e pelos critérios de [preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md). A aprovação formal de cada fluxo depende das evidências de homologação.
 
 | ID | Cenário verificável |
 |---|---|

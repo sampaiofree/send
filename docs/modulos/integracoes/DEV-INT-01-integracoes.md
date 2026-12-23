@@ -1,5 +1,7 @@
 **DEV-INT-01 · PRD v1.0 · 20/12/2026 · Configurações → Integrações**
 
+**Situação em 23/12/2026.** A configuração e os testes manuais por empresa têm [implementação local](../../evidencias/DEV-INT-01/README.md). As restrições de escopo deste PRD se aplicam ao teste dos canais. O [envio comercial](DEV-INT-02-envio-de-propostas.md) é uma entrega posterior, com permissões próprias. A homologação dos provedores permanece [pendente](../../planejamento/pendencias.md).
+
 Cada empresa prestadora poderá configurar e testar **uma conta SMTP e um webhook externo do Chait**. Os dois canais são independentes. O SEND continua operando normalmente com apenas um canal configurado ou com ambos ausentes.
 
 **Limite desta entrega.** As únicas comunicações externas do novo módulo são o e-mail de teste e a requisição de teste ao Chait. Cada tentativa exige ação explícita do administrador. Salvar, habilitar ou navegar pela página nunca envia mensagens.

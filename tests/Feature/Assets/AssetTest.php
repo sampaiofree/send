@@ -6,6 +6,8 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Locations\ManageLocationCatalog;
+use App\Actions\Registrations\CatalogRegistration;
+use App\Actions\Registrations\RegisterFormOption;
 use App\Enums\AssetStatus;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\LocationCatalog;
@@ -24,6 +26,7 @@ use App\Models\CustomerLocationType;
 use App\Models\SectorCatalog;
 use App\Models\TenantMembership;
 use App\Services\AssetTypes\SpecificationValidator;
+use App\Services\Catalog\DuplicateCheck;
 use DOMDocument;
 use DOMXPath;
 use Filament\Actions\Testing\TestAction;
@@ -53,10 +56,10 @@ class AssetTest extends AuthorizationTestCase
         ]);
     }
 
-    private function type(TenantMembership $member, array $fields = []): AssetType
+    private function type(TenantMembership $member, array $fields = [], string $name = 'Instrumento demo'): AssetType
     {
         return app(SaveAssetType::class)->execute($member->user, null, [
-            'name' => 'Instrumento demo', 'active' => true, 'fields' => $fields,
+            'name' => $name, 'active' => true, 'fields' => $fields,
         ]);
     }
 
@@ -67,6 +70,53 @@ class AssetTest extends AuthorizationTestCase
             'asset_type_version_id' => $type->current_version_id, 'status' => 'active',
             'specifications' => $values,
         ];
+    }
+
+    public function test_asset_drawer_selects_new_customer_type_and_installation_without_losing_input(): void
+    {
+        $member = $this->manager();
+        $this->roleFor($member, PermissionKey::LocationCatalogManage);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $page = Livewire::test(ListAssets::class)->mountAction('create')
+            ->callAction(TestAction::make('registerCustomer')->schemaComponent('customer_id', 'mountedActionSchema0'), ['legal_name' => 'Cliente de teste'])
+            ->assertHasNoActionErrors()->assertSet('mountedActions.0.data.customer_id', Customer::sole()->id)
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent('asset_type_id', 'mountedActionSchema0'), ['name' => 'Sensor de teste'])
+            ->assertHasNoActionErrors()->assertSet('mountedActions.0.data.asset_type_id', AssetType::sole()->id)
+            ->fillForm(['tag' => 'T-33'])
+            ->mountAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id', 'mountedActionSchema0'))
+            ->fillForm(['name' => 'Unidade de teste'])
+            ->callAction(TestAction::make('registerLocationType')->schemaComponent('customer_location_type_id', 'mountedActionSchema1'), ['name' => 'Plataforma fictícia'])
+            ->assertHasNoActionErrors();
+        $type = CustomerLocationType::where('name', 'Plataforma fictícia')->sole();
+        $page->assertSet('mountedActions.1.data.customer_location_type_id', $type->id)
+            ->callMountedAction()->assertHasNoActionErrors()
+            ->assertSet('mountedActions.0.data.customer_location_id', Customer::sole()->locations()->sole()->id)
+            ->assertSet('mountedActions.0.data.tag', 'T-33')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $asset = Asset::sole();
+        $this->assertSame(AssetType::sole()->id, $asset->asset_type_id);
+        $this->assertSame($type->id, $asset->customer->locations()->sole()->customer_location_type_id);
+        $this->assertSame($asset->customer->locations()->sole()->id, $asset->customer_location_id);
+    }
+
+    public function test_registering_a_type_requires_both_permissions_and_an_asset_from_the_current_tenant(): void
+    {
+        $member = $this->manager();
+        $asset = app(SaveAsset::class)->execute($member->user, null, $this->data($this->customer($member), $this->type($member)));
+        $register = fn ($actor) => app(RegisterFormOption::class)->assetType(
+            $actor, new CatalogRegistration(Asset::class, $asset->id), null, ['name' => 'Tipo proibido'],
+        );
+        foreach ([PermissionKey::AssetsManage, PermissionKey::AssetTypesManage] as $permission) {
+            $limited = TenantMembership::factory()->for($member->tenant)->create();
+            $this->activate($limited);
+            $this->roleFor($limited, $permission);
+            $this->assertDenied(fn () => $register($limited->user));
+        }
+        $foreign = $this->manager();
+        $this->assertDenied(fn () => $register($foreign->user));
+        $this->assertSame(0, AssetType::count());
     }
 
     private function fields(): array
@@ -222,6 +272,26 @@ class AssetTest extends AuthorizationTestCase
         });
     }
 
+    public function test_similar_models_only_suggest_for_same_customer_and_type_but_formatted_ids_require_review(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $other = $this->customer($member);
+        $type = $this->type($member);
+        $data = $this->data($customer, $type) + ['manufacturer' => 'Fábrica', 'model' => 'MP-42'];
+        $save = app(SaveAsset::class);
+        $first = $save->execute($member->user, null, $data + ['tag' => 'MAN-001', 'serial_number' => '02/34']);
+        $similar = ['manufacturer' => 'fabrica', 'model' => 'MP42'] + $data;
+        $suggestions = DuplicateCheck::suggestions(Asset::class, $similar, null);
+        $this->assertFalse($suggestions->sole()['probable']);
+        $this->assertSame($first->id, $suggestions->sole()['record']->id);
+        $this->assertTrue(DuplicateCheck::suggestions(Asset::class, ['customer_id' => $other->id] + $similar, null)->isEmpty());
+        $save->execute($member->user, null, $similar);
+        $this->invalid(fn () => $save->execute($member->user, null, ['tag' => 'man001'] + $data), 'confirm_duplicates');
+        $this->invalid(fn () => $save->execute($member->user, null, ['serial_number' => '0234'] + $data), 'confirm_duplicates');
+        $this->assertSame(2, Asset::count());
+    }
+
     public function test_possible_duplicates_are_scoped_and_allowed_after_confirmation(): void
     {
         $member = $this->manager();
@@ -271,7 +341,7 @@ class AssetTest extends AuthorizationTestCase
         $own = $this->customer($second);
         $another = $this->customer($second);
         $ownType = $this->type($second);
-        $otherType = $this->type($second);
+        $otherType = $this->type($second, name: 'Segundo instrumento');
         $ownData = $this->data($own, $ownType);
         $save = app(SaveAsset::class);
         $this->assertNull(Asset::find($asset->id));
@@ -320,7 +390,7 @@ class AssetTest extends AuthorizationTestCase
         $manager = $this->manager();
         $customer = $this->customer($manager);
         $oldType = $this->type($manager, [['label' => 'Faixa histórica', 'type' => 'decimal', 'required' => true]]);
-        $newType = $this->type($manager);
+        $newType = $this->type($manager, name: 'Segundo instrumento');
         $key = $oldType->currentVersion->schema['fields'][0]['key'];
         $technician = TenantMembership::factory()->for($manager->tenant)->create();
         $this->activate($technician);
@@ -432,7 +502,7 @@ class AssetTest extends AuthorizationTestCase
 
         $staleType = Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id])
             ->fillForm(['specifications' => [$key => '34.567']]);
-        $newType = $this->type($member);
+        $newType = $this->type($member, name: 'Segundo instrumento');
         $save->execute($member->user, $asset, [
             'customer_id' => $customer->id, 'asset_type_id' => $newType->id, 'confirm_type_change' => true,
         ]);

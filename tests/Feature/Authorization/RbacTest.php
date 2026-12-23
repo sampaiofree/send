@@ -19,6 +19,25 @@ use Illuminate\Support\Facades\Route;
 
 class RbacTest extends AuthorizationTestCase
 {
+    public function test_retired_case_grants_are_preserved_without_granting_access_when_a_profile_is_edited(): void
+    {
+        $membership = TenantMembership::factory()->create();
+        $this->activate($membership);
+        $this->roleFor($membership, Key::RolesManage, Key::CustomerRequestsView);
+        $role = $this->roleWith([]);
+        foreach (Key::RETIRED as $key) {
+            $permission = Permission::firstOrCreate(['key' => $key]);
+            RolePermission::factory()->for($role)->for($permission)->create();
+        }
+
+        app(SaveRole::class)->execute($membership->user, $role, 'Consulta', null, true, [Key::CustomerRequestsView]);
+        $this->assertEqualsCanonicalizing([...Key::RETIRED, Key::CustomerRequestsView->value], $role->refresh()->permissionAssignments->pluck('permission.key')->all());
+        TenantUserRole::factory()->for($role)->for($membership, 'membership')->create();
+        foreach (Key::RETIRED as $key) {
+            $this->assertFalse($membership->user->can($key));
+        }
+    }
+
     public function test_multiple_roles_grant_the_union_of_their_active_permissions(): void
     {
         $membership = TenantMembership::factory()->create();
@@ -202,14 +221,14 @@ class RbacTest extends AuthorizationTestCase
         $membership = TenantMembership::factory()->create();
         $this->activate($membership);
         $this->seed([PermissionSeeder::class, TenantRoleSeeder::class]);
-        $this->assertSame(count(Key::cases()), Permission::query()->count());
+        $this->assertSame(count(Key::cases()), Permission::query()->whereNotIn('key', Key::RETIRED)->count());
         $this->assertSame(3, Role::query()->count());
         $this->assertSame(0, TenantUserRole::query()->count());
         $role = Role::query()->where('name', 'Comercial')->firstOrFail();
         RolePermission::query()->where('role_id', $role->id)->delete();
 
         $this->seed([PermissionSeeder::class, TenantRoleSeeder::class]);
-        $this->assertSame(count(Key::cases()), Permission::query()->count());
+        $this->assertSame(count(Key::cases()), Permission::query()->whereNotIn('key', Key::RETIRED)->count());
         $this->assertSame(3, Role::query()->count());
         $this->assertSame(0, RolePermission::query()->where('role_id', $role->id)->count());
         $this->assertFalse(Gate::forUser($membership->user)->allows(Key::RolesManage->value));

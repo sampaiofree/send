@@ -305,14 +305,14 @@ class PrepareUiPreview extends Command
         }
 
         $samples = [
-            ['Calibração de pressão (Demo)', 'Calibração (Demo)', ['Manômetro (Demo)'], 'laboratory', '180.00', 'accredited', true, true],
-            ['Calibração de temperatura (Demo)', 'Calibração (Demo)', ['Termômetro (Demo)'], 'both', '220.50', 'non_accredited', true, true],
-            ['Inspeção de instrumentos (Demo)', 'Inspeção (Demo)', ['Manômetro (Demo)', 'Termômetro (Demo)', 'Balança (Demo)'], 'field', '150.00', null, true, true],
-            ['Avaliação técnica (Demo)', 'Inspeção (Demo)', [], 'both', null, null, true, false],
-            ['Consultoria técnica (Demo)', 'Consultoria (Demo)', [], 'field', '350.00', 'not_applicable', false, true],
+            ['Calibração de pressão (Demo)', 'Calibração (Demo)', ['Manômetro (Demo)'], 'laboratory', ['accredited' => '180.00', 'non_accredited' => '150.00'], 'accredited', true, true],
+            ['Calibração de temperatura (Demo)', 'Calibração (Demo)', ['Termômetro (Demo)'], 'both', ['accredited' => '280.00', 'non_accredited' => '220.50'], 'non_accredited', true, true],
+            ['Inspeção de instrumentos (Demo)', 'Inspeção (Demo)', ['Manômetro (Demo)', 'Termômetro (Demo)', 'Balança (Demo)'], 'field', ['non_accredited' => '150.00'], 'non_accredited', true, true],
+            ['Avaliação técnica (Demo)', 'Inspeção (Demo)', [], 'both', [], null, true, false],
+            ['Consultoria técnica (Demo)', 'Consultoria (Demo)', [], 'field', ['not_applicable' => '350.00'], 'not_applicable', false, true],
         ];
 
-        foreach ($samples as [$name, $categoryName, $typeNames, $mode, $price, $classification, $requiresAsset, $active]) {
+        foreach ($samples as [$name, $categoryName, $typeNames, $mode, $prices, $classification, $requiresAsset, $active]) {
             $category = $categories[$categoryName];
             $ids = AssetType::query()->whereIn('name', $typeNames)->where('active', true)->pluck('id')->all();
             if (! $category->active || count($ids) !== count($typeNames) || Service::query()->where('name', $name)->exists()) {
@@ -321,7 +321,7 @@ class PrepareUiPreview extends Command
             app(SaveService::class)->execute($actor, null, [
                 'name' => $name, 'service_category_id' => $category->id,
                 'commercial_description' => 'Dados fictícios para homologação da DEV-012.',
-                'suggested_price' => $price, 'billing_unit' => $requiresAsset ? 'unidade' : 'hora',
+                'prices' => $prices, 'billing_unit' => $requiresAsset ? 'unidade' : 'hora',
                 'execution_modes' => $mode, 'compatibility_mode' => $ids === [] ? 'all' : 'specific',
                 'asset_type_ids' => $ids, 'default_classification' => $classification,
                 'requires_asset' => $requiresAsset, 'requires_document' => $requiresAsset,
@@ -338,7 +338,6 @@ class PrepareUiPreview extends Command
             ['certificate', 'demo-nao-acreditado', 'DEMO-CN-', '', 'yyyy', true, 5, 45, true],
             ['proposal', 'demo-proposta', 'DEMO-P-', '', 'yy', true, 4, 10, true],
             ['work_order', 'demo-os', 'DEMO-OS-', '', 'none', false, 5, 300, true],
-            ['report', 'demo-laudo', 'DEMO-L-', '-TESTE', 'yyyy', true, 4, 1, false],
         ];
 
         foreach ($examples as [$type, $key, $prefix, $suffix, $year, $reset, $padding, $initial, $active]) {

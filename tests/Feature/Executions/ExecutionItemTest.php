@@ -35,10 +35,12 @@ use App\Services\Executions\PlannedItemProgress;
 use App\Services\Executions\WorkOrderRevisionDiff;
 use App\Services\Files\PrivateFiles;
 use App\Services\Interventions\CurrentDueDateQuery;
+use App\Services\Interventions\NextIntervention;
 use App\Services\WorkOrders\WorkOrderClosureReadiness;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -719,9 +721,140 @@ class ExecutionItemTest extends AuthorizationTestCase
             ->assertHasNoActionErrors();
         $asset = Asset::query()->where('tag', 'NOVO-1')->sole();
         $this->assertSame($this->order->customer_id, $asset->customer_id);
-        $page->assertFormSet(['asset_id' => $asset->id])->fillForm(['status' => 'performed', 'performed_on' => '2025-01-03', 'customer_location_id' => $this->base['customer_location_id']])
+        $page->callAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'), ['name' => 'Unidade de campo'])
+            ->assertHasNoActionErrors();
+        $location = $this->order->customer->locations()->where('name', 'Unidade de campo')->sole();
+        $page->assertFormSet(['asset_id' => $asset->id, 'customer_location_id' => $location->id])
+            ->fillForm(['status' => 'performed', 'performed_on' => '2025-01-03'])
+            ->call('save')->assertHasFormErrors(['difference_reason'])
+            ->assertFormSet(['asset_id' => $asset->id, 'customer_location_id' => $location->id])
+            ->fillForm(['difference_reason' => 'Cliente solicitou atendimento na nova unidade.'])
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
         $this->assertSame($asset->id, $this->order->executionItems()->sole()->asset_id);
+    }
+
+    public function test_next_intervention_uses_calendar_periods_without_overflow(): void
+    {
+        foreach ([
+            ['2024-02-29', 1, 'years', '2025-02-28'],
+            ['2026-08-31', 6, 'months', '2027-02-28'],
+            ['2024-01-31', 1, 'months', '2024-02-29'],
+            ['2024-02-28', 2, 'days', '2024-03-01'],
+        ] as [$performed, $count, $unit, $expected]) {
+            $service = ['recurrence_value' => $count, 'recurrence_unit' => $unit, 'recurrence_source' => 'procedure'];
+            $this->assertSame($expected, NextIntervention::suggest($service, $performed)['next_due_date']);
+        }
+        $this->assertSame([], NextIntervention::suggest([], '2025-01-01'));
+        $this->assertSame([], NextIntervention::suggest($service, '2025-02-29'));
+        $this->assertSame([], NextIntervention::suggest($service, '9999-12-31'));
+    }
+
+    public function test_next_intervention_freezes_the_period_and_confirms_only_the_current_technical_version(): void
+    {
+        $actor = $this->member->user;
+        $service = Service::findOrFail($this->base['service_id']);
+        $service->update(['requires_document' => false, 'recurrence_value' => 6, 'recurrence_unit' => 'months', 'recurrence_source' => 'procedure']);
+        $action = app(RecordExecutionItem::class);
+        $query = app(CurrentDueDateQuery::class);
+        $key = (string) Str::uuid();
+        $item = $action->create($actor, $this->order, $key, ['status' => 'pending', 'performed_on' => null, 'technical' => []] + $this->base);
+        $this->assertNull($item->currentTechnicalRecord);
+        $this->assertSame(0, $item->dueRecords()->count());
+        $service->update(['requires_document' => true, 'recurrence_value' => 12]);
+        $input = ['performed_on' => '2025-08-31'] + $this->base;
+        $item = $action->update($actor, $item, $action->fingerprint($item), $input);
+        $this->assertSame(6, $item->service_snapshot['recurrence_value']);
+        $first = $item->confirmedDueRecord();
+        $this->assertNull($first->certificate_revision_id);
+        $this->assertSame($item->current_technical_record_id, $first->technicalRecord->id);
+        $this->assertSame($this->member->id, $first->confirmed_by_membership_id);
+        $this->assertSame('2026-02-28', $first->next_due_date->toDateString());
+        $this->assertSame('Confirmado na execução', $query->forAsset($actor, $this->first)->sole()['status']);
+        $this->assertSame($item->id, $action->create($actor, $this->order, $key, $input)->id);
+        $this->assertSame(1, $item->dueRecords()->count());
+
+        $manual = ['next_due_date' => '2026-03-06', 'source' => 'customer'];
+        try {
+            $action->update($actor, $item, $action->fingerprint($item), ['next_intervention' => $manual, 'change_reason' => 'Ajuste'] + $input);
+            $this->fail('O prazo diferente do catálogo exige justificativa.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('next_intervention.notes', $failure->errors());
+        }
+        $manual['notes'] = 'Data solicitada pelo cliente';
+        $item = $action->update($actor, $item, $action->fingerprint($item), ['next_intervention' => $manual, 'change_reason' => 'Ajuste'] + $input);
+        $this->assertSame('2026-03-06', $item->confirmedDueRecord()->next_due_date->toDateString());
+        $this->assertSame('2026-02-28', $first->refresh()->next_due_date->toDateString());
+        $this->assertSame([$item->asset_id], $query->matchingAssets($actor, Asset::query(), ['due_from' => '2026-03-06', 'due_to' => '2026-03-06']));
+        $item = $action->update($actor, $item, $action->fingerprint($item), ['next_intervention' => [], 'change_reason' => 'Retirado'] + $input);
+        $item = $action->update($actor, $item, $action->fingerprint($item), $input);
+        $this->assertNull($item->confirmedDueRecord());
+        $this->assertSame(2, $item->dueRecords()->count());
+        $this->assertSame('undefined', $query->forAsset($actor, $this->first)->sole()['date_state']);
+        $this->assertFalse($query->forAsset($actor, $this->first)->sole()['confirmed']);
+
+        $another = $action->create($actor, $this->order, (string) Str::uuid(), [
+            'asset_id' => $this->second->id, 'difference_reason' => 'Outro instrumento',
+        ] + $input);
+        $this->assertSame('2026-08-31', $another->currentTechnicalRecord->data['next_intervention']['next_due_date']);
+        $this->assertNull($another->confirmedDueRecord());
+        $this->assertFalse($query->forAsset($actor, $this->second)->sole()['confirmed']);
+
+        $row = $first->getRawOriginal();
+        unset($row['id']);
+        foreach ([
+            ['technical_record_id' => null, 'certificate_revision_id' => null],
+            ['technical_record_id' => $another->current_technical_record_id],
+            ['technical_record_id' => $first->technical_record_id],
+        ] as $invalid) {
+            try {
+                DB::table('service_due_records')->insert($invalid + $row);
+                $this->fail('MySQL aceitou uma origem ausente, trocada ou duplicada.');
+            } catch (QueryException $failure) {
+                $this->assertMatchesRegularExpression('/due_(one_origin|technical_fk|technical_uq)/', $failure->getMessage());
+            }
+        }
+    }
+
+    public function test_next_intervention_recalculates_the_original_period_only_for_an_authorized_correction(): void
+    {
+        $actor = $this->member->user;
+        $service = Service::findOrFail($this->base['service_id']);
+        $service->update(['requires_document' => false, 'recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'technical']);
+        $input = $this->base;
+        unset($input['technical']);
+        $action = app(RecordExecutionItem::class);
+        $item = $action->create($actor, $this->order, (string) Str::uuid(), $input);
+        $this->assertSame('2025-04-03', $item->confirmedDueRecord()->next_due_date->toDateString());
+        $service->update(['recurrence_value' => 30]);
+        $correction = ['performed_on' => '2025-01-12', 'change_reason' => 'Correção da data de realização'] + $input;
+        $other = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::ExecutionsRecord);
+        $this->assertDenied(fn () => $action->update($other->user, $item, $action->fingerprint($item), $correction));
+        $this->activate($this->member);
+        $item = $action->update($actor, $item, $action->fingerprint($item), $correction);
+        $this->assertSame('2025-04-12', $item->confirmedDueRecord()->next_due_date->toDateString());
+        $this->assertSame(2, $item->dueRecords()->count());
+        $this->assertSame(2, $item->technicalRecords()->count());
+    }
+
+    public function test_next_intervention_manual_without_a_period_confirms_on_performance_but_never_without_equipment(): void
+    {
+        $actor = $this->member->user;
+        $service = Service::findOrFail($this->base['service_id']);
+        $service->update(['requires_document' => false, 'requires_asset' => false]);
+        $action = app(RecordExecutionItem::class);
+        $manual = ['next_due_date' => '2026-02-03', 'source' => 'customer'];
+        $item = $action->create($actor, $this->order, (string) Str::uuid(), ['next_intervention' => $manual] + $this->base);
+        $this->assertSame($manual, $item->confirmedDueRecord()->definition());
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        Livewire::test(ViewAsset::class, ['record' => $this->first->id])->assertSee('Confirmado na execução')->assertSee('03/02/2026');
+        $service->update(['recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'procedure']);
+        $other = $action->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => null, 'difference_reason' => 'Atividade avulsa'] + $this->base);
+        $this->assertArrayNotHasKey('next_intervention', $other->currentTechnicalRecord->data);
+        $this->assertNull($other->confirmedDueRecord());
     }
 
     public function test_next_intervention_preserves_versions_and_orders_by_real_service_date(): void
@@ -946,6 +1079,59 @@ class ExecutionItemTest extends AuthorizationTestCase
             Livewire::withQueryParams($params)->test(ListWorkOrders::class)
                 ->assertCountTableRecords($entry['count'])->assertCanSeeTableRecords([$this->order]);
         }
+    }
+
+    public function test_execution_form_suggests_the_service_deadline_and_preserves_a_manual_date(): void
+    {
+        Service::findOrFail($this->base['service_id'])->update([
+            'recurrence_value' => 1, 'recurrence_unit' => 'months', 'recurrence_source' => 'procedure',
+        ]);
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $planned = $this->order->releasedRevision->items()->sole()->id;
+        Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'planned' => $planned])
+            ->fillForm($this->base)
+            ->assertFormSet([
+                'next_intervention.next_due_date' => '2025-02-03', 'next_intervention.source' => 'procedure',
+                'next_intervention.recurrence_value' => 1, 'next_intervention.recurrence_unit' => 'months',
+            ])
+            ->set('data.performed_on', '2025-01-31')
+            ->assertFormSet(['next_intervention.next_due_date' => '2025-02-28'])
+            ->set('data.next_intervention.next_due_date', '2025-03-05')
+            ->set('data.performed_on', '2025-01-15')
+            ->assertFormSet(['next_intervention.next_due_date' => '2025-03-05'])
+            ->call('save')->assertHasFormErrors(['next_intervention.notes'])
+            ->set('data.next_intervention.notes', 'Data combinada com o cliente.')
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+
+        $item = ServiceExecutionItem::sole();
+        $this->assertSame('2025-03-05', $item->currentTechnicalRecord->data['next_intervention']['next_due_date']);
+        Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'item' => $item->id])
+            ->assertFormSet(['next_intervention.next_due_date' => '2025-03-05'])
+            ->callAction(TestAction::make('clearIntervention')->schemaComponent('nextIntervention'))
+            ->assertFormSet(['next_intervention.next_due_date' => null, 'next_intervention.recurrence_value' => null])
+            ->set('data.change_reason', 'Cliente retirou o prazo.')
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertArrayNotHasKey('next_intervention', $item->refresh()->currentTechnicalRecord->data);
+    }
+
+    public function test_execution_form_uses_the_initial_service_period_when_finishing_a_pending_item(): void
+    {
+        $service = Service::findOrFail($this->base['service_id']);
+        $service->update(['recurrence_value' => 6, 'recurrence_unit' => 'months', 'recurrence_source' => 'technical']);
+        $item = app(RecordExecutionItem::class)->create($this->member->user, $this->order, (string) Str::uuid(),
+            ['status' => 'pending', 'performed_on' => null, 'technical' => []] + $this->base);
+        $service->update(['recurrence_value' => 12]);
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'item' => $item->id])
+            ->set('data.performed_on', '2025-02-11')
+            ->set('data.status', 'performed')
+            ->assertFormSet(['next_intervention.next_due_date' => '2025-08-11', 'next_intervention.recurrence_value' => 6])
+            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertSame('2025-08-11', $item->refresh()->currentTechnicalRecord->data['next_intervention']['next_due_date']);
     }
 
     public function test_next_intervention_form_and_asset_detail(): void

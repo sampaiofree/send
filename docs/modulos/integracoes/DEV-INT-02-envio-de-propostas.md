@@ -1,6 +1,8 @@
 # SEND | Envio manual de propostas por e-mail e WhatsApp
 
-**PRD v1.0 · DEV-INT-02 · 20/12/2026 · Pronto para implementação no SEND**
+**PRD v1.0 · DEV-INT-02 · 20/12/2026 · Implementado localmente**
+
+**Situação em 23/12/2026.** A [política de proposta](../../../app/Policies/ProposalPolicy.php) separa compartilhamento e histórico. A [validação de canais](../../../app/Services/Proposals/ProposalChannels.php) mantém o WhatsApp comercial condicionado à habilitação do Chait. O [PDF compartilhado](../../../app/Services/Proposals/SharedProposalPdf.php) tem restrição de ambiente. A [evidência local](../../evidencias/DEV-INT-02/README.md) não comprova entrega externa. CA-COM-23 continua pendente de homologação.
 
 **Entrega.** A equipe comercial abre uma proposta emitida, escolhe os destinatários e compartilha o PDF original por e-mail, WhatsApp ou ambos. Também pode copiar o link para compartilhar por conta própria. O administrador define os textos da empresa e decide se a equipe pode personalizá-los em cada envio.
 

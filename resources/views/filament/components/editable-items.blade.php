@@ -77,6 +77,7 @@
                                 <strong>{{ $service?->name ?: 'Item em edição' }}</strong>
                             @else
                                 @foreach ($editors as $name)
+                                    @continue($name === 'kind')
                                     @isset($lineFields[$name])
                                         <div data-column="{{ $name }}" wire:key="{{ $item->getLivewireKey() }}.inline.{{ $name }}">
                                             {!! $lineFields[$name]->toSchemaHtml() !!}

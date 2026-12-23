@@ -4,8 +4,10 @@ namespace Tests\Feature\Proposals;
 
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 
 trait CreatesProposalFromRequest
 {
@@ -15,6 +17,7 @@ trait CreatesProposalFromRequest
         $requests = app(ManageCustomerRequests::class);
         $draft = $requests->save($actor, [
             'customer_id' => $customerId ?? $this->data['customer_id'],
+            'customer_contact_id' => ServiceCase::enabled() ? Customer::findOrFail($customerId ?? $this->data['customer_id'])->contacts()->create(['name' => 'Solicitante de teste'])->id : null,
             'items' => [['description' => 'Solicitação de teste', 'quantity' => 1]],
         ]);
 

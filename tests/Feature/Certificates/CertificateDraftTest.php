@@ -80,6 +80,8 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 use Tests\Feature\Integrations\GuardsBusinessFlows;
 
@@ -847,6 +849,28 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame(0, ServiceDueRecord::query()->where('certificate_revision_id', $revision->id)->count());
     }
 
+    public function test_new_gauge_templates_keep_previous_version_pairs_and_reject_checksum_mismatch(): void
+    {
+        foreach (['accredited' => 1, 'non_accredited' => 5] as $classification => $previousVersion) {
+            $current = PressureGaugeTemplate::version($classification);
+            $this->assertSame($previousVersion + 2, $current->version_no);
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V2, $current->renderer_key);
+            PressureGaugeTemplate::assertRenderer($current);
+
+            $previous = CertificateTemplateVersion::query()->where('template_key', $current->template_key)
+                ->where('version_no', $previousVersion)->sole();
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER, $previous->renderer_key);
+            PressureGaugeTemplate::assertRenderer($previous);
+            $numbered = PressureGaugeTemplate::numberedVersion($previous);
+            $this->assertSame($previous->id, PressureGaugeTemplate::draftVersion($numbered)->id);
+            $this->assertSame($previous->renderer_checksum, $numbered->renderer_checksum);
+        }
+
+        $current->renderer_checksum = $previous->renderer_checksum;
+        $this->expectException(ValidationException::class);
+        PressureGaugeTemplate::assertRenderer($current);
+    }
+
     public function test_reference_accredited_template_requires_matching_technical_authorization_and_preserves_manual_values(): void
     {
         Storage::fake('private');
@@ -881,14 +905,19 @@ class CertificateDraftTest extends AuthorizationTestCase
         ]);
         $draft = $this->completeSpecifications($certificate, $draft);
         $html = view($draft->template->renderer_key, ['revision' => $draft])->render();
-        foreach (['Acreditado (classificação de demonstração)', '0,100', '0,42', '-0,01234567', '0,99876543', 'REF-RASTRO', 'Infinito'] as $text) {
+        foreach (['Acreditado', 'RASCUNHO — SEM VALIDADE TÉCNICA', 'aguardam homologação técnica', '0,100', '0,42', '-0,01234567', '0,99876543', 'REF-RASTRO', 'Infinito'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
+        $this->assertStringNotContainsStringIgnoringCase('demonstração', $html);
         $this->assertStringNotContainsString('CAL 0771', $html);
         $this->assertSame('0,100', $draft->technical_snapshot['rows'][0]['indicated_si']);
         $review = app(ReviewCertificate::class);
         $candidate = $review->submit($actor, $certificate, $draft->workflowFingerprint());
-        $this->assertSame(2, $candidate->template->version_no);
+        $this->assertSame(4, $candidate->template->version_no);
+        $numbered = view($candidate->template->renderer_key, ['revision' => $candidate])->render();
+        $this->assertStringNotContainsStringIgnoringCase('demonstração', $numbered);
+        $this->assertStringContainsString('SEM VALIDADE TÉCNICA', $numbered);
+        $this->assertStringNotContainsString('RASCUNHO', $numbered);
         $this->assertSame(PressureGaugeTemplate::ACCREDITED_KEY, $candidate->template->template_key);
         $this->assertSame('accredited', $certificate->refresh()->number->format_snapshot['classification']);
         $signer = $this->reviewer(PermissionKey::CertificatesReview, PermissionKey::CertificatesApprove);
@@ -940,6 +969,32 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame('Navio fictício', $this->item->fresh()->asset_snapshot['installation']['name']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'certificate.location_corrected', 'subject_id' => $revision->id]);
         $this->assertStringContainsString('-----', view($corrected->template->renderer_key, ['revision' => $corrected])->render());
+    }
+
+    public function test_service_period_reaches_the_certificate_and_survives_partial_edits_until_publication(): void
+    {
+        $actor = $this->member->user;
+        $service = $this->item->service;
+        $service->update(['recurrence_value' => 1, 'recurrence_unit' => 'years', 'recurrence_source' => 'procedure']);
+        $order = $this->item->execution->workOrder;
+        $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
+            'planned_item_id' => $this->item->planned_item_id, 'repeated_from_item_id' => $this->item->id,
+            'service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory',
+            'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-04-10',
+        ]);
+        $service->update(['recurrence_value' => 2]);
+        $action = app(SaveCertificateDraft::class);
+        $certificate = $action->create($actor, $item->id);
+        $draft = $certificate->draft()->sole();
+        $this->assertSame('2026-04-10', $draft->next_due_date->toDateString());
+        $this->assertSame('procedure', $draft->due_date_source);
+        $saved = $action->save($actor, $certificate, $draft->content_hash, [
+            'issue_date' => '2025-04-11', 'technical' => ['observations' => 'Conferência'],
+        ]);
+        $this->assertSame(1, $saved->recurrence_value);
+        $this->assertSame('2026-04-10', $saved->next_due_date->toDateString());
+        $this->assertNull($item->confirmedDueRecord());
+        $this->assertFalse(app(CurrentDueDateQuery::class)->forAsset($actor, $this->asset)->sole()['confirmed']);
     }
 
     public function test_draft_identity_snapshots_manual_data_and_idempotency(): void
@@ -1301,7 +1356,12 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertStringStartsWith('DEMO-CERT-', $number);
         $this->assertTrue(Str::isUuid($token));
         $this->assertStringContainsString($token, $revision->verification_url);
-        $this->assertSame(6, $revision->template->version_no);
+        $this->assertSame(8, $revision->template->version_no);
+        $html = view($revision->template->renderer_key, ['revision' => $revision])->render();
+        $this->assertStringContainsString('Não acreditado', $html);
+        $this->assertStringContainsString('SEM VALIDADE TÉCNICA', $html);
+        $this->assertStringNotContainsStringIgnoringCase('demonstração', $html);
+        $this->assertStringNotContainsString('RASCUNHO', $html);
         $candidate = $revision->candidate;
         $approvedHash = $revision->approvedEvent->pdf_sha256;
         $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
@@ -1320,6 +1380,13 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame($approvedHash, $revision->pdf_sha256);
         $this->assertSame($approvedHash, $revision->finalPdf->sha256);
         $this->assertSame(Storage::disk('private')->get($candidate->storage_key), Storage::disk('private')->get($revision->finalPdf->storage_key));
+        if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
+            $bytes = Storage::disk('private')->get($revision->finalPdf->storage_key);
+            $text = (new Process([$extractor, '-', '-'], input: $bytes))->mustRun()->getOutput();
+            $this->assertStringContainsString('SEM VALIDADE TÉCNICA', $text);
+            $this->assertStringNotContainsStringIgnoringCase('demonstração', $text);
+            $this->assertStringNotContainsString('RASCUNHO', $text);
+        }
         $this->assertNotSame($candidate->id, $revision->final_pdf_file_id);
         $this->assertSame('completed', $request->refresh()->status);
         $due = ServiceDueRecord::query()->sole();
@@ -1463,7 +1530,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->travelTo($revision->next_due_date->addDay());
         $response = $this->get($url)->assertOk()->assertSee('Certificado vigente')->assertSee($number)
             ->assertSee('Emissora fictícia de demonstração')->assertSee('04/01/2025')
-            ->assertSee('Documento de demonstração sem validade técnica.')
+            ->assertSee('Documento sem validade técnica.')
             ->assertDontSee('Nome alterado após publicação')->assertDontSee('Laboratório cliente fictício')
             ->assertDontSee('MAN-DOC')->assertDontSee('SERIE-DEMO')->assertDontSee('Procedimento fictício')
             ->assertDontSee('PAD-DEMO')->assertDontSee('03/02/2027')->assertDontSee($privateHash)

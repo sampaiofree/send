@@ -20,7 +20,7 @@
         </div>
         <div class="mt-4 flex items-start gap-2 rounded-lg bg-warning-50 px-3 py-2 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">
             <x-filament::icon icon="heroicon-o-information-circle" class="mt-0.5 size-5 shrink-0"/>
-            <span>Modelo de demonstração. O fluxo técnico permanece restrito à homologação.</span>
+            <span>O fluxo técnico permanece restrito à homologação.</span>
         </div>
     </x-filament::section>
     @if($cancellationEvent)
@@ -95,11 +95,17 @@
                     @endif
                 </div>
             </div>
-            @if($revision->status === 'draft')<p class="mt-3 text-sm text-gray-500 dark:text-gray-400">Prepare a identidade, baixe o QR Code para inserir no documento externo e importe o PDF correspondente.</p>@endif
+            @if($revision->status === 'draft')
+                <ol class="mt-4 list-decimal space-y-1 border-t border-gray-200 ps-5 pt-3 text-sm text-gray-700 dark:border-white/10 dark:text-gray-200">
+                    <li>Se o QR Code desta revisão ainda não estiver disponível, use <strong>Preparar número e QR Code</strong>.</li>
+                    <li>Use <strong>Baixar QR Code</strong> e insira a imagem no PDF externo. Não altere arquivos já assinados.</li>
+                    <li>Confira o número e a revisão no arquivo e use <strong>Importar PDF</strong>.</li>
+                </ol>
+            @endif
         </x-filament::section>
     @endif
     @if($missingIdentification)
-        <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">O candidato anterior precisa de numeração e QR. Reabra o rascunho para nova conferência e aprovação.</div>
+        <div role="status" class="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-300">O PDF anterior precisa de número e QR Code. Reabra o rascunho para nova conferência e aprovação.</div>
     @endif
     @if($revision->status === 'approved' && $publication)
         <div @if($publication->status === 'queued') wire:poll.3s @endif role="status" class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm dark:border-white/10 dark:bg-white/5">
@@ -115,7 +121,7 @@
         </div>
     @endif
     @if(in_array($revision->status, ['published', 'superseded', 'cancelled'], true))
-        <x-filament::section heading="Publicação de demonstração">
+        <x-filament::section heading="Publicação">
             <div class="grid gap-3 text-sm sm:grid-cols-2">
                 <div><p class="text-gray-500 dark:text-gray-400">Publicado em</p><p class="font-medium">{{ $revision->published_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</p></div>
                 <div><p class="text-gray-500 dark:text-gray-400">PDF final</p><p class="font-medium">Integridade registrada · SHA-256</p></div>
@@ -136,7 +142,7 @@
             </div>
         </x-filament::section>
     @endif
-    <form novalidate wire:submit="save" class="space-y-6">
+    <form novalidate wire:submit="save" class="send-certificate-form space-y-6">
         {{ $this->form }}
         <div class="send-form-actions flex flex-wrap gap-3">
             @if($this->canEditRevision())

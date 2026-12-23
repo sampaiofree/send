@@ -1,5 +1,5 @@
 @php
-    use App\Filament\Resources\{ServiceCaseResource, WorkOrderResource};
+    use App\Filament\Resources\ServiceCaseResource;
     $link = fn ($tab) => ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $tab]);
     $current = $flow['current'];
     $equipment = $flow['equipment'];
@@ -19,38 +19,12 @@
         $metrics[] = ['Equipamentos devolvidos', $equipment['returned'], $equipment['received'], 'recebimento'];
     }
     $quantity = fn ($n) => rtrim(rtrim(number_format($n, 3, ',', '.'), '0'), ',');
-    $icons = ['done' => 'heroicon-m-check', 'current' => 'heroicon-m-arrow-right', 'warning' => 'heroicon-m-exclamation-triangle', 'danger' => 'heroicon-m-x-mark', 'future' => 'heroicon-o-clock'];
+    $icons = ['done' => 'heroicon-m-check', 'current' => 'heroicon-m-map-pin', 'warning' => 'heroicon-m-exclamation-triangle', 'danger' => 'heroicon-m-x-mark', 'future' => 'heroicon-o-clock'];
     $labels = ['done' => 'Concluído', 'current' => 'Atual', 'warning' => 'Atenção', 'danger' => 'Interrompido', 'future' => 'Próxima etapa'];
 @endphp
 <div class="case-flow">
     <x-filament::section compact>
-        <div class="flow-head">
-            <div>
-                <p class="flow-kicker">{{ $case->isOpen() ? 'Etapa atual' : 'Encerramento' }}
-                    @if($case->isOpen() && $current['at'])
-                        · {{ $current['at']->diffInSeconds(now()) < 60 ? 'agora' : $current['at']->copy()->locale('pt_BR')->diffForHumans() }}
-                    @endif
-                </p>
-                <h2>{{ $current['title'] }}</h2>
-                @if($current['detail'])<p class="flow-meta">{{ $current['detail'] }}</p>@endif
-            </div>
-            <div class="flex flex-wrap items-center gap-4">
-                @if($case->isOpen())
-                    <x-filament::link href="#etapa-atual" icon="heroicon-m-arrow-down">Localizar etapa</x-filament::link>
-                @endif
-                @if($flow['canComplete'])
-                    {{ $this->completeCaseAction }}
-                @elseif($current['tab'] === 'execucao' && ($execution['finished'] ?? false))
-                    <x-filament::button tag="a" :href="WorkOrderResource::getUrl('view', ['record' => $order, 'tab' => 'closure'])">
-                        Ver encerramento da OS
-                    </x-filament::button>
-                @elseif(isset($tabs[$current['tab']]))
-                    <x-filament::button tag="a" :href="$link($current['tab'])" icon="heroicon-m-arrow-right" icon-position="after">
-                        {{ 'Ver '.mb_strtolower($tabs[$current['tab']]) }}
-                    </x-filament::button>
-                @endif
-            </div>
-        </div>
+        @include('filament.service-cases.advance')
         @if($metrics)
             <div class="flow-metrics">
                 @foreach($metrics as [$label, $value, $total, $tab])
@@ -66,8 +40,16 @@
 
     <x-filament::section compact heading="Fluxo do atendimento">
         <x-slot name="afterHeader">
-            <x-filament::link :href="$link('historico')" icon="heroicon-o-clock">Histórico</x-filament::link>
+            <x-filament::button
+                type="button" color="gray" size="sm" icon="heroicon-o-information-circle"
+                aria-haspopup="dialog" aria-controls="case-flow-guide"
+                x-on:click="$dispatch('open-modal', { id: 'case-flow-guide' })"
+            >
+                Entender o fluxo
+            </x-filament::button>
         </x-slot>
+
+        <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">Aqui aparecem apenas as etapas que seu perfil pode consultar.</p>
         <ol class="flow-steps">
             @foreach($flow['steps'] as $step)
                 <li class="flow-step" style="--flow-row: {{ intdiv($loop->index, 3) + 1 }}" data-tone="{{ $step['tone'] }}" @if(isset($step['current'])) aria-current="step" id="etapa-atual" tabindex="-1" @endif>
@@ -75,10 +57,10 @@
                         <x-filament::icon :icon="$icons[$step['tone']]" class="size-4" />
                         <span class="sr-only">{{ $labels[$step['tone']] }}</span>
                     </div>
-                    <div>
-                        @if(isset($step['current']) && $case->isOpen())<span class="flow-kicker">Etapa atual</span>@endif
+                    <div class="min-w-0">
+                        @if(isset($step['current']) && $case->allowsChanges())<span class="flow-kicker">Etapa atual</span>@endif
                         <h3>{{ $step['title'] }}</h3>
-                        @if($step['detail'])<p>{{ $step['detail'] }}</p>@endif
+                        @if($step['detail'])<p class="text-sm">{{ $step['detail'] }}</p>@endif
                         @if($step['at'])<p>{{ $date($step['at']) }}</p>@endif
                         @if($step['actor'])<p>{{ $step['actor'] }}</p>@endif
                         @if($loop->first && $flow['earlier']->isNotEmpty())
@@ -158,3 +140,5 @@
         </x-filament::section>
     @endif
 </div>
+
+@include('filament.service-cases.flow-guide')

@@ -6,6 +6,7 @@ use App\Enums\SpecificationType;
 use App\Filament\Resources\AssetTypeResource\Pages\CreateAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\EditAssetType;
 use App\Filament\Resources\AssetTypeResource\Pages\ListAssetTypes;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\Progressive;
 use App\Models\AssetType;
 use App\Models\AssetTypeVersion;
@@ -44,16 +45,22 @@ class AssetTypeResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
+    public static function identificationFields(bool $quick = false): array
+    {
+        return [
+            TextInput::make('name')->tap(CatalogFields::watch(...))->label('Nome do tipo de equipamento')->placeholder('Manômetro')->required()->maxLength(160),
+            ...CatalogFields::review(AssetType::class, $quick),
+            ...($quick ? [] : [Toggle::make('active')->label('Ativo')->default(true)]),
+            Textarea::make('description')->live(onBlur: true)->tap(Progressive::after('name'))->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
+        ];
+    }
+
     public static function form(Schema $schema): Schema
     {
         $numeric = fn (Get $get) => in_array($get('type'), ['integer', 'decimal'], true);
 
         return $schema->components([
-            Section::make('Identificação')->compact()->icon('heroicon-o-cube')->schema([
-                TextInput::make('name')->label('Nome do tipo de equipamento')->placeholder('Manômetro')->required()->maxLength(160),
-                Toggle::make('active')->label('Ativo')->default(true),
-                Textarea::make('description')->tap(Progressive::after('name'))->label('Descrição')->rows(2)->maxLength(10000)->columnSpanFull(),
-            ])->columns(2)->columnSpanFull(),
+            Section::make('Identificação')->compact()->icon('heroicon-o-cube')->schema(self::identificationFields())->columns(2)->columnSpanFull(),
             Section::make('Campos técnicos')->tap(Progressive::after('name'))->compact()->icon('heroicon-o-adjustments-horizontal')->schema([
                 CheckboxList::make('request_attributes')->label('Dados básicos na solicitação')
                     ->options(AssetTypeVersion::REQUEST_ATTRIBUTES)->columns(2)

@@ -7,6 +7,7 @@ use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
 use App\Filament\Support\CaseItemsSection;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
@@ -138,8 +139,8 @@ class WorkOrderResource extends Resource
             EditableItems::make('items')->label('Itens e serviços')->defaultItems(0)
                 ->itemTable('order', $services, [
                     Hidden::make('id'),
-                    Select::make('service_id')->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->searchable()->required()->live()
-                        ->belowContent($registrations->service())
+                    Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->live()
+                        ->belowContent([$registrations->plannedClassification(), $registrations->service()])
                         ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services, $compatible) {
                             $service = $services->get($state);
                             $set('asset_ids', []);
@@ -162,12 +163,12 @@ class WorkOrderResource extends Resource
                             $set('asset_ids', []);
                             $set('quantity', 1);
                         }),
-                    Select::make('asset_type_id')->label('Tipo de equipamento')->searchable()->options($compatible)
+                    Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->label('Tipo de equipamento')->belowContent($registrations->assetType(service: 'service_id'))->options($compatible)
                         ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'type')->required(),
                     TextInput::make('quantity')->label('Quantidade')->default(1)->inputMode('decimal')->required()
                         ->visible(fn (Get $get) => $get('service_id') && $get('kind') !== 'asset')
                         ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                    Select::make('asset_ids')->label('Equipamentos do cliente')->multiple()->searchable()->columnSpanFull()
+                    Select::make('asset_ids')->tap(CatalogFields::searchable(...))->label('Equipamentos do cliente')->multiple()->columnSpanFull()
                         ->placeholder('Pesquise por nome, código, TAG ou série')
                         ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'asset')->required()
                         ->options(fn (Get $get) => $registrations->assets($get('../../customer_id'), (int) $get('service_id')))

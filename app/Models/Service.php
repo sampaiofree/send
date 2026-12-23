@@ -18,22 +18,27 @@ class Service extends Model
     use HasFactory, PreservesCatalogRecord;
 
     protected $fillable = [
-        'name', 'service_category_id', 'commercial_description', 'suggested_price', 'billing_unit',
+        'name', 'service_category_id', 'commercial_description', 'billing_unit',
         'execution_modes', 'compatibility_mode', 'default_classification', 'requires_asset',
         'requires_document', 'requires_technical_approval', 'active',
+        'recurrence_value', 'recurrence_unit', 'recurrence_source',
     ];
+
+    protected $hidden = ['suggested_price', 'legacy_price_pending', 'classificationPrices', 'default_price'];
 
     protected function casts(): array
     {
         return [
             'service_category_id' => 'integer',
             'suggested_price' => 'decimal:2',
+            'legacy_price_pending' => 'boolean',
             'execution_modes' => ServiceExecutionMode::class,
             'compatibility_mode' => ServiceCompatibility::class,
             'default_classification' => ServiceClassification::class,
             'requires_asset' => 'boolean',
             'requires_document' => 'boolean',
             'requires_technical_approval' => 'boolean',
+            'recurrence_value' => 'integer',
             'active' => 'boolean',
         ];
     }
@@ -57,5 +62,17 @@ class Service extends Model
     public function documentDefaults(): HasMany
     {
         return $this->hasMany(ServiceDocumentDefault::class);
+    }
+
+    public function classificationPrices(): HasMany
+    {
+        return $this->hasMany(ServiceClassificationPrice::class);
+    }
+
+    public function suggestedPriceFor(?string $classification): ?string
+    {
+        $key = ServiceClassification::tryFrom($classification ?? '');
+
+        return $key === null ? null : $this->classificationPrices->firstWhere('classification', $key)?->suggested_price;
     }
 }

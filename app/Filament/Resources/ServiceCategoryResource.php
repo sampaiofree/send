@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Actions\Services\SaveServiceCategory;
 use App\Filament\Resources\ServiceCategoryResource\Pages\ListServiceCategories;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\FormErrors;
 use App\Models\ServiceCategory;
 use Filament\Actions\Action;
@@ -40,10 +41,18 @@ class ServiceCategoryResource extends Resource
     {
         return $schema->components([
             TextInput::make('code')->label('Código interno')->disabled()->dehydrated(false)->visibleOn('edit'),
-            TextInput::make('name')->label('Nome')->required()->maxLength(160),
-            Textarea::make('description')->label('Descrição')->maxLength(10000)->rows(3),
+            ...self::identificationFields(),
             Toggle::make('active')->label('Ativa')->default(true)->visibleOn('create'),
         ])->columns(1);
+    }
+
+    public static function identificationFields(bool $quick = false): array
+    {
+        return [
+            TextInput::make('name')->tap(CatalogFields::watch(...))->label('Nome')->required()->maxLength(160),
+            ...CatalogFields::review(ServiceCategory::class, $quick),
+            Textarea::make('description')->label('Descrição')->maxLength(10000)->rows(3),
+        ];
     }
 
     public static function save(Action $action, array $data, ?ServiceCategory $record = null): ServiceCategory

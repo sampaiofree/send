@@ -21,8 +21,8 @@
                     @if(filled($document->tag) || filled($document->serial_number))<p class="mt-1 break-words text-xs text-slate-500">@if(filled($document->tag)) TAG {{ $document->tag }} @endif @if(filled($document->serial_number)) Série {{ $document->serial_number }} @endif</p>@endif
                     @if($document->installation)<p class="mt-1 break-words text-xs text-slate-600">{{ $document->installation }}</p>@endif
                 </div>
-                <p class="break-words text-sm text-slate-700">{{ $document->service_name }}</p>
-                <div class="text-sm text-slate-600"><p><span class="lg:hidden">Emissão </span>{{ \Illuminate\Support\Carbon::parse($document->issue_date)->format('d/m/Y') }}</p><p class="mt-1 text-xs">Prazo registrado</p><p class="font-medium">{{ $document->next_due_date ? \Illuminate\Support\Carbon::parse($document->next_due_date)->format('d/m/Y') : 'Não definido' }}</p></div>
+                <p class="break-words text-sm text-slate-700"><span class="block text-xs text-slate-600 lg:hidden">Serviço</span>{{ $document->service_name }}</p>
+                <div class="text-sm text-slate-600"><p><span class="lg:hidden">Emissão </span>{{ \Illuminate\Support\Carbon::parse($document->issue_date)->format('d/m/Y') }}</p><p class="mt-1 text-xs">Próxima intervenção</p><p class="font-medium">{{ $document->next_due_date ? \Illuminate\Support\Carbon::parse($document->next_due_date)->format('d/m/Y') : 'Não definida' }}</p></div>
                 @if($document->status === 'published')
                     <a href="{{ route('portal.download', ['tenant' => $company->slug, 'revision' => $document->id]) }}" aria-label="Baixar PDF {{ $document->number }}" class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-medium text-[#203B56] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56]"><x-filament::icon icon="heroicon-o-arrow-down-tray" class="size-4"/> Baixar PDF</a>
                 @else

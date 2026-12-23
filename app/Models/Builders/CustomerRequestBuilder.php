@@ -6,9 +6,9 @@ use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 final class CustomerRequestBuilder extends TenantBuilder
@@ -26,52 +26,22 @@ final class CustomerRequestBuilder extends TenantBuilder
             $transition = in_array('status', $columns, true) && ! array_diff($columns, ['status', 'cancellation_reason', 'version', 'updated_at']);
             $versionOnly = in_array('version', $columns, true) && ! array_diff($columns, ['version', 'updated_at']);
 
-            return $this->whereIn('status', ($transition || $versionOnly) ? ['draft', 'awaiting_proposal'] : ['draft']);
+            return $this->whereIn('status', ! ServiceCase::enabled() && ($transition || $versionOnly) ? ['draft', 'awaiting_proposal'] : ['draft']);
         });
-    }
-
-    /** Only the case amendment action can replace validated rows on a locked submitted request. */
-    public function amendSubmittedItems(CustomerRequest $request, array $items): void
-    {
-        throw_unless($this->model instanceof CustomerRequestItem && $this->getConnection()->transactionLevel() > 0
-            && app(TenantContext::class)->actor()->can('amend', $request)
-            && CustomerRequest::whereKey($request->id)->where('customer_id', $request->customer_id)
-                ->where('status', 'awaiting_proposal')->where('version', $request->version)->lockForUpdate()->first(), AuthorizationException::class);
-
-        $rows = $this->where('customer_request_id', $request->id)->where('customer_id', $request->customer_id);
-        $existing = $request->items->keyBy('id');
-        $new = [];
-        foreach ($items as $data) {
-            $id = $data['id'] ?? null;
-            $data = Arr::only($data, ['equipment_label', ...CustomerRequestItem::FIELDS, ...CustomerRequestItem::PRICES]);
-            if ($id) {
-                $item = $existing->pull($id) ?? throw new AuthorizationException;
-                $item->fill($data);
-                if ($item->isDirty()) {
-                    (clone $rows)->whereKey($id)->toBase()->update($item->getDirty());
-                }
-            } else {
-                $new[] = ['customer_request_id' => $request->id]
-                    + (new CustomerRequestItem(['customer_id' => $request->customer_id] + $data))->getAttributes();
-            }
-        }
-        if ($new) {
-            parent::insert($new);
-        }
-        if ($existing->isNotEmpty()) {
-            $rows->whereKey($existing->modelKeys())->toBase()->delete();
-        }
     }
 
     public function priceSubmittedItems(CustomerRequest $request, array $items): void
     {
-        throw_unless($this->model instanceof CustomerRequestItem && $this->getConnection()->transactionLevel() > 0
+        throw_unless(! ServiceCase::enabled() && $this->model instanceof CustomerRequestItem && $this->getConnection()->transactionLevel() > 0
             && app(TenantContext::class)->actor()->can('convert', $request), AuthorizationException::class);
         $query = $this->where('customer_id', $request->customer_id)
             ->whereIn('customer_request_id', CustomerRequest::query()->select('id')->whereKey($request->id)->where('status', 'awaiting_proposal'));
         $previous = $request->items->keyBy('id');
         foreach ($items as $row) {
-            $values = array_intersect_key($row, array_flip(['service_id', 'planned_mode', ...CustomerRequestItem::PRICES]));
+            $values = array_intersect_key($row, array_flip(['service_id', 'planned_mode', 'classification_hint', ...CustomerRequestItem::PRICES]));
+            if (array_key_exists('customer_location_id', $row) && $row['customer_location_id'] === null) {
+                $values['customer_location_id'] = null;
+            }
             if ($previous->get($row['id'])?->only(array_keys($values)) !== $values) {
                 (clone $query)->whereKey($row['id'])->toBase()->update($values);
             }
@@ -86,7 +56,7 @@ final class CustomerRequestBuilder extends TenantBuilder
             && $actor->can('view', $proposal) && $request->customer_id === $proposal->customer_id
             && $proposal->requestLinks()->wherePivot('link_type', 'receipt')->whereKey($request->id)->exists(), AuthorizationException::class);
         throw_unless($this->whereKey($request->id)->where('status', 'draft')->where('customer_id', $proposal->customer_id)
-            ->toBase()->update(['status' => 'linked', 'updated_at' => now()]) === 1, AuthorizationException::class);
+            ->toBase()->update(['status' => ServiceCase::enabled() ? 'completed' : 'linked', 'updated_at' => now()]) === 1, AuthorizationException::class);
     }
 
     public function update(array $values)

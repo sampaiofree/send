@@ -62,9 +62,10 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage);
         $this->customer = $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício comercial', 'new_locations' => [['name' => 'Instalação demo', 'type' => 'site']]]);
         $this->type = $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
-        $this->service = $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'suggested_price' => '120.00', 'commercial_description' => 'Calibração de manômetro']);
+        $this->service = $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'field', 'commercial_description' => 'Calibração de manômetro']);
+        $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '120.00']);
         $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
-        $this->fractional = Service::factory()->create(['name' => 'Consultoria fictícia', 'active' => true, 'execution_modes' => 'field', 'requires_asset' => false, 'compatibility_mode' => 'all', 'billing_unit' => 'hora']);
+        $this->fractional = Service::factory()->create(['default_classification' => 'non_accredited', 'name' => 'Consultoria fictícia', 'active' => true, 'execution_modes' => 'field', 'requires_asset' => false, 'compatibility_mode' => 'all', 'billing_unit' => 'hora']);
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'technical',
             'issue_date' => '2026-12-01', 'valid_until' => '2026-12-31', 'customer_location_id' => $customer->locations()->sole()->id,
@@ -113,7 +114,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame(1, Proposal::query()->count());
 
         $fingerprint = $proposal->fingerprint();
-        $this->service->update(['suggested_price' => '400.00']);
+        $this->service->classificationPrices()->update(['suggested_price' => '400.00']);
         $this->assertSame('100.10', $proposal->refresh()->draftRevision->items[0]->unit_price);
         $edit = $proposal->draftData();
         $edit['items'][0]['quantity'] = '21';
@@ -320,9 +321,10 @@ class ProposalDraftTest extends AuthorizationTestCase
         $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line, $line]])
             ->set('data.technical_scope', 'Preservar texto em edição')
             ->assertSee('Localização não cadastrada')->assertSee('Piso antigo')->assertSee('Cadastrar localização')
-            ->assertFormFieldIsHidden('items.0.customer_location_id')
+            ->assertFormFieldIsVisible('items.0.customer_location_id')
             ->mountAction($action)->assertMountedActionModalSee('Salvar localização no equipamento')
             ->assertMountedActionModalSee('permanecerá mesmo se você descartar a proposta.')
+            ->assertMountedActionModalSee('Cadastrar unidade ou instalação')
             ->fillForm(['location_detail' => 'Cancelar'])->mountAction('discardRegistration')->callMountedAction()->assertActionNotMounted();
         $this->assertSame('Piso antigo', $asset->refresh()->location_detail);
         $this->assertSame(0, $asset->locationMovements()->count());
@@ -342,6 +344,9 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame($site->id, $movement->new_location['installation']['id']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'asset.location_moved', 'subject_id' => $movement->id]);
         $page->set('data.items.0.kind', 'type')->assertFormFieldIsVisible('items.0.customer_location_id')
+            ->callAction(TestAction::make('registerLocation')->schemaComponent('items.0.customer_location_id'), ['name' => 'Novo local da proposta'])
+            ->assertHasNoActionErrors()
+            ->assertSet('data.items.0.customer_location_id', $this->customer->locations()->where('name', 'Novo local da proposta')->sole()->id)
             ->set('data.items.0.customer_location_id', $site->id)
             ->set('data.customer_location_id', $site->id)->set('data.customer_location_id', null)
             ->assertSet('data.items.0.customer_location_id', $site->id)
@@ -394,7 +399,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame(1, $asset->locationMovements()->count());
     }
 
-    public function test_quick_registration_and_request_conversion_use_the_asset_instead_of_temporary_instructions(): void
+    public function test_quick_registration_and_request_conversion_keep_permanent_and_requested_locations_separate(): void
     {
         $actor = $this->member->user;
         $this->actingAs($actor);
@@ -408,12 +413,12 @@ class ProposalDraftTest extends AuthorizationTestCase
             ])->assertHasNoActionErrors()->assertSee('Instalação demo · Piso único');
         $asset = Asset::sole();
         $page->assertSet('data.items.0.asset_id', $asset->id)->call('create')->assertHasNoFormErrors()->assertRedirect();
-        $this->assertSame($site->id, Proposal::sole()->draftRevision->items->sole()->customer_location_id);
+        $this->assertNull(Proposal::sole()->draftRevision->items->sole()->customer_location_id);
 
         $this->roleFor($this->member, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsConvert);
         $requests = app(ManageCustomerRequests::class);
         $request = $requests->save($actor, ['customer_id' => $this->customer->id, 'items' => [[
-            'quantity' => 1, 'asset_id' => $asset->id, 'service_id' => $this->service->id, 'execution_location' => 'Atender no cais',
+            'quantity' => 1, 'asset_id' => $asset->id, 'service_id' => $this->service->id, 'notes' => 'Atender no cais', 'customer_location_id' => $site->id,
         ]]]);
         $requests->submit($actor, $request, 1);
         Livewire::withQueryParams(['source_request' => $request->id])->test(CreateProposal::class)
@@ -424,7 +429,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame(0, $asset->locationMovements()->count());
     }
 
-    public function test_stale_asset_locations_require_review_before_preview_and_issue(): void
+    public function test_only_legacy_asset_based_drafts_need_location_review(): void
     {
         $actor = $this->member->user;
         $this->actingAs($actor);
@@ -438,27 +443,21 @@ class ProposalDraftTest extends AuthorizationTestCase
         $draft = $proposal->draftRevision;
         $issuer = app(IssueProposalRevision::class);
         $this->assertNull($draft->locationWarning());
-        $draft->items[0]->update(['asset_location_hash' => null, 'customer_location_id' => $site->id]);
-        foreach ([null, ['customer_location_id' => $site->id], ['customer_location_id' => $site->id, 'location_detail' => 'Plataforma']] as $movement) {
-            if ($movement) {
-                $assets->move($actor, [$asset->id], $movement);
-            }
-            $draft->refresh();
-            $this->invalid(fn () => $issuer->preview($actor, $proposal, $draft->id), 'revision');
-            $this->invalid(fn () => $issuer->execute($actor, $proposal, $draft->id, $draft->fingerprint()), 'revision');
-            $this->assertSame(0, DocumentNumber::count());
-            Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('A localização mudou')->assertActionHidden('preview')->assertActionHidden('issue');
-            Livewire::test(EditProposal::class, ['record' => $proposal->id])->assertSee('Confira a localização dos itens')
-                ->call('save')->assertHasNoFormErrors()->assertRedirect();
-            $this->assertNull($draft->refresh()->locationWarning());
-            $this->assertSame($asset->refresh()->customer_location_id, $draft->items[0]->customer_location_id);
-        }
-        $this->assertSame(2, $asset->locationMovements()->count());
-        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id]);
-        $key = array_key_first($page->get('data.items'));
-        $assets->move($actor, [$asset->id], ['location_detail' => 'Novo piso']);
-        $page->call('save')->assertHasFormErrors(["items.$key.asset_id"])->assertSee('Novo piso')
+        $draft->items[0]->update(['asset_location_hash' => $asset->locationFingerprint(), 'customer_location_id' => $site->id]);
+        $draft->refresh();
+        $this->invalid(fn () => $issuer->preview($actor, $proposal, $draft->id), 'revision');
+        $this->invalid(fn () => $issuer->execute($actor, $proposal, $draft->id, $draft->fingerprint()), 'revision');
+        $this->assertSame(0, DocumentNumber::count());
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('O local do serviço agora é independente')->assertActionHidden('preview')->assertActionHidden('issue');
+        Livewire::test(EditProposal::class, ['record' => $proposal->id])->assertSee('Confira a localização dos itens')
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
         $this->assertNull($draft->refresh()->locationWarning());
+        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id]);
+        $assets->move($actor, [$asset->id], ['location_detail' => 'Novo piso']);
+        $page->call('save')->assertHasNoFormErrors()->assertRedirect();
+        $this->assertNull($draft->refresh()->locationWarning());
+        $this->assertSame($site->id, $draft->items[0]->customer_location_id);
+        $this->assertNull($asset->refresh()->customer_location_id);
+        $this->assertSame(1, $asset->locationMovements()->count());
     }
 }

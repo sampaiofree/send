@@ -34,7 +34,7 @@
                     <div class="min-w-0">
                         <p class="text-sm font-medium">Registro localizado</p>
                         <h2 class="mt-1 text-lg font-semibold">{{ $label }} {{ $cancelled ? 'cancelado' : ($superseded ? 'substituído' : 'vigente') }}</h2>
-                        <p class="mt-1 text-sm leading-relaxed">{{ $cancelled ? 'A revisão consultada foi cancelada pela empresa emissora.' : ($superseded ? 'A revisão consultada foi substituída por uma revisão posterior.' : 'A revisão consultada está publicada no sistema de demonstração.') }}</p>
+                        <p class="mt-1 text-sm leading-relaxed">{{ $cancelled ? 'A revisão consultada foi cancelada pela empresa emissora.' : ($superseded ? 'A revisão consultada foi substituída por uma revisão posterior.' : 'A revisão consultada está publicada no sistema.') }}</p>
                     </div>
                 </div>
                 <div class="px-5 py-6 sm:px-7 sm:py-8">
@@ -56,7 +56,7 @@
                     </dl>
                     <div class="mt-6 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                         <x-filament::icon icon="heroicon-o-information-circle" class="mt-0.5 size-5 shrink-0"/>
-                        <p>Documento de demonstração sem validade técnica.</p>
+                        <p>Documento sem validade técnica.</p>
                     </div>
                 </div>
             </section>

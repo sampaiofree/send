@@ -6,6 +6,9 @@
 @source '../../../../resources/views/filament';
 
 @layer base {
+    /* Give light-dark() the same explicit scheme as Filament's dark mode. */
+    :root:not(.dark) { color-scheme: light; }
+
     :root:not(.dark) body.fi-body {
         background-color: #F5F7FA;
         color: #172B3A;
@@ -158,8 +161,10 @@
     @apply rounded-xl;
 }
 .fi-panel-app .fi-section .fi-section { @apply rounded-lg shadow-none; }
-.fi-panel-app .fi-fo-field-label,
-.fi-panel-app .fi-section-header-heading { overflow-wrap: anywhere; }
+.fi-panel-app :is(.fi-fo-field-label, .fi-section-header-heading, .fi-section-header-description, .fi-header-subheading, .fi-section-content, .fi-modal-content) {
+    overflow-wrap: anywhere;
+}
+.fi-panel-app .fi-section-header-text-ctn { min-width: 0; }
 .fi-panel-app [data-field-wrapper] { scroll-margin-top: 6rem; }
 .fi-panel-app .fi-input-wrp:focus-within {
     outline: 2px solid #86a7c3;
@@ -167,6 +172,7 @@
 }
 .fi-panel-app .fi-input-wrp.fi-invalid:focus-within { outline-color: light-dark(var(--danger-600), var(--danger-400)); }
 .fi-panel-app .fi-btn:focus-visible,
+.fi-panel-app .fi-page :is(a, button, [tabindex="0"]):focus-visible,
 .fi-panel-app summary:focus-visible,
 .fi-panel-app .fi-sidebar-item-btn:focus-visible {
     outline: 2px solid light-dark(#36546e, var(--primary-300));
@@ -177,6 +183,14 @@
         min-height: 44px;
     }
     .fi-panel-app .fi-section-collapse-btn { min-width: 44px; }
+    .fi-panel-app .fi-page :is(.fi-ta-actions .fi-link, .fi-modal-close-btn, .fi-section-content summary) {
+        min-height: 44px;
+    }
+    .fi-panel-app .fi-page :is(.fi-ta-actions .fi-link, .fi-modal-close-btn) {
+        min-width: 44px;
+        justify-content: center;
+    }
+    .fi-panel-app .fi-section-content summary { align-content: center; }
     .fi-panel-app :is(.fi-input, .fi-select-input, .fi-fo-textarea textarea) { font-size: 1rem; }
 }
 
@@ -215,6 +229,8 @@
 .fi-panel-app .fi-page:not([wire\:name*="Preview"], .fi-resource-customer-requests.fi-resource-create-record-page) {
     & .fi-ta-search-field { width: clamp(20rem, 27vw, 26rem); }
     & .fi-ta-cell .fi-ta-text { overflow-wrap: anywhere; }
+    & :is(.fi-ta-cell-action, .fi-ta-cell-user\.email) { min-width: 14rem; }
+    & :is(.fi-ta-cell-subject-type, .fi-ta-cell-actor-name, .fi-ta-cell-user\.name, .fi-ta-cell-roles) { min-width: 9rem; }
     &.fi-resource-proposals .fi-sc-form .fi-sc { row-gap: 1rem; }
     & .fi-fo-repeater-item-header { gap: .875rem; }
     & .fi-fo-repeater-item-header-label { overflow-wrap: anywhere; white-space: normal; }
@@ -239,6 +255,17 @@
         & .fi-icon-btn { min-width: 44px; }
     }
 }
+.fi-panel-app .send-scroll-hint { display: none; }
+@media (max-width: 639px) {
+    .fi-panel-app .send-scroll-hint:has(~ * :is(.fi-ta-cell-action, .fi-ta-cell-user\.email)) {
+        @apply mb-3 block text-sm text-gray-600 dark:text-gray-300;
+    }
+    .fi-panel-app .send-certificate-form .fi-sc-tabs > .fi-tabs.fi-contained {
+        @apply grid grid-cols-2 gap-1;
+        & .fi-tabs-item { @apply min-w-0 px-1 text-center whitespace-normal wrap-anywhere; }
+        & .fi-tabs-item.fi-active { @apply bg-primary-50 ring-1 ring-primary-200 ring-inset dark:bg-primary-500/15 dark:ring-primary-400/40; }
+    }
+}
 .fi-panel-app .send-registration {
     & .fi-modal-footer-actions { justify-content: space-between; }
     & .fi-modal-footer-actions button[type=submit] { order: 1; }
@@ -246,7 +273,7 @@
     & .fi-modal-content .fi-sc:has(> .fi-grid-col > .fi-sc-component > .send-optional) { row-gap: .625rem; }
     & .fi-section-header-description { overflow-wrap: anywhere; }
 }
-.fi-panel-app .fi-page[class*="fi-resource-"]:not(.fi-resource-customer-requests.fi-resource-create-record-page) .fi-sc-form > .fi-sc:has([id="content.form-actions"]),
+.fi-panel-app .fi-page[class*="fi-resource-"]:not(.fi-resource-customer-requests.fi-resource-create-record-page) .fi-sc-form:not([data-request-editor] *, [data-proposal-editor] *) > .fi-sc:has([id="content.form-actions"]),
 .fi-panel-app .send-form-actions:has(button[type=submit]) {
     @media (min-height: 501px) { position: sticky; }
     @media (max-width: 767px) { &:is(.fi-resource-customer-requests *) { position: static; } }
@@ -334,7 +361,17 @@
         & > .fi-btn.fi-color-danger:not(.send-details) { min-width: 2.25rem; min-height: 2.25rem; padding: .5rem; }
     }
 }
-.send-details-footer { display: flex; justify-content: space-between; gap: .75rem; }
+.send-details-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .75rem;
+    & .send-item-save-hint { @apply max-w-72 text-center text-sm text-gray-600 dark:text-gray-300; }
+    @media (max-width: 639px) {
+        flex-wrap: wrap;
+        & .send-item-save-hint { @apply -order-1 w-full max-w-none text-left; }
+    }
+}
 
 @container items (width < 54rem) {
     .send-items {
@@ -495,6 +532,23 @@
             @apply font-semibold text-[#192F46] dark:text-primary-100;
         }
     }
+    .case-editable > .fi-section-header {
+        align-items: center;
+    }
+    .case-customer-actions {
+        & .fi-icon-btn {
+            @apply m-0! size-11! sm:size-8!;
+        }
+        & .fi-icon-btn > .fi-icon { @apply size-5; }
+    }
+    .case-client-data {
+        @apply min-w-0 text-sm wrap-anywhere;
+
+        & dt { @apply mb-1 text-gray-600 dark:text-gray-400; }
+        & dd { @apply text-gray-950 dark:text-white; }
+        & dd:not(.whitespace-pre-line) { @apply font-medium; }
+        & a { @apply text-primary-700 hover:underline dark:text-primary-300; }
+    }
     .case-editable .fi-section-header-content {
         flex-wrap: nowrap;
         align-items: center;
@@ -532,7 +586,7 @@
         & th { @apply bg-[#f2f6fb] text-[0.8125rem] font-semibold text-[#34506b] dark:bg-gray-800 dark:text-gray-200; }
         & td { @apply border-t border-[#dce4ed] bg-white dark:border-gray-700 dark:bg-gray-900; }
         & tr > :first-child { width: 3rem; text-align: center; color: var(--send-muted); }
-        & .ci-label button { display: block; width: 100%; text-align: left; }
+        & .ci-label button { @apply flex w-full cursor-pointer items-center gap-1.5 text-left text-primary-700 underline-offset-4 dark:text-primary-300; }
         & .ci-label button:hover { text-decoration: underline; }
         &:has(.ci-actions) .ci-label button { max-width: calc(100cqw - 13rem); }
         & .ci-label span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
@@ -552,6 +606,7 @@
         }
         @media(max-width: 640px) {
             &:has(.ci-actions) .ci-label button { max-width: calc(100cqw - 11rem); }
+            & .ci-label button { min-height: 44px; }
             & .ci-actions { width: 7rem; box-shadow: -3px 0 5px -3px light-dark(#9aacc0, var(--gray-950)); }
             & .ci-actions .fi-btn:not(.ci-compact) .fi-icon { display: none; }
             & .ci-actions .ci-compact { padding-inline: .5rem; }

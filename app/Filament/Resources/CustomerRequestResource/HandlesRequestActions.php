@@ -29,13 +29,11 @@ trait HandlesRequestActions
 
     public function submitRequestAction(): Action
     {
-        $request = $this->requestForActions();
-
         return Action::make('submitRequest')->label('Encaminhar ao comercial')->icon('heroicon-o-paper-airplane')
-            ->authorize(fn () => $request && Gate::allows('update', $request))->requiresConfirmation()
+            ->authorize(fn () => ($request = $this->requestForActions()) && Gate::allows('update', $request))->requiresConfirmation()
             ->modalHeading('Encaminhar ao comercial?')->modalDescription('A solicitação entrará na fila de propostas. Confira os itens e anexos antes de encerrar a edição.')
             ->modalSubmitActionLabel('Encaminhar')
-            ->action(fn (Action $action) => $this->performRequestAction($action, fn () => app(ManageCustomerRequests::class)->submit(auth()->user(), $request, $this->requestVersion), 'Solicitação encaminhada'));
+            ->action(fn (Action $action) => $this->performRequestAction($action, fn () => app(ManageCustomerRequests::class)->submit(auth()->user(), $this->requestForActions(), $this->requestVersion), 'Solicitação encaminhada'));
     }
 
     public function attachAction(): Action
@@ -54,7 +52,7 @@ trait HandlesRequestActions
         $request = $this->requestForActions();
 
         return Action::make('cancelRequest')->label('Cancelar solicitação')->color('danger')->icon('heroicon-o-x-circle')
-            ->authorize(fn () => $request && Gate::allows('cancel', $request))->requiresConfirmation()
+            ->authorize(fn () => ($current = $this->requestForActions()) && Gate::allows('cancel', $current))->requiresConfirmation()
             ->modalHeading('Cancelar solicitação?')->modalDescription('A solicitação permanecerá no histórico e não poderá ser editada ou convertida.')
             ->schema([Textarea::make('reason')->label('Justificativa')->required()->maxLength(2000)])
             ->modalSubmitActionLabel('Cancelar solicitação')->modalCancelActionLabel('Voltar')

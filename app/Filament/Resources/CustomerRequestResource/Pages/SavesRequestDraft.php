@@ -44,6 +44,11 @@ trait SavesRequestDraft
         ]);
     }
 
+    private function editsCaseDetails(): bool
+    {
+        return $this instanceof EditCustomerRequest && $this->caseDetailsOnly;
+    }
+
     protected function getFormActions(): array
     {
         if ($this instanceof CreateCustomerRequest && ServiceCase::navigation()) {
@@ -53,8 +58,12 @@ trait SavesRequestDraft
             ];
         }
 
+        if ($this->editsCaseDetails()) {
+            return [$this->getSubmitFormAction()->label('Salvar')];
+        }
+
         $pricing = $this->getRecord()?->status === CustomerRequestStatus::AwaitingProposal;
-        $generate = Gate::allows('generateProposal', CustomerRequest::class);
+        $generate = ! ServiceCase::navigation() && Gate::allows('generateProposal', CustomerRequest::class);
         $actions = [];
         if ($generate) {
             $actions[] = Action::make('saveAndGenerate')->label('Salvar e gerar proposta')
@@ -74,6 +83,7 @@ trait SavesRequestDraft
     #[Exposed]
     public function saveAndGenerate(): void
     {
+        abort_if(ServiceCase::navigation(), 403);
         Gate::authorize('generateProposal', CustomerRequest::class);
         $this->saveWithStep('generate');
     }
@@ -91,6 +101,7 @@ trait SavesRequestDraft
     private function saveWithStep(string $step): void
     {
         abort_if($this instanceof CreateCustomerRequest && ServiceCase::navigation(), 403);
+        abort_if($this->editsCaseDetails(), 403);
         $this->nextStep = $step;
         try {
             $this instanceof CreateCustomerRequest ? $this->create() : $this->save();
@@ -115,6 +126,14 @@ trait SavesRequestDraft
                 return app(ManageCustomerRequests::class)->startCase(Filament::auth()->user(), $data, $this->registrationKey);
             }
 
+            if ($this->editsCaseDetails()) {
+                return app(ManageCustomerRequests::class)->saveCaseDetails(Filament::auth()->user(), $request, $version, $data);
+            }
+
+            if ($request && ServiceCase::navigation()) {
+                $data['desired_date'] = $request->desired_date?->toDateString();
+            }
+
             // Inspect raw keys too. Filament prunes unknown and hidden controls on dehydration.
             $rows = $this->data['items'] ?? [];
             $keys = array_keys($rows);
@@ -127,6 +146,7 @@ trait SavesRequestDraft
                 }
                 $row['equipment_data'] = $raw['equipment_data'] ?? [];
                 $row += $raw;
+                unset($row['kind']);
                 if ($this->nextStep !== 'generate') {
                     unset($row['proposal_asset_type_id']);
                 }
@@ -150,9 +170,6 @@ trait SavesRequestDraft
                 return $manage->saveAndSubmit($actor, $data, $request, $version, $key);
             }
             if ($request?->status === CustomerRequestStatus::AwaitingProposal) {
-                if (Gate::allows('amend', $request)) {
-                    return $manage->amend($actor, $request, $version, $data);
-                }
                 $items = array_map(fn ($row) => Arr::only($row, ['id', 'service_id', 'negotiated_price', 'planned_mode']), $data['items']);
 
                 return $manage->price($actor, $request, $version, $items);
@@ -160,6 +177,10 @@ trait SavesRequestDraft
 
             return $manage->save($actor, $data, $request, $version, $key);
         } catch (ValidationException $failure) {
+            if ($this->editsCaseDetails() && $failure->validator->errors()->hasAny(['items', 'items.*'])) {
+                Notification::make()->danger()->persistent()->title('Confira a aba Itens')->body($failure->getMessage())->send();
+                $this->halt();
+            }
             if ($general = Arr::only($failure->errors(), ['registration_key', 'source'])) {
                 Notification::make()->danger()->persistent()->title('Confira a solicitação')->body(Arr::first($general)[0])->send();
                 $this->halt();

@@ -27,7 +27,8 @@ final readonly class ProposalRegistration implements RegistrationContext
         } else {
             $gate->authorize('create', Proposal::class);
         }
-        if ($model === Asset::class && ! $serviceId) {
+        $equipmentFirst = $this->proposal && $customerId === $this->proposal->customer_id && ServiceCase::navigation();
+        if ($model === Asset::class && ! $serviceId && ! $equipmentFirst) {
             throw ValidationException::withMessages(['asset_type_id' => 'Selecione o serviço antes de cadastrar o equipamento.']);
         }
     }

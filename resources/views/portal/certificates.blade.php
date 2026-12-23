@@ -58,6 +58,6 @@
         </script>
     @endif
     @include('portal.document-rows', ['batchSelection' => !$history])
-    <p class="text-xs text-slate-500">Ambiente de demonstração · Documentos fictícios sem validade técnica.</p>
+    <p class="text-xs text-slate-500">Documentos sem validade técnica.</p>
 </main>
 @endsection

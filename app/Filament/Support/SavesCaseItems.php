@@ -89,6 +89,9 @@ trait SavesCaseItems
                     $quick[] = 'negotiated_price';
                 }
                 $row = Arr::only($row, $quick) + $before[$key];
+                if ($this->record instanceof Proposal && $row['unit_price'] !== $before[$key]['unit_price']) {
+                    $row['price_choice'] = 'manual';
+                }
             }
         }
 
@@ -173,6 +176,9 @@ trait SavesCaseItems
                 $value = $pending[$oldKey][$field] ?? null;
                 if (array_key_exists($field, $before[$oldKey]) && $value !== $before[$oldKey][$field]) {
                     $this->data['items'][$newKey][$field] = $value;
+                    if ($field === 'unit_price' && $this->record instanceof Proposal) {
+                        $this->data['items'][$newKey]['price_choice'] = 'manual';
+                    }
                 }
             }
         }

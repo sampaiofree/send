@@ -444,6 +444,61 @@ class DocumentNumberingTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $allocator->reserveForIssuance($unprivileged->user, DocumentType::Proposal, 'demo-proposal'));
     }
 
+    public function test_central_numbering_previews_only_the_current_tenant_period_and_forbids_independent_edits(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-17 18:00:00', 'UTC'));
+        $member = $this->manager();
+        foreach ([DocumentType::Proposal, DocumentType::WorkOrder] as $type) {
+            app(ConfigureDocumentNumbering::class)->execute($member->user, $type, ['default' => ['prefix' => 'ANTIGA-']]);
+        }
+        $member->tenant->service_case_format = [
+            'prefix' => 'ATD-', 'initial_counter' => 50, 'year_format' => 'yyyy', 'reset_annually' => true, 'padding' => 4,
+        ];
+        $member->tenant->save();
+        $this->activate($member);
+        config(['ui.service_cases' => false]);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $other = TenantMembership::factory()->create();
+        DB::table('service_case_counters')->insert([
+            ['tenant_id' => $other->tenant_id, 'period_key' => 2026, 'last_allocated' => 120],
+            ['tenant_id' => $member->tenant_id, 'period_key' => 2025, 'last_allocated' => 97],
+        ]);
+        $page = Livewire::test(NumberingSettings::class)
+            ->assertSeeInOrder(['Atendimentos', 'ATD-0050/2026', 'A proposta herda esse número na emissão e a OS, na liberação.', 'Certificados', 'Laudos'])
+            ->assertDontSee('ANTIGA-')->assertDontSee('A numeração anterior precisa de conferência.');
+        $this->assertDatabaseMissing('service_case_counters', ['tenant_id' => $member->tenant_id, 'period_key' => 2026]);
+        DB::table('service_case_counters')->insert(['tenant_id' => $member->tenant_id, 'period_key' => 2026, 'last_allocated' => 82]);
+        $page->callAction('configure', arguments: ['type' => 'report'], data: ['default' => ['prefix' => 'LAUDO-']])
+            ->assertHasNoActionErrors()->assertSee('ATD-0083/2026')->assertSee('LAUDO-00001/2026');
+        foreach (['proposal', 'work_order'] as $type) {
+            Livewire::test(NumberingSettings::class)->mountAction('configure', arguments: ['type' => $type])->assertForbidden();
+            Livewire::test(NumberingSettings::class)->mountAction('adjustCounter', arguments: ['type' => $type, 'scope' => 'default'])->assertForbidden();
+        }
+        $this->assertSame(2, DocumentSequence::query()->where('prefix', 'ANTIGA-')->count());
+        $this->assertSame(0, DocumentNumber::count());
+        $this->assertDatabaseHas('service_case_counters', ['tenant_id' => $member->tenant_id, 'period_key' => 2026, 'last_allocated' => 82]);
+    }
+
+    public function test_central_numbering_preserves_the_warning_for_an_unlinked_document_route(): void
+    {
+        $member = $this->manager();
+        $this->sequence($member, ['document_type' => 'proposal']);
+        $member->tenant->service_case_format = ['initial_counter' => 14757, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1];
+        $member->tenant->save();
+        $this->activate($member);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+
+        Livewire::test(NumberingSettings::class)->assertSee('14757')->assertSee('Numeração contínua')
+            ->assertSee('Propostas · A numeração anterior precisa de conferência.')
+            ->assertDontSee('OS-00001/')->assertSee('CERT-00001/')->assertSee('LAU-00001/');
+        $this->assertSame(1, DocumentSequence::count());
+        $this->assertNull(DocumentSequence::query()->sole()->issuance_scope);
+    }
+
     public function test_settings_do_not_allow_arbitrary_sequences_or_reassignment_to_a_legacy_record(): void
     {
         $member = $this->manager();

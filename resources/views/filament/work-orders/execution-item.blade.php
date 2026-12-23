@@ -59,7 +59,11 @@
             <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $technicalInstructions }}</p>
         </x-filament::section>
     @endif
-    @unless($executionItem)<p class="text-sm text-gray-500 dark:text-gray-400">Registre o serviço efetivamente realizado. O registro de diferenças ou serviços adicionais não autoriza a execução. A autorização será avaliada separadamente.</p>@endunless
+    @unless($executionItem)
+        <x-filament::callout color="warning" icon="heroicon-o-exclamation-triangle"
+            heading="Registre o serviço efetivamente realizado"
+            description="Registrar uma diferença ou um serviço adicional não autoriza a execução. Solicite a autorização antes de executar um serviço extra." />
+    @endunless
     <form novalidate wire:submit="save" class="space-y-6">
         {{ $this->form }}
         <div class="send-form-actions flex flex-wrap items-center gap-3">

@@ -14,7 +14,7 @@
     <header class="border-b border-slate-200 bg-white">
         <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
             <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span><span class="text-sm text-slate-600">Portal do cliente</span></div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span><span class="text-sm text-slate-600">{{ ($employee ?? false) ? 'Acesso da equipe' : 'Portal do cliente' }}</span></div>
                 @isset($company)
                     <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-600">
                         <span>{{ $company->getFilamentName() }}</span>

@@ -103,27 +103,52 @@ class ProposalRevision extends Model
             return null;
         }
 
-        $this->loadMissing('items.asset');
-        $changed = $this->items->filter(function (ProposalItem $item) {
-            if ($item->planned_mode === 'laboratory') {
-                return $item->customer_location_id !== null;
-            }
-            if (! $item->asset_id) {
-                return false;
-            }
+        // Drafts saved under the previous asset-based rule need an explicit review.
+        $changed = $this->items->filter(fn (ProposalItem $item) => $item->asset_location_hash !== null
+            || ($item->planned_mode === 'laboratory' && $item->customer_location_id !== null));
 
-            // A legacy blank used to inherit the header, even for identified assets.
-            return $item->customer_location_id !== $item->asset?->customer_location_id
-                || ($item->asset_location_hash !== null && $item->asset_location_hash !== $item->asset?->locationFingerprint())
-                || ($item->asset_location_hash === null && ! $item->customer_location_id && $this->customer_location_id);
-        });
+        return $changed->isEmpty() ? null : 'O local do serviço agora é independente do cadastro do equipamento. Confira os itens '.$changed->pluck('line_no')->join(', ', ' e ').' e salve o rascunho antes de gerar a prévia ou emitir.';
+    }
 
-        return $changed->isEmpty() ? null : 'A localização mudou ou diverge do cadastro. Confira os itens '.$changed->pluck('line_no')->join(', ', ' e ').' e salve o rascunho antes de gerar a prévia ou emitir.';
+    public function hasPendingPrices(): bool
+    {
+        return $this->status === 'draft' && ($this->unpriced_items_exists ?? $this->items->containsStrict('unit_price', null));
+    }
+
+    public function hasIncompleteItems(): bool
+    {
+        return $this->status === 'draft' && $this->items->contains('needs_completion', true);
     }
 
     public function reviewWarning(): ?string
     {
-        return $this->responsibilityWarning() ?? $this->locationWarning();
+        if ($this->hasIncompleteItems()) {
+            $lines = $this->items->where('needs_completion', true)->pluck('line_no')->join(', ');
+
+            return "Complete os itens importados em Proposta → Informações e salve o rascunho antes de gerar a proposta. Itens pendentes: $lines.";
+        }
+
+        return $this->responsibilityWarning() ?? $this->locationWarning() ?? ($this->status === 'draft' ? $this->classificationWarning() : null);
+    }
+
+    private function classificationWarning(): ?string
+    {
+        $unclassified = $this->items->filter(fn ($item) => blank($item->classification_hint));
+        if ($unclassified->isNotEmpty()) {
+            return 'Defina a classificação prevista antes de emitir a proposta. Itens a confirmar: '.$unclassified->pluck('line_no')->join(', ').'.';
+        }
+
+        $exempt = $this->items->where('classification_hint', 'not_applicable');
+        if ($exempt->isNotEmpty()) {
+            $blocked = Service::query()->whereKey($exempt->pluck('service_id')->all())->where('requires_document', true)
+                ->whereDoesntHave('documentDefaults', fn ($query) => $query->where('classification', 'not_applicable')->where('document_kind', 'report'))
+                ->pluck('id');
+            if ($item = $exempt->whereIn('service_id', $blocked)->first()) {
+                return "Item {$item->line_no}: selecione Acreditado ou Não acreditado para o serviço que exige certificado.";
+            }
+        }
+
+        return null;
     }
 
     public function fingerprint(): string
@@ -157,7 +182,7 @@ class ProposalRevision extends Model
             'model_type' => $this->model_type->value,
             'issue_date' => $this->issue_date?->toDateString(),
             'valid_until' => $this->valid_until?->toDateString(),
-            'items' => $this->items->map(fn ($item) => $item->only([...ProposalItem::FIELDS, 'mode_override', 'id']))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only([...ProposalItem::FIELDS, ...ProposalItem::PRICING_FIELDS, 'mode_override', 'id']))->all(),
         ]);
     }
 }

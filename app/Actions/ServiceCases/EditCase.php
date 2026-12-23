@@ -29,7 +29,7 @@ final readonly class EditCase
     {
         $case = ServiceCase::query()->lockForUpdate()->findOrFail($id);
         $document = $commercial ? $case->proposal : $case->workOrder;
-        abort_unless($case->isOpen() && $document, 403);
+        abort_unless($case->allowsChanges() && $document, 403);
         Gate::forUser($actor)->authorize('revise', $document);
         if ($case->version !== $version || $document->draftRevision()->exists()) {
             throw ValidationException::withMessages(['revision' => 'O atendimento mudou ou já há um rascunho. Reabra a ficha para conferir.']);
@@ -46,7 +46,16 @@ final readonly class EditCase
             if ($base->id !== $baseId) {
                 $this->changed();
             }
-            $resolved = app(ResolveProposalDraft::class)->execute($data);
+            $issued = CaseImpact::commercial($base);
+            $prior = $case->commercial_changes['data'] ?? $issued;
+            $existing = [];
+            foreach ($prior['items'] as $line) {
+                $key = $line['id'] ?? $line['pending_key'] ?? null;
+                if ($key) {
+                    $existing[$key] = $line;
+                }
+            }
+            $resolved = app(ResolveProposalDraft::class)->execute($data, existing: $existing);
             abort_unless($resolved['customer_id'] === $case->customer_id, 403);
             $items = $base->items->keyBy('id');
             $working = $resolved['revision'];
@@ -57,15 +66,10 @@ final readonly class EditCase
                         throw ValidationException::withMessages(["items.$i.service_id" => 'Confira o item da revisão original.']);
                     }
                     $line['line_no'] = $item->line_no;
-                    if ($line['service_id'] === $item->service_id) {
-                        $line['classification_hint'] = $item->classification_hint;
-                    }
                 }
                 $working['items'][] = $line;
             }
-            $issued = CaseImpact::commercial($base);
             $diff = CaseImpact::compare($issued, $working);
-            $prior = $case->commercial_changes['data'] ?? $issued;
             $released = $case->workOrder?->releasedRevision;
             $applied = $released ? (ProposalOperationalPlan::appliedTerms($released)['revision_id'] ?? $case->workOrder->source_proposal_revision_id) : null;
             $agreement = $applied ? $case->proposal->revisions()->findOrFail($applied) : null;
@@ -79,9 +83,15 @@ final readonly class EditCase
             if (! $diff && ! $case->commercial_changes) {
                 return $case;
             }
+            // A new line has no proposal item ID until the revision is prepared.
+            foreach ($working['items'] as $index => $line) {
+                if (! isset($line['id'])) {
+                    $working['items'][$index]['pending_key'] ??= (string) Str::uuid();
+                }
+            }
             $case->commercial_changes = $diff ? ['base' => $baseId, 'data' => $working] : null;
 
-            return $this->save($actor, $case, 'commercial', $baseId);
+            return $this->save($actor, $case, 'commercial', $baseId, $this->prices($prior), $this->prices($working));
         });
     }
 
@@ -178,10 +188,10 @@ final readonly class EditCase
                 $expected = $data;
                 foreach ($data['items'] as $index => $item) {
                     $expected['items'][$index]['line_no'] ??= $nextLine++;
-                    $data['items'][$index] = Arr::only($item, [...ProposalItem::FIELDS, 'mode_override']) + ['id' => isset($item['line_no']) ? $items->get($item['line_no'])->id : null];
+                    $data['items'][$index] = Arr::only($item, [...ProposalItem::FIELDS, 'mode_override', 'classification_hint']) + ['id' => isset($item['line_no']) ? $items->get($item['line_no'])->id : null];
                 }
                 $proposal->refresh();
-                $result = app(SaveProposalDraft::class)->execute($actor, ['customer_id' => $case->customer_id] + $data, $proposal, $proposal->fingerprint());
+                $result = app(SaveProposalDraft::class)->execute($actor, ['customer_id' => $case->customer_id] + $data, $proposal, $proposal->fingerprint(), confirmedItems: $expected['items']);
                 if (CaseImpact::compare(CaseImpact::commercial($result->draftRevision), $expected)) {
                     $this->changed();
                 }
@@ -205,11 +215,18 @@ final readonly class EditCase
         throw ValidationException::withMessages(['revision' => 'A referência mudou. Confira o atendimento antes de continuar.']);
     }
 
-    private function save(User $actor, ServiceCase $case, string $action, int $baseId): ServiceCase
+    private function prices(array $data): array
+    {
+        return ['items' => array_map(fn ($line) => Arr::only($line, [
+            'id', 'pending_key', 'service_id', ...ProposalItem::PRICING_FIELDS, 'unit_price', 'quantity', 'discount', 'line_total',
+        ]), $data['items'])];
+    }
+
+    private function save(User $actor, ServiceCase $case, string $action, int $baseId, array $before = [], array $after = []): ServiceCase
     {
         $case->version++;
         $case->save();
-        $this->audit->current($actor, 'service_case.'.$action, 'service_case', $case->id, after: ['version' => $case->version, 'base' => $baseId], customerId: $case->customer_id);
+        $this->audit->current($actor, 'service_case.'.$action, 'service_case', $case->id, $before, $after + ['version' => $case->version, 'base' => $baseId], customerId: $case->customer_id);
 
         return $case;
     }

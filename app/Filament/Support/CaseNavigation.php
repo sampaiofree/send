@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
@@ -18,8 +19,8 @@ use Illuminate\Support\Facades\Gate;
 final class CaseNavigation
 {
     private const ICONS = [
-        'atendimento' => 'heroicon-o-clipboard-document-list',
         'fluxo' => 'heroicon-o-arrows-right-left',
+        'atendimento' => 'heroicon-o-clipboard-document-list',
         'itens' => 'heroicon-o-queue-list',
         'proposta' => 'heroicon-o-document-text',
         'os' => 'heroicon-o-clipboard-document-check',
@@ -33,7 +34,10 @@ final class CaseNavigation
     public static function areas(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order, bool $direct = false): array
     {
         $tabs = CaseAccess::tabs($request, $order, $direct);
-        $areas = ['atendimento' => $tabs['atendimento'], 'fluxo' => 'Fluxo', 'itens' => 'Itens'];
+        $areas = ['fluxo' => 'Fluxo', 'atendimento' => $tabs['atendimento'], 'itens' => 'Itens'];
+        if (! $proposal && ! $order && $request?->status === CustomerRequestStatus::Cancelled) {
+            return $areas + $tabs;
+        }
         if ($proposal || ($request && Gate::allows('generateProposal', CustomerRequest::class))) {
             $areas['proposta'] = 'Proposta';
         }

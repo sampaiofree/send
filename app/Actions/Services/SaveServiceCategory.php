@@ -6,6 +6,7 @@ use App\Models\ServiceCategory;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Catalog\DuplicateCheck;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -36,6 +37,7 @@ final readonly class SaveServiceCategory
             ])->validate();
             $fields = ['name', 'description', 'active', 'code'];
             $before = $record === null ? [] : $category->only($fields);
+            $review = DuplicateCheck::verify($category, $validated + ['confirm_duplicates' => $data['confirm_duplicates'] ?? false]);
             $category->fill($validated);
             if ($record === null) {
                 $category->code = 'CAT-'.Str::uuid();
@@ -43,7 +45,7 @@ final readonly class SaveServiceCategory
             $category->save();
             $after = $category->only($fields);
             if ($before !== $after) {
-                $this->audit->current($actor, $record === null ? 'service_category.created' : 'service_category.updated', 'service_category', $category->id, $before, $after);
+                $this->audit->current($actor, $record === null ? 'service_category.created' : 'service_category.updated', 'service_category', $category->id, $before, $after, $review);
             }
 
             return $category;

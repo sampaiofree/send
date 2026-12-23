@@ -13,7 +13,7 @@ class ServiceDueRecord extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['customer_id', 'execution_item_id', 'asset_id', 'service_id', 'certificate_revision_id', 'next_due_date', 'source', 'recurrence_value', 'recurrence_unit', 'notes', 'confirmed_by_membership_id', 'confirmed_at'];
+    protected $fillable = ['customer_id', 'execution_item_id', 'asset_id', 'service_id', 'certificate_revision_id', 'technical_record_id', 'next_due_date', 'source', 'recurrence_value', 'recurrence_unit', 'notes', 'confirmed_by_membership_id', 'confirmed_at'];
 
     protected function casts(): array
     {
@@ -42,5 +42,15 @@ class ServiceDueRecord extends Model
     public function revision(): BelongsTo
     {
         return $this->belongsTo(CertificateRevision::class, 'certificate_revision_id');
+    }
+
+    public function technicalRecord(): BelongsTo
+    {
+        return $this->belongsTo(TechnicalRecord::class);
+    }
+
+    public function confirmationLabel(): string
+    {
+        return $this->technical_record_id ? 'Confirmado na execução' : 'Confirmado pelo documento publicado';
     }
 }

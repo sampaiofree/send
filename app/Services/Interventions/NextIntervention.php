@@ -30,9 +30,59 @@ final class NextIntervention
         'unconfirmed' => 'Sem confirmação',
     ];
 
-    public function validate(ServiceExecutionItem $item, mixed $input): array
+    public static function suggest(array $serviceSnapshot, ?string $performedOn): array
     {
-        return $this->validateForDate($item->asset_id && $item->status === ExecutionItemStatus::Performed ? $item->performed_on : null, $input);
+        if (empty($serviceSnapshot['recurrence_value']) || ! $performedOn
+            || ! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $performedOn, $parts)
+            || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return [];
+        }
+        $value = (int) $serviceSnapshot['recurrence_value'];
+        $unit = $serviceSnapshot['recurrence_unit'];
+        $date = self::dueDate(CarbonImmutable::createFromFormat('!Y-m-d', $performedOn), $value, $unit);
+        if ($date === null) {
+            return [];
+        }
+
+        return [
+            'next_due_date' => $date, 'source' => $serviceSnapshot['recurrence_source'],
+            'recurrence_value' => $value, 'recurrence_unit' => $unit,
+        ];
+    }
+
+    private static function dueDate(CarbonImmutable $performed, int $value, string $unit): ?string
+    {
+        $date = match ($unit) {
+            'days' => $performed->addDays($value),
+            'months' => $performed->addMonthsNoOverflow($value),
+            'years' => $performed->addYearsNoOverflow($value),
+        };
+
+        return $date->year <= 9999 ? $date->toDateString() : null;
+    }
+
+    public function forExecution(ServiceExecutionItem $item, array $input, array $previous): array
+    {
+        $performed = $item->asset_id && $item->status === ExecutionItemStatus::Performed ? $item->performed_on : null;
+        $snapshot = $item->service_snapshot;
+        $suggestion = self::suggest($snapshot, $performed?->toDateString());
+        $fields = self::fields($previous);
+        if (array_key_exists('next_intervention', $input)) {
+            // Explicit clearing must survive subsequent saves of the execution.
+            $fields = $input['next_intervention'];
+        } elseif ($item->wasRecentlyCreated || $item->wasChanged('status')) {
+            $fields = $suggestion;
+        } elseif ($item->wasChanged('performed_on') && $suggestion
+            && Arr::except($fields, ['notes']) == self::suggest($snapshot, $previous['performed_on'] ?? null)) {
+            $fields = $suggestion + Arr::only($fields, ['notes']);
+        }
+
+        $due = $this->validateForDate($performed, $fields);
+        if ($suggestion && $due && ($due['next_due_date'] ?? null) !== $suggestion['next_due_date'] && blank($due['notes'] ?? null)) {
+            throw ValidationException::withMessages(['next_intervention.notes' => 'Justifique a alteração do prazo sugerido pelo serviço.']);
+        }
+
+        return $due;
     }
 
     public function validateForDate(?CarbonImmutable $performed, mixed $input): array
@@ -61,12 +111,11 @@ final class NextIntervention
 
         if (isset($data['recurrence_value'])) {
             $data['recurrence_value'] = (int) $data['recurrence_value'];
-            $suggested = match ($data['recurrence_unit']) {
-                'days' => $performed->addDays($data['recurrence_value']),
-                'months' => $performed->addMonthsNoOverflow($data['recurrence_value']),
-                'years' => $performed->addYearsNoOverflow($data['recurrence_value']),
-            };
-            if ($date && $suggested->toDateString() !== $date && blank($data['notes'] ?? null)) {
+            $suggested = self::dueDate($performed, $data['recurrence_value'], $data['recurrence_unit']);
+            if ($suggested === null) {
+                throw ValidationException::withMessages(['next_intervention.recurrence_value' => 'A periodicidade ultrapassa o ano 9999. Informe um período menor.']);
+            }
+            if ($date && $suggested !== $date && blank($data['notes'] ?? null)) {
                 throw ValidationException::withMessages(['next_intervention.notes' => 'Justifique a diferença entre a data informada e a periodicidade.']);
             }
         }

@@ -20,9 +20,9 @@ final readonly class SaveProposalDraft
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolveProposalDraft $resolver) {}
 
-    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, ?int $sourceRequestId = null, array $displayedLocations = []): Proposal
+    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, ?int $sourceRequestId = null, bool $importing = false, array $confirmedItems = []): Proposal
     {
-        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $sourceRequestId, $displayedLocations) {
+        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $sourceRequestId, $importing, $confirmedItems) {
             $gate = Gate::forUser($actor);
             $gate->authorize('create', Proposal::class);
             $memberId = $this->context->membership()->id;
@@ -56,7 +56,10 @@ final readonly class SaveProposalDraft
                 }
             }
 
-            $plan = $this->resolver->execute($input);
+            if ($importing) {
+                abort_unless(ServiceCase::navigation() && ! $proposal && $sourceRequestId && count($origins) === count($input['items']), 403);
+            }
+            $plan = $this->resolver->execute($input, $importing, array_column($before['items'] ?? [], null, 'id'), $origins, $confirmedItems);
             if ($proposal && $proposal->customer_id !== $plan['customer_id']) {
                 throw ValidationException::withMessages(['customer_id' => 'O cliente da proposta é permanente.']);
             }
@@ -73,20 +76,13 @@ final readonly class SaveProposalDraft
             $kept = [];
             $nextLine = (int) $current->max('line_no') + 1;
             foreach ($plan['items'] as $index => $line) {
-                if ($line['asset_location_hash'] && isset($displayedLocations[$line['asset_id']])
-                    && $line['asset_location_hash'] !== $displayedLocations[$line['asset_id']]) {
-                    throw ValidationException::withMessages(["items.$index.asset_id" => 'A localização mudou durante a edição. Confira o local atualizado e salve novamente.']);
-                }
                 $item = filled($line['id'] ?? null) ? $current->get($line['id']) : null;
                 if (filled($line['id'] ?? null) && ! $item) {
                     throw ValidationException::withMessages(["items.$index.service_id" => 'O item pertence a outro rascunho ou foi removido.']);
                 }
                 $values = Arr::except($line, ['id']);
                 if ($item) {
-                    if (ServiceCase::enabled() && $revision->base_revision_id && $item->service_id === $values['service_id']) {
-                        $values['classification_hint'] = $item->classification_hint;
-                    }
-                    $item->fill($values)->save();
+                    $item->fill($values + ['needs_completion' => false])->save();
                 } else {
                     $item = $revision->items()->create($values + ['customer_id' => $proposal->customer_id, 'line_no' => $nextLine++, 'source_request_item_id' => $origins[$index]->id ?? null]);
                 }
@@ -99,10 +95,13 @@ final readonly class SaveProposalDraft
                 $after + $proposal->draftRevision->only('subtotal', 'discount_total', 'grand_total'), ['revision_id' => $revision->id], $proposal->customer_id);
 
             if (! $record && $sourceRequestId) {
-                $request->status = CustomerRequestStatus::Converted;
-                $request->version++;
-                $request->save();
-                $this->audit->current($actor, 'customer_request.converted', 'customer_request', $request->id, ['status' => 'awaiting_proposal'], ['status' => 'converted', 'proposal_id' => $proposal->id], customerId: $request->customer_id);
+                $previous = $request->status->value;
+                if (! ServiceCase::enabled()) {
+                    $request->status = CustomerRequestStatus::Converted;
+                    $request->version++;
+                    $request->save();
+                }
+                $this->audit->current($actor, 'customer_request.converted', 'customer_request', $request->id, ['status' => $previous], ['status' => $request->status->value, 'proposal_id' => $proposal->id], customerId: $request->customer_id);
             }
 
             return $proposal;
@@ -114,7 +113,7 @@ final readonly class SaveProposalDraft
         $request = CustomerRequest::query()->lockForUpdate()->findOrFail($id);
         $gate = Gate::forUser($actor);
         $gate->authorize('view', $request);
-        if ($request->status !== CustomerRequestStatus::AwaitingProposal) {
+        if (! $request->awaitingProposal()) {
             throw ValidationException::withMessages(['source' => 'A solicitação não está mais aguardando proposta. Consulte a fila comercial.']);
         }
         $gate->authorize('convert', $request);

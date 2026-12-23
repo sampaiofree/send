@@ -4,7 +4,6 @@ namespace App\Filament\Support;
 
 use App\Enums\ServiceClassification;
 use App\Models\AssetType;
-use App\Models\CustomerRequest;
 use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
@@ -16,20 +15,15 @@ use Illuminate\Support\Facades\Gate;
 /** Operational fields only. Opening the sheet never creates a plan or assigns a number. */
 final class CaseWorkOrderSheet
 {
-    public static function data(ServiceCase $case, ?CustomerRequest $request, ?WorkOrder $order, ?WorkOrderRevision $revision, array $commercial): array
+    public static function data(ServiceCase $case, WorkOrder $order, WorkOrderRevision $revision): array
     {
-        if ($order) {
-            Gate::authorize('view', $order);
-            $data = $revision->snapshot ?? ($revision->only(WorkOrderRevision::FIELDS) + ['items' => $revision->items->toArray()]);
-        } else {
-            Gate::authorize('canViewDrafts', WorkOrder::class);
-            $data = $commercial ?: ($request->only('customer_contact_id', 'customer_location_id') + ['items' => $request->items->toArray()]);
-        }
+        Gate::authorize('view', $order);
+        $data = $revision->snapshot ?? ($revision->only(WorkOrderRevision::FIELDS) + ['items' => $revision->items->toArray()]);
 
         $header = CaseSheetHeader::data();
         $customer = $case->customer;
         $contact = $data['contact'] ?? null;
-        if (! $revision?->snapshot && ($data['customer_contact_id'] ?? null)) {
+        if (! $revision->snapshot && ($data['customer_contact_id'] ?? null)) {
             $contact = $customer->contacts()->find($data['customer_contact_id']);
         }
         $phones = PhoneNumbers::display(($contact['phones'] ?? null) ?: $customer->phones, $contact['phone'] ?? $customer->phone);
@@ -37,7 +31,7 @@ final class CaseWorkOrderSheet
         $defaultLocation = $data['default_location_id'] ?? $data['customer_location_id'] ?? null;
         $services = Service::whereKey(array_filter(array_column($lines, 'service_id')))->get()->keyBy('id');
         $assets = $customer->assets()->whereKey(array_filter(array_column($lines, 'asset_id')))->get()->keyBy('id');
-        $siteIds = [$defaultLocation, ...array_column($lines, 'customer_location_id'), ...$assets->pluck('customer_location_id')];
+        $siteIds = [$defaultLocation, ...array_column($lines, 'customer_location_id')];
         $sites = $customer->locations()->whereKey(array_filter($siteIds))->get()->keyBy('id');
         $types = AssetType::whereKey(array_filter(array_column($lines, 'asset_type_id')))->pluck('name', 'id');
         $places = [];
@@ -51,17 +45,20 @@ final class CaseWorkOrderSheet
             $classification = array_key_exists('classification_hint', $line)
                 ? ServiceClassification::tryFrom($line['classification_hint'] ?? '') : $service?->default_classification;
             $mode = $line['planned_mode'] ?? null;
-            $siteId = ! $order && $asset ? $asset->customer_location_id : ($line['customer_location_id'] ?? $defaultLocation);
+            $siteId = $line['customer_location_id'] ?? $defaultLocation;
             $place = match ($mode) {
                 'laboratory' => 'Instalações permanentes ('.($line['location']['name'] ?? $header['issuer']->getFilamentName()).')',
-                'field' => ($line['location_kind'] ?? null) === 'asset_unlocated' ? 'Campo' :
-                    ($line['location']['name'] ?? $line['location_name'] ?? $line['execution_location'] ?? $sites->get($siteId)?->name ?? $data['default_location_name'] ?? 'Campo'),
+                'field' => match (true) {
+                    ($line['location_kind'] ?? null) === 'asset_unlocated' => 'Campo',
+                    array_key_exists('location', $line) => $line['location']['name'] ?? 'Campo',
+                    default => $line['location_name'] ?? $sites->get($siteId)?->name ?? $data['default_location_name'] ?? 'Campo',
+                },
                 default => null,
             };
             $places[] = $place;
             $details = array_filter([
                 $line['measurement_range'] ?? null, $line['calibration_points'] ?? null,
-                $line['technical_instructions'] ?? null, $order ? ($line['notes'] ?? null) : null,
+                $line['technical_instructions'] ?? null, $line['notes'] ?? null,
             ], filled(...));
             $description = $line['description'] ?? null;
             if (filled($description) && ! in_array($description, [$name, $instrument], true)) {
@@ -79,12 +76,12 @@ final class CaseWorkOrderSheet
 
         $locations = array_values(array_unique(array_filter($places)));
         $authorizedBy = $data['authorization']['authorized_by_name'] ?? null;
-        if ($order && ! $revision->snapshot && $order->latestCommercialAcceptance?->latestApplication?->work_order_revision_id === $revision->id) {
+        if (! $revision->snapshot && $order->latestCommercialAcceptance?->latestApplication?->work_order_revision_id === $revision->id) {
             $authorizedBy = $order->latestCommercialAcceptance->decision->authorized_by_name;
         }
 
         return $header + [
-            'number' => $order?->number?->display_number ?? $case->display_number,
+            'number' => $order->number?->display_number ?? $case->display_number,
             'customer' => $data['customer']['legal_name'] ?? $customer->legal_name,
             'taxId' => $data['customer']['tax_id'] ?? $customer->tax_id,
             'customerAddress' => CaseSheetHeader::address($data['location']['effective_address'] ?? $sites->get($defaultLocation)?->address ?? $customer->primaryLocation?->address),
@@ -95,7 +92,7 @@ final class CaseWorkOrderSheet
             'entry' => $case->created_at->timezone($header['issuer']->timezone)->format('d/m/Y'),
             'delivery' => filled($data['expected_delivery_date'] ?? null) ? CarbonImmutable::parse($data['expected_delivery_date'])->format('d/m/Y') : '',
             'purchaseOrder' => $data['purchase_order_reference'] ?? null, 'authorizedBy' => $authorizedBy,
-            'notes' => $order ? ($data['notes'] ?? null) : null, 'rows' => $rows,
+            'notes' => $data['notes'] ?? null, 'rows' => $rows,
         ];
     }
 }

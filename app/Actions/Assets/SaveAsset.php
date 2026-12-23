@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\AssetTypes\SpecificationValidator;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Catalog\DuplicateCheck;
 use App\Services\Locations\AssetLocation;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
@@ -102,10 +103,7 @@ final readonly class SaveAsset
             } elseif (! $sameType) {
                 $validated['specifications'] = [];
             }
-            $duplicates = Asset::query()->possibleDuplicates($customer->id, $validated['tag'], $validated['serial_number'], $asset->id)->exists();
-            if ($duplicates && ! ($validated['confirm_duplicates'] ?? false)) {
-                $this->fail('confirm_duplicates', 'Confira os equipamentos com TAG ou número de série coincidentes e confirme para salvar.');
-            }
+            $review = DuplicateCheck::verify($asset, $validated);
 
             $before = $creating ? [] : $asset->only([...$asset->getFillable(), 'internal_code']);
             if (! $creating) {
@@ -126,7 +124,7 @@ final readonly class SaveAsset
             $after = $asset->only([...$asset->getFillable(), 'internal_code']);
             ksort($after['specifications']);
             if ($before !== $after) {
-                $this->audit->current($actor, $creating ? 'asset.created' : 'asset.updated', 'asset', $asset->id, $before, $after, ['duplicates_confirmed' => $duplicates], $customer->id);
+                $this->audit->current($actor, $creating ? 'asset.created' : 'asset.updated', 'asset', $asset->id, $before, $after, $review, $customer->id);
             }
 
             return $asset;

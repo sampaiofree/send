@@ -51,7 +51,8 @@ class RequestConversionConcurrencyTest extends TestCase
         $customer = new Customer(['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
         $customer->internal_code = 'CLI-DEMO';
         $customer->save();
-        $service = Service::factory()->create(['requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'field', 'suggested_price' => '7.00']);
+        $service = Service::factory()->create(['requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'field', 'default_classification' => 'non_accredited']);
+        $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '7.00']);
         $requests = app(ManageCustomerRequests::class);
         $request = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [['service_id' => $service->id, 'quantity' => 2]]]);
         $requests->submit($member->user, $request, 1);

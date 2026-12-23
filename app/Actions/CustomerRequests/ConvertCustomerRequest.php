@@ -33,17 +33,17 @@ final readonly class ConvertCustomerRequest
         Gate::forUser($actor)->authorize('convert', $request);
         $services = Service::query()->whereKey($request->items->pluck('service_id')->filter()->all())
             ->get(['id', 'name', 'active', 'execution_modes', 'requires_asset', 'commercial_description'])->keyBy('id');
-        $missing = $request->items->whereNull('suggested_price')->whereNull('negotiated_price')->pluck('service_id')->filter();
-        $suggestions = $missing->isEmpty() ? collect() : Service::query()->whereKey($missing->all())->pluck('suggested_price', 'id');
+        $missing = $request->items->whereNull('suggested_price')->whereNotNull('classification_hint')->pluck('service_id');
+        $services->only($missing->all())->load('classificationPrices');
 
         return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + [
             'source_version' => $request->version,
             'delivery_terms' => $request->desired_date ? 'Prazo desejado pelo cliente: '.$request->desired_date->format('d/m/Y') : null,
-            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $suggestions, $request) {
+            'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $request) {
                 $original = $services->get($item->service_id);
                 $service = $original?->active ? $original : null;
                 $notes = [];
-                foreach (['measurement_range' => 'Faixa', 'tag' => 'TAG', 'calibration_points' => 'Pontos de calibração', 'execution_location' => 'Local'] as $field => $label) {
+                foreach (['measurement_range' => 'Faixa', 'tag' => 'TAG', 'calibration_points' => 'Pontos de calibração'] as $field => $label) {
                     if (filled($item->$field)) {
                         $notes[] = $label.': '.$item->$field;
                     }
@@ -52,28 +52,49 @@ final readonly class ConvertCustomerRequest
                     $notes[] = $item->notes;
                 }
 
+                $mode = PlannedMode::resolve($service?->execution_modes, $request->default_mode, $item->planned_mode);
+
                 return $item->only('asset_id', 'asset_type_id') + [
+                    'customer_location_id' => $mode === 'field' ? $item->customer_location_id : null,
                     'source_request_item_id' => $item->id,
                     'kind' => $item->asset_id ? 'asset' : ($item->asset_type_id || ! $service || $service->requires_asset ? 'type' : 'none'),
-                    'service_id' => $service?->id,
+                    ...$item->proposalPricing($service),
                     'quantity' => rtrim(rtrim($item->quantity, '0'), '.'),
                     'description' => filled($item->description) ? $item->description : ($service?->commercial_description ?: $original?->name),
                     'notes' => null,
                     'technical_instructions' => $notes ? implode("\n", $notes) : null,
-                    'planned_mode' => PlannedMode::resolve($service?->execution_modes, $request->default_mode, $item->planned_mode),
+                    'planned_mode' => $mode,
                     'mode_override' => PlannedMode::fixed($service?->execution_modes) ? null : $item->planned_mode,
-                    'unit_price' => $service ? ($item->negotiated_price ?? $item->suggested_price ?? $suggestions->get($service->id)) : null, 'discount' => '0.00',
+                    'discount' => '0.00',
                 ];
             })->all(),
         ];
+    }
+
+    public function start(User $actor, ServiceCase $record): Proposal
+    {
+        return $this->transaction->run(function () use ($actor, $record) {
+            $case = ServiceCase::query()->lockForUpdate()->findOrFail($record->id);
+            $gate = Gate::forUser($actor);
+            $gate->authorize('view', $case);
+            $gate->authorize('generateProposal', CustomerRequest::class);
+            abort_unless(ServiceCase::navigation() && $case->allowsChanges() && $case->customer_request_id && ! $case->work_order_id, 403);
+            if ($case->proposal_id) {
+                throw ValidationException::withMessages(['source' => 'A proposta já foi iniciada. Atualize a ficha para consultá-la.']);
+            }
+
+            $draft = $this->prepare($actor, $case->customer_request_id);
+            $draft['issue_date'] = now($this->context->tenant()->timezone)->toDateString();
+
+            return $this->drafts->execute($actor, $draft, sourceRequestId: $case->customer_request_id, importing: true);
+        });
     }
 
     public function saveAndGenerate(User $actor, array $input, ?CustomerRequest $record, ?int $version, ?string $registrationKey): CustomerRequest
     {
         return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
             Gate::forUser($actor)->authorize('generateProposal', CustomerRequest::class);
-            $submitted = $record?->status === CustomerRequestStatus::AwaitingProposal;
-            $pricing = $submitted && ! Gate::forUser($actor)->allows('amend', $record);
+            $pricing = ! ServiceCase::enabled() && $record?->status === CustomerRequestStatus::AwaitingProposal;
             Validator::make($input, ['items' => 'required|array|list|max:100', 'items.*' => 'array'], [
                 'items.required' => 'Inclua pelo menos um item para gerar a proposta.',
             ])->validate();
@@ -87,11 +108,10 @@ final readonly class ConvertCustomerRequest
             }
             $request = match (true) {
                 $pricing => $this->requests->price($actor, $record, $version, $input['items']),
-                $submitted => $this->requests->amend($actor, $record, $version, $input),
                 default => $this->requests->saveAndSubmit($actor, $input, $record, $version, $registrationKey),
             };
 
-            if (! $record && ServiceCase::enabled() && $request->status === CustomerRequestStatus::Converted) {
+            if (! $record && ServiceCase::enabled() && $request->proposals()->exists()) {
                 return $request->load('proposals');
             }
             $draft = $this->prepare($actor, $request->id);

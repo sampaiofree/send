@@ -6,6 +6,7 @@ use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Support\EditsServiceCase;
 use App\Models\Proposal;
+use App\Models\ServiceCase;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
@@ -13,7 +14,9 @@ use Livewire\Attributes\Locked;
 
 class EditCustomerRequest extends EditRecord
 {
-    use EditsServiceCase;
+    use EditsServiceCase {
+        getView as private caseEditorView;
+    }
     use SavesRequestDraft;
 
     protected static string $resource = CustomerRequestResource::class;
@@ -28,9 +31,29 @@ class EditCustomerRequest extends EditRecord
     #[Locked]
     public int $version;
 
+    #[Locked]
+    public bool $caseDetailsOnly = false;
+
+    public function getView(): string
+    {
+        return $this->caseDetailsOnly ? 'filament.service-cases.request-editor' : $this->caseEditorView();
+    }
+
+    protected function authorizeAccess(): void
+    {
+        parent::authorizeAccess();
+        if ($this->caseDetailsOnly) {
+            $case = $this->editingCase();
+            abort_unless(! $this->caseItemsOnly && $case && CustomerRequestResource::canEditCaseDetails($case, $this->record), 403);
+        }
+    }
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $this->version = $this->record->version;
+        if ($this->caseDetailsOnly) {
+            return $this->record->only(['customer_id', 'customer_contact_id', 'customer_location_id', 'default_mode', 'notes']);
+        }
         $this->equipmentVersions = [];
         $this->legacyRanges = [];
         $this->suggestedItems = [];
@@ -38,8 +61,14 @@ class EditCustomerRequest extends EditRecord
 
         $this->record->load('items.schemaVersion');
         $data = $this->record->draftData();
+        if (ServiceCase::navigation()) {
+            unset($data['desired_date']);
+        }
         $commercial = Gate::allows('create', Proposal::class);
         foreach ($this->record->items as $index => $item) {
+            if ($this->caseItemsOnly) {
+                $data['items'][$index]['kind'] = $item->asset_id ? 'asset' : ($item->asset_type_id ? 'type' : 'none');
+            }
             if ($commercial) {
                 $data['items'][$index]['negotiated_price'] = $item->negotiated_price;
             }
@@ -57,7 +86,7 @@ class EditCustomerRequest extends EditRecord
 
     protected function afterFill(): void
     {
-        foreach ($this->data['items'] as $key => $row) {
+        foreach ($this->data['items'] ?? [] as $key => $row) {
             $this->savedItemIds[$key] = $row['id'];
         }
     }

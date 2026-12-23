@@ -37,7 +37,7 @@ class CustomerRequest extends Model
     protected static function booted(): void
     {
         static::updating(function (self $request) {
-            throw_if($request->isDirty(['customer_id', 'created_by_membership_id', 'created_at']) || in_array($request->getRawOriginal('status'), ['converted', 'linked', 'cancelled'], true), AuthorizationException::class);
+            throw_if($request->isDirty(['customer_id', 'created_by_membership_id', 'created_at']) || in_array($request->getRawOriginal('status'), ['completed', 'converted', 'linked', 'cancelled'], true), AuthorizationException::class);
         });
         static::deleting(fn () => throw new AuthorizationException);
     }
@@ -82,17 +82,30 @@ class CustomerRequest extends Model
         return $this->hasMany(CustodyHistory::class, 'related_request_id');
     }
 
+    public function awaitingProposal(): bool
+    {
+        return in_array($this->status, [CustomerRequestStatus::Completed, CustomerRequestStatus::AwaitingProposal], true)
+            && ! $this->proposals()->exists();
+    }
+
+    public function scopeWaitingForProposal(Builder $query): Builder
+    {
+        return $query->whereIn('status', [CustomerRequestStatus::Completed, CustomerRequestStatus::AwaitingProposal])
+            ->whereDoesntHave('proposals');
+    }
+
     public function scopeAwaitingReceipt(Builder $query): Builder
     {
-        return $query->where(fn ($requests) => $requests->whereIn('status', CustomerRequestStatus::PENDING)
-            ->orWhere(fn ($linked) => $linked->whereIn('status', [CustomerRequestStatus::Converted, CustomerRequestStatus::Linked])
+        return $query->where(fn ($requests) => $requests->where('status', CustomerRequestStatus::Draft)
+            ->orWhere(fn ($waiting) => $waiting->waitingForProposal())
+            ->orWhere(fn ($linked) => $linked->whereIn('status', [CustomerRequestStatus::Completed, CustomerRequestStatus::Converted, CustomerRequestStatus::Linked])
                 ->whereHas('proposals', fn ($proposals) => $proposals->select('proposals.id')->pendingFirstAcceptance())));
     }
 
     public function draftData(bool $includePrices = false): array
     {
         return ['desired_date' => $this->desired_date?->toDateString()] + $this->only(self::FIELDS) + [
-            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS, ...($includePrices ? CustomerRequestItem::PRICES : [])]))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS, ...($includePrices ? ['classification_hint', ...CustomerRequestItem::PRICES] : [])]))->all(),
         ];
     }
 }

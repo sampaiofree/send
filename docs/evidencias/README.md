@@ -1,10 +1,12 @@
 # Evidências por área
 
+[Atendimento](DEV-ATD/README.md) · [Cadastros e duplicidade](Cadastros/README.md) · [Preços, proposta e OS](Precos-por-classificacao/README.md) · [Revisão por perfil](UX-por-perfil/README.md)
+
 [Índice](../README.md) · [Estado atual](../planejamento/estado-atual.md) · [Pendências](../planejamento/pendencias.md)
 
 Os relatórios registram os testes, imagens e limitações de cada entrega. Os resultados têm a data e o ambiente da execução original. As pastas mantêm seus identificadores para preservar referências em testes e documentação. Para validar o piloto, consultar o [roteiro DEV-043](DEV-043/README.md).
 
-[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
+[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Iniciar proposta](DEV-ATD/README.md#iniciar-proposta) · [Consulta do cliente](DEV-ATD/README.md#consulta-do-cliente-no-atendimento) · [Status por etapa](DEV-ATD/README.md#status-por-etapa) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
 
 ## Plataforma, acesso e provas técnicas
 
@@ -17,11 +19,14 @@ Os relatórios registram os testes, imagens e limitações de cada entrega. Os r
 
 ## Cadastros, locais e numeração
 
+- [Busca e prevenção de duplicidade em quatro cadastros](Cadastros/README.md)
+
 - [DEV-009 — Cadastro de clientes, contatos e endereços](DEV-009/README.md)
 - [DEV-010 — Tipos e schemas técnicos versionados](DEV-010/README.md)
 - [DEV-011 — Equipamentos e instrumentos](DEV-011/README.md)
 - [DEV-011-Ajustes · DEV-011 — Ajustes após homologação](DEV-011-Ajustes/README.md)
 - [DEV-012 — Catálogo de serviços](DEV-012/README.md)
+- [Periodicidade do serviço e confirmação na execução](DEV-018/README.md#periodicidade-do-serviço-e-confirmação-na-execução)
 - [DEV-013 — Numeração transacional e configuração](DEV-013/README.md)
 - [DEV-046-050 · DEV-046–050 — instalações, setores e localização](DEV-046-050/README.md)
 

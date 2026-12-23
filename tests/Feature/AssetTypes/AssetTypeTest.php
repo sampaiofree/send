@@ -36,6 +36,25 @@ class AssetTypeTest extends AuthorizationTestCase
         ]];
     }
 
+    public function test_inactive_type_requires_confirmation_but_editing_unchanged_identity_does_not(): void
+    {
+        $manager = $this->manager();
+        $this->actingAs($manager->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($manager->tenant);
+        $save = app(SaveAssetType::class);
+        $save->execute($manager->user, null, ['active' => false] + $this->data());
+        Livewire::test(CreateAssetType::class)->fillForm(['name' => 'MANOMETRO'])
+            ->assertSee('Inativo')->assertDontSee('Usar este tipo')
+            ->call('create')->assertHasFormErrors(['confirm_duplicates'])
+            ->fillForm(['confirm_duplicates' => true])->call('create')->assertHasNoFormErrors();
+        $type = AssetType::where('active', true)->sole();
+        $save->execute($manager->user, $type, [
+            'name' => $type->name, 'description' => 'Revisado', 'fields' => [], 'active' => true,
+        ], $type->current_version_id);
+        $this->assertSame('Revisado', $type->fresh()->description);
+    }
+
     public function test_schema_versions_stable_keys_and_stale_editor(): void
     {
         $actor = $this->manager()->user;
@@ -102,7 +121,7 @@ class AssetTypeTest extends AuthorizationTestCase
         $actor = $this->manager()->user;
         $save = app(SaveAssetType::class);
         $first = $save->execute($actor, null, $this->data());
-        $second = $save->execute($actor, null, $this->data());
+        $second = $save->execute($actor, null, ['name' => 'Termômetro'] + $this->data());
         try {
             $first->currentVersion()->associate($second->currentVersion);
             $first->save();

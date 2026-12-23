@@ -24,7 +24,7 @@ final readonly class CancelWorkOrder
             Gate::forUser($actor)->authorize('view', $case);
             $order = $case->workOrder()->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('cancel', $order);
-            abort_unless($case->isOpen(), 403);
+            abort_unless($case->allowsChanges(), 403);
             if ($case->version !== $version || $order->current_released_revision_id !== $revisionId) {
                 throw ValidationException::withMessages(['status' => 'A OS mudou. Reabra o atendimento para conferir.']);
             }

@@ -1,14 +1,17 @@
 <x-filament-panels::page>
     @php
+        $central = \App\Models\ServiceCase::enabled();
+        $status = $central ? $request->status->forCase() : $request->status;
         $events = ['customer_request.created' => 'Rascunho criado', 'customer_request.updated' => 'Rascunho atualizado', 'customer_request.submitted' => 'Encaminhada ao comercial', 'customer_request.cancelled' => 'Solicitação cancelada', 'customer_request.converted' => 'Proposta criada', 'customer_request.linked' => 'Solicitação vinculada à proposta existente', 'customer_request.attached' => 'Arquivo anexado'];
     @endphp
     <x-filament::section compact>
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-lg font-semibold break-words">{{ $request->customer->legal_name }}</h2>
-            <x-filament::badge :color="$request->status->getColor()">{{ $request->status->getLabel() }}</x-filament::badge>
+            <x-filament::badge :color="$status->getColor()">{{ $status->getLabel() }}</x-filament::badge>
         </div>
         <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             @foreach(['Registrado por' => $request->attendant->user->name.' · '.$request->created_at->timezone($timezone)->format('d/m/Y H:i'), 'Solicitante' => $request->contact?->name, 'Unidade ou instalação' => $request->location?->name, 'Data desejada pelo cliente' => $request->desired_date?->format('d/m/Y')] as $label => $value)
+                @continue($central && $label === 'Data desejada pelo cliente')
                 <div><dt class="text-gray-500 dark:text-gray-400">{{ $label }}</dt><dd class="mt-1 break-words">{{ $value ?? '—' }}</dd></div>
             @endforeach
         </dl>

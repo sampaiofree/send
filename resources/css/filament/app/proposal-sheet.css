@@ -1,8 +1,7 @@
 /* FM-COM-001 Rev. 07. Coordinates are in the reference page's typographic points. */
 .proposal-view {
-    width: min(100%, 62rem);
+    width: 100%;
     min-width: 0;
-    margin-inline: auto;
 }
 .proposal-scroll {
     overflow: auto;
@@ -16,6 +15,7 @@
     gap: 14pt;
 }
 .proposal-paper {
+    position: relative;
     box-sizing: border-box;
     width: 595.32pt;
     min-height: 841.92pt;
@@ -31,6 +31,19 @@
     --pp-blue: #14418b;
 
     & :is(b, strong, h3, th) { font-weight: 700; }
+    & .pp-edition {
+        position: absolute;
+        top: 10pt;
+        left: 33.72pt;
+        right: 33.26pt;
+        display: flex;
+        gap: 10pt;
+        align-items: baseline;
+        color: #4b5563;
+        & h1 { font: inherit; }
+        & strong { margin-left: auto; }
+    }
+    & .term-title { font-weight: bold; padding-left: 1.44pt; }
     & .pp-brand {
         display: grid;
         grid-template-columns: 116.42pt 1fr;
@@ -72,6 +85,7 @@
     & td { height: 22.68pt; line-height: 7.8pt; }
     & td:nth-child(3) { font-size: 5.88pt; text-align: left; white-space: pre-wrap; }
     & td:nth-child(n+5) { text-align: right; }
+    & .pp-pending { color: #92400e; background: #fffbeb; font-weight: bold; }
     & .pp-total {
         display: grid;
         grid-template-columns: 1fr auto 116.16pt;

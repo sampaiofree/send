@@ -8,6 +8,7 @@ use App\Services\AssetTypes\SpecificationValidator;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Authorization\PermissionResolver;
+use App\Services\Catalog\DuplicateCheck;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -41,6 +42,7 @@ final readonly class SaveAssetType
             $attributes = $current?->schema['request_attributes'] ?? [];
             $schema = $this->validator->schema($validated['fields'], $currentFields, $validated['request_attributes'] ?? $attributes);
             $before = $creating ? [] : $type->only(['name', 'description', 'active', 'current_version_id']);
+            $review = DuplicateCheck::verify($type, $validated + ['confirm_duplicates' => $data['confirm_duplicates'] ?? false]);
             $type->fill(collect($validated)->only(['name', 'description', 'active'])->all());
             if ($creating) {
                 $type->code = 'TYPE-'.Str::uuid();
@@ -58,7 +60,7 @@ final readonly class SaveAssetType
             }
             $after = $type->only(['name', 'description', 'active', 'current_version_id']);
             if ($before !== $after) {
-                $this->audit->current($actor, $creating ? 'asset_type.created' : 'asset_type.updated', 'asset_type', $type->id, $before, $after);
+                $this->audit->current($actor, $creating ? 'asset_type.created' : 'asset_type.updated', 'asset_type', $type->id, $before, $after, $review);
             }
 
             return $type;

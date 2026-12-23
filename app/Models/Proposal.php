@@ -53,7 +53,7 @@ class Proposal extends Model
     {
         $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
 
-        return $query->whereDoesntHave('serviceCase', fn ($case) => $case->where('status', '!=', 'open'))
+        return $query->whereDoesntHave('serviceCase', fn ($case) => $case->whereNotNull('closed_at'))
             ->whereDoesntHave('workOrder', fn ($order) => $order->where('origin', 'proposal'))
             ->where(fn ($pending) => $pending->whereHas('draftRevision', fn ($revision) => $revision->select('id'))
                 ->orWhereHas('currentRevision', fn ($revision) => $revision->select('id')->where('status', 'awaiting_approval')->where('valid_until', '>=', $today)));

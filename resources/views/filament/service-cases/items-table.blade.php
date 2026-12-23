@@ -12,9 +12,21 @@
         $lines = $editor->data['items'] ?? [];
         $defaultMode = $editor->data['default_mode'] ?? null;
         $editingKey = $editor->originalItem['key'] ?? null;
+        if (($editor->originalItem['new'] ?? false) && ($source instanceof CustomerRequest || $source instanceof Proposal)) {
+            unset($lines[$editingKey]);
+        }
     }
     $isRequest = !$saveWithProposal && $source instanceof CustomerRequest;
     $priceKey = $saveWithProposal || $source instanceof Proposal ? 'unit_price' : ($isRequest && Gate::allows('create', Proposal::class) ? 'negotiated_price' : null);
+    if ($isRequest && $editable) {
+        $requestItems = $source->items->keyBy('id');
+        foreach ($lines as $key => $line) {
+            $item = $requestItems->get($line['id'] ?? null);
+            if ($item && $item->service_id === (int) ($line['service_id'] ?? 0)) {
+                $lines[$key]['classification_hint'] = $item->classification_hint;
+            }
+        }
+    }
     $summaries = CaseItemRows::summaries($customer, $lines, $defaultMode);
     $saved = !$editable && $isRequest && $priceKey ? $source->items->keyBy('id') : null;
     $count = count($lines);
@@ -26,6 +38,7 @@
         @endif
     </x-slot>
     @if($saveWithProposal)
+        <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">As alterações nos itens são gravadas ao salvar a proposta.</p>
         @error('data.items')
             <p data-validation-error class="mb-3 text-sm text-danger-600 dark:text-danger-300" role="alert">{{ $message }}</p>
         @enderror
@@ -60,7 +73,8 @@
                             $path = "data.items.$key";
                             $detailErrors = $saveWithProposal ? Arr::except($errors->get("$path.*"), ["$path.quantity", "$path.unit_price"]) : [];
                             if ($saved) {
-                                $price = $saved->get($line['id'])?->negotiated_price;
+                                $requestItem = $saved->get($line['id']);
+                                $price = $requestItem?->negotiated_price ?? $requestItem?->suggested_price;
                             }
                             $total = $priceKey && !($isRequest && $editable) ? ProposalTotals::previewLine(['quantity' => $quantity, 'unit_price' => $price, 'discount' => $line['discount'] ?? null]) : null;
                             if ($editable) {
@@ -76,6 +90,7 @@
                                     <x-slot name="trigger">
                                         <button type="button" aria-label="Resumo do item {{ $number }} · {{ $summary['label'] }}">
                                             <span>{{ $summary['label'] }}</span>
+                                            <x-filament::icon icon="heroicon-m-chevron-down" class="size-4 shrink-0" />
                                         </button>
                                     </x-slot>
                                     <p class="p-3 text-sm wrap-anywhere">{{ $summary['details'] }}</p>
@@ -97,6 +112,9 @@
                                         @include('filament.service-cases.item-input', ['name' => $priceKey, 'label' => $priceField->getLabel(), 'disabled' => $priceField->isDisabled()])
                                     @else
                                         {{ filled($price) ? ProposalTotals::format($price) : '—' }}
+                                        @if($saved && $requestItem?->negotiated_price === null && filled($price))
+                                            <span class="block text-xs text-gray-500 dark:text-gray-400">Sugerido</span>
+                                        @endif
                                     @endif
                                 </td>
                                 <td class="ci-total">

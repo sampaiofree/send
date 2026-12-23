@@ -2,6 +2,8 @@
 
 [PRD aprovado](../../SEND-PRD-Atendimento-Centralizado-v1.0.md) · base 276db8f, 21/12/2026. O inventário encontrou a reorganização local da documentação e alterações em Perfis, mantidas separadas.
 
+**Guia de leitura de 23/12/2026.** As verificações abaixo foram feitas em etapas. O inventário inicial descreve o ponto de partida. Para o comportamento mais recente, veja [status por etapa](#status-por-etapa), [início da proposta](#iniciar-proposta), [preços e folha v3](../Precos-por-classificacao/README.md) e [revisão visual por perfil](../UX-por-perfil/README.md). A previsão na proposta em rascunho passou a ser editável por linha.
+
 ## 00 · Mapa de impacto
 
 | Ponto | Estado de partida e transição |
@@ -173,6 +175,19 @@ CASE_SCREENSHOTS=true php -d memory_limit=768M vendor/bin/phpunit \
 
 Também passaram `composer validate`, `composer check-platform-reqs --lock`, `npm run build`, `vendor/bin/pint --test --dirty`, o Pint do novo componente de navegação e `git diff --check`.
 
+## Largura das prévias
+
+23/12/2026 · CA-ATD-17, RN-PRO-005 e RN-OS-002/005/007. Em **Proposta → Visualizar** e **Ordem de serviço**, a folha ocupa toda a largura útil da ficha. O limite anterior de 62 rem foi removido. A altura acompanha a largura na proporção A4. A paginação é feita no tamanho original antes do ajuste de escala.
+
+| Prévia | Monitor amplo | Computador | Tablet | Celular |
+| --- | --- | --- | --- | --- |
+| Proposta | [1920 px](largura-previas/proposta-1920.png) | [1366 px](largura-previas/proposta-1366.png) | [820 px](largura-previas/proposta-820.png) | [390 px](largura-previas/proposta-390.png) |
+| OS liberada | [1920 px](largura-previas/os-liberada-1920.png) | [1366 px](largura-previas/os-liberada-1366.png) | [820 px](largura-previas/os-liberada-820.png) | [390 px](largura-previas/os-liberada-390.png) |
+
+O [teste no navegador](../../../tests/Browser/service-cases.cjs) compara a largura da prévia com a área útil da ficha e a de cada folha com o espaço interno da prévia. A tolerância é de 1 px para arredondamento. A OS permite **Ampliar** também em monitor amplo. **Ajustar à largura** volta a exibir a folha sem rolagem horizontal. A apresentação usa as mesmas permissões de consulta, sem alterações na emissão, nas revisões ou nos arquivos.
+
+**Verificação local.** O build Vite passou. No PHP 8.5.1, com Chrome e as capturas de proposta e OS habilitadas, passaram cinco dos seis testes de `test_case_(proposal|order)_sheet_` em `CommercialIntegrationTest` na primeira execução. Uma disputa por bloqueios no MySQL de testes interrompeu a criação do rascunho de textos longos. O teste passou isoladamente com 10 asserções. Os dois cenários de `ProposalSheetTest` passaram com 90 asserções, incluindo a conferência dos PDFs A4 de uma e duas páginas.
+
 ## Folha da proposta no atendimento
 
 Verificação local de 22/12/2026 · ATD-03, CA-ATD-17 e RN-PRO-001/003/004/005. A área **Proposta** abre **Informações** durante a preparação e **Visualizar** após a emissão ou em acesso de consulta. O código FM-COM-001 e a revisão 07 identificam o formulário de referência. O selo acima da folha indica o estado da proposta. O PDF oficial e os arquivos já emitidos continuam no fluxo original.
@@ -206,7 +221,7 @@ A folha considera primeiro as alterações comerciais salvas, depois o rascunho 
 
 No Chrome, duas unidades a R$ 15,50 deram R$ 31,00. Ao aplicar um desconto de R$ 1,00 no painel da proposta, a linha e o resumo financeiro passaram a mostrar R$ 30,00. O teste de integração também conferiu que a quantidade, o desconto, a exclusão e o prazo de pagamento só chegam ao rascunho após salvar o formulário. A regressão do atendimento passou com 15 testes e 543 asserções. Nas duas abas, o teste de navegador verificou que a coluna Ações permanece dentro da tela e tem fundo opaco em 390, 820 e 1366 px.
 
-**Largura das abas.** A barra acompanha as bordas da ficha em **Informações** e **Visualizar**. Apenas a folha é centralizada e limitada a 62 rem. Na medição local do Chrome, a barra ocupou 1616 px nas duas abas em uma tela de 1920 px e 1062 px em uma tela de 1366 px. Antes do ajuste, a barra de **Visualizar** ficava com 992 px nas duas telas. A verificação de 320 a 1920 px cobriu dez larguras sem rolagem horizontal da página ou da barra. O teste de navegador compara as bordas das abas com as da ficha.
+**Largura das abas.** A barra acompanha as bordas da ficha em **Informações** e **Visualizar**. Na verificação anterior a folha ainda tinha o limite de 62 rem, removido no [ajuste das prévias](#largura-das-prévias). Na medição local do Chrome, a barra ocupou 1616 px nas duas abas em uma tela de 1920 px e 1062 px em uma tela de 1366 px. Antes do ajuste, a barra de **Visualizar** ficava com 992 px nas duas telas. A verificação de 320 a 1920 px cobriu dez larguras sem rolagem horizontal da página ou da barra. O teste de navegador compara as bordas das abas com as da ficha.
 
 **Verificação das abas.** No Chrome local, a troca para **Visualizar** sem mudanças foi direta. Com alterações, Escape e **Continuar editando** preservaram os campos. A tentativa de salvar sem serviço manteve o formulário e exibiu a validação. O descarte levou à folha sem segundo aviso. Foram conferidos a geometria A4, o ajuste à largura sem **Ampliar**, a paginação e os textos extensos. A ampliação da OS foi verificada separadamente. As capturas usam dados fictícios. A ação de emissão na ficha usa um renderizador simulado no teste.
 
@@ -431,6 +446,8 @@ O teste com o Chrome passou com 207 asserções. No painel lateral, **Continuar 
 
 ## Status global
 
+> **Registro histórico.** A decisão de [status por etapa](#status-por-etapa) substituiu esse fluxo. A migração [000068](../../../database/migrations/2026_12_22_000068_use_document_status_for_service_cases.php) preserva os registros anteriores. As permissões globais citadas abaixo foram retiradas do catálogo ativo.
+
 **22/12/2026 · ATD-06, RN-OS-010, RN-OS-011, RN-OS-013 e PV-02.** O atendimento nasce aberto. O encerramento manual, o cancelamento da ficha e o cancelamento da OS são transições distintas. Preservam os documentos, o histórico e a numeração. Sem reabertura automática.
 
 Em **Equipe e permissões → Perfis**, **Atendimentos** reúne `service_cases.complete` e `service_cases.cancel`. **Ordens de serviço** inclui `work_orders.cancel`. Em **Solicitações**, a consulta com `customer_requests.view` permite cancelar a ficha antes da proposta. A partir do primeiro rascunho é exigida a permissão de cancelamento do atendimento. A movimentação de equipamentos continua dependendo de `asset_custody.record`. Os perfis personalizados não recebem concessões automáticas.
@@ -560,3 +577,289 @@ A regressão local com PHP 8.5.1 e MySQL `send_test` passou com 52 testes e 895 
 **22/12/2026 · ATD-02.** O formulário **Novo atendimento** por solicitação omite **Data desejada pelo cliente**. Na edição, o campo continua disponível. A criação de solicitações pela navegação anterior mantém a data opcional. Sem alteração de permissões ou de banco.
 
 Cinco testes de `CustomerRequestTest` passaram com 138 asserções em MySQL, incluindo a criação com data enviada fora do formulário e a regressão da solicitação anterior. Pint e a verificação de sintaxe do teste de navegador passaram. A conferência visual fica com o responsável pelo produto.
+
+## Etapa no cabeçalho e primeiro item
+
+**22/12/2026 · ATD-02/03/04, CA-ATD-02/03/12/17.** O título da ficha e das edições vinculadas usa a etapa do [Fluxo](../../../app/Services/ServiceCases/CaseFlow.php) autorizada para o perfil ativo. Na aba Fluxo, o título e o cartão usam o mesmo resultado. As demais abas dispensam a montagem do histórico. O estado global continua na linha de apoio da ficha.
+
+Em **Itens**, o clique em **Adicionar item** preparava a linha e emitia o evento de abertura, mas a resposta parcial do Filament deixava de fora o painel lateral. O [editor de itens](../../../app/Filament/Support/EditableItems.php) agora atualiza tabela e painel juntos nas abas Itens e Proposta. Um teste de interação local com cliente fictício reproduziu a falha com a lista vazia. Após a correção, o clique abriu o painel, a descrição foi salva e a linha apareceu na tabela. Sem captura ou homologação visual.
+
+O [teste de integração comercial](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) verifica o conteúdo recebido pelo painel, a gravação do primeiro item, o indicador em diferentes abas e na edição, a mudança de etapa na própria ficha, devolução pendente, cancelamento, conclusão e atuação restrita. Para consultar a etapa, permanecem a autorização da ficha e os acessos aos registros de origem. Para adicionar itens ao rascunho, continuam necessárias a consulta e a gestão de solicitações na categoria **Solicitações**. Sem novas permissões ou alteração de esquema.
+
+PHP 8.5.1 e MySQL `send_test` · 84 testes e 1.929 asserções passaram em `CommercialIntegrationTest`, `CustomerRequestTest` e `PermissionGroupsTest`. Para os testes de PDF, a execução usou `PDF_CHROME_PATH` apontando para o Chrome local porque o executável padrão do Puppeteer estava ausente. `composer validate`, `composer check-platform-reqs --lock`, Pint nos arquivos PHP alterados, `npm run build` e `git diff --check` passaram.
+
+## Painel de inclusão e edição de item
+
+**22/12/2026 · ATD-04, CA-ATD-02/03/12.** Na aba **Itens** de uma solicitação, o seletor **Modalidade** identifica o padrão herdado, permite uma escolha individual e respeita a modalidade fixa do serviço. O item que acompanha o padrão continua com `planned_mode` nulo na solicitação. O painel mostra o local solicitado e os pontos de calibração diretamente. A faixa original continua restrita aos registros que já a possuíam.
+
+O link **Cadastrar equipamento do cliente** fica abaixo do seletor para quem pode editar a solicitação e cadastrar equipamentos. A ação reutiliza as categorias **Solicitações** e **Cadastros**, incluindo `assets.manage`. O servidor valida o acesso à solicitação e o vínculo do cliente. Nenhuma mudança em permissões ou no banco.
+
+A seleção local de PHPUnit passou com 82 testes e 976 asserções no PHP 8.5.1 e MySQL `send_test`. Incluiu solicitações, dados dos equipamentos, modalidades, conversão, cadastro rápido, itens da ficha e grupos de permissões. O [teste comercial](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) cobre a seleção do equipamento recém-cadastrado, a persistência das instruções e a troca entre escolha individual e padrão. O [teste de solicitação](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) cobre o perfil sem permissão para cadastrar equipamentos. Pint, build e `git diff --check` passaram. A conferência visual fica com o responsável pelo produto.
+
+## Cadastro rápido de tipo de equipamento
+
+**22/12/2026 · ATD-04, DEV-029A.2, CA-ATD-02/11/13.** Na aba **Itens** da solicitação editável, **Cadastrar tipo de equipamento** fica abaixo do seletor quando o item está sem equipamento identificado. O painel usa os campos de identificação do cadastro principal. **Salvar e selecionar** cria um tipo ativo com a primeira versão sem campos técnicos, atualiza as opções e aplica ao item as mesmas regras de uma seleção manual.
+
+A autorização combina a edição da solicitação em **Solicitações** e **Gerenciar tipos de equipamento** (`asset_types.manage`) em **Cadastros**. O servidor confere a empresa, a solicitação e o cliente de origem na transação. A ação de destino valida a criação, versiona e audita o tipo. Sem nova permissão ou migração.
+
+O [teste da solicitação](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) cobre nome obrigatório, nova versão, seleção e salvamento da linha correta, preservação das instruções, permissões insuficientes, divergência de cliente e acesso entre empresas. O [teste comercial](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) verifica proprietário, atuação restrita e ocultação do atalho com equipamento selecionado. A seleção local passou com 93 testes e 1.056 asserções no PHP 8.5.1 e MySQL `send_test`. Pint, build e `git diff --check` passaram. A conferência visual fica com o responsável pelo produto.
+
+## Valores e observação do item
+
+**22/12/2026 · ATD-04, CA-ATD-03/12.** No painel de inclusão e edição da solicitação na aba **Itens**, **Preço sugerido** e **Valor total** compartilham uma linha de duas colunas. **Observação** ocupa a largura inteira, começa com duas linhas de texto e cresce com a digitação. Permanecem as regras de acesso da solicitação e dos valores comerciais. Sem mudanças de permissões, cálculo ou banco.
+
+A seleção de testes de `CommercialIntegrationTest` e `CustomerRequestTest` passou com 14 testes e 362 asserções em MySQL. Cobriu a estrutura dos campos, a gravação da observação, o recálculo do total e a restrição de preços. Pint, build e `git diff --check` passaram. A conferência visual fica com o responsável pelo produto.
+
+## Barra de avanço do atendimento
+
+**22/12/2026 · CA-ATD-02/03/08/09/11–14/17, RN-OS-002/013 e UX-16.** Verificação local em PHP 8.5.1 do Herd, MySQL 8.4 na base `send_test` e Chrome com dados fictícios. A [tabela de ações](../../produto/Catalogo_de_Status.md#barra-de-avanço-do-atendimento) registra o efeito de cada botão. Na aba Fluxo, o cartão da etapa usa a mesma ação da barra.
+
+**Acessos preservados.** Encaminhamento e conversão usam Solicitações. Emissão, revisão e resposta usam Propostas comerciais. Liberação e encerramento da OS usam Ordens de serviço. Custódia e execução continuam em Recebimento e execução. A área de Certificados e a conclusão em Atendimentos conservam as permissões próprias. Sem alteração do catálogo, dos perfis ou do banco.
+
+**Exercício no navegador.** O [roteiro em Chrome](../../../tests/Browser/service-cases.cjs) verifica teclado e edição pendente. No celular, mudar duas quantidades e salvar só a primeira mantém o bloqueio da ação. Após a segunda gravação, confirmar o encaminhamento altera a barra para **Aguardando proposta** sem sair de Itens. As capturas usam [1366 px](barra/itens-avanco-1366.png), [820 px](barra/itens-avanco-820.png) e [390 px](barra/itens-avanco-390.png). Ver também a [ficha após o encaminhamento](barra/encaminhado-390.png). A homologação pela SEND permanece pendente.
+
+**Fluxo.** [Revisão em aprovação](barra/fluxo-aprovacao-1366.png) e [execução em andamento](barra/fluxo-execucao-390.png). O roteiro verifica a etapa atual única, o foco de **Localizar etapa**, a navegação pelo teclado e a largura da página. A seleção com capturas de Itens e Fluxo passou com 10 testes e 500 asserções. Após a correção do encaminhamento e a inicialização da paleta SEND no cenário de execução, a repetição em Chrome passou com 2 testes e 144 asserções.
+
+**Regressão.** A rodada ampliada de 101 testes em `CommercialIntegrationTest`, `CustomerRequestTest`, `PermissionGroupsTest`, `ServiceCaseEntryTest` e `FeedbackTest` teve uma falha. Após encaminhar, a ação armazenada pelo Filament ainda consultava a instância anterior da solicitação. A autorização agora consulta a solicitação atual. A seleção posterior de 16 testes passou com 851 asserções, incluindo o cenário que falhou, a tela avulsa, o primeiro item, os perfis, a revisão exata, a OS e o encerramento. A rodada ampliada não foi repetida integralmente. Os grupos se sobrepõem.
+
+**Ambiente.** As primeiras tentativas sem o executável do Chrome local e com concorrência no MySQL apresentaram falhas de PDF, captura e espera por trava. As repetições usaram o Chrome instalado e rodadas em série. Passaram `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos sete arquivos PHP da mudança, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check`.
+
+Para reproduzir as capturas com dados fictícios, usar um diretório próprio e preservar as evidências anteriores.
+
+```sh
+export PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export PUPPETEER_EXECUTABLE_PATH="$PDF_CHROME_PATH"
+CASE_ADVANCE_SCREENSHOTS=1 CASE_FLOW_SCREENSHOTS=1 SEND_DARK_MODE=1 \
+CASE_CAPTURE_DIR="$(mktemp -d)" php -d memory_limit=768M vendor/bin/phpunit \
+  tests/Feature/Proposals/CommercialIntegrationTest.php \
+  --filter 'case_advance_uses|case_flow_tracks_revisions|case_traceable_pair'
+```
+
+## Atalhos de cadastros relacionados
+
+**22/12/2026 · ATD-04, DEV-029A.2, CA-ATD-02/11/13.** O campo **Tipo de equipamento** oferece **Cadastrar tipo de equipamento** no formulário básico, incluindo o painel aberto pela solicitação. A seleção retorna ao equipamento e, quando ele é salvo, ao item. O formulário mantém o texto, a TAG e os demais dados preenchidos. A edição continua exigindo confirmação para trocar o tipo de um equipamento.
+
+| Formulário | Atalhos verificados no código |
+|---|---|
+| Equipamento | Cliente quando editável, tipo, instalação e setor da instalação selecionada |
+| Instalação | Tipo de instalação |
+| Serviço | Categoria e inclusão de outro tipo na seleção múltipla de equipamentos compatíveis |
+| Solicitação | Cliente, solicitante, instalação, equipamento e tipo. Mantida a restrição de cadastro financeiro de serviço |
+| Proposta e OS | Tipo quando o serviço aceita todos, equipamento e instalação. A proposta também oferece instalação e setor ao localizar um equipamento |
+| Recebimento e execução | Tipo no painel de equipamento. Instalação na nova execução em campo |
+
+O servidor revalida a origem, o cliente fixo e a permissão de destino. Na categoria **Cadastros** são reutilizadas `assets.manage`, `asset_types.manage`, `customers.manage`, `services.manage`, `location_catalog.manage` e `sectors.create`. Os perfis, a estrutura do banco e as regras de compatibilidade permanecem iguais. Vínculos de equipe, autorizações, documentos, registros operacionais e movimentações em lote ficam fora dos atalhos.
+
+A verificação local usou PHP 8.5.1 e MySQL 8.4 na base de testes com dados fictícios. A seleção de 106 testes do PHPUnit cobriu equipamentos, catálogo, clientes, solicitações, propostas, OS, cadastros rápidos, execução, custódia, tipos e grupos de permissões. Passaram 105 na primeira execução ampla. O cenário de execução em campo recebeu a validação esperada de motivo porque a nova instalação diferia da planejada. O teste passou a conferir a recusa, a preservação das seleções e o salvamento com justificativa. A reexecução dos 11 cenários diretamente relacionados passou com 265 asserções, incluindo esse caso.
+
+`vendor/bin/pint --test` nos 20 arquivos PHP desta alteração, `git diff --check` e `npm run build` passaram. A conferência visual e de teclado ficou com o solicitante.
+
+## Local do serviço por item
+
+**22/12/2026 · verificação local do Codex com dados fictícios.** RF-05/06, RN-PRO-002/005/009, RN-TEN-002/003, RN-INS-006, RN-MOV-006, RN-LOC-001, CT-LOC-01/02 e CT-LEG-01. A migração aditiva [000067](../../../database/migrations/2026_12_22_000067_add_requested_item_location.php) foi aplicada em `send_test` e `send_dev` com MySQL 8.4. A coluna de texto livre anterior permanece na solicitação para consulta. O sistema não tenta associar nomes antigos a unidades. O operador deve conferir o local ao continuar um pedido antigo.
+
+No [teste do fluxo](../../../tests/Feature/Proposals/CommercialIntegrationTest.php), o mesmo manômetro foi associado a três itens. O primeiro acompanhou o Navio I escolhido depois da inclusão. O segundo manteve o Navio II e a observação “Convés”. Ao passar o terceiro para laboratório, a unidade externa saiu do planejamento. A proposta e a OS refletiram as três escolhas. O equipamento manteve a unidade original e zero movimentações. A revisão emitida continuou protegida após alteração cadastral. Os testes de solicitação cobrem cliente e empresa indevidos e a recusa pela FK composta.
+
+**Acesso.** Foram reutilizadas as categorias Solicitações (`customer_requests.view`, `customer_requests.manage`, `customer_requests.convert`), Propostas comerciais (`proposals.manage`), Cadastros (`customers.manage` para criar instalação e `assets.manage` para movimentar o equipamento pela ação separada) e Ordens de serviço (permissões existentes de planejamento e liberação). O proprietário em acesso total pode criar instalações. Em atuação restrita, o perfil sem gestão de clientes pode selecionar uma unidade ao editar o pedido, sem o atalho de cadastro. Nenhuma chave ou atribuição foi adicionada.
+
+**Verificações.** PHP 8.5.1 do Herd, extensões CLI, Composer e Chrome local. Foram executados `composer validate`, `composer check-platform-reqs --lock`, `npm run build`, `vendor/bin/pint --test --dirty` e `git diff --check`. O limite CLI inicial de 128 MiB foi insuficiente para o caso de 50 itens. As execuções seguintes usaram 768 MiB somente no comando de teste. Na seleção ampla, 240 de 242 testes passaram na mesma rodada. A verificação do logotipo e a geração do PDF com tempo excedido passaram na repetição isolada. A seleção final abaixo passou com **23 testes e 637 asserções**, incluindo o novo fluxo completo. Os totais se sobrepõem.
+
+```sh
+export PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export PUPPETEER_EXECUTABLE_PATH="$PDF_CHROME_PATH"
+php -d memory_limit=768M vendor/bin/phpunit --colors=never tests/Feature/CustomerRequests tests/Feature/Proposals tests/Feature/WorkOrders tests/Unit/PermissionGroupsTest.php --filter 'location|test_case_proposal_sheet_shows_saved_terms|test_preview_issue_and_new_revision_preserve_exact|test_case_item_type_registration|test_case_items_accept_the_first|test_new_case_saves_the_header|test_case_request_item_mode|test_only_the_selected_approved_instructions|PermissionGroupsTest|test_case_items_draft_proposal|test_case_items_submitted|test_case_items_quick_changes|test_case_proposal_form_saves_before_preview'
+```
+
+**Navegador.** O teste combinado das três larguras excedeu o limite de tempo do processo. Cada largura passou separadamente com `CASE_ITEM_SCREENSHOTS=true`, `CASE_CAPTURE_WIDTH` igual à largura, `CASE_CAPTURE_DIR` temporário e `php -d memory_limit=768M vendor/bin/phpunit tests/Feature/Proposals/CommercialIntegrationTest.php --filter test_case_items_quick_changes_are_isolated_and_drawer_saves_and_discards`. O roteiro verifica herança, escolha manual, ocultação em laboratório, retorno ao padrão, Escape, continuação da edição e descarte em navegação lenta. As capturas mostram [desktop](local-do-servico/local-1366.png), [tablet](local-do-servico/local-820.png) e [celular](local-do-servico/local-390.png). A homologação da SEND segue pendente.
+
+## Serviço no item
+
+**22/12/2026 · RF-04/05 e RN-SRV-001 a 006.** Em **Adicionar item** e **Editar item**, o painel **Cadastrar novo serviço** reutiliza o formulário do catálogo. A sugestão de compatibilidade vem do tipo ativo do equipamento ou do tipo indicado no item. O operador pode mudar a lista ou aceitar todos os tipos. O serviço e a categoria salvos permanecem no catálogo mesmo se a linha for descartada.
+
+**Acesso.** A ação exige **Cadastros → Gerenciar o catálogo de serviços** (`services.manage`) e acesso à seleção de serviço na solicitação. O servidor verifica de novo a empresa, a situação do pedido e as permissões de origem e destino. A precificação de pedido encaminhado mantém o relato e a quantidade protegidos. Sem acesso comercial, os valores dos itens continuam ocultos. Nenhuma permissão ou tabela nova.
+
+**Verificação local.** PHP 8.5.1 do Herd e MySQL de testes. O conjunto de solicitações, serviços, cadastros rápidos e categorias de permissões passou com 40 testes e 726 asserções. Cobertura de inclusão e edição, categoria, erro de preço e correção, seleção só na linha atual, desistência, acesso cruzado, pedido cancelado e autorização comercial.
+
+```sh
+php -d memory_limit=768M vendor/bin/phpunit --colors=never tests/Feature/CustomerRequests/CustomerRequestTest.php tests/Feature/Services tests/Feature/Filament/RegistrationActionsTest.php tests/Unit/PermissionGroupsTest.php
+```
+
+A verificação de acesso do proprietário, atuação restrita, painel do item, serviço na OS e descarte durante navegação lenta passou com 20 testes e 258 asserções. Também passaram `composer validate`, `composer check-platform-reqs --lock`, `npm run build`, `vendor/bin/pint --test --dirty` e `git diff --check`.
+
+```sh
+export PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export PUPPETEER_EXECUTABLE_PATH="$PDF_CHROME_PATH"
+php -d memory_limit=768M vendor/bin/phpunit --colors=never tests/Feature/Proposals/CommercialIntegrationTest.php tests/Feature/WorkOrders/WorkOrderTest.php tests/Feature/Filament/FeedbackTest.php tests/Feature/Authorization/OwnerAccessTest.php tests/Feature/Authorization/ActingModeTest.php --filter 'test_case_item_type_registration|test_case_items_quick_changes|test_inline_service|test_discard_confirmation_remains_valid_during_slow_browser_navigation|OwnerAccessTest|ActingModeTest'
+```
+
+**Chrome com dados fictícios.** O teste `test_case_items_quick_changes_are_isolated_and_drawer_saves_and_discards` foi repetido com `CASE_ITEM_SCREENSHOTS=true`, diretório temporário em `CASE_CAPTURE_DIR` e uma largura por execução em `CASE_CAPTURE_WIDTH`. Passou em [1366 px](servico-no-item/servico-1366.png), [820 px](servico-no-item/servico-820.png) e [390 px](servico-no-item/servico-390.png). O teste abriu o painel de serviço, exibiu o atalho de categoria, manteve o nome ao voltar da confirmação com Escape e recuperou o serviço anterior ao descartar o cadastro. Homologação pela SEND pendente.
+
+## Edição direta da solicitação
+
+**22/12/2026 · DEV-ATD-02/03 · CA-ATD-03, RN-CLI-001 e UX-16.** Antes da proposta e da OS, **Cliente e solicitante** abre em edição no atendimento aberto para quem possui `customer_requests.view` e `customer_requests.manage` em **Solicitações**. A ação **Salvar** preserva a etapa. Encaminhamento, anexos e cancelamento continuam separados. A data desejada fica fora da consulta e da edição da ficha. As datas gravadas anteriormente são preservadas.
+
+**Verificação local em PHP 8.5.1 e MySQL 8.4.** Seleção de `CommercialIntegrationTest` e `CustomerRequestTest` com 21 testes e 818 asserções aprovados. Cobertura de rascunho, pedido encaminhado, dados inválidos, injeção de data e itens, conflito de versão, troca de perfil, acesso de consulta e isolamento entre empresas. `PermissionGroupsTest` passou com 1 teste e 1 asserção. Pint nos cinco arquivos PHP alterados, verificação de sintaxe de `tests/Browser/service-cases.cjs` e build Vite aprovados. Sem migration ou nova permissão. A rodada de navegador foi interrompida a pedido do responsável antes da retirada da data. A versão final não tem homologação visual.
+
+## Solicitante obrigatório na edição
+
+**22/12/2026 · RN-CLI-001, CA-ATD-03.** Em **Rascunho** e **Aguardando proposta**, salvar os dados do Atendimento exige um solicitante ativo do cliente, inclusive em pedidos antigos sem contato. A seleção inválida mantém a edição e indica o campo. O cadastro rápido continua sujeito à autorização de Clientes. A edição reutiliza `customer_requests.view` e `customer_requests.manage` em **Solicitações**. Sem alteração de banco ou do catálogo de permissões.
+
+PHP 8.5.1 e MySQL 8.4. A seleção de `CommercialIntegrationTest` e `CustomerRequestTest` passou com 24 testes e 907 asserções. Inclui campo vazio, contato inativo, vínculo com outro cliente, cadastro rápido, gravação sem transição, perfil restrito e isolamento entre empresas. `PermissionGroupsTest` passou com 1 teste e 1 asserção. Pint aprovado nos quatro arquivos PHP do ajuste. Sem verificação no navegador a pedido do responsável.
+
+## Fluxo como primeira aba
+
+**22/12/2026 · DEV-ATD-02.** A lateral começa por **Fluxo**, **Atendimento** e **Itens**. Abertura pela lista e aba inválida ou indisponível mostram Fluxo. Links para áreas autorizadas permanecem diretos. A primeira gravação do pedido continua levando a Itens e a edição da solicitação retorna a Atendimento. Sem mudança nas permissões, nas transições ou no banco.
+
+PHP 8.5.1 e MySQL 8.4. Dos 19 testes selecionados em `CommercialIntegrationTest` e `CustomerRequestTest`, 18 passaram na primeira execução. A geração de PDF em `test_case_shared_number_and_independent_revisions` dependia do executável local. A repetição com `PDF_CHROME_PATH` configurado no processo passou com 200 asserções. Pint, `node --check tests/Browser/service-cases.cjs` e `git diff --check` aprovados. Roteiro de teclado atualizado, sem verificação visual nesta entrega.
+
+## Status por etapa
+
+**22/12/2026 · ATD-02, ATD-06, CA-ATD-03, RN-CLI-001, RN-OS-010/011/013 e UX-16.** Esta decisão substitui o encerramento global, a abertura automática em edição e os ajustes do pedido após encaminhamento descritos nas entregas anteriores. A lista e o cabeçalho priorizam OS, proposta e solicitação conforme as permissões. A fila **Aguardando proposta** reúne pedidos concluídos sem vínculo comercial e fica separada do filtro dos três status da solicitação.
+
+Em **Atendimento**, a consulta mostra **Editar** para o rascunho autorizado. **Salvar** retorna à consulta. O modal **Ver dados do cliente** usa a autorização de Clientes em **Cadastros**. O teste confere telefone, e-mail, exclusão de contatos de outro cliente e atuação restrita. O botão **Encaminhar ao comercial** exige cliente e solicitante ativos e pelo menos um item salvo. A operação repete a validação sob bloqueio e conclui a solicitação. A primeira proposta mantém os itens, o conteúdo e a versão do pedido original. O teste verifica a recusa de uma segunda conversão, da edição, da precificação na origem e do cancelamento após a conclusão.
+
+Em **Solicitações**, a consulta permite cancelar o rascunho na ficha com justificativa após devolver os equipamentos. A gestão autoriza editar e encaminhar. A conversão mantém a exigência de acesso comercial. **Ordens de serviço** conserva as permissões próprias de encerramento. Não foram criadas permissões. A categoria de encerramento global saiu de Perfis. As atribuições retiradas do catálogo permanecem no banco sem autorizar operações.
+
+A [migração 000068](../../../database/migrations/2026_12_22_000068_use_document_status_for_service_cases.php) foi aplicada em send_test e send_dev no MySQL local. A comparação em send_dev antes e depois confirmou a preservação das referências e dos dados de encerramento das fichas e dos estados, versões e justificativas das solicitações. O teste de conciliação cobre o encaminhamento anterior e o vínculo posterior sem regravar a origem. Empresas sem conciliação mantêm o fluxo comercial anterior.
+
+**Verificação local em PHP 8.5.1 e MySQL.** A execução de `CommercialIntegrationTest.php` passou com 66 testes e 1.836 asserções. A execução de `tests/Feature/Authorization`, `tests/Feature/CustomerRequests` e `tests/Unit/PermissionGroupsTest.php` com `--exclude-filter browser` passou com 121 testes e 1.433 asserções. Foram usados 512 MB como limite por processo após a primeira execução conjunta atingir o limite de 128 MB. Uma repetição de quatro cenários de integração com verificações adicionais de telefone, contato externo e inativação antes do envio passou com 75 asserções. O teste isolado de categorias também passou. A execução inicial ampla de autorização incluía testes de navegador e foi interrompida. Não houve homologação visual da ficha.
+
+Passaram `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos arquivos PHP da alteração, `npm run build`, `git diff --check` e `node --check` nos roteiros de Atendimento e Perfis. A geração de PDF de teste usou o renderizador local. A homologação com a SEND permanece pendente.
+
+## Consulta do cliente no Atendimento
+
+**22/12/2026 · ATD-02, CA-ATD-03, RN-CLI-001 e UX-16.** A consulta na aba **Atendimento** reúne **Dados do cliente**, **Editar** e o menu de três pontos no cabeçalho de **Cliente e solicitante**. O menu mantém **Cancelar solicitação** para rascunhos permitidos. No celular, os botões têm ícones com nomes acessíveis.
+
+O painel lateral do Filament exibe situação, identificação, telefones, e-mail, endereço principal e observações. Os blocos de pessoas de contato e unidades podem ser recolhidos. Os registros inativos são identificados. **Abrir cadastro** preserva a ficha ao abrir outra aba. Tanto o painel quanto o acesso ao cadastro reutilizam a autorização de consulta de Clientes, com `customers.manage` em **Cadastros** e verificação da empresa ativa. As permissões de **Solicitações** continuam controlando a edição e o cancelamento. Não houve mudança de permissões nem de banco neste ajuste.
+
+O [roteiro de navegador](../../../tests/Browser/service-cases.cjs) rodou no Chrome local com dados fictícios no cenário `pedido` de [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php). Passou nas três larguras com 72 asserções do PHPUnit. O roteiro verifica alinhamento, links de telefone, e-mail e cadastro, rolagem até o final acima do rodapé, fechamento com Escape, anexos, confirmação de cancelamento, edição, gravação e descarte com navegação lenta.
+
+| Tela | Atendimento | Dados cadastrais | Fim do painel |
+|---|---|---|---|
+| 1366 × 768 | [Ações](consulta-cliente/pedido-1366.png) | [Cliente](consulta-cliente/cliente-1366.png) | [Unidades](consulta-cliente/unidades-1366.png) |
+| 820 × 1024 | [Ações](consulta-cliente/pedido-820.png) | [Cliente](consulta-cliente/cliente-820.png) | [Unidades](consulta-cliente/unidades-820.png) |
+| 390 × 844 | [Ações](consulta-cliente/pedido-390.png) | [Cliente](consulta-cliente/cliente-390.png) | [Unidades](consulta-cliente/unidades-390.png) |
+
+A seleção de testes de Atendimento em `CommercialIntegrationTest` e as suítes `CustomerRegistryTest` e `CustomerPhonesTest` passaram no MySQL local com 26 testes e 934 asserções. A cobertura inclui o perfil restrito, a separação entre clientes e empresas, a edição em rascunho e a proteção da solicitação concluída. Também passaram `vendor/bin/pint --test` nos dois arquivos PHP alterados, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check`. A homologação com a SEND permanece pendente.
+
+## Atalhos na aba Fluxo
+
+**22/12/2026 · DEV-ATD-02.** Retirados os links **Localizar etapa** e **Histórico** do conteúdo da aba **Fluxo**. A etapa atual continua destacada e o menu lateral mantém **Histórico**, com as mesmas permissões. As capturas anteriores registram o layout da época.
+
+O roteiro de Chrome verificou a ausência dos dois links no conteúdo, o acesso lateral, a etapa atual e a navegação por teclado em 1366, 820 e 390 px. [Proposta em aprovação](atalhos-fluxo/fluxo-aprovacao-1366.png) · [OS em execução](atalhos-fluxo/fluxo-execucao-390.png). A seleção de fluxo, avanço e navegação de `CommercialIntegrationTest` passou com 6 testes e 392 asserções. Pint, verificação de sintaxe do roteiro e `git diff --check` passaram.
+
+## Conclusão da solicitação e orientação da barra
+
+**22/12/2026 · ATD-02, ATD-06 e DEV-ATD-02.** Na demonstração Atlas, a conferência no Firefox confirmou que **Solicitação concluída** aparece com a data do encaminhamento, antes de **Aguardando proposta**. A ação abre o formulário e o primeiro salvamento cria a proposta. A consulta preservou os dados da ficha.
+
+O marco usa o evento existente e permanece após a elaboração. O perfil que só vê a solicitação tem um único cartão de conclusão. A barra orienta a ação autorizada e diferencia a abertura da prévia ou do formulário da confirmação efetiva. Um impedimento tem prioridade sobre a orientação. Reutilizadas as permissões das ações de Solicitações, Propostas, Ordens de serviço, Execução, Certificados e custódia, sem mudança de acesso ou de banco.
+
+O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) e o [roteiro de navegador](../../../tests/Browser/service-cases.cjs) cobrem a sequência dos cartões, o acesso por perfil, a origem direta, a ausência de criação ao navegar e a orientação da etapa. A seleção passou com 14 testes e 632 asserções em MySQL. Chrome com dados fictícios em 1366, 820 e 390 px. [Espera pela proposta](orientacao/fluxo-proposta-820.png) · [Celular](orientacao/fluxo-proposta-390.png) · [Aprovação](orientacao/fluxo-aprovacao-820.png) · [Execução](orientacao/fluxo-execucao-390.png). Passaram Pint nos arquivos PHP alterados, verificação de sintaxe do roteiro, build e `git diff --check`. Homologação com a SEND pendente.
+
+## Iniciar proposta
+
+**22/12/2026 · ATD-02, ATD-06, RN-PRO-001/003/005/007 e UX-16.** Esta mudança substitui a criação no primeiro salvamento do formulário. Em **Aguardando proposta**, a área **Proposta** exibe a folha em consulta mesmo com `subaba=informacoes`. A ficha mantém os dados e itens da solicitação em leitura. A custódia mantém suas ações independentes. **Iniciar proposta** cria a revisão 00 em rascunho, vincula a origem e abre o formulário. Sair sem salvar edições posteriores preserva o rascunho. Não há emissão, reserva de número comercial ou criação de OS nesse clique.
+
+A [ação de conversão](../../../app/Actions/CustomerRequests/ConvertCustomerRequest.php) relê a ficha na empresa ativa, trava o registro e usa os dados da solicitação no servidor. Reutiliza consulta e conversão em **Solicitações** e elaboração em **Propostas comerciais**. Não foram criadas permissões. A edição antecipada pela antiga rota de conversão fica bloqueada nas fichas centralizadas. A proposta direta e as empresas sem ativação mantêm os fluxos anteriores.
+
+A [migração 000069](../../../database/migrations/2026_12_22_000069_allow_pending_details_on_imported_proposal_items.php) foi aplicada em `send_test` e `send_dev` no MySQL local. O teste cobre a importação com valores e a descrição livre com serviço e preço pendentes, o bloqueio de prévia PDF e de emissão, a complementação no formulário, a origem preservada, a tentativa repetida e a recusa para perfil restrito ou outra empresa. A revisão pendente é exibida como **Vencida** após a data de validade no fuso da empresa, conservando o código gravado e bloqueando o aceite tardio.
+
+**Verificação local.** Passaram 76 testes com 1.750 asserções na seleção de Atendimento, solicitações e propostas e a nova execução de 6 testes com 136 asserções após ampliar as verificações do vencimento e do bloqueio de PDF. O teste de concorrência das conversões no MySQL passou com 88 asserções. O [roteiro Chrome](../../../tests/Browser/service-cases.cjs) com as opções `CASE_START_SCREENSHOTS` e `PROPOSAL_SHEET_SCREENSHOTS` passou nos quatro testes selecionados com 122 asserções do PHPUnit. A navegação usou dados de demonstração, com verificações em 1366, 820 e 390 px. O teste do botão confere o destino da navegação e o registro criado. O teste do editor confere o carregamento, a correção de dados, a validação, a confirmação e o descarte. Os cenários usam pedidos diferentes.
+
+| Largura | Folha antes do clique | Rascunho com item a completar |
+|---|---|---|
+| 1366 px | [Consulta](iniciar-proposta/iniciar-proposta-1366.png) | [Edição](iniciar-proposta/proposta-informacoes-1366.png) |
+| 820 px | [Consulta](iniciar-proposta/iniciar-proposta-820.png) | [Edição](iniciar-proposta/proposta-informacoes-820.png) |
+| 390 px | [Consulta](iniciar-proposta/iniciar-proposta-390.png) | [Edição](iniciar-proposta/proposta-informacoes-390.png) |
+
+Após posicionar **Salvar rascunho** no fim do formulário para evitar sobreposição aos campos, o teste do editor passou novamente nas três larguras, com 55 asserções. Também passaram Pint nos arquivos PHP alterados, verificação de sintaxe do roteiro, build e `git diff --check`. Homologação com a SEND pendente.
+
+## Documentos antes da criação
+
+**22/12/2026 · DEV-ATD-02 · RN-PRO-001/005 e RN-OS-002/005/007.** Este ajuste substitui a visualização anterior das folhas antes da criação. As capturas anteriores registram o comportamento da época.
+
+- **Proposta** orienta a encaminhar a solicitação enquanto ela está em rascunho. Depois do encaminhamento, informa quando o rascunho da proposta ficará disponível. O acesso direto às subabas também respeita essa condição. **Iniciar proposta** continua na barra e abre o formulário após criar o rascunho.
+- **Ordem de serviço** informa que o registro do aceite cria o rascunho. A folha, os dados operacionais e o controle de ampliação aparecem a partir da criação. A liberação para execução continua separada do aceite.
+
+A [ficha](../../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServiceCase.php) monta as folhas apenas com revisões existentes. A [navegação](../../../app/Filament/Support/CaseNavigation.php) mantém as autorizações de consulta, conversão e acesso a rascunhos. Foram reutilizadas as regras de **Solicitações**, **Propostas comerciais**, **Ordens de serviço** e **Recebimento e execução**. Sem mudanças de permissões, banco ou numeração.
+
+| Largura | Antes de iniciar a proposta | Antes do aceite |
+|---|---|---|
+| 1366 px | [Proposta](antes-da-criacao/iniciar-proposta-1366.png) | [OS](antes-da-criacao/os-pendente-1366.png) |
+| 820 px | [Proposta](antes-da-criacao/iniciar-proposta-820.png) | [OS](antes-da-criacao/os-pendente-820.png) |
+| 390 px | [Proposta](antes-da-criacao/iniciar-proposta-390.png) | [OS](antes-da-criacao/os-pendente-390.png) |
+
+**Verificação local.** Dos 20 testes de integração selecionados no MySQL, 19 passaram na primeira execução e um encontrou uma view de Fluxo indisponível durante a edição. A nova execução incluiu esse cenário e os quatro cenários do [roteiro de navegador](../../../tests/Browser/service-cases.cjs). Após estabilizar o build e isolar os arquivos fictícios com `TEST_TOKEN=atdsheets`, passaram os 5 testes com 256 asserções. No Chrome, o roteiro verificou as mensagens, a ausência das folhas e do zoom antes da criação, o início da proposta, as folhas já criadas e a paginação da OS com 21 itens nas três larguras. Passaram também Pint nos arquivos PHP alterados, `node --check`, `npm run build` e `git diff --check`. Homologação com a SEND pendente.
+
+## Textos do item da proposta
+
+**22/12/2026 · RN-PRO-001/004/005 · CA-ATD-03/17/19.** Ao adicionar ou editar um item, **Instruções técnicas** e **Observações comerciais** aparecem mesmo vazias, uma abaixo da outra, na largura do formulário. Cada campo indica onde o texto aparecerá. Os dois seguem para o PDF do cliente e somente as instruções técnicas seguem para a OS. A edição continua protegida por `proposals.manage` em **Propostas comerciais**.
+
+[Desktop · 1366 px](textos-do-item/proposta-observacoes-1366.png) · [Tablet · 820 px](textos-do-item/proposta-observacoes-820.png) · [Celular · 390 px](textos-do-item/proposta-observacoes-390.png)
+
+**Verificação local.** PHP 8.5.1, MySQL 8.4 em `send_test` e dados fictícios. Passaram 21 testes selecionados de `ProposalDraftTest` e `CommercialIntegrationTest` (483 asserções), incluindo gravação, descarte, acesso restrito e separação entre instruções e observações. Com `PROPOSAL_SHEET_SCREENSHOTS=1`, o teste `test_case_proposal_form_completes_imported_items_before_emission` passou com 55 asserções. O [roteiro no Chrome](../../../tests/Browser/service-cases.cjs) conferiu a largura dos dois campos, a ordem de foco com Tab e a saída com alterações pendentes nas três telas. Passaram Pint, `node --check`, build do Vite e `git diff --check` nos arquivos da entrega. Homologação com a SEND pendente.
+
+## Equipamentos no item da proposta
+
+**22/12/2026 · RN-PRO-002 · CA-ATD-02/17.** O painel do item apresenta **Equipamentos** e, logo abaixo, o seletor correspondente à escolha do usuário. A tabela compacta mantém os campos anteriores. A permissão de edição continua sendo `proposals.manage` em **Propostas comerciais**.
+
+| Escolha | Desktop | Tablet | Celular |
+|---|---|---|---|
+| Por tipo e quantidade | [1366 px](equipamentos-proposta/equipamentos-type-1366.png) | [820 px](equipamentos-proposta/equipamentos-type-820.png) | [390 px](equipamentos-proposta/equipamentos-type-390.png) |
+| Selecionar equipamento | [1366 px](equipamentos-proposta/equipamentos-asset-1366.png) | [820 px](equipamentos-proposta/equipamentos-asset-820.png) | [390 px](equipamentos-proposta/equipamentos-asset-390.png) |
+
+**Verificação local.** Passaram 9 testes selecionados de `CommercialIntegrationTest` e `ProposalDraftTest` com 231 asserções em PHP 8.5.1 e MySQL 8.4. O cenário `proposta-equipamentos` do [roteiro no Chrome](../../../tests/Browser/service-cases.cjs) verificou a posição dos dois seletores ao trocar a opção. Os testes também cobriram proposta direta, serviço sem equipamento, descarte da troca e restrições de acesso. Pint, verificação de sintaxe do JavaScript, build do Vite e `git diff --check` passaram. Homologação com a SEND pendente.
+
+## Inclusão progressiva de itens
+
+**23/12/2026 · DEV-ATD-03 · RF-04 e RF-05 · RN-SRV-002 e RN-PRO-003/005.** [Adicionar e editar](../../../app/Filament/Support/CaseItemFields.php) compartilham o painel da ficha de Atendimento. Na inclusão, o operador escolhe o equipamento antes do serviço. Ao editar, pode conferir os detalhes imediatamente. As capturas anteriores em que todos os campos apareciam ao adicionar continuam como registro da versão anterior.
+
+A escolha por tipo e a seleção de um equipamento identificado filtram os serviços pela compatibilidade do catálogo ativo. Quando só há uma opção, a seleção automática usa o mesmo tratamento de preço e modalidade da seleção manual. A troca preserva o serviço compatível e o texto digitado. **Sem equipamento** permite selecionar um serviço que dispensa equipamento. Na solicitação, limpar essa seleção permite salvar só a descrição. A proposta mantém a exigência de completar os itens antes da emissão.
+
+**Acesso.** Reutilizadas as permissões de consulta e gestão em **Solicitações**, elaboração em **Propostas comerciais** e manutenção de tipos, equipamentos e serviços em **Cadastros**. [ProposalRegistration](../../../app/Actions/Proposals/ProposalRegistration.php) permite cadastrar o equipamento antes do serviço na proposta vinculada ao atendimento, verificando o cliente salvo, a empresa e a autorização de edição ou revisão. A criação de equipamento continua exigindo permissão própria. Nenhuma alteração de catálogo de permissões ou de banco de dados.
+
+| Largura | Abrir a inclusão | Descrição e serviço único | Editar item por tipo |
+|---|---|---|---|
+| 1366 px | [Início](inclusao-progressiva/inicial-1366.png) | [Sem equipamento](inclusao-progressiva/sem-equipamento-1366.png) | [Proposta](inclusao-progressiva/equipamentos-type-1366.png) |
+| 820 px | [Início](inclusao-progressiva/inicial-820.png) | [Sem equipamento](inclusao-progressiva/sem-equipamento-820.png) | [Proposta](inclusao-progressiva/equipamentos-type-820.png) |
+| 390 px | [Início](inclusao-progressiva/inicial-390.png) | [Sem equipamento](inclusao-progressiva/sem-equipamento-390.png) | [Proposta](inclusao-progressiva/equipamentos-type-390.png) |
+
+**Verificação local.** PHP 8.5.1, MySQL de teste e Chrome com dados fictícios. Na seleção inicial de 59 testes, o cenário de abertura do atendimento ainda tentava definir a modalidade antes de escolher o equipamento. Atualizado para usar **Sem equipamento** com serviço de modalidade flexível, passou isoladamente e na seleção final de 18 testes com 548 asserções.
+
+A execução final incluiu [integração comercial](../../../tests/Feature/Proposals/CommercialIntegrationTest.php), [cadastros e solicitações](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) e o [roteiro do Chrome](../../../tests/Browser/service-cases.cjs) com `CASE_ADD_SCREENSHOTS=1` e `PROPOSAL_SHEET_SCREENSHOTS=1`. Verificados inclusão, edição, serviços compatíveis, relato sem serviço, troca de preços, bloqueio de serviço incompatível, acesso restrito e isolamento entre clientes. O roteiro percorreu 1366, 820 e 390 px, inclusive a confirmação de descarte. Passaram Pint nos arquivos PHP alterados, `node --check`, `npm run build` e `git diff --check`. Homologação com a SEND pendente.
+
+## Classificação prevista no item
+
+**23/12/2026 · DEV-ATD-03 · RN-SRV-005/006 e RN-CER-006.** Em **Adicionar item** e **Editar item**, o [texto de consulta](../../../app/Filament/Support/RegistrationActions.php) acompanha o serviço escolhido ou cadastrado no painel. O catálogo ativo da empresa fornece o padrão. Na revisão comercial e no planejamento vinculado ao aceite, a indicação preserva a previsão original quando o serviço permanece o mesmo. O texto desaparece ao limpar o serviço. A confirmação efetiva continua na execução.
+
+A consulta usa o acesso existente ao editor em **Solicitações** (`customer_requests.view` e `customer_requests.manage`), **Propostas comerciais** (`proposals.manage`) e **Ordens de serviço** (`work_orders.manage`). Sem nova permissão, alteração de esquema ou gravação pelo indicador.
+
+**Verificação local.** PHP 8.5.1 e MySQL 8.4 de teste. Passaram 22 testes com 716 asserções na seleção de [integração comercial](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) e [solicitações](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php). A cobertura inclui as quatro indicações, seleção automática, cadastro rápido, troca e limpeza do serviço, alteração posterior do catálogo e acesso restrito. O [roteiro em Chrome](../../../tests/Browser/service-cases.cjs) usou dados fictícios com `CASE_ADD_SCREENSHOTS=1` e `PROPOSAL_SHEET_SCREENSHOTS=1`. Passaram Pint, verificação do JavaScript e build. Homologação com a SEND pendente.
+
+[Proposta em 1366 px](classificacao-prevista/equipamentos-type-1366.png) · [Solicitação em 820 px](classificacao-prevista/sem-equipamento-820.png) · [Proposta em 390 px](classificacao-prevista/equipamentos-type-390.png)
+
+## Atalho para o item de origem
+
+Em 23/12/2026, o painel de itens da proposta no Atendimento deixou de exibir **Consultar item da solicitação**. O formulário avulso mantém o atalho. A alteração em [ProposalResource](../../../app/Filament/Resources/ProposalResource.php) preserva a referência ao item original e as permissões existentes. Os três testes selecionados em [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) passaram com 84 asserções, incluindo a ausência do link no painel e a preservação do vínculo após salvar. Pint e `git diff --check` passaram.
+
+## Cancelamento de solicitações e identificação dos documentos
+
+**23/12/2026 · ATD-04, ATD-06, RF-04, RF-05, RF-06, RF-09 e RF-10.** Desenvolvimento local em PHP 8.5.1. As [migrations 000103 e 000104](../../engenharia/schema.md) foram aplicadas em `send_dev`, lote 55. A conferência encontrou uma chave `customer_requests.cancel`, nenhuma atribuição automática e quatro versões novas de manômetro. Não houve implantação nem cópia de registros para produção.
+
+- **Perfis.** Em **Solicitações**, combinar **Consultar solicitações de clientes** e **Cancelar solicitações de clientes**. A [política](../../../app/Policies/CustomerRequestPolicy.php) verifica a autorização efetiva nos dois fluxos. A [ação](../../../app/Actions/CustomerRequests/ManageCustomerRequests.php) exige justificativa, versão atual e, em empresas com Atendimento, devolução dos equipamentos pendentes. A permissão da OS continua independente.
+- **Proposta e OS.** A [proposta v4](../../../resources/views/pdf/proposal-v4.blade.php) separa a prévia em rascunho da folha emitida. O [renderizador](../../../app/Services/Documents/PdfRenderer.php) retira a marca de demonstração do cabeçalho e do rodapé da OS. O [teste da revisão](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) simula falha ao gerar o arquivo após a liberação e recupera o PDF da mesma OS.
+- **Certificado.** O [modelo nativo v2](../../../resources/views/pdf/pressure-gauge-reference-v2.blade.php) aplica-se aos novos rascunhos de manômetro. Os documentos que já têm versão vinculada preservam seu modelo. Permanecem os avisos de rascunho e de ausência de validade técnica quando aplicáveis. A mudança não altera autorização técnica, aprovação, numeração, arquivos externos, PDFs publicados ou restrições de ambiente.
+- **Validação de acesso.** Foram aprovados 69 testes, com 1.215 asserções, em `send_test`. A seleção incluiu `PermissionGroupsTest`, `RbacTest`, `TeamSettingsTest`, `CustomerRequestTest`, `AssetCustodyTest` e os casos de cancelamento, conclusão e anexos da ficha. O [teste no navegador](../../../tests/Browser/role-permissions.cjs) exercitou a busca e a seleção da permissão em 1440 e 390 px.
+- **Validação de documentos.** A seleção final passou em 9 testes, com 620 asserções. Foram exercitados [folha, PDF e compartilhamento](../../../tests/Feature/Proposals/ProposalSheetTest.php), [emissão e revisão](../../../tests/Feature/Proposals/ProposalIssuanceTest.php), recuperação da OS, [modelos de manômetro, publicação, QR e portal](../../../tests/Feature/Certificates/CertificateDraftTest.php). A leitura com `pdftotext` incluiu proposta, OS e certificado publicado. A verificação foi dirigida aos fluxos alterados.
+- **Validação estática.** `vendor/bin/pint --test` nos arquivos PHP da alteração, `node --check tests/Browser/role-permissions.cjs`, `npm run build` e `git diff --check` passaram. O aceite dos modelos e a liberação do ambiente oficial permanecem [pendentes](../../planejamento/pendencias.md#decisões-prioritárias).
+
+## Impressão da OS e numeração centralizada
+
+**23/12/2026 · RF-05, RF-06, RF-07 e RF-14.** Verificação local em PHP 8.5.1 e MySQL. Sem implantação em produção.
+
+- **Impressão.** O [controle de acesso](../../../app/Http/Controllers/WorkOrderPrintController.php) reutiliza a consulta da ficha e da OS. A [via operacional](../../../resources/views/filament/service-cases/work-order-print.blade.php) compartilha a folha FM-COM-002 com a ficha. O [teste no Chrome](../../../tests/Browser/work-order-print.cjs) interceptou a chamada ao diálogo nativo e gerou a saída de impressão em duas páginas para 21 itens. Conferiu repetição do comando, paginação e ocultação dos controles. Não houve impressão física.
+- **Execução.** O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) simulou falha do PDF e conferiu consulta, autorização de execução e impressão por técnico, sem criação do arquivo privado. Cobriu também rascunho, revisão incorreta, cancelamento, perfil sem acesso à OS e outra empresa. A recuperação do PDF da mesma revisão continua disponível a quem pode gerá-lo.
+- **Proposta.** A alteração de preço cabe ao comercial e requer nova revisão após a emissão. Foram exercitados ajuste manual, impacto de classificação, conservação da OS quando muda apenas o preço e [preservação dos bytes após alteração da marca](../../../tests/Feature/Proposals/ProposalIssuanceTest.php).
+- **Numeração.** A [tela](../../../app/Filament/Pages/NumberingSettings.php) mostra a próxima referência do Atendimento sem consumir o contador. A [suíte específica](../../../tests/Feature/Numbering/DocumentNumberingTest.php) verificou empresa, período, prévias, bloqueio de ajustes independentes em proposta e OS, fluxos anteriores e alertas de séries sem vínculo.
+- **Atlas em desenvolvimento.** A simulação `php artisan send:service-cases ui-preview-atlas 1000` sem `--apply` encontrou 31 grupos para 31 atendimentos e nenhuma exceção antes e depois da limpeza. O contador estava em 1013 e a referência 1014 estava livre. Foi removida exclusivamente a série fictícia de laudo `demo-laudo`, inativa, sem vínculo, contador ou número. O [preparo de demonstração](../../../app/Console/Commands/PrepareUiPreview.php) deixou de criá-la. A conferência manteve 27 números de proposta e OS e o mesmo manifesto de 37 arquivos.
+- **Resultados.** `vendor/bin/phpunit tests/Feature/Numbering/DocumentNumberingTest.php` passou com 19 testes e 317 asserções. A seleção de OS e propostas passou com 11 testes e 464 asserções. Validação dirigida, sem execução integral da suíte.

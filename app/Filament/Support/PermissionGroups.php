@@ -7,9 +7,8 @@ use App\Enums\PermissionKey as Key;
 final class PermissionGroups
 {
     private const GROUPS = [
-        'Atendimentos' => ['briefcase', [Key::ServiceCasesComplete, Key::ServiceCasesCancel]],
         'Solicitações' => ['inbox', [
-            Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomerRequestsConvert,
+            Key::CustomerRequestsView, Key::CustomerRequestsManage, Key::CustomerRequestsCancel, Key::CustomerRequestsConvert,
         ]],
         'Propostas comerciais' => ['document-text', [
             Key::ProposalsManage, Key::ProposalsShare, Key::ProposalsDeliveryHistory, Key::ProposalsRecordDecision,

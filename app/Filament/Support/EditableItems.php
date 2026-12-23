@@ -11,11 +11,15 @@ use Illuminate\Support\Collection;
 
 final class EditableItems extends Repeater
 {
-    public function itemTable(string $kind, Collection $services, array $fields, array $columns): static
+    public function itemTable(string $kind, Collection $services, array $fields, array $columns, ?RegistrationActions $caseCatalog = null): static
     {
+        if ($caseCatalog) {
+            return $this->schema(CaseItemFields::schema($fields, $caseCatalog, $kind === 'request'));
+        }
+
         $editors = match ($kind) {
             'request' => ['asset_id', 'asset_type_id', 'proposal_asset_type_id', 'service_id', 'tag', 'description'],
-            'proposal' => ['service_id', 'asset_id', 'asset_type_id', 'description'],
+            'proposal' => ['service_id', 'classification_hint', 'price_resolution', 'kind', 'asset_type_id', 'asset_id', 'description'],
             'order' => ['service_id', 'asset_ids', 'asset_type_id'],
         };
         $modeKey = $kind === 'request' ? 'planned_mode' : 'mode_override';
@@ -37,7 +41,7 @@ final class EditableItems extends Repeater
                 'requiredColumns' => ['quantity', 'unit_price'],
                 'detailKeys' => ['technical_instructions', 'calibration_points', 'notes', 'equipment_data'],
             ])
-            ->schema([...$inline, Group::make($details)->columns(2)]);
+            ->schema([...$inline, Group::make($details)->columns(2)->columnSpanFull()]);
     }
 
     protected function setUp(): void
@@ -46,6 +50,8 @@ final class EditableItems extends Repeater
 
         $this->view('filament.components.editable-items')
             ->hiddenLabel()->defaultItems(1)->reorderable(false)
+            // In a case the table and drawer are rendered outside the repeater.
+            ->partiallyRenderAfterActionsCalled(fn ($livewire) => ! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId) ? false : null)
             ->addActionLabel('Adicionar item')
             ->addAction(fn (Action $action) => $action->size(Size::Medium)->icon('heroicon-m-plus')->outlined()
                 ->after(function (Repeater $component, $livewire) {

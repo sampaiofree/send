@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\CustomerResource\RelationManagers;
 
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Registrations\CatalogRegistration;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Support\DrawerDiscard;
+use App\Models\Customer;
 use App\Models\CustomerLocation;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -80,7 +82,7 @@ class LocationsRelationManager extends RelationManager
         return DrawerDiscard::protect(
             Action::make($name)->authorize(fn () => ! $this->isReadOnly())
                 ->slideOver()->modalWidth(Width::TwoExtraLarge)
-                ->schema(CustomerResource::locationFields())->modalSubmitActionLabel('Salvar instalação'),
+                ->schema(CustomerResource::locationFields(new CatalogRegistration(Customer::class, $this->getOwnerRecord()->id)))->modalSubmitActionLabel('Salvar instalação'),
             'Descartar alterações da instalação?',
             'As alterações feitas neste painel serão perdidas.',
             'Descartar alterações',

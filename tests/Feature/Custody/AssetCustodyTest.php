@@ -77,9 +77,10 @@ class AssetCustodyTest extends AuthorizationTestCase
     public function test_request_drawer_uses_its_customer_without_prices_and_cancelled_request_stays_returnable(): void
     {
         $this->activate($this->manager);
-        $this->roleFor($this->manager, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
+        $this->roleFor($this->manager, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsCancel);
         $requests = app(ManageCustomerRequests::class);
-        $service = Service::factory()->create(['active' => true, 'suggested_price' => '98765.44']);
+        $service = Service::factory()->create(['active' => true, 'default_classification' => 'non_accredited']);
+        $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '98765.44']);
         $request = $requests->save($this->manager->user, ['customer_id' => $this->order->customer_id, 'items' => [
             ['service_id' => $service->id, 'quantity' => 1, 'tag' => 'SOMENTE TEXTO'],
         ]]);

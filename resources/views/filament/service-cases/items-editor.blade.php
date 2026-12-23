@@ -12,5 +12,5 @@
 
     @include('filament.service-cases.item-drawer')
     <x-filament-actions::modals />
-    @include('filament.components.discard-changes')
+    @include('filament.components.discard-changes', ['caseAdvance' => true])
 </div>

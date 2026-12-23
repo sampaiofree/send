@@ -12,7 +12,7 @@
         @foreach($intervention['history'] as $item)
             @php
                 $confirmed = $item->confirmedDueRecord();
-                $definition = $confirmed ? $confirmed->definition() : ($item->dueRecords->isEmpty() ? ($item->currentTechnicalRecord?->data['next_intervention'] ?? []) : []);
+                $definition = $confirmed ? $confirmed->definition() : (! $item->requires_document || $item->dueRecords->isEmpty() ? ($item->currentTechnicalRecord?->data['next_intervention'] ?? []) : []);
             @endphp
             <li class="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3 dark:border-white/10 dark:bg-white/5">
@@ -23,7 +23,7 @@
                     <x-filament::badge :color="$item->status->getColor()">{{ $item->status->getLabel() }}</x-filament::badge>
                 </div>
                 <div class="space-y-3 px-4 py-4">
-                    @if($confirmed)<p class="text-sm font-medium text-success-600 dark:text-success-400">Confirmado pelo certificado publicado</p>@endif
+                    @if($confirmed?->next_due_date)<p class="text-sm font-medium text-success-600 dark:text-success-400">{{ $confirmed->confirmationLabel() }}</p>@endif
                     @include('filament.assets.intervention-definition', ['definition' => $definition, 'showReferenceDate' => false])
                     @can('view', $item)
                         <div class="border-t border-gray-200 pt-3 dark:border-white/10">

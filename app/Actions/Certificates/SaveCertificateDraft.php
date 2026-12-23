@@ -118,7 +118,7 @@ final readonly class SaveCertificateDraft
             ])->validate();
             $previous = $revision->content_hash;
             $revision->fill(['technical_snapshot' => $revision->generation_mode === 'native' ? PressureGaugeTemplate::validate($data['technical'], $revision->template) : $this->importedMetadata($data['technical']), 'issue_date' => $data['issue_date'] ?? null]
-                + $this->dueFields($revision, $data['next_intervention'] ?? []));
+                + (array_key_exists('next_intervention', $data) ? $this->dueFields($revision, $data['next_intervention'] ?? []) : []));
             $revision->content_hash = CertificateContent::hash($revision);
             if ($revision->content_hash !== $previous) {
                 $revision->save();

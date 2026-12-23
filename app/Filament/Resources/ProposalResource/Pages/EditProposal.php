@@ -33,9 +33,6 @@ class EditProposal extends EditRecord
     public string $openedAssetLocation = '';
 
     #[Locked]
-    public array $displayedLocations = [];
-
-    #[Locked]
     public string $fingerprint;
 
     #[Locked]
@@ -70,10 +67,13 @@ class EditProposal extends EditRecord
         $this->originRequestId = $draft['originRequestId'];
         $data = $draft['data'];
         unset($data['model_type']);
-        $origins = $this->record->draftRevision->items->pluck('source_request_item_id', 'id');
+        $lines = $this->record->draftRevision->items;
+        $origins = $lines->pluck('source_request_item_id', 'id');
+        $pending = $lines->where('needs_completion', true)->whereNull('asset_type_id')->loadMissing('service');
         foreach ($data['items'] as &$item) {
             $item['source_request_item_id'] = $this->originRequestId ? $origins->get($item['id']) : null;
-            $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
+            $requiresType = $item['asset_type_id'] || $pending->find($item['id'])?->service?->requires_asset;
+            $item['kind'] = $item['asset_id'] ? 'asset' : ($requiresType ? 'type' : 'none');
             $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
         }
 
@@ -93,7 +93,7 @@ class EditProposal extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ProposalResource::normalize($data), $record, $this->fingerprint, displayedLocations: $this->displayedLocations);
+            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ProposalResource::normalize($data), $record, $this->fingerprint);
         } catch (ValidationException $failure) {
             if (isset($failure->errors()['revision'])) {
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->getMessage())->send();

@@ -2,9 +2,8 @@
 
 namespace App\Actions\CustomerRequests;
 
-use App\Actions\ServiceCases\CloseCase;
+use App\Enums\AssetCustodyEventType;
 use App\Enums\CustomerRequestStatus as Status;
-use App\Enums\ServiceCaseStatus;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
@@ -19,6 +18,7 @@ use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -37,6 +37,18 @@ final readonly class ManageCustomerRequests
         $input['items'] = [];
 
         return $this->save($actor, $input, registrationKey: $registrationKey);
+    }
+
+    public function saveCaseDetails(User $actor, CustomerRequest $request, int $version, array $input): CustomerRequest
+    {
+        if (blank($input['customer_contact_id'] ?? null)) {
+            $this->invalid('customer_contact_id', 'Selecione um solicitante para salvar o atendimento.');
+        }
+
+        // Only persisted rows participate in mode and location validation.
+        $data = Arr::only($input, ['customer_contact_id', 'customer_location_id', 'default_mode', 'notes']) + $request->draftData();
+
+        return $this->save($actor, $data, $request, $version);
     }
 
     public function save(User $actor, array $input, ?CustomerRequest $record = null, ?int $version = null, ?string $registrationKey = null): CustomerRequest
@@ -94,39 +106,11 @@ final readonly class ManageCustomerRequests
         });
     }
 
-    /** Change the submitted request in its case without submitting it again or moving custody. */
-    public function amend(User $actor, CustomerRequest $record, int $version, array $input): CustomerRequest
-    {
-        return $this->transaction->run(function () use ($actor, $record, $version, $input) {
-            $request = $this->locked($actor, $record, 'amend', $version);
-            $before = $request->draftData(includePrices: true);
-            $data = $this->validate($input, $request, $actor->can('create', Proposal::class));
-            if ((int) $data['customer_id'] !== $request->customer_id) {
-                $this->invalid('customer_id', 'O cliente da solicitação é permanente.');
-            }
-            if (! $data['items']) {
-                $this->invalid('items', 'Mantenha pelo menos um item no pedido encaminhado.');
-            }
-            CustomerRequestItem::query()->amendSubmittedItems($request, $data['items']);
-            $request->fill(Arr::only($data, CustomerRequest::FIELDS));
-            $request->version++;
-            $changes = Arr::only($request->getDirty(), array_diff(CustomerRequest::FIELDS, ['customer_id']));
-            $updated = CustomerRequest::query()->whereKey($request->id)->where('status', Status::AwaitingProposal)
-                ->where('version', $version)->toBase()->update($changes + ['version' => $request->version, 'updated_at' => now()]);
-            if ($updated !== 1) {
-                $this->invalid('version', 'A solicitação mudou. Reabra antes de continuar.');
-            }
-            $request->refresh();
-            $this->audit->current($actor, 'customer_request.updated', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
-
-            return $request;
-        });
-    }
-
     /** Pricing alone never grants permission to change the original request. */
     public function price(User $actor, CustomerRequest $record, int $version, array $items): CustomerRequest
     {
         return $this->transaction->run(function () use ($actor, $record, $version, $items) {
+            throw_if(ServiceCase::enabled(), AuthorizationException::class);
             $request = $this->locked($actor, $record, 'convert', $version);
             $before = $request->draftData(includePrices: true);
             Validator::make(['items' => $items], [
@@ -149,7 +133,7 @@ final readonly class ManageCustomerRequests
                 }
             }
             unset($item);
-            CustomerRequestItem::query()->priceSubmittedItems($request, $this->prices($items, $request));
+            CustomerRequestItem::query()->priceSubmittedItems($request, $this->resolveItems($items, $request, $request->default_mode));
             $request->version++;
             $request->save();
             $request->refresh();
@@ -167,7 +151,7 @@ final readonly class ManageCustomerRequests
             }
             $request = $this->save($actor, $input, $record, $version, $registrationKey);
 
-            if (! $record && ServiceCase::enabled() && in_array($request->status, [Status::AwaitingProposal, Status::Converted], true)) {
+            if (! $record && ServiceCase::enabled() && in_array($request->status, [Status::Completed, Status::AwaitingProposal, Status::Converted], true)) {
                 return $request;
             }
 
@@ -175,9 +159,36 @@ final readonly class ManageCustomerRequests
         });
     }
 
+    public static function submissionBlockers(CustomerRequest $request): array
+    {
+        $errors = [];
+        if (! $request->customer?->active) {
+            $errors['customer_id'] = 'Confira se o cliente está ativo.';
+        }
+        if (ServiceCase::enabled() && (! $request->contact?->active || $request->contact->customer_id !== $request->customer_id)) {
+            $errors['customer_contact_id'] = 'Selecione um solicitante ativo em Atendimento antes de encaminhar.';
+        }
+        if ($request->items->isEmpty()) {
+            $errors['items'] = 'Inclua pelo menos um item em Itens antes de encaminhar.';
+        }
+
+        return $errors;
+    }
+
+    public static function cancellationBlocker(CustomerRequest $request): ?string
+    {
+        $pending = $request->custodyEvents()->latestPerAssetAndOrder()->where('event_type', '!=', AssetCustodyEventType::Returned)->count();
+
+        return match ($pending) {
+            0 => null,
+            1 => 'Devolva o equipamento pendente antes de cancelar a solicitação.',
+            default => "Devolva os {$pending} equipamentos pendentes antes de cancelar a solicitação.",
+        };
+    }
+
     public function submit(User $actor, CustomerRequest $record, int $version): CustomerRequest
     {
-        return $this->transition($actor, $record, $version, Status::AwaitingProposal);
+        return $this->transition($actor, $record, $version, ServiceCase::enabled() ? Status::Completed : Status::AwaitingProposal);
     }
 
     public function cancel(User $actor, CustomerRequest $record, int $version, string $reason): CustomerRequest
@@ -192,10 +203,13 @@ final readonly class ManageCustomerRequests
             $request = $this->locked($actor, $record, $cancel ? 'cancel' : 'update', $version);
             if ($cancel) {
                 Validator::make(['reason' => $reason], ['reason' => 'required|string|max:2000'])->validate();
+                if (ServiceCase::enabled() && $blocker = self::cancellationBlocker($request)) {
+                    $this->invalid('reason', $blocker);
+                }
                 $request->cancellation_reason = $reason;
             } else {
-                if (! $request->items()->exists()) {
-                    $this->invalid('items', 'Inclua pelo menos um item antes de encaminhar.');
+                if ($errors = self::submissionBlockers($request)) {
+                    throw ValidationException::withMessages($errors);
                 }
                 $this->validate($request->draftData(), $request);
             }
@@ -203,9 +217,6 @@ final readonly class ManageCustomerRequests
             $request->status = $target;
             $request->version++;
             $request->save();
-            if ($cancel && ServiceCase::navigation() && $case = ServiceCase::whereCustomerRequestId($request->id)->lockForUpdate()->first()) {
-                app(CloseCase::class)->execute($actor, $case->id, $case->version, ServiceCaseStatus::Cancelled, $reason);
-            }
             $this->audit->current($actor, $cancel ? 'customer_request.cancelled' : 'customer_request.submitted', 'customer_request', $request->id, ['status' => $before], ['status' => $target->value, 'reason' => $reason], customerId: $request->customer_id);
 
             return $request;
@@ -225,6 +236,10 @@ final readonly class ManageCustomerRequests
 
     private function validate(array $input, ?CustomerRequest $request, bool $commercial = false): array
     {
+        if ($request?->customer_contact_id && ServiceCase::navigation() && blank($input['customer_contact_id'] ?? null)) {
+            $this->invalid('customer_contact_id', 'Selecione um solicitante para salvar o atendimento.');
+        }
+
         $data = Validator::make($input, [
             'default_mode' => 'nullable|in:field,laboratory',
             'tenant_id' => 'missing', 'status' => 'missing', 'created_by_membership_id' => 'missing', 'customer_id' => 'required|integer|min:1',
@@ -236,7 +251,7 @@ final readonly class ManageCustomerRequests
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
             'items.*.service_id' => 'nullable|integer|min:1', 'items.*.asset_id' => 'nullable|integer|min:1', 'items.*.asset_type_id' => 'nullable|integer|min:1',
             'items.*.quantity' => ['required', 'regex:'.ProposalTotals::QUANTITY_PATTERN, 'numeric', 'gt:0'],
-            'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.tag' => 'nullable|string|max:255', 'items.*.execution_location' => 'nullable|string|max:255', 'items.*.calibration_points' => 'nullable|string|max:2000',
+            'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.tag' => 'nullable|string|max:255', 'items.*.customer_location_id' => 'nullable|integer|min:1', 'items.*.calibration_points' => 'nullable|string|max:2000',
         ], ['items.*.quantity.gt' => 'Informe uma quantidade positiva.', 'items.*.quantity.regex' => 'Use até nove dígitos e três casas decimais.'])->validate();
         $data += array_fill_keys(CustomerRequest::FIELDS, null);
         $customer = Customer::query()->where('active', true)->lockForUpdate()->find($data['customer_id']) ?? $this->invalid('customer_id');
@@ -262,31 +277,47 @@ final readonly class ManageCustomerRequests
         }
 
         unset($item);
-        $data['items'] = $this->equipment->resolve($customer->id, $this->prices($data['items'], $request), $request);
+        $items = $this->resolveItems($data['items'], $request, $data['default_mode']);
+        $ids = array_filter(array_column($items, 'customer_location_id'));
+        if ($ids) {
+            $locations = $customer->locations()->whereKey($ids)->lockForUpdate()->get(['id', 'active'])->keyBy('id');
+            $existing = $request?->items->keyBy('id');
+            foreach ($items as $index => $row) {
+                if ($id = $row['customer_location_id']) {
+                    $location = $locations->get($id);
+                    if (! $location || (! $location->active && $existing?->get($row['id'] ?? null)?->customer_location_id !== $location->id)) {
+                        $this->invalid("items.$index.customer_location_id");
+                    }
+                }
+            }
+        }
+        $data['items'] = $this->equipment->resolve($customer->id, $items, $request);
 
         return $data;
     }
 
-    private function prices(array $items, ?CustomerRequest $request): array
+    private function resolveItems(array $items, ?CustomerRequest $request, ?string $defaultMode): array
     {
         $saved = $request?->items->keyBy('id') ?? collect();
         $services = Service::query()->where('active', true)->whereKey(collect($items)->pluck('service_id')->filter()->all())
-            ->lockForUpdate()->get(['id', 'execution_modes'])->keyBy('id');
-        $missing = [];
+            ->lockForUpdate()->get(['id', 'execution_modes', 'default_classification'])->keyBy('id');
+        $newServices = [];
         foreach ($items as $row) {
             $previous = $saved->get($row['id'] ?? null);
-            if ($row['service_id'] && ($previous?->service_id !== (int) $row['service_id'] || $previous->suggested_price === null)) {
-                $missing[] = $row['service_id'];
+            if ($row['service_id'] && $previous?->service_id !== (int) $row['service_id']) {
+                $newServices[] = $row['service_id'];
             }
         }
-        $suggestions = $missing ? Service::query()->whereKey(array_unique($missing))->pluck('suggested_price', 'id') : collect();
+        $services->only($newServices)->load('classificationPrices');
         foreach ($items as $index => &$item) {
             $serviceId = $item['service_id'] ? (int) $item['service_id'] : null;
             if ($serviceId && ! $services->has($serviceId)) {
                 $this->invalid("items.$index.service_id");
             }
             $item['service_id'] = $serviceId;
-            $fixed = PlannedMode::fixed($services->get($serviceId)?->execution_modes);
+            $service = $services->get($serviceId);
+            $modes = $service?->execution_modes;
+            $fixed = PlannedMode::fixed($modes);
             if ($fixed && filled($item['planned_mode'] ?? null) && $item['planned_mode'] !== $fixed) {
                 $this->invalid("items.$index.planned_mode", 'Modalidade incompatível com o serviço.');
             }
@@ -294,8 +325,14 @@ final readonly class ManageCustomerRequests
                 $item['planned_mode'] = null;
             }
             $previous = $saved->get($item['id'] ?? null);
+            // Only an explicit field override is stored. Pricing can clear an incompatible
+            // location through a mode change, but cannot select a different one.
+            if (PlannedMode::resolve($modes, $defaultMode, $item['planned_mode'] ?? null) !== 'field') {
+                $item['customer_location_id'] = null;
+            }
             $same = $serviceId && $previous?->service_id === $serviceId;
-            $suggested = ($same ? $previous->suggested_price : null) ?? $suggestions->get($serviceId);
+            $item['classification_hint'] = $same ? $previous->classification_hint : $service?->default_classification?->value;
+            $suggested = $same ? $previous->suggested_price : $service?->suggestedPriceFor($item['classification_hint']);
             $price = array_key_exists('negotiated_price', $item) ? $item['negotiated_price'] : ($same ? $previous->negotiated_price : null);
             if ($price === null || (is_string($price) && blank($price))) {
                 $price = null;

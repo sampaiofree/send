@@ -1,28 +1,22 @@
 # Catálogo de status do atendimento e dos certificados
 
-SEND · Referência da implementação em 22/12/2026
+SEND · Referência da implementação local em 23/12/2026
 
 [Índice](../README.md) · [Atendimento centralizado](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Regras de negócio](BRD_2.md)
 
-## Status global do atendimento
+## Status por etapa
 
-O campo `service_cases.status` registra o ciclo de vida da ficha. A lista e o cabeçalho mostram também a etapa de trabalho conforme as permissões. A proposta emitida tem precedência no resumo quando existe outro rascunho. Cada solicitação, revisão da proposta, OS e certificado conserva sua situação própria.
+A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. O [modelo de Atendimento](../../app/Models/ServiceCase.php) preserva as fichas encerradas no fluxo anterior e bloqueia sua edição. Se o perfil não puder consultar rascunhos de OS, uma OS ainda sem plano liberado não entra no resumo dele.
 
-| Código | Status exibido | Significado |
-|---|---|---|
-| `open` | Aberto | Estado inicial. Permanece aberto mesmo quando a OS é concluída ou cancelada. |
-| `completed` | Concluído | Encerramento manual por usuário autorizado, após conclusão da OS e conferência de devoluções e revisões pendentes. |
-| `cancelled` | Cancelado | Cancelamento com justificativa e histórico, sem equipamento pendente de devolução e sem OS ou com OS cancelada. |
+Quando a proposta tem uma revisão emitida e outra em elaboração, o resumo mantém a emitida e indica a revisão pendente separadamente. Uma OS cancelada ainda pode ter uma devolução pendente. O Fluxo orienta essa tarefa enquanto o cabeçalho mostra **OS · Cancelada**.
 
-Na ficha centralizada, qualquer usuário com acesso ao atendimento pode cancelá-lo antes de existir uma proposta. Desde o primeiro rascunho é necessária a permissão **Cancelar atendimentos com proposta gerada**. O cancelamento da OS é uma operação separada. A equipe pode devolver os equipamentos após interromper a execução.
-
-**Exemplo.** Um atendimento pode estar **Aberto**, com proposta **Aprovada**, OS **Cancelada** e equipamento **Liberado para devolução**. O atendimento só pode ser cancelado depois de registrar a devolução efetiva de todos os equipamentos.
-
-[Status global](../../app/Enums/ServiceCaseStatus.php) · [Encerramento do atendimento](../../app/Actions/ServiceCases/CloseCase.php) · [Cancelamento da OS](../../app/Actions/WorkOrders/CancelWorkOrder.php)
+[Resumo por perfil](../../app/Services/ServiceCases/CaseAccess.php) · [Cancelamento da OS](../../app/Actions/WorkOrders/CancelWorkOrder.php)
 
 ## Etapa atual e indicadores do Fluxo
 
-A área **Fluxo** calcula a etapa ao abrir a ficha pelo endereço com `?aba=fluxo`. O resumo usa o encerramento global quando existir. Nos atendimentos abertos, a OS visível orienta a operação. Sem ela, o resumo acompanha a proposta ou a solicitação acessível. Uma revisão comercial pode estar pendente durante a execução. A espera por liberação da OS termina quando o planejamento é liberado.
+A barra abaixo do resumo e a área **Fluxo** (`?aba=fluxo`) usam o mesmo cálculo da etapa atual para o perfil ativo. O azul indica a etapa em curso, o âmbar sinaliza atenção, o vermelho indica interrupção e o verde indica conclusão. A OS visível orienta a operação. Sem ela, o resumo acompanha a proposta ou a solicitação acessível. Uma revisão comercial pode estar pendente durante a execução. A espera por liberação da OS termina quando o planejamento é liberado.
+
+Após o encaminhamento, **Solicitação concluída** aparece como marco concluído e **Aguardando proposta** indica a tarefa atual do comercial. Ambos começam no mesmo instante. O marco permanece após a criação da proposta. O perfil que só vê a solicitação encontra a conclusão uma única vez, como etapa atual. Preservar a origem das propostas diretas sem inventar um encaminhamento.
 
 | Indicador | Como ler |
 |---|---|
@@ -33,15 +27,41 @@ A área **Fluxo** calcula a etapa ao abrir a ficha pelo endereço com `?aba=flux
 
 Os cartões mostram datas e responsáveis disponíveis. A duração usa a entrada na etapa quando existe data confiável. As pendências e os atalhos respeitam o acesso do perfil. Consulte [CaseFlow](../../app/Services/ServiceCases/CaseFlow.php) e [CaseFlowProgress](../../app/Services/ServiceCases/CaseFlowProgress.php).
 
+## Barra de avanço do atendimento
+
+A barra apresenta até uma ação principal. Uma orientação curta explica o próximo passo e aponta quando há uma gravação ou confirmação posterior. Se a ação estiver bloqueada, exibir a pendência. Se estiver oculta pelo perfil, omitir também a orientação. O [cálculo da etapa](../../app/Services/ServiceCases/CaseFlow.php) indica a tarefa e a [ficha](../../app/Filament/Resources/ServiceCaseResource/Pages/ShowsCaseAdvance.php) verifica o acesso e o destino. A navegação não grava transições.
+
+| Etapa visível | Ação e efeito |
+|---|---|
+| Solicitação em rascunho | **Encaminhar ao comercial** exige cliente e solicitante ativos, ao menos um item salvo e confirmação. |
+| Aguardando proposta | **Iniciar proposta** cria e vincula o rascunho ao pedido concluído e abre **Proposta → Informações** para edição. Sair do formulário preserva o rascunho criado. |
+| Proposta ou revisão em elaboração | **Gerar proposta** abre a folha salva. Na folha, exige confirmação da emissão. |
+| Aguardando aprovação | **Registrar resposta** abre o formulário da revisão emitida, inclusive se existir outro rascunho. |
+| Avaliar nova proposta | **Preparar revisão** exige justificativa e preserva o documento anterior. |
+| Aguardando liberação da OS | **Liberar OS** leva à folha e exige confirmação do plano. O responsável, o escopo e a autorização comercial permanecem obrigatórios quando aplicáveis. |
+| Aguardando execução ou em execução | **Iniciar execução** abre o registro. **Continuar execução** abre as ocorrências da OS. A gravação operacional governa a etapa. |
+| Documentação ou devolução pendente | **Regularizar documentação** e **Registrar devolução** levam à área correspondente. A operação permanece individual. |
+| Verificar pendências ou aguardar conclusão da OS | **Conferir pendências da OS** abre os impedimentos. Com o plano apto, **Concluir OS** leva à confirmação na mesma área. |
+| OS concluída | A ficha reflete a conclusão da OS automaticamente. |
+| Solicitação cancelada ou etapa sem ação autorizada | A barra mantém a etapa em consulta. |
+
 ## 1. Solicitação do cliente
 
 | Código | Status exibido | Significado |
 |---|---|---|
 | `draft` | Rascunho | Pedido salvo. Quem tem permissão de edição pode ajustar os dados e os itens. |
-| `awaiting_proposal` | Aguardando proposta | Pedido encaminhado ao comercial. Na ficha sem proposta ou OS, quem gerencia solicitações pode ajustar os dados e itens sem trocar o cliente. O comercial pode definir serviço, modalidade e valor negociado. |
-| `converted` | Convertida em proposta | Uma proposta foi criada a partir do pedido. O aceite do cliente é uma etapa posterior. |
-| `linked` | Vinculada à proposta | Situação legada. A proposta já existia quando a solicitação foi aberta para registrar o recebimento dos equipamentos. |
+| `completed` | Concluída | Encaminhada ao comercial. A criação da proposta preserva a versão da solicitação. |
 | `cancelled` | Cancelada | Pedido encerrado sem gerar proposta. A justificativa permanece registrada. |
+
+Só o rascunho pode ser editado ou cancelado. A [política de acesso](../../app/Policies/CustomerRequestPolicy.php) exige consulta e `customer_requests.cancel` nos dois fluxos. O cancelamento exige justificativa. A ficha centralizada deve permitir alterações e estar sem proposta, OS ou devolução pendente. Para editar e encaminhar, é preciso gerenciar solicitações.
+
+| Código do fluxo anterior | Rótulo anterior | Exibição na ficha centralizada |
+|---|---|---|
+| `awaiting_proposal` | Aguardando proposta | Concluída |
+| `converted` | Convertida em proposta | Concluída |
+| `linked` | Vinculada à proposta | Concluída |
+
+Nas empresas ainda sem conciliação, os códigos anteriores continuam em uso. Na ficha, **Aguardando proposta** é uma fila comercial. Inclui os pedidos concluídos ou encaminhados que ainda não têm proposta vinculada. O filtro **Pendentes** de solicitações reúne essa fila e os rascunhos. O [vínculo de recebimento](../../app/Actions/ServiceCases/StartCaseReceipt.php) em uma proposta direta cria uma origem de custódia sem registrar encaminhamento. Ele não faz o pedido voltar à fila.
 
 **Campo** `customer_requests.status` · [Códigos e rótulos](../../app/Enums/CustomerRequestStatus.php) · [Edição e precificação](../../app/Actions/CustomerRequests/ManageCustomerRequests.php)
 
@@ -57,7 +77,11 @@ Cada revisão tem uma situação própria. O aceite vale para a revisão identif
 | `rejected` | Recusada | Recusa do cliente registrada para aquela revisão. |
 | `expired` | Vencida | O prazo de validade passou enquanto a revisão aguardava aprovação. |
 
-O sistema calcula **Vencida** ao exibir uma revisão pendente cuja data de validade já passou no fuso horário da empresa. O vencimento posterior preserva um aceite válido já registrado.
+O sistema calcula **Vencida** ao exibir uma revisão pendente cuja data de validade já passou no fuso horário da empresa. A data indicada ainda é válida. A partir do dia seguinte, uma consulta mostra **Vencida**, sem rotina agendada nem alteração do código persistido. O vencimento posterior preserva um aceite válido já registrado.
+
+**Resumo e filtros.** A [situação comercial](../../app/Filament/Resources/ProposalResource.php) filtra pela última revisão. Na presença de uma emitida e outra em rascunho, o filtro **Em elaboração** pode encontrar uma ficha cujo resumo ainda mostra a emitida. O filtro **Pendentes** inclui rascunhos para quem elabora propostas e revisões aguardando resposta dentro da validade para quem registra decisões.
+
+**Pendências do rascunho.** **A confirmar** na classificação e **A definir** no total quando falta um preço indicam dados a completar. Nenhum deles muda o estado da revisão. A [prévia em PDF e a emissão](../../app/Actions/Proposals/IssueProposalRevision.php) exigem a conferência dos itens importados e da classificação. Ver [D1 a D3](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
 
 **Campo** `proposal_revisions.status` · [Cálculo e rótulos](../../app/Models/ProposalRevision.php) · [BRD, seção 5.1](BRD_2.md#51-estados-da-revisão-de-proposta)
 
@@ -70,6 +94,8 @@ O sistema calcula **Vencida** ao exibir uma revisão pendente cuja data de valid
 | `in_progress` | Em execução | A execução dos serviços começou. |
 | `completed` | Concluída | A OS foi encerrada após a verificação das condições de conclusão. |
 | `cancelled` | Cancelada | Interrompe execução e novas entradas, preservando as devoluções, os planos, as execuções e os certificados já existentes. |
+
+O filtro **Ativas** inclui `open` e `in_progress`. **A liberar** corresponde ao rascunho para quem pode consultá-lo. O [cancelamento](../../app/Policies/WorkOrderPolicy.php) exige `work_orders.cancel`, acesso à OS e situação de rascunho, liberada ou em execução.
 
 **Campo** `work_orders.operational_status` · [Códigos e rótulos](../../app/Enums/WorkOrderStatus.php)
 
@@ -97,7 +123,7 @@ O status pertence à revisão do certificado. Há **sete códigos e oito rótulo
 | `awaiting_approval` | Para aprovar | Conferência registrada. A aprovação técnica exige autorização vigente para o conteúdo exato. |
 | `returned` | Devolvido | A conferência ou a aprovação identificou correções necessárias. O responsável pode retomar o rascunho. |
 | `approved` | Aprovado | Conteúdo aprovado tecnicamente, aguardando publicação. Alterar o conteúdo antes da publicação invalida essa aprovação. |
-| `published` | Publicado | Revisão oficial vigente. O PDF e o conteúdo publicado são imutáveis. |
+| `published` | Publicado | Revisão vigente no sistema. O PDF e o conteúdo publicado são imutáveis. A demonstração não confere validade técnica oficial. |
 | `superseded` | Substituído | Uma nova revisão do mesmo certificado foi publicada. A revisão anterior permanece no histórico. |
 | `cancelled` | Cancelado | Publicação cancelada com justificativa. O sistema preserva o PDF e o histórico. O cancelamento não reativa uma revisão anterior. |
 
@@ -107,7 +133,27 @@ O status pertence à revisão do certificado. Há **sete códigos e oito rótulo
 
 **Campo** `certificate_revisions.status` · [Códigos e rótulos](../../app/Enums/CertificateStatus.php) · [Conferência da revisão](../../app/Models/CertificateRevision.php) · [Fila de trabalho](../../app/Services/Certificates/CertificateWorkQueue.php) · [BRD, seções 9.1 e 10](BRD_2.md#91-estados-da-revisão-documental)
 
+## 6. Visitas e itens de execução
+
+Uma visita reúne ocorrências individuais de serviço. Concluir a visita preserva os estados dos itens, da OS e dos certificados.
+
+| Registro | Códigos e rótulos locais | Como interpretar |
+|---|---|---|
+| [Visita](../../app/Enums/ServiceExecutionStatus.php) | `open` · Aberta, `in_progress` · Em andamento, `completed` · Concluída | O [registro da visita](../../app/Actions/Executions/RecordServiceExecution.php) usa as datas reais de início e término. O lançamento posterior pode registrar uma visita já concluída. |
+| [Item](../../app/Enums/ExecutionItemStatus.php) | `pending` · Pendente, `in_progress` · Em execução, `performed` · Executado, `not_performed` · Não realizado, `interrupted` · Interrompido | Os três últimos são estados finais da ocorrência. A [repetição do serviço](../../app/Actions/Executions/RecordExecutionItem.php) preserva a ocorrência anterior. |
+
+## 7. Custódia por equipamento
+
+O [último evento](../../app/Enums/AssetCustodyEventType.php) determina a situação do equipamento. A liberação para devolução ainda deixa o equipamento sob custódia. O [registro de movimentação](../../app/Actions/Custody/RecordAssetCustody.php) verifica acesso, contexto e pendências do equipamento antes de aceitar o próximo evento.
+
+| Evento | Rótulo | Próximos eventos possíveis |
+|---|---|---|
+| `received` | Recebido | Conferido, liberado para devolução ou devolvido |
+| `condition_checked` | Conferido | Liberado para devolução ou devolvido |
+| `released` | Liberado para devolução | Devolvido |
+| `returned` | Devolvido | Novo recebimento, quando autorizado |
+
 ## Referências de implementação
 
-- A [lista de atendimentos](../../app/Filament/Resources/ServiceCaseResource.php) e o [cabeçalho da ficha](../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServiceCase.php) mostram o status global e o resumo das etapas autorizadas. “Pendentes” e “Ativas” agrupam situações para pesquisa.
+- A [lista de atendimentos](../../app/Filament/Resources/ServiceCaseResource.php) e o [cabeçalho da ficha](../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServiceCase.php) mostram o status do documento visível mais avançado. “Pendentes” e “Ativas” agrupam situações para pesquisa.
 - A [modelagem lógica, seção 11.3](../engenharia/Modelagem_Banco_Dados_MVP.md) menciona `abandoned` para certificados. O [fluxo implementado de revisão documental](../../database/migrations/2026_12_19_000047_enable_certificate_cancellation.php) admite os sete códigos acima. Neste catálogo, **Abandonada** se aplica à revisão da OS.

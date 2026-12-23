@@ -40,3 +40,24 @@ A consulta no equipamento foi simplificada em uma linha por serviço com as data
 ## Limites
 
 A DEV-018 registra a previsão e seu histórico técnico. A geração de prazos confirmados por revisão publicada ou registro técnico aprovado, o tratamento de cancelamentos e a política definitiva de PV-08/G05 dependem das etapas documentais e de homologação previstas. Os cenários de CT-20/21 relativos à publicação, autenticidade e revisão documental serão completados nessas etapas. G02/G03 permanecem pendentes. DEV-019 autorizada em 18/12/2026.
+
+## Periodicidade do serviço e confirmação na execução
+
+**23/12/2026 · RF-04, RF-07, RF-12, CA-11, RN-VEN-001 a RN-VEN-008.** Verificação local em PHP 8.5.1, MySQL 8.4 e Chrome. O aceite de 18/12 se refere à entrega anterior.
+
+1. Em **Configurações → Catálogo de serviços**, abrir um serviço e ativar **Possui periodicidade**. Informar período, unidade e origem em **Periodicidade e próxima intervenção**. O mesmo formulário atende o cadastro rápido.
+2. Registrar uma execução com equipamento identificado e marcar o item como **Executado**. Conferir a data sugerida a partir da realização efetiva. Para seis meses após 31/08/2026, esperar 28/02/2027. Um serviço sem padrão aceita data manual ou ausência de prazo.
+3. Ajustar a data e justificar uma divergência. Conferir a indicação **Confirmado na execução** no equipamento se o serviço dispensa documento. Uma alteração em registro técnico existente exige motivo. **Limpar prazo** mantém o histórico e retira a data da consulta atual.
+4. Alterar o período no catálogo e conferir que uma execução já iniciada preserva a configuração anterior. Em um serviço que exige certificado ou laudo, conferir a previsão herdada no rascunho e a confirmação apenas com publicação vigente.
+5. Verificar que o portal continua vinculado à documentação publicada. As previsões e confirmações técnicas internas não ampliam o acesso do cliente.
+
+### Verificações locais
+
+O [catálogo](../../../tests/Feature/Services/ServiceCatalogTest.php), a [execução](../../../tests/Feature/Executions/ExecutionItemTest.php), os [certificados e o portal](../../../tests/Feature/Certificates/CertificateDraftTest.php) e as [categorias de permissão](../../../tests/Unit/PermissionGroupsTest.php) tiveram 36 testes distintos aprovados em rodadas dirigidas. Houve repetições entre as seleções.
+
+- Catálogo, grupos e regras de prazo, 17 testes e 243 asserções. A conferência do campo no painel usa o formulário montado do Filament.
+- Formulários e fluxo da execução, 7 testes e 125 asserções.
+- Documento, portal, repetição dos formulários e descarte de alterações no navegador, 11 testes e 382 asserções.
+- Correção autorizada da data real, histórico, acesso e integridade referencial, 7 testes e 87 asserções.
+
+`composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos PHP alterados, `npm run build` e `git diff --check` passaram. As [migrações 000105 e 000106](../../engenharia/schema.md#periodicidade-e-confirmação-de-prazos--23122026) foram aplicadas em desenvolvimento, sem preenchimento retroativo. Não houve implantação nem regressão integral.

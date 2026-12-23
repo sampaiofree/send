@@ -14,6 +14,7 @@ use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
@@ -56,12 +57,61 @@ class ServiceCatalogTest extends AuthorizationTestCase
         return [
             'name' => 'Serviço de calibração', 'service_category_id' => $category->id,
             'commercial_description' => 'Descrição fictícia', 'billing_unit' => 'unidade',
-            'suggested_price' => '999999999999,99', 'execution_modes' => 'both',
+            'prices' => ['accredited' => '999999999999,99'], 'execution_modes' => 'both',
             'compatibility_mode' => $ids === [] ? 'all' : 'specific', 'asset_type_ids' => $ids,
             'default_classification' => 'accredited', 'requires_asset' => true,
             'requires_document' => true, 'requires_technical_approval' => true, 'active' => true,
             'document_kinds' => ['accredited' => 'certificate', 'non_accredited' => 'certificate', 'not_applicable' => 'report'],
         ];
+    }
+
+    public function test_nested_category_can_be_reused_and_duplicate_service_requires_audited_confirmation(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $category = $this->category($member);
+        $service = app(SaveService::class)->execute($member->user, null, $this->data($category));
+        $page = Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm(['name' => 'Calibracao SERVICO'])
+            ->mountAction(TestAction::make('registerServiceCategory')->schemaComponent('service_category_id', 'mountedActionSchema0'))
+            ->fillForm(['name' => 'CALIBRACAO'])->callMountedAction()->assertHasActionErrors(['confirm_duplicates']);
+        $this->assertStringContainsString('Usar esta categoria', $page->instance()->mountedActionSchema1->toHtml());
+        $page->call('mountAction', 'reuseRegistration', ['id' => $category->id])
+            ->assertSet('mountedActions.0.data.service_category_id', $category->id)
+            ->assertSet('mountedActions.0.data.name', 'Calibracao SERVICO')
+            ->callMountedAction()->assertHasActionErrors(['confirm_duplicates'])
+            ->set('mountedActions.0.data.confirm_duplicates', true)
+            ->set('mountedActions.0.data.name', 'Serviço de Calibração')
+            ->assertSet('mountedActions.0.data.confirm_duplicates', false)
+            ->set('mountedActions.0.data.confirm_duplicates', true)
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame(1, ServiceCategory::count());
+        $this->assertSame(2, Service::count());
+        $log = DB::table('activity_logs')->where('tenant_id', $member->tenant_id)->where('action', 'service.created')->latest('id')->first();
+        $this->assertSame([$service->id], json_decode($log->context, true)['duplicate_ids']);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_service_drawer_selects_new_category_and_appends_a_compatible_type(): void
+    {
+        $member = $this->manager();
+        $this->roleFor($member, PermissionKey::AssetTypesManage);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $existing = $this->type();
+        $page = Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm(['name' => 'Inspeção de teste', 'compatibility_mode' => 'specific', 'asset_type_ids' => [$existing->id]])
+            ->callAction(TestAction::make('registerServiceCategory')->schemaComponent('service_category_id', 'mountedActionSchema0'), ['name' => 'Nova categoria'])
+            ->assertHasNoActionErrors()->assertSet('mountedActions.0.data.service_category_id', ServiceCategory::sole()->id)
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent('asset_type_ids', 'mountedActionSchema0'), ['name' => 'Novo instrumento'])
+            ->assertHasNoActionErrors();
+        $ids = [$existing->id, AssetType::where('name', 'Novo instrumento')->sole()->id];
+        $page->assertSet('mountedActions.0.data.asset_type_ids', $ids)->callMountedAction()->assertHasNoActionErrors();
+        $this->assertEqualsCanonicalizing($ids, Service::sole()->assetTypeLinks()->pluck('asset_type_id')->all());
     }
 
     public function test_save_update_and_deactivate_preserve_identity_authorization_and_audit(): void
@@ -73,17 +123,17 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $service = $save->execute($member->user, null, $this->data($category, $types) + ['code' => 'FORGED']);
         $code = $service->code;
         $this->assertStringStartsWith('SVC-', $code);
-        $this->assertSame('999999999999.99', $service->fresh()->suggested_price);
+        $this->assertSame('999999999999.99', $service->fresh()->suggestedPriceFor('accredited'));
         $this->assertSame($types, $service->assetTypeLinks()->orderBy('asset_type_id')->pluck('asset_type_id')->all());
         $this->assertSame(3, $service->documentDefaults()->where('generation_mode', 'imported')->whereNull('template_key')->count());
         $this->roleFor($member, PermissionKey::CertificatesApprove);
         $authorization = TechnicalAuthorization::factory()->for($service)->for($member, 'membership')->for($member, 'grantedBy')->create([
             'classification' => TechnicalClassification::NonAccredited,
         ]);
-        $save->execute($member->user, $service, array_replace($this->data($category), ['suggested_price' => '15.01']));
+        $save->execute($member->user, $service, array_replace($this->data($category), ['prices' => ['accredited' => '15.01']]));
         $this->assertSame($code, $service->fresh()->code);
         $this->assertSame(0, $service->assetTypeLinks()->count());
-        $this->assertSame('15.01', $service->fresh()->suggested_price);
+        $this->assertSame('15.01', $service->fresh()->suggestedPriceFor('accredited'));
         $save->changeStatus($member->user, $service, false);
         $this->assertFalse($service->fresh()->active);
         $this->assertSame($service->id, $authorization->fresh()->service_id);
@@ -93,6 +143,152 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $service->delete());
         $this->assertDenied(fn () => Service::query()->delete());
         $this->assertFalse(Gate::forUser($member->user)->allows(PermissionKey::CertificatesApprove->value, [$service, TechnicalClassification::Accredited]));
+    }
+
+    public function test_service_recurrence_is_optional_audited_and_independent_of_document_requirements(): void
+    {
+        $member = $this->manager();
+        $data = $this->data($this->category($member));
+        $save = app(SaveService::class);
+        $period = ['recurrence_value' => 6, 'recurrence_unit' => 'months', 'recurrence_source' => 'procedure'];
+        $service = $save->execute($member->user, null, $data + $period);
+        $this->assertSame($period, $service->fresh()->only(array_keys($period)));
+
+        $data['requires_document'] = false;
+        $service = $save->execute($member->user, $service, $data);
+        $this->assertSame($period, $service->only(array_keys($period)));
+        $this->assertFalse($service->requires_document);
+        $service = $save->execute($member->user, $service, $data + ['recurrence_value' => 3]);
+        $this->assertSame(3, $service->recurrence_value);
+        $service = $save->execute($member->user, $service, $data + ['has_recurrence' => false] + $period);
+        $this->assertSame(array_fill_keys(array_keys($period), null), $service->fresh()->only(array_keys($period)));
+        $entry = DB::table('activity_logs')->where('tenant_id', $member->tenant_id)->where('action', 'service.updated')->latest('id')->first();
+        $this->assertSame(3, json_decode($entry->before_data, true)['recurrence_value']);
+        $this->assertNull(json_decode($entry->after_data, true)['recurrence_value']);
+
+        foreach ([['recurrence_unit' => 'days'], ['recurrence_value' => 0] + $period, ['recurrence_value' => 10000] + $period] as $invalid) {
+            try {
+                DB::table('services')->where('tenant_id', $member->tenant_id)->where('id', $service->id)->update($invalid);
+                $this->fail('MySQL accepted an incomplete or invalid service recurrence.');
+            } catch (QueryException $exception) {
+                $this->assertStringContainsString('services_recurrence_complete', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_recurrence_in_years_respects_the_last_supported_year_in_company_time(): void
+    {
+        $member = $this->manager();
+        $save = app(SaveService::class);
+        $data = $this->data($this->category($member)) + [
+            'recurrence_value' => 7973, 'recurrence_unit' => 'years', 'recurrence_source' => 'technical',
+        ];
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 01:00:00', 'UTC'));
+        $service = $save->execute($member->user, null, $data);
+        $this->assertSame(7973, $service->recurrence_value);
+        $this->travelTo(CarbonImmutable::parse('2027-01-01 03:00:00', 'UTC'));
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('A periodicidade ultrapassa o ano 9999.');
+        $save->execute($member->user, $service, $data);
+    }
+
+    public function test_service_drawer_saves_reopens_and_removes_a_period_without_a_document(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $data = $this->data($this->category($member));
+        $data['requires_document'] = false;
+        $period = ['has_recurrence' => true, 'recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'customer'];
+        Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm($data + ['has_recurrence' => true])
+            ->assertFormFieldIsVisible('recurrence_source')->callMountedAction()
+            ->assertHasActionErrors(['recurrence_value', 'recurrence_unit', 'recurrence_source'])
+            ->fillForm($period)->callMountedAction()->assertHasNoActionErrors();
+        $service = Service::sole();
+        $this->assertSame(90, $service->recurrence_value);
+        Livewire::test(ListServices::class)->mountAction(TestAction::make('edit')->table($service))
+            ->assertSchemaStateSet($period)
+            ->fillForm(['has_recurrence' => false])->callMountedAction()->assertHasNoActionErrors();
+        $this->assertNull($service->fresh()->recurrence_value);
+    }
+
+    public function test_prices_are_independent_of_documents_and_changing_the_default_preserves_other_prices(): void
+    {
+        $member = $this->manager();
+        $save = app(SaveService::class);
+        $data = array_replace($this->data($this->category($member)), [
+            'requires_document' => false, 'document_kinds' => [], 'default_classification' => null,
+            'prices' => ['accredited' => '250,00', 'non_accredited' => '150.00', 'not_applicable' => 0],
+        ]);
+        $service = $save->execute($member->user, null, $data);
+        $this->assertNull($service->suggestedPriceFor(null));
+        $this->assertNull($service->suggestedPriceFor('unknown'));
+        $this->assertSame('250.00', $service->suggestedPriceFor('accredited'));
+        $this->assertSame('150.00', $service->suggestedPriceFor('non_accredited'));
+        $this->assertSame('0.00', $service->suggestedPriceFor('not_applicable'));
+        $this->assertNull($service->fresh()->suggested_price);
+        $this->assertArrayNotHasKey('classification_prices', $service->toArray());
+        $this->assertArrayNotHasKey('suggested_price', $service->fresh()->toArray());
+        $this->assertSame(0, $service->documentDefaults()->count());
+
+        $service = $save->execute($member->user, $service, array_replace($data, [
+            'default_classification' => 'non_accredited', 'prices' => ['non_accredited' => '  '],
+        ]));
+        $this->assertNull($service->suggestedPriceFor('non_accredited'));
+        $this->assertSame(['accredited' => '250.00', 'not_applicable' => '0.00'], SaveService::formData($service)['prices']);
+        $log = DB::table('activity_logs')->where('tenant_id', $member->tenant_id)->where('action', 'service.updated')->sole();
+        $this->assertSame('150.00', json_decode($log->before_data, true)['prices']['non_accredited']);
+        $this->assertArrayNotHasKey('non_accredited', json_decode($log->after_data, true)['prices']);
+    }
+
+    public function test_legacy_input_requires_an_explicit_default_and_only_maps_to_that_classification(): void
+    {
+        $member = $this->manager();
+        $data = $this->data($this->category($member));
+        unset($data['prices']);
+        $data['suggested_price'] = '15,50';
+        $save = app(SaveService::class);
+        $service = $save->execute($member->user, null, $data);
+        $this->assertSame(['accredited' => '15.50'], SaveService::formData($service)['prices']);
+        $this->expectException(ValidationException::class);
+        $save->execute($member->user, $service, array_replace($data, ['default_classification' => null]));
+    }
+
+    public function test_legacy_backfill_simulates_per_tenant_and_never_reapplies_a_price(): void
+    {
+        $foreign = $this->manager();
+        $other = Service::factory()->create(['suggested_price' => '32.00', 'default_classification' => 'non_accredited']);
+        $member = $this->manager();
+        $category = $this->category($member);
+        $mapped = Service::factory()->create(['suggested_price' => '0.00', 'default_classification' => 'accredited']);
+        $pending = Service::factory()->create(['suggested_price' => '10.00', 'default_classification' => null]);
+        $migration = require database_path('migrations/2026_12_23_000100_create_service_classification_prices.php');
+        $simulation = $migration->backfill(true);
+        $this->assertSame(['mapped' => 1, 'pending' => 1], $simulation[$member->tenant_id]);
+        $this->assertSame(['mapped' => 1, 'pending' => 0], $simulation[$foreign->tenant_id]);
+        $this->assertSame(0, $mapped->classificationPrices()->count());
+        $this->assertNull($pending->fresh()->legacy_price_pending);
+        $this->assertEquals($simulation, $migration->backfill());
+        $this->assertDatabaseHas('service_classification_prices', [
+            'tenant_id' => $foreign->tenant_id, 'service_id' => $other->id, 'classification' => 'non_accredited', 'suggested_price' => '32.00',
+        ]);
+        $this->assertSame('0.00', $mapped->suggestedPriceFor('accredited'));
+        $this->assertFalse($mapped->fresh()->legacy_price_pending);
+        $this->assertTrue($pending->fresh()->legacy_price_pending);
+        $this->assertSame(0, $pending->classificationPrices()->count());
+        $pending->update(['default_classification' => 'non_accredited']);
+        $mapped->classificationPrices()->delete();
+        $this->assertSame([], $migration->backfill());
+        $this->assertSame(0, $mapped->fresh()->classificationPrices()->count());
+        $this->assertNull($pending->fresh()->suggestedPriceFor('non_accredited'));
+        $reviewed = app(SaveService::class)->execute($member->user, $pending, array_replace($this->data($category), [
+            'prices' => ['accredited' => '0.00'],
+        ]));
+        $this->assertFalse($reviewed->fresh()->legacy_price_pending);
+        $this->assertSame('10.00', $reviewed->suggested_price);
+        $this->assertSame('0.00', $reviewed->suggestedPriceFor('accredited'));
     }
 
     public function test_invalid_inputs_and_cross_tenant_relationships_are_denied(): void
@@ -113,11 +309,21 @@ class ServiceCatalogTest extends AuthorizationTestCase
             ['asset_type_ids' => [$type->id]],
             ['compatibility_mode' => 'specific', 'asset_type_ids' => [$foreignType->id]],
             ['compatibility_mode' => 'specific', 'asset_type_ids' => [$type->id, $type->id]],
-            ['suggested_price' => '1.001'],
-            ['suggested_price' => 1.001],
-            ['suggested_price' => '-1'],
-            ['suggested_price' => '1000000000000.00'],
+            ['prices' => ['accredited' => '1.001']],
+            ['prices' => ['accredited' => 1.001]],
+            ['prices' => ['accredited' => '-1']],
+            ['prices' => ['accredited' => '1000000000000.00']],
+            ['prices' => ['non_accredited' => false]],
+            ['prices' => ['not_applicable' => '1e2']],
+            ['prices' => ['unconfirmed' => '10.00']],
             ['requires_technical_approval' => false],
+            ['has_recurrence' => true],
+            ['recurrence_value' => 3, 'recurrence_unit' => 'months'],
+            ['recurrence_value' => 1, 'recurrence_unit' => 'weeks', 'recurrence_source' => 'procedure'],
+            ['recurrence_value' => 1, 'recurrence_unit' => 'years', 'recurrence_source' => 'unknown'],
+            ['recurrence_value' => 0, 'recurrence_unit' => 'days', 'recurrence_source' => 'technical'],
+            ['recurrence_value' => '1.5', 'recurrence_unit' => 'days', 'recurrence_source' => 'technical'],
+            ['recurrence_value' => 10000, 'recurrence_unit' => 'days', 'recurrence_source' => 'technical'],
             ['execution_modes' => 'invalid'],
             ['document_kinds' => ['accredited' => 'native']],
         ] as $invalid) {
@@ -184,6 +390,8 @@ class ServiceCatalogTest extends AuthorizationTestCase
             fn () => $service->update(['service_category_id' => $foreignCategory->id]),
             fn () => $service->assetTypeLinks()->create(['asset_type_id' => $foreignType->id]),
             fn () => $service->assetTypeLinks()->create(['asset_type_id' => $type->id]),
+            fn () => $service->classificationPrices()->create(['classification' => 'accredited', 'suggested_price' => '1.00']),
+            fn () => $foreignService->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '1.00']),
             fn () => DB::table('service_document_defaults')->insert([
                 'tenant_id' => $member->tenant_id, 'service_id' => $foreignService->id,
                 'classification' => 'accredited', 'document_kind' => 'certificate', 'generation_mode' => 'imported',
@@ -213,8 +421,8 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $category = ServiceCategory::query()->sole();
         $type = $this->type();
         Livewire::test(ListServices::class)
-            ->callAction('create', data: array_replace($this->data($category, [$type->id]), ['suggested_price' => '12,345']))
-            ->assertHasActionErrors(['suggested_price']);
+            ->callAction('create', data: array_replace($this->data($category, [$type->id]), ['prices' => ['accredited' => '12,345']]))
+            ->assertHasActionErrors(['prices.accredited']);
         Livewire::test(ListServices::class)
             ->callAction('create', data: $this->data($category, [$type->id]))
             ->assertHasNoActionErrors();
@@ -222,13 +430,14 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertSame('specific', $service->compatibility_mode->value);
         $this->assertSame([$type->id], $service->assetTypeLinks()->pluck('asset_type_id')->all());
         Livewire::test(ListServices::class)->assertCanSeeTableRecords([$service])
+            ->assertSee('Preço do padrão')->assertSee('R$ 999.999.999.999,99')
             ->mountAction(TestAction::make('edit')->table($service))
             ->assertSchemaStateSet(['compatibility_mode' => ServiceCompatibility::Specific, 'asset_type_ids' => [$type->id]])
-            ->fillForm(['name' => 'Serviço editado', 'suggested_price' => '25.20'])->callMountedAction()
+            ->fillForm(['name' => 'Serviço editado', 'prices' => ['accredited' => '25.20']])->callMountedAction()
             ->assertHasNoActionErrors()
             ->callAction(TestAction::make('changeStatus')->table($service))->assertHasNoActionErrors();
         $this->assertSame('Serviço editado', $service->fresh()->name);
-        $this->assertSame('25.20', $service->fresh()->suggested_price);
+        $this->assertSame('25.20', $service->fresh()->suggestedPriceFor('accredited'));
         $this->assertFalse($service->fresh()->active);
         $this->assertSame([$type->id], $service->assetTypeLinks()->pluck('asset_type_id')->all());
 

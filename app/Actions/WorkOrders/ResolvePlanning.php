@@ -8,7 +8,6 @@ use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\Service;
-use App\Models\ServiceCase;
 use App\Models\TenantMembership;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
@@ -136,7 +135,7 @@ final readonly class ResolvePlanning
             }
             $line['asset_type_id'] = $type?->id;
             $line['description'] = filled($line['description']) ? $line['description'] : $service->name;
-            $items[] = $line + ['classification_hint' => $original?->source_proposal_item_id && (int) $line['service_id'] === $original->service_id && ServiceCase::enabled()
+            $items[] = $line + ['classification_hint' => $original?->source_proposal_item_id && (int) $line['service_id'] === $original->service_id
                     ? $original->classification_hint : $service->default_classification?->value,
                 'service' => $service->only('id', 'code', 'name', 'billing_unit', 'requires_document', 'requires_technical_approval', 'default_classification'),
                 'asset' => $asset?->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model'),

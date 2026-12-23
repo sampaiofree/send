@@ -23,6 +23,13 @@ final class ItemModes
             ->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($services, $kind) {
                 foreach ($get('items') ?? [] as $key => $row) {
                     $mode = $services->get($row['service_id'] ?? null)?->execution_modes;
+                    if ($kind === 'request') {
+                        if (PlannedMode::resolve($mode, $state, $row['planned_mode'] ?? null) !== 'field') {
+                            $set("items.$key.customer_location_id", null);
+                        }
+
+                        continue;
+                    }
                     if (! $mode || filled($row['mode_override'] ?? null) || PlannedMode::fixed($mode)) {
                         continue;
                     }
@@ -44,19 +51,30 @@ final class ItemModes
                 if ($fixed($get)) {
                     return 'Modalidade definida pelo serviço.';
                 }
-                $default = PlannedMode::OPTIONS[$get('../../default_mode')] ?? 'A definir';
 
-                return $state ? 'Definida neste item.' : 'Padrão do atendimento · '.$default;
+                return $state ? 'Definida neste item.' : null;
             })
-            ->placeholder(function (Get $get) use ($fixed) {
+            ->placeholder(function (Get $get, $livewire) use ($fixed) {
                 if ($mode = $fixed($get)) {
                     return PlannedMode::OPTIONS[$mode];
+                }
+                if (! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId)) {
+                    $default = PlannedMode::OPTIONS[$get('../../default_mode')] ?? null;
+
+                    return $default ? $default.' (padrão)' : 'A definir';
                 }
 
                 return 'Usar padrão';
             });
         if ($kind === 'request') {
-            return [$field];
+            return [$field->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($fixed) {
+                if (blank($state)) {
+                    $set('planned_mode', null);
+                }
+                if (($fixed($get) ?? $state ?? $get('../../default_mode')) !== 'field') {
+                    $set('customer_location_id', null);
+                }
+            })];
         }
 
         return [
@@ -67,6 +85,25 @@ final class ItemModes
                 }
             })->afterStateUpdated(fn (Get $get, Set $set, ?string $state) => self::update($get, $set, $fixed($get) ?? $state ?? $get('../../default_mode'), $kind)),
         ];
+    }
+
+    public static function location(RegistrationActions $options, bool $pricing = false, array $existing = []): Select
+    {
+        return Select::make('customer_location_id')->label('Local solicitado para o serviço')->live()
+            ->afterStateUpdated(function (Set $set, $state) {
+                if (blank($state)) {
+                    $set('customer_location_id', null);
+                }
+            })
+            ->disabled($pricing)->columnSpanFull()
+            ->options(fn (Get $get) => $options->locations($get('../../customer_id'), $existing[$get('id')] ?? null))
+            ->placeholder(function (Get $get) use ($options) {
+                $name = $options->locations($get('../../customer_id'))->get($get('../../customer_location_id'));
+
+                return $name ? $name.' (padrão)' : 'A definir';
+            })
+            ->hint(fn ($state) => filled($state) ? 'Definido neste item.' : null)
+            ->belowContent($options->location('../../customer_id')->hidden($pricing));
     }
 
     public static function serviceChanged(Get $get, Set $set, $service, string $kind): void

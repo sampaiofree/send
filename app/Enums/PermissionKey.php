@@ -4,6 +4,8 @@ namespace App\Enums;
 
 enum PermissionKey: string
 {
+    public const RETIRED = ['service_cases.complete', 'service_cases.cancel'];
+
     case CompanyManage = 'company.manage';
     case UsersManage = 'users.manage';
     case RolesManage = 'roles.manage';
@@ -18,10 +20,9 @@ enum PermissionKey: string
     case AssetsManage = 'assets.manage';
     case LocationCatalogManage = 'location_catalog.manage';
     case SectorCreate = 'sectors.create';
-    case ServiceCasesComplete = 'service_cases.complete';
-    case ServiceCasesCancel = 'service_cases.cancel';
     case CustomerRequestsView = 'customer_requests.view';
     case CustomerRequestsManage = 'customer_requests.manage';
+    case CustomerRequestsCancel = 'customer_requests.cancel';
     case CustomerRequestsConvert = 'customer_requests.convert';
     case MessageTemplatesManage = 'message_templates.manage';
     case ProposalsShare = 'proposals.share';
@@ -61,10 +62,9 @@ enum PermissionKey: string
             self::AssetsManage => 'Gerenciar equipamentos',
             self::LocationCatalogManage => 'Gerenciar tipos de instalação e setores',
             self::SectorCreate => 'Cadastrar novos setores',
-            self::ServiceCasesComplete => 'Concluir atendimentos',
-            self::ServiceCasesCancel => 'Cancelar atendimentos com proposta gerada',
             self::CustomerRequestsView => 'Consultar solicitações de clientes',
             self::CustomerRequestsManage => 'Gerenciar solicitações de clientes',
+            self::CustomerRequestsCancel => 'Cancelar solicitações de clientes',
             self::CustomerRequestsConvert => 'Gerar propostas a partir de solicitações',
             self::MessageTemplatesManage => 'Gerenciar modelos de mensagens',
             self::ProposalsShare => 'Compartilhar propostas',
@@ -98,7 +98,7 @@ enum PermissionKey: string
             self::RolesAssign => 'Adiciona ou remove perfis de outros usuários. Só pode delegar permissões que já possui.',
             self::TechnicalAuthorizationsManage => 'Concede e revoga autorizações de outros profissionais por serviço, classificação e período.',
             self::AssetTypesManage => 'Define os tipos de equipamento e os campos das especificações técnicas de cada tipo.',
-            self::ServicesManage => 'Cadastra serviços e categorias, define preços sugeridos e modalidades de atendimento.',
+            self::ServicesManage => 'Cadastra serviços e categorias, define preços sugeridos, modalidades e periodicidade dos serviços.',
             self::TemplatesManage => 'Gera e consulta PDFs de demonstração para conferir o modelo antes do uso.',
             self::NumberingManage => 'Define as séries e sequências usadas para numerar documentos da empresa.',
             self::AuditView => 'Consulta quem realizou cada ação registrada, quando e o que mudou.',
@@ -106,10 +106,9 @@ enum PermissionKey: string
             self::AssetsManage => 'Cadastra equipamentos dos clientes e atualiza sua localização e especificações técnicas.',
             self::LocationCatalogManage => 'Cria e atualiza as opções de instalação e setor usadas nos cadastros dos clientes.',
             self::SectorCreate => 'Inclui setores durante o cadastro de locais, sem permitir a edição dos setores existentes.',
-            self::CustomerRequestsView => 'Consulta o pedido, os itens, os anexos e o andamento. Na ficha centralizada, permite cancelar com justificativa antes da proposta.',
-            self::ServiceCasesComplete => 'Permite concluir manualmente o atendimento após a conferência das pendências.',
-            self::ServiceCasesCancel => 'Permite cancelar o atendimento após a geração da proposta, com justificativa e sem devoluções pendentes.',
-            self::CustomerRequestsManage => 'Cria, edita, encaminha e cancela solicitações. Exige acesso à consulta de solicitações.',
+            self::CustomerRequestsView => 'Consulta o pedido, os itens, os anexos e o andamento.',
+            self::CustomerRequestsManage => 'Cria, edita e encaminha solicitações em rascunho. Exige acesso à consulta de solicitações.',
+            self::CustomerRequestsCancel => 'Cancela solicitações em rascunho com justificativa, preservando o histórico. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsConvert => 'Aproveita os itens do pedido para montar uma proposta. Exige consultar solicitações e elaborar propostas.',
             self::MessageTemplatesManage => 'Cria e edita os textos usados para enviar propostas aos clientes.',
             self::ProposalsShare => 'Envia propostas ao cliente e cria ou revoga links de acesso. Exige acesso à proposta.',
@@ -120,11 +119,11 @@ enum PermissionKey: string
             self::WorkOrdersRelease => 'Libera a OS ou uma revisão para execução após a conferência das pendências.',
             self::WorkOrdersRevise => 'Prepara uma nova versão do planejamento da OS e preserva as versões anteriores.',
             self::WorkOrdersReconcile => 'Compara a OS com o serviço realizado e registra como tratar cada diferença.',
-            self::WorkOrdersCancel => 'Interrompe a operação com justificativa, preservando o histórico, as devoluções e o atendimento aberto.',
+            self::WorkOrdersCancel => 'Interrompe a operação com justificativa, preservando o histórico e as devoluções.',
             self::WorkOrdersClose => 'Confere as pendências e encerra a OS quando os requisitos de conclusão forem atendidos.',
             self::WorkOrdersAssign => 'Permite indicar outra pessoa como responsável ao preparar a OS ou registrar a execução.',
             self::CustodyRecord => 'Registra a entrada, a conferência e a devolução de equipamentos. O recebimento não libera a OS.',
-            self::ExecutionsRecord => 'Registra o trabalho realizado, os equipamentos atendidos, as evidências e as divergências.',
+            self::ExecutionsRecord => 'Registra o trabalho, os equipamentos, as evidências e as divergências. Ajusta a próxima intervenção e confirma o prazo ao concluir serviços sem documento.',
             self::CertificatesDraft => 'Preenche o rascunho do certificado e envia o documento para conferência.',
             self::CertificatesReview => 'Confere os dados e o PDF, encaminha para aprovação ou devolve para correção.',
             self::CertificatesApprove => 'Aprova a versão conferida. Exige autorização técnica vigente para o serviço e a classificação.',

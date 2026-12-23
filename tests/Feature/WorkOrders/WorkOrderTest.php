@@ -25,6 +25,7 @@ use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Models\Asset;
+use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocationType;
 use App\Models\DocumentNumber;
@@ -91,6 +92,25 @@ class WorkOrderTest extends AuthorizationTestCase
         } catch (ValidationException $e) {
             $this->assertArrayHasKey($key, $e->errors());
         }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_inline_type_registration_depends_on_service_compatibility(): void
+    {
+        $this->actingAs($this->member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $open = Service::factory()->create(['active' => true, 'compatibility_mode' => 'all', 'requires_asset' => true]);
+        $page = Livewire::test(CreateWorkOrder::class)
+            ->set('data.customer_id', $this->plan['customer_id'])
+            ->set('data.items.0.service_id', $this->service->id)
+            ->assertDontSee('Cadastrar tipo de equipamento')
+            ->set('data.items.0.service_id', $open->id)
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent('items.0.asset_type_id'), ['name' => 'Sensor universal'])
+            ->assertHasNoActionErrors();
+        $page->assertSet('data.items.0.asset_type_id', AssetType::where('name', 'Sensor universal')->sole()->id);
+        $this->assertSame(1, $this->service->assetTypeLinks()->count());
     }
 
     public function test_planning_round_trip_preserves_manual_mode_without_changing_the_document_shape(): void
@@ -371,6 +391,7 @@ class WorkOrderTest extends AuthorizationTestCase
         $action = TestAction::make('registerAsset')->schemaComponent('items.0.asset_ids');
         $page->mountAction($action)->assertActionMounted($action)
             ->assertSchemaStateSet(['customer_id' => $asset->customer_id, 'asset_type_id' => $asset->asset_type_id])
+            ->assertDontSee('Cadastrar tipo de equipamento')
             ->fillForm(['tag' => 'MP-001'])->callMountedAction()->assertHasActionErrors(['confirm_duplicates']);
         $this->assertSame(1, Asset::count());
         $page->fillForm(['tag' => 'MP-002'])->callMountedAction()->assertHasNoActionErrors()
@@ -482,14 +503,14 @@ class WorkOrderTest extends AuthorizationTestCase
         $typeId = $this->plan['items'][0]['asset_type_id'];
         $page->mountAction($action)->assertActionMounted($action)
             ->fillForm(['name' => 'Ensaio demo', 'service_category_id' => $this->service->service_category_id,
-                'suggested_price' => '10,239', 'execution_modes' => 'laboratory', 'compatibility_mode' => 'specific',
+                'default_classification' => 'non_accredited', 'prices' => ['non_accredited' => '10,239'], 'execution_modes' => 'laboratory', 'compatibility_mode' => 'specific',
                 'asset_type_ids' => [$typeId]])
-            ->callMountedAction()->assertHasActionErrors(['suggested_price'])
+            ->callMountedAction()->assertHasActionErrors(['prices.non_accredited'])
             ->assertSet("data.items.$first.service_id", $this->service->id)
-            ->fillForm(['suggested_price' => '10,23'])->callMountedAction()->assertHasNoActionErrors();
+            ->fillForm(['prices' => ['non_accredited' => '10,23']])->callMountedAction()->assertHasNoActionErrors();
         $new = Service::where('name', 'Ensaio demo')->sole();
         $this->assertTrue($new->active);
-        $this->assertSame('10.23', $new->suggested_price);
+        $this->assertSame('10.23', $new->suggestedPriceFor('non_accredited'));
         $this->assertSame(['certificate', 'certificate', 'certificate'], $new->documentDefaults->pluck('document_kind')->all());
         $this->assertSame([$typeId], $new->assetTypeLinks->pluck('asset_type_id')->all());
         $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $member->tenant_id)->where('action', 'service.created')->count());
@@ -549,6 +570,7 @@ class WorkOrderTest extends AuthorizationTestCase
         $register = app(RegisterFormOption::class);
         $draft = new WorkOrderRegistration($order);
         $data = ['asset_type_id' => $this->plan['items'][0]['asset_type_id']];
+        $this->invalid(fn () => $register->assetType($member->user, $draft, null, ['name' => 'Tipo incompatível'], $this->service->id), 'name');
         $this->invalid(fn () => $register->asset($member->user, $draft, $order->customer_id, null, $data), 'asset_type_id');
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Tipo não atendido', 'active' => true, 'fields' => []]);
         $this->invalid(fn () => $register->asset($member->user, $draft, $order->customer_id, $this->service->id, ['asset_type_id' => $type->id]), 'asset_type_id');

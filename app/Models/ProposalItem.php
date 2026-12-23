@@ -12,11 +12,13 @@ class ProposalItem extends Model
 
     public const FIELDS = ['service_id', 'asset_type_id', 'asset_id', 'customer_location_id', 'planned_mode', 'description', 'quantity', 'unit_price', 'discount', 'notes', 'technical_instructions'];
 
-    protected $fillable = ['mode_override', ...self::FIELDS, 'asset_location_hash', 'source_request_item_id', 'customer_id', 'proposal_revision_id', 'line_no', 'line_total', 'classification_hint'];
+    public const PRICING_FIELDS = ['classification_hint', 'suggested_price', 'price_source'];
+
+    protected $fillable = ['needs_completion', 'mode_override', ...self::FIELDS, 'asset_location_hash', 'source_request_item_id', 'customer_id', 'proposal_revision_id', 'line_no', 'line_total', ...self::PRICING_FIELDS];
 
     protected function casts(): array
     {
-        return ['quantity' => 'decimal:3', 'unit_price' => 'decimal:2', 'discount' => 'decimal:2', 'line_total' => 'decimal:2', 'service_snapshot' => 'array'];
+        return ['needs_completion' => 'boolean', 'quantity' => 'decimal:3', 'unit_price' => 'decimal:2', 'suggested_price' => 'decimal:2', 'discount' => 'decimal:2', 'line_total' => 'decimal:2', 'service_snapshot' => 'array'];
     }
 
     public function service(): BelongsTo

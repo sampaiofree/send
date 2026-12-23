@@ -132,6 +132,16 @@ final readonly class CaseAccess
         return $tabs + ['documentos' => 'Documentos', 'historico' => 'Histórico'];
     }
 
+    public static function stageLabel(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): string
+    {
+        return match (true) {
+            (bool) $order => 'OS · '.$order->operational_status->getLabel(),
+            (bool) $proposal => 'Proposta · '.($proposal->currentRevision ?? $proposal->draftRevision)->statusLabel(),
+            (bool) $request => 'Solicitação · '.$request->status->forCase()->getLabel(),
+            default => '—',
+        };
+    }
+
     public function records(ServiceCase $case): array
     {
         $order = $this->orders ? $case->workOrder : null;

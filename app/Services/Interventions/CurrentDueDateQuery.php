@@ -15,7 +15,7 @@ final readonly class CurrentDueDateQuery
 {
     public function __construct(private TenantContext $context) {}
 
-    /** Predictions from execution records. Confirmation is reserved for the applicable technical/document workflow. */
+    /** A technical confirmation applies only to the current version of a document-free execution. */
     public function forAsset(User $actor, Asset $asset): Collection
     {
         Gate::forUser($actor)->authorize('view', $asset);
@@ -54,7 +54,7 @@ final readonly class CurrentDueDateQuery
 
         $performed = $latest?->status === ExecutionItemStatus::Performed;
         $confirmed = $performed ? $latest->confirmedDueRecord() : null;
-        $ambiguous = $performed && ! $confirmed && $latest->dueRecords->isNotEmpty();
+        $ambiguous = $performed && ! $confirmed && $latest->requires_document && $latest->dueRecords->isNotEmpty();
         $due = $confirmed ? $confirmed->definition() : ($performed && ! $ambiguous ? ($latest->currentTechnicalRecord?->data['next_intervention'] ?? []) : []);
         $nextDate = $due['next_due_date'] ?? null;
 
@@ -65,13 +65,13 @@ final readonly class CurrentDueDateQuery
             'item' => $latest,
             'definition' => $due,
             'date_state' => $performed && ! $ambiguous ? NextIntervention::dateState($nextDate) : 'unconfirmed',
-            'confirmed' => $confirmed !== null,
+            'confirmed' => $confirmed !== null && $nextDate !== null,
             'status' => match (true) {
                 $latest === null => 'Ocorrências com data ambígua',
                 ! $performed => 'Ocorrência pendente ou não concluída',
                 $ambiguous => 'Prazo sem confirmação vigente',
-                $confirmed !== null => 'Confirmado pelo certificado publicado',
                 $nextDate === null => 'Não definido',
+                $confirmed !== null => $confirmed->confirmationLabel(),
                 default => 'Previsão sem confirmação técnica',
             },
             'history' => $items->sortByDesc(fn ($item) => OccurrenceChronology::date($item, $this->context->tenant()->timezone))->values(),

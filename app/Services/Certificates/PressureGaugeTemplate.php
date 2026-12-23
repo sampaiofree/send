@@ -15,6 +15,8 @@ final class PressureGaugeTemplate
 
     public const REFERENCE_RENDERER = 'pdf.pressure-gauge-reference-v1';
 
+    public const REFERENCE_RENDERER_V2 = 'pdf.pressure-gauge-reference-v2';
+
     public const RENDERER = 'pdf.pressure-gauge-non-accredited-v1';
 
     public const NUMBERED_RENDERER = 'pdf.pressure-gauge-non-accredited-v2';
@@ -98,7 +100,7 @@ final class PressureGaugeTemplate
 
     public static function isReference(CertificateTemplateVersion $version): bool
     {
-        return $version->renderer_key === self::REFERENCE_RENDERER;
+        return in_array($version->renderer_key, [self::REFERENCE_RENDERER, self::REFERENCE_RENDERER_V2], true);
     }
 
     public static function supportsLocation(?CertificateTemplateVersion $version): bool
@@ -121,7 +123,7 @@ final class PressureGaugeTemplate
 
     public static function version(string $classification = 'non_accredited'): CertificateTemplateVersion
     {
-        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 1 : 5)->where('active', true)->firstOrFail();
+        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 3 : 7)->where('active', true)->firstOrFail();
     }
 
     public static function draftVersion(CertificateTemplateVersion $published): CertificateTemplateVersion
@@ -178,10 +180,11 @@ final class PressureGaugeTemplate
             [self::KEY, 3] => self::LOCATION_RENDERER,
             [self::KEY, 4] => self::LOCATION_NUMBERED_RENDERER,
             [self::KEY, 5], [self::KEY, 6], [self::ACCREDITED_KEY, 1], [self::ACCREDITED_KEY, 2] => self::REFERENCE_RENDERER,
+            [self::KEY, 7], [self::KEY, 8], [self::ACCREDITED_KEY, 3], [self::ACCREDITED_KEY, 4] => self::REFERENCE_RENDERER_V2,
             default => null,
         };
         if ($version->template_key !== self::keyForClassification($version->classification) || $renderer === null || $version->renderer_key !== $renderer
-            || $version->field_schema != self::schema($renderer === self::REFERENCE_RENDERER)
+            || $version->field_schema != self::schema(self::isReference($version))
             || ! hash_equals($version->renderer_checksum, hash_file('sha256', resource_path('views/'.str_replace('.', '/', $renderer).'.blade.php')))) {
             throw ValidationException::withMessages(['template' => 'A versão do modelo não está disponível para a prévia.']);
         }

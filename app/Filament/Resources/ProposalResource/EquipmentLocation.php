@@ -3,10 +3,11 @@
 namespace App\Filament\Resources\ProposalResource;
 
 use App\Actions\Proposals\MoveProposalAsset;
+use App\Actions\Proposals\ProposalRegistration;
+use App\Actions\Registrations\CatalogRegistration;
 use App\Enums\AssetStatus;
 use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\AssetResource;
-use App\Filament\Resources\ProposalResource\Pages\EditProposal;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\RegistrationActions;
@@ -35,13 +36,10 @@ final class EquipmentLocation
 
     public function field(): Placeholder
     {
-        return Placeholder::make('equipment_location')->label('Localização do equipamento')
+        return Placeholder::make('equipment_location')->label('Localização permanente do equipamento')
             ->visible(fn (Get $get) => $this->selected($get) !== null)
-            ->content(function (Get $get, $livewire) {
+            ->content(function (Get $get) {
                 $asset = $this->selected($get);
-                if ($asset && $livewire instanceof EditProposal) {
-                    $livewire->displayedLocations[$asset->id] = $asset->locationFingerprint();
-                }
 
                 return implode(' · ', array_filter([
                     $asset?->location?->name ?? 'Localização não cadastrada',
@@ -84,8 +82,12 @@ final class EquipmentLocation
             ->schema(function (Schema $schema, Get $get) {
                 $asset = $this->selected($get);
 
+                $registrations = $asset ? new RegistrationActions(new CatalogRegistration(
+                    Asset::class, $asset->id, new ProposalRegistration($this->proposal), $asset->customer_id, (int) $get('service_id'),
+                )) : null;
+
                 return $schema->model($asset ?? Asset::class)->components([
-                    ...AssetResource::locationFields($asset?->customer_id, bulk: true),
+                    ...AssetResource::locationFields($asset?->customer_id, $registrations),
                     Textarea::make('movement_reason')->label('Motivo (opcional)')->maxLength(10000)->rows(2),
                     Callout::make('Esta alteração será salva no cadastro do equipamento e permanecerá mesmo se você descartar a proposta.')->warning(),
                 ]);

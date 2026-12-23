@@ -78,6 +78,9 @@ class ViewProposal extends ViewRecord
     protected function getViewData(): array
     {
         $selected = $this->selectedRevision();
+        if ($selected->hasIncompleteItems()) {
+            return ['revision' => $selected, 'snapshot' => null];
+        }
         $snapshot = $selected->status === 'draft'
             ? app(ProposalSnapshot::class)->capture($selected, $this->record->number, includeLogo: false)
             : $selected->snapshot;

@@ -132,6 +132,6 @@ final class PermissionResolver
     public function canDelegate(User $actor, array $keys): bool
     {
         return $this->activeMembership($actor) !== null
-            && array_diff($keys, $this->effectiveKeys($actor)) === [];
+            && array_diff($keys, PermissionKey::RETIRED, $this->effectiveKeys($actor)) === [];
     }
 }

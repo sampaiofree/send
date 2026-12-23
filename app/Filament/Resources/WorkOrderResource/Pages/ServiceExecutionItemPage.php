@@ -11,6 +11,7 @@ use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
@@ -26,6 +27,7 @@ use App\Services\Executions\RevisionCoverage;
 use App\Services\Files\PrivateFiles;
 use App\Services\Interventions\NextIntervention;
 use App\Services\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -67,6 +69,9 @@ class ServiceExecutionItemPage extends Page
     #[Locked]
     public string $fingerprint = '';
 
+    #[Locked]
+    public array $suggestedIntervention = [];
+
     public ?array $data = [];
 
     public function mount(int|string $record, ?int $item = null, ?int $planned = null, ?int $repeat = null): void
@@ -78,6 +83,9 @@ class ServiceExecutionItemPage extends Page
             $execution = $this->item();
             $timezone = app(TenantContext::class)->tenant()->timezone;
             $this->fingerprint = app(RecordExecutionItem::class)->fingerprint($execution);
+            if ($execution->asset_id && $execution->status === ExecutionItemStatus::Performed) {
+                $this->suggestedIntervention = NextIntervention::suggest($execution->service_snapshot, $execution->performed_on?->toDateString());
+            }
             $this->form->fill($execution->only('classification', 'non_execution_reason', 'notes') + [
                 'status' => $execution->status->value,
                 'non_execution_kind' => $execution->discrepancies->contains('kind', 'not_found') ? 'not_found' : 'not_performed',
@@ -141,6 +149,28 @@ class ServiceExecutionItemPage extends Page
         return 'OS '.$this->record->number->display_number.' · '.$this->record->releasedRevision->snapshot['customer']['legal_name'];
     }
 
+    private function refreshIntervention(Get $get, Set $set): void
+    {
+        // Recalculate only while the technician has kept the suggested values.
+        $current = (array) $get('next_intervention');
+        $automatic = array_filter(Arr::except($current, ['notes']), filled(...)) == $this->suggestedIntervention;
+
+        $suggestion = [];
+        if ($get('status') === ExecutionItemStatus::Performed->value && filled($get('performed_on'))) {
+            $item = $this->item();
+            if ($item ? $item->asset_id : $get('asset_id')) {
+                $service = $item ? $item->service_snapshot : Service::query()
+                    ->find($get->integer('service_id'), ['recurrence_value', 'recurrence_unit', 'recurrence_source'])?->toArray();
+                $suggestion = NextIntervention::suggest($service ?? [], $get('performed_on'));
+            }
+        }
+
+        $this->suggestedIntervention = $suggestion;
+        if ($automatic) {
+            $set('next_intervention', $suggestion + Arr::only($current, ['notes']) + array_fill_keys(NextIntervention::FIELDS, null));
+        }
+    }
+
     public function form(Schema $schema): Schema
     {
         $contextSelected = Progressive::after(['planned_item_id', 'service_id'], enabled: ! $this->itemId);
@@ -163,10 +193,12 @@ class ServiceExecutionItemPage extends Page
                             $set('location_name', ($local['kind'] ?? null) === 'other' ? $local['name'] : null);
                             $set('location_kind', $local['kind'] ?? null);
                         }
-                    })->columnSpanFull(),
-                Select::make('service_id')->label('Serviço desta execução')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->searchable()->required()->live(),
-                Select::make('asset_id')->tap($contextSelected)->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
-                    ->searchable()->live()->belowContent($registrations->asset())->afterStateUpdated(fn (Set $set, $state) => filled($state) ? $set('quantity', 1) : null),
+                    })->afterStateUpdated($this->refreshIntervention(...))->columnSpanFull(),
+                Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço desta execução')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->required()->live()
+                    ->afterStateUpdated($this->refreshIntervention(...)),
+                Select::make('asset_id')->tap(CatalogFields::searchable(...))->tap($contextSelected)->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
+                    ->live()->belowContent($registrations->asset())->afterStateUpdated(fn (Set $set, $state) => filled($state) ? $set('quantity', 1) : null)
+                    ->afterStateUpdated($this->refreshIntervention(...)),
                 TextInput::make('quantity')->tap($contextSelected)->label('Quantidade')->required()->default(1)->inputMode('decimal')->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state))
                     ->readOnly(fn (Get $get) => filled($get('asset_id'))),
                 Textarea::make('difference_reason')->tap($contextSelected)->label('Motivo da alteração ou do serviço adicional')->placeholder('O cliente pediu a inclusão de um manômetro no local.')->maxLength(10000)->rows(2)->columnSpanFull(),
@@ -192,6 +224,7 @@ class ServiceExecutionItemPage extends Page
                         $set('location_name', null);
                     }),
                 Select::make('customer_location_id')->label('Instalação do cliente')->options(fn () => CustomerLocation::query()->where('active', true)->where('customer_id', $this->record->customer_id)->orderBy('name')->pluck('name', 'id'))->searchable()->live()
+                    ->belowContent($registrations->location())
                     ->visible(fn (Get $get) => $get('mode') === 'field' && (blank($get('location_kind')) || $get('location_kind') === 'customer_location')),
                 TextInput::make('location_name')->label('Nome do local de atendimento')->maxLength(255)
                     ->visible(fn (Get $get) => $get('location_kind') === 'other' || (blank($get('location_kind')) && ($get('mode') === 'laboratory' || ($get('mode') === 'field' && ! $get('customer_location_id')))))
@@ -201,9 +234,11 @@ class ServiceExecutionItemPage extends Page
 
         }
         $sections[] = Section::make('Situação do serviço')->tap($contextSelected)->icon('heroicon-o-clipboard-document-check')->compact()->columns(2)->schema([
-            Select::make('status')->label('Situação')->options(collect(ExecutionItemStatus::cases())->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live(),
+            Select::make('status')->label('Situação')->options(collect(ExecutionItemStatus::cases())->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live()
+                ->afterStateUpdated($this->refreshIntervention(...)),
             Select::make('classification')->label('Acreditação do serviço')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
-            DatePicker::make('performed_on')->label('Data de execução do serviço')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Informe quando o serviço foi realizado, mesmo se estiver registrando depois.')->required(fn (Get $get) => $get('status') === 'performed'),
+            DatePicker::make('performed_on')->label('Data de execução do serviço')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Informe quando o serviço foi realizado, mesmo se estiver registrando depois.')->required(fn (Get $get) => $get('status') === 'performed')
+                ->live(onBlur: true)->afterStateUpdated($this->refreshIntervention(...)),
             DateTimePicker::make('started_at')->label('Início real')->required(fn (Get $get) => $get('status') === 'in_progress')->seconds(false)->format('Y-m-d H:i:s'),
             DateTimePicker::make('ended_at')->label('Término real')->seconds(false)->format('Y-m-d H:i:s'),
             Select::make('non_execution_kind')->label('Situação encontrada')->options(['not_performed' => 'Serviço não realizado por outro motivo', 'not_found' => 'Equipamento não localizado'])
@@ -217,8 +252,16 @@ class ServiceExecutionItemPage extends Page
         $sections[] = OptionalSection::make('Registro técnico', 'heroicon-o-document-text', ['technical'])->tap($contextSelected)->schema([
             ...collect(RecordExecutionItem::TECHNICAL_FIELDS)->map(fn ($label, $key) => Textarea::make('technical.'.$key)->label($label)->maxLength(20000)->rows(2))->values()->all(),
         ]);
-        $sections[] = OptionalSection::make('Próxima intervenção', 'heroicon-o-calendar-days', ['next_intervention'])->tap($contextSelected)->description('Previsão opcional deste equipamento e serviço, sujeita à confirmação técnica aplicável.')
+        $sections[] = OptionalSection::make('Próxima intervenção', 'heroicon-o-calendar-days', ['next_intervention'])->key('nextIntervention')->tap($contextSelected)
+            ->description(fn () => $this->suggestedIntervention
+                ? 'O serviço sugere '.CarbonImmutable::parse($this->suggestedIntervention['next_due_date'])->format('d/m/Y').'. Justifique se escolher outra data.'
+                : 'Previsão opcional para este equipamento e serviço.')
             ->visible(fn (Get $get) => $get('status') === 'performed' && filled($this->itemId ? $this->item()?->asset_id : $get('asset_id')))
+            ->headerActions([
+                Action::make('clearIntervention')->label('Limpar prazo')->color('gray')->link()
+                    ->visible(fn () => ! $this->itemId || Gate::allows('record', $this->item()))
+                    ->action(fn (Set $set) => $set('next_intervention', array_fill_keys(NextIntervention::FIELDS, null))),
+            ])
             ->columns(2)->schema([
                 DatePicker::make('next_intervention.next_due_date')->label('Data prevista')->placeholder('Não definida'),
                 Select::make('next_intervention.source')->label('Origem do prazo')->options(NextIntervention::SOURCES),
@@ -237,6 +280,13 @@ class ServiceExecutionItemPage extends Page
         $this->authorizeItem();
         $action = app(RecordExecutionItem::class);
         $data = $this->form->getState();
+        if (isset($data['next_intervention']) && ! array_filter($data['next_intervention'], filled(...))) {
+            if ($this->suggestedIntervention || $this->itemId) {
+                $data['next_intervention'] = [];
+            } else {
+                unset($data['next_intervention']);
+            }
+        }
         try {
             $item = $this->itemId ? $action->update(Filament::auth()->user(), $this->item(), $this->fingerprint, $data)
                 : $action->create(Filament::auth()->user(), $this->record, $this->registrationKey, $data);

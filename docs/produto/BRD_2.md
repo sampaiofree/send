@@ -2,15 +2,17 @@
 
 ## Atendimento centralizado · 22/12/2026
 
+**Aplicação das regras em 23/12/2026.** O [modelo de Atendimento](../../app/Models/ServiceCase.php) distingue a ativação da empresa (`service_case_format` definido) da exibição da ficha (ativação e `SERVICE_CASE_NAVIGATION` habilitada). Ocultar a navegação preserva as associações e a numeração. Uma ficha com encerramento legado continua protegida contra edição. Os códigos e filtros vigentes estão no [catálogo de status](Catalogo_de_Status.md).
+
 Para empresas conciliadas, RN-NUM-001–008 e em especial RN-NUM-006 passam a distinguir a atribuição do número do pedido no primeiro salvamento da associação tipada da proposta na emissão e da OS na liberação. As revisões avançam de forma independente. Preservar identificadores históricos, inclusive divergentes, sem consumir outro contador em revisões. PV-09 continua aplicável ao formato e ao início da série.
 
 RN-PRO-005–009, RN-OS-001–013 e RN-EXE-005 continuam em vigor. Alteração só de preço exige revisão comercial e preserva a OS. Alteração do escopo acordado requer aceite e aplicação antes da liberação. Responsável, datas e observação do laboratório impressos afetam a OS. O responsável interno e a previsão interna de entrega, registrados separadamente na ficha, dispensam revisão. A primeira mudança com impacto e a ampliação do impacto para a OS exigem confirmação ao salvar. Salvar uma edição não autoriza trabalho nem altera custódia. Na proposta direta, iniciar o recebimento explicitamente cria apenas a origem de custódia. Na SEND a OS nasce em rascunho no primeiro aceite válido.
 
-**Decisão de 22/12/2026 · ATD-06, RN-OS-010, RN-OS-011 e RN-OS-013.** O encerramento global é manual e independente da OS. Na ficha centralizada, antes da proposta, qualquer pessoa com acesso à ficha pode cancelar com justificativa. Desde a criação da proposta, inclusive em rascunho, exigir `service_cases.cancel`. Cancelar o atendimento exige que cada equipamento recebido tenha sido devolvido e que a OS, se existente, esteja cancelada. A ação separada `work_orders.cancel` pode interromper a operação antes das devoluções. Concluir exige `service_cases.complete`, OS concluída e ausência de devoluções e revisões pendentes. Registrar motivo do cancelamento, data e responsável sem apagar registros ou revogar certificados automaticamente. A reabertura permanece em PV-02.
+**Decisão de 22/12/2026 · ATD-06, RN-CLI-001, RN-OS-010, RN-OS-011 e RN-OS-013.** A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. **Encaminhar ao comercial** exige cliente ativo, solicitante ativo desse cliente e pelo menos um item salvo. A confirmação conclui a solicitação e preserva seus dados, itens e anexos para consulta. Os ajustes seguintes são feitos na proposta. Somente a solicitação em rascunho admite edição ou cancelamento. A partir de 23/12, o cancelamento requer consulta e permissão específica. Na ficha, exige justificativa e ausência de devoluções pendentes. Cancelar a OS exige autorização e preserva o registro de devoluções.
 
 [Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-**Base v0.1 de 16/12/2026** · Revisão documental de 21/12/2026 · Proposta de regras do MVP com decisões incrementais aprovadas. Os pontos PV aguardam validação da SEND.
+**Base v0.1 de 16/12/2026** · Revisão documental de 23/12/2026 · Proposta de regras do MVP com decisões incrementais aprovadas. Os pontos PV aguardam validação da SEND.
 
 [Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -50,6 +52,8 @@ Somente o titular em acesso total gerencia os próprios papéis. Terceiros não 
 | RN-ACL-005 | No MVP, admite-se no máximo uma conta ativa de portal por cliente; o vínculo deve ser modelado separadamente do cadastro do cliente para suportar múltiplas contas futuramente. A desativação da conta não elimina histórico de ações. |
 | RN-ACL-006 | A autorização deve ser verificada no servidor em cada ação e download. Ocultar menus ou botões não é controle de acesso. |
 
+**Cancelamento da solicitação · 23/12/2026.** A [política de solicitações](../../app/Policies/CustomerRequestPolicy.php) exige `customer_requests.view` e `customer_requests.cancel` nos dois fluxos. A [ação de cancelamento](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) exige rascunho, versão atual e justificativa. A ficha centralizada deve admitir mudanças e estar sem proposta, OS ou devoluções pendentes. Editar e encaminhar o rascunho requerem gestão. Iniciar uma proposta a partir da solicitação exige consulta, `customer_requests.convert` e `proposals.manage`. O [cancelamento de OS](../../app/Policies/WorkOrderPolicy.php) exige `work_orders.cancel` e acesso à OS em rascunho, liberada ou em execução.
+
 ### 2.1 Matriz inicial de responsabilidades
 
 A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técnico são criados no primeiro aceite. Permissões efetivas e autorização técnica prevalecem.
@@ -83,20 +87,36 @@ A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técn
 | RN-ATV-006 | Usuário autorizado pode cadastrar ou selecionar um ativo diretamente durante o recebimento físico ou a execução em campo, mesmo que não esteja previsto em proposta ou OS. Deve registrar a identificação disponível e verificar possíveis duplicidades. A ausência de TAG, série ou especificações não impede esse cadastro. O técnico autorizado pode complementar as especificações do cadastro durante a execução. |
 | RN-ATV-007 | Alterar dados ou localização de ativo não altera retrospectivamente os dados do atendimento e dos certificados formalizados. Ativos com histórico não são excluídos fisicamente pelo fluxo normal. |
 
+**Prevenção de duplicidade · RN-ATV-003, RN-ATV-006 e RF-04.** Dentro da empresa, pedir confirmação ao criar ou renomear um tipo de equipamento, serviço ou categoria com nome equivalente ao de outro registro, inclusive inativo. Para equipamentos, pedir confirmação por TAG ou número de série coincidente no mesmo cliente, desconsiderando espaços e pontuação. Dados semelhantes de nome, tipo, fabricante ou modelo podem sugerir registros sem exigir confirmação. Registrar na auditoria a decisão de salvar uma provável duplicidade. Registros inativos podem aparecer no aviso, sem reativação ou seleção pelo atalho.
+
 ## 4. Catálogo de serviços (RF-04)
 
 | ID | Regra de negócio |
 |---|---|
-| RN-SRV-001 | Cada tenant pode manter categorias e serviços próprios, com código, nome, descrição, situação, preço sugerido e locais de execução admitidos. |
+| RN-SRV-001 | Cada tenant pode manter categorias e serviços próprios, com código, nome, descrição, situação, preços sugeridos por classificação e locais de execução admitidos. |
 | RN-SRV-002 | Um serviço pode ser compatível com vários tipos de ativo, e um tipo de ativo pode receber vários serviços. Incompatibilidades devem ser sinalizadas e tratadas antes da liberação técnica aplicável, sem ocultar fatos já ocorridos. |
 | RN-SRV-003 | O serviço define se exige ativo, documento e aprovação, bem como o modelo documental padrão. Para a SEND, a configuração inicial será de emissão de certificado ao final de cada serviço aplicável. |
-| RN-SRV-004 | O preço cadastrado é sugestão; preço negociado, quantidade, descontos e condições devem ser preservados no item comercial. Alterações do catálogo não recalculam propostas formalizadas. |
+| RN-SRV-004 | A sugestão vale apenas para a classificação escolhida. Ausência e zero são distintos. Preservar o preço negociado, a sugestão de referência, a origem, a quantidade, os descontos e as condições. Alterações do catálogo preservam as linhas já salvas. |
 | RN-SRV-005 | A classificação acreditado/não acreditado do catálogo é uma indicação inicial. A classificação efetiva deve ser confirmada para cada execução, com base na autorização e escopo aplicáveis; não pode ser inferida unicamente pelo nome do serviço. |
 | RN-SRV-006 | Serviços inativos não devem ser oferecidos para novos planejamentos. Registros antigos permanecem consultáveis e não perdem sua descrição ou classificação histórica. |
 
 ## 5. Propostas comerciais e técnicas (RF-05)
 
-**Comportamento verificado em DEV-029A.** O registro de atendimento sem acesso comercial não expõe preços. Na precificação do pedido encaminhado, o comercial autorizado altera o serviço e o valor negociado por item, com controle de versão. A conversão usa o valor negociado quando informado, depois a sugestão do item ou do catálogo quando aplicável. Um pedido já convertido conserva o vínculo. Ver [conversão](../../app/Actions/CustomerRequests/ConvertCustomerRequest.php) e [testes de concorrência](../../tests/Feature/CustomerRequests/RequestConversionConcurrencyTest.php).
+**RN-SRV-004/005 e RN-PRO-003/005.** O [PRD de preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) permite **A confirmar** no rascunho. Para emitir, cada item deve ter classificação definida, compatível com a exigência de certificado, e unitário válido. Ao trocar a classe com negociação, confirmar o preço. Após emissão, alterar a classificação requer revisão comercial e avaliação do impacto na OS.
+
+**Aplicação local de D1 a D3 em 23/12/2026.** O comercial decide os ajustes de negociação (D1). D2 e D3 permanecem sujeitos à [validação do produto](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
+
+| Decisão | Comportamento observado | Referência |
+|---|---|---|
+| D1 · Preço negociado | Ao trocar a classificação na proposta, confirmar a manutenção do valor negociado, escolher a sugestão da nova classe quando houver ou informar outro valor. Uma escolha pendente bloqueia a gravação. O sistema conserva a referência e a origem da escolha. | [Validação do rascunho](../../app/Actions/Proposals/ResolveProposalDraft.php) |
+| D2 · Não aplicável | Para emitir, admitir essa classe quando o serviço dispensa documento ou tem padrão explícito de laudo nessa classe. Nos demais serviços que exigem documento, escolher **Acreditado** ou **Não acreditado**. **A confirmar** representa ausência de classificação. | [Conferência da proposta](../../app/Models/ProposalRevision.php) |
+| D3 · Preço anterior | A migração associa o preço anterior somente à classe padrão reconhecida do serviço, inclusive quando o preço é zero. Sem padrão reconhecido, preserva o preço para conferência. | [Migração de preços](../../database/migrations/2026_12_23_000100_create_service_classification_prices.php) |
+
+Na [solicitação](../../app/Actions/CustomerRequests/ManageCustomerRequests.php), a troca de serviço consulta o padrão da nova seleção. Manter o serviço preserva a classificação e a sugestão gravadas. A [conversão](../../app/Models/CustomerRequestItem.php) preserva o valor negociado ou a sugestão registrada para o mesmo serviço. Na ausência de ambos, a busca no catálogo depende da classe registrada. Uma mudança apenas de classificação na proposta aceita pode afetar o planejamento mesmo sem mudar o preço. Conferir [impacto por revisão](../../app/Services/ServiceCases/CaseImpact.php) e [integração comercial](../../tests/Feature/Proposals/CommercialIntegrationTest.php).
+
+**Atendimento centralizado · RN-PRO-001, RN-PRO-003 e RN-PRO-005.** Depois do encaminhamento, a consulta da ficha não cria nem altera a proposta. O comando **Iniciar proposta** cria a revisão 00 como rascunho e libera o formulário comercial. A importação pode criar linhas incompletas por serviço ausente ou incompatível, modalidade indefinida ou preço ausente. Ao editar, completar os dados comerciais obrigatórios antes de salvar. A consulta da folha é possível no rascunho. Itens incompletos ou sem classificação definida impedem a prévia em PDF e a emissão. A criação do rascunho preserva a solicitação. Na emissão, a proposta recebe o registro tipado da referência já atribuída ao atendimento.
+
+**Comportamento verificado em DEV-029A.** O registro de atendimento sem acesso comercial não expõe preços. Na ficha centralizada, o comercial ajusta o serviço e o valor na proposta. Nas empresas ainda sem conciliação, a precificação do pedido encaminhado mantém o controle de versão. A conversão usa o valor negociado quando informado, depois a sugestão do item ou do catálogo quando aplicável. Um pedido já convertido conserva o vínculo. Ver [conversão](../../app/Actions/CustomerRequests/ConvertCustomerRequest.php) e [testes de concorrência](../../tests/Feature/CustomerRequests/RequestConversionConcurrencyTest.php).
 
 | ID | Regra de negócio |
 |---|---|
@@ -104,7 +124,7 @@ A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técn
 | RN-PRO-002 | A proposta pode orçar quantidades por serviço ou tipo de ativo, sem identificar antecipadamente todos os equipamentos. Quando um ativo é selecionado, deve pertencer ao cliente. |
 | RN-PRO-003 | Itens comerciais exigem descrição, quantidade positiva, preço unitário não negativo e condições aplicáveis. O total é calculado pelo sistema com valores decimais monetários; descontos não podem gerar total negativo. |
 | RN-PRO-004 | Prazo, pagamento, validade, escopo, instruções técnicas e demais condições estão disponíveis nas duas apresentações. As responsabilidades da empresa e do cliente são opcionais e independentes. Sem texto útil, o PDF traz “Proposta comercial” e omite a seção. Com uma ou ambas preenchidas, traz “Proposta técnico-comercial” e identifica apenas as partes preenchidas. Espaços, tabulações e quebras de linha isolados não contam. Preservar as quebras internas. Limpar o último texto restaura o título comercial. |
-| RN-PRO-005 | Somente revisões em rascunho são editáveis. Uma revisão formalizada/enviada deve manter snapshot dos dados, valores e PDF; alterações exigem nova revisão. |
+| RN-PRO-005 | Somente revisões em rascunho são editáveis. Preservar dados, valores e PDF da proposta emitida. Qualquer alteração do documento, inclusive de preço, logotipo ou apresentação visual, exige nova revisão. |
 | RN-PRO-006 | A aprovação comercial é registrada manualmente, com revisão aprovada, responsável pelo registro, data, forma de autorização e evidência/referência aplicável. O portal não aprova propostas no MVP. |
 | RN-PRO-007 | Uma proposta recusada, vencida ou ainda não aprovada não pode ser usada como origem de liberação de OS baseada em aprovação comercial. Uma aprovação registrada dentro da validade não é invalidada retroativamente pelo simples decurso do prazo. |
 | RN-PRO-008 | Se condições comerciais aprovadas mudarem, a nova revisão deve possuir seu próprio registro de aceite quando necessário. A aprovação anterior não é transferida automaticamente. |
@@ -114,21 +134,21 @@ A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técn
 
 A OS exibe em leitura somente as responsabilidades impressas na proposta aprovada e aplicada à revisão consultada. Um texto oculto no PDF comercial antigo continua privado. Alteração ou retirada das responsabilidades muda o planejamento e segue o fluxo de aplicação e liberação da mesma OS. Até a liberação vale a revisão anterior. Preço isolado não gera revisão operacional.
 
-**Localização por item — decisão de 19/12/2026 (RN-PRO-002/005/009, RN-INS-006, RN-MOV-001–008 e RN-LOC-001).** Em campo, o equipamento identificado define a unidade, inclusive quando estiver sem localização. Nesse caso, a ausência é permitida e a OS também fica sem local nesse item. Para tipo e quantidade ou serviço sem equipamento, vale a escolha explícita ou, na ausência dela, o local geral da proposta. Em laboratório, o item usa laboratório próprio. O cabeçalho continua válido para os demais itens.
+**Localização por item — decisão de 22/12/2026 (RN-PRO-002/005/009, RN-INS-006, RN-MOV-001–008 e RN-LOC-001).** Esta decisão substitui a prioridade do cadastro do equipamento aprovada em 19/12. Na solicitação e na proposta, todo item em campo usa a instalação escolhida no item, depois a unidade geral e, na ausência de ambas, fica a definir. Uma escolha explícita permanece mesmo se coincidir com a unidade geral. Limpar a escolha restaura a herança. As opções pertencem ao cliente e à empresa do atendimento. Em laboratório ou com modalidade indefinida, ocultar o seletor e descartar o vínculo externo do item. Na OS, laboratório corresponde ao laboratório próprio.
 
-A movimentação autorizada durante a elaboração é permanente e independente da gravação da proposta. Instruções técnicas não movimentam equipamentos. Conferir divergências e salvar o rascunho antes da prévia ou emissão. O aceite considera a localização da revisão emitida. Alterar apenas a unidade acordada pode exigir revisão do planejamento da mesma OS. Preservar a interpretação dos documentos anteriores e o registro do local efetivo na execução.
+Escolher a unidade do serviço preserva o cadastro do equipamento e seu histórico de movimentações. Alterar a localização permanente exige ação e autorização próprias. Sala, convés e outras instruções podem constar na observação do item. A conversão leva a unidade em campo estruturado e preserva o antigo texto livre na solicitação de origem. Rascunhos com localização derivada do cadastro exigem conferência e gravação antes da prévia ou emissão. O aceite considera a localização da revisão emitida. Alterar apenas a unidade acordada pode exigir revisão do planejamento da mesma OS. Preservar a interpretação dos documentos anteriores e o registro do local efetivo na execução.
 
 ### 5.1 Estados da revisão de proposta
 
 | Origem | Destino | Condição |
 |---|---|---|
-| Rascunho | Aguardando aprovação | Formalização/envio autorizado, dados mínimos preenchidos |
+| Rascunho | Aguardando aprovação | Emissão autorizada e dados validados. O envio é uma operação separada. |
 | Aguardando aprovação | Aprovada | Aceite registrado, revisão identificada e válida |
 | Aguardando aprovação | Recusada | Recusa registrada |
-| Aguardando aprovação | Vencida | Validade transcorrida sem aceite válido |
+| Aguardando aprovação | Vencida | Situação de exibição calculada no fuso da empresa após o último dia de validade, preservando o estado gravado. |
 | Revisão formalizada | Nova revisão em rascunho | Alteração justificada, preservando a anterior |
 
-A aprovação antiga continua registrada como fato histórico. A definição de revisão corrente deve evitar que uma versão já substituída seja utilizada inadvertidamente para novos atendimentos. Reaprovação após vencimento e uso de aceite recebido dentro do prazo mas registrado depois: ver seção 15.
+O [registro de resposta](../../app/Actions/Proposals/RecordProposalDecision.php) opera sobre a revisão vigente emitida, mesmo quando existe outra em elaboração. O aceite exige que a data da resposta e a data de registro estejam dentro da validade. Um aceite válido permanece histórico após o vencimento. Exceções para aceite tardio ou resposta registrada posteriormente aguardam PV-10.
 
 ## 6. Ordem de serviço e planejamento (RF-06, RF-08)
 
@@ -138,7 +158,7 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | RN-OS-002 | Com a exigência ativa (padrão SEND), o primeiro aceite válido cria uma única OS em rascunho para o planejamento aceito. Bloquear criação direta e vínculo manual, inclusive em rascunho. Honrar vínculo legado válido e preservar consulta e devolução nos demais rascunhos antigos. Manter a numeração na liberação. A empresa que dispensar a exigência admite OS direta com permissão específica, justificativa e autorização aplicável. |
 | RN-OS-003 | Uma OS pertence a um cliente e pode conter vários serviços, quantidades, ativos, locais e responsáveis. Os vínculos de ativos e unidades devem corresponder ao cliente. |
 | RN-OS-004 | Itens planejados podem indicar ativos específicos ou quantidades genéricas por serviço/tipo de ativo. Identificação individual completa não é obrigatória no planejamento. |
-| RN-OS-005 | A liberação inicial exige dados mínimos de cliente, responsável, escopo, itens e autorização aplicável. A primeira revisão liberada é preservada. |
+| RN-OS-005 | A liberação inicial exige dados mínimos de cliente, responsável, escopo, itens e autorização aplicável. A primeira revisão liberada é preservada. A geração ou impressão do PDF não condiciona a execução autorizada. |
 | RN-OS-006 | Alterações de planejamento após a liberação exigem nova revisão aprovada por usuário autorizado, com motivo, autor, data, diferenças e referências de autorização quando aplicáveis. O número da OS permanece o mesmo. |
 | RN-OS-007 | Uma revisão ainda em elaboração não substitui a última revisão liberada. A execução deve identificar qual revisão estava sendo utilizada como referência. |
 | RN-OS-008 | Revisar a OS não modifica fatos, medições, datas ou vínculos históricos de execuções anteriores. A nova revisão pode reconciliar o planejamento com os fatos sem apagar a divergência original. |
@@ -150,14 +170,14 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 
 | Dimensão | Estados iniciais propostos | Regra de cálculo/alteração |
 |---|---|---|
-| Operacional | Rascunho, aberta, em execução, concluída, cancelada | Rascunho até liberação; aberta até início; em execução durante trabalhos e pendências operacionais; encerramento explícito autorizado. |
+| Operacional | Rascunho, liberada, em execução, concluída, cancelada | A revisão liberada permite iniciar o trabalho. O encerramento exige confirmação autorizada. |
 | Comercial | Regular, com divergências pendentes, conciliada | Derivada das divergências de escopo comercial e respectivas resoluções; não substitui status operacional. |
 | Técnica | Pendente, em análise, parcialmente aprovada, aprovada, não aplicável | Derivada dos itens/documentos sujeitos a controle técnico. Pendências impedem somente liberações afetadas. |
 | Documental | Pendente, parcialmente publicada, completa, não aplicável | Derivada dos documentos exigidos e publicados em revisão vigente; indicar separadamente cancelamentos e revisões em andamento. |
 
 **RN-OS-012.** A OS pode permanecer em execução com certificados publicados. O status comercial, técnico e documental não deve ser representado por um único campo de status operacional.
 
-**RN-OS-013.** A conclusão da OS exige que os itens previstos tenham destinação final (executados, substituídos, dispensados ou não realizados com justificativa e tratamento), que divergências necessárias ao encerramento estejam resolvidas e que documentos obrigatórios tenham sido publicados ou recebam disposição final formalmente autorizada. Não exigir recebimento/devolução para trabalho exclusivamente em campo. O sistema deverá apresentar os impedimentos existentes, sem forçar o usuário a falsificar registros.
+**RN-OS-013.** A conclusão da OS exige que os itens previstos tenham destinação final (executados, substituídos, dispensados ou não realizados com justificativa e tratamento), que divergências necessárias ao encerramento estejam resolvidas e que documentos obrigatórios tenham sido publicados ou recebam disposição final formalmente autorizada. Não exigir recebimento/devolução para trabalho exclusivamente em campo. Apresentar os impedimentos existentes. Quando houver equipamentos sob custódia, registrar a devolução de cada um antes do encerramento. Cancelar a OS preserva a possibilidade de devolver equipamentos pendentes.
 
 ## 7. Execução dos serviços (RF-07)
 
@@ -172,7 +192,7 @@ A aprovação antiga continua registrada como fato histórico. A definição de 
 | RN-EXE-007 | Datas reais da execução devem ser distintas das datas de registro. Permitir lançamento posterior ao atendimento, preservando autor e horário do registro, sem simular que foi registrado em tempo real. |
 | RN-EXE-008 | Registrar autorização em campo quando aplicável, com responsável, data, forma, alcance e evidência/referência. Uma autorização obtida posteriormente não pode ser retrodatada nem apresentada como prévia. |
 | RN-EXE-009 | Um registro técnico já utilizado em documento aprovado/publicado não pode ser sobrescrito silenciosamente. Correções exigem trilha auditável e avaliação de impacto nos documentos associados; se afetarem documento publicado, seguir o fluxo de revisão. |
-| RN-EXE-010 | A aprovação técnica é individualizada por item/documento, de acordo com o procedimento. Concluir um atendimento não implica que todos os seus resultados foram aprovados. |
+| RN-EXE-010 | A aprovação técnica é individualizada por item/documento, de acordo com o procedimento. Concluir uma visita ou a OS não implica que todos os resultados foram aprovados. |
 | RN-EXE-011 | Repetir ou refazer serviço deve preservar as ocorrências anteriores. O técnico não pode substituir resultados antigos para simular que somente a última ocorrência aconteceu. |
 
 ### 7.1 Estados operacionais dos itens
@@ -267,11 +287,15 @@ OS revisão 00 prevê ativos A e B. Na visita, A é atendido, B não é localiza
 | RN-VEN-001 | Registrar data real do serviço, emissão do documento e próxima intervenção como informações distintas. A próxima intervenção pode estar ausente quando não definida. |
 | RN-VEN-002 | O prazo pertence à relação ativo + serviço, não somente ao ativo. Uma inspeção interna e uma externa podem ter datas independentes. |
 | RN-VEN-003 | Registrar a origem do prazo (cliente, procedimento aplicável ou definição técnica documentada), periodicidade quando informada e observações. Não presumir que todo ativo vence em 12 meses. |
-| RN-VEN-004 | O sistema pode sugerir data a partir da periodicidade registrada; a data efetiva deve ser confirmada pelo responsável. Se houver divergência entre data prevista e periodicidade, exigir confirmação/justificativa em vez de corrigir silenciosamente. |
+| RN-VEN-004 | O serviço pode ter período e origem padrão. Ao registrar a execução, preservar esses valores. Ao marcar o serviço como realizado em equipamento identificado, sugerir a data com base na realização efetiva. Permitir ajuste manual, com justificativa para divergência. Com documento obrigatório, confirmar na publicação. Sem documento, confirmar o prazo na conclusão pelo técnico autorizado. |
 | RN-VEN-005 | Preservar o prazo de cada execução/documento no histórico. Uma revisão que altera a data não apaga a data originalmente registrada. |
 | RN-VEN-006 | Para consulta de prazo atual, considerar a ocorrência concluída e tecnicamente apta mais recente por ativo + serviço, ordenada pela data real da intervenção, não pelo momento do upload. Uma revisão do mesmo serviço não conta como nova intervenção. Em caso de empate ou ambiguidade, exigir resolução explícita. |
 | RN-VEN-007 | Documento cancelado ou ocorrência invalidada não deve ser apresentado como evidência vigente de uma nova calibração; não reativar automaticamente prazo antigo como se fosse confirmado. Exibir prazo sem confirmação quando não houver referência atual confiável. |
 | RN-VEN-008 | Classificar o prazo com base na data de referência da empresa: anterior à data atual = vencido; igual = vence hoje; posterior = a vencer; ausente = não definido. Filtros de prazo são previstos; indicadores visuais avançados, notificações e campanhas ficam para fase 2. |
+
+**Decisão de 23/12/2026 · RN-VEN-001 a RN-VEN-008.** A periodicidade é opcional em dias, meses ou anos, com origem no cliente, no procedimento aplicável ou em definição técnica documentada. Para meses e anos, se o dia não existir no mês de destino, usar o último dia. Assim, um serviço de 31/08/2026 com período de seis meses sugere 28/02/2027. Sem padrão, o técnico pode informar o prazo ou deixá-lo em branco.
+
+A conclusão corresponde ao item **Executado** com data de execução. A visita e o encerramento da OS são independentes. A confirmação sem documento pertence ao vínculo que salvou a versão técnica vigente. Ela não concede autorização para aprovar documentos. Alterar ou retirar uma data já registrada preserva a versão anterior e exige o motivo da nova versão. Não aplicar alterações do cadastro a execuções já registradas. No portal, preservar a exigência de histórico documental publicado.
 
 ## 12. Portal do cliente (RF-13)
 
@@ -286,6 +310,8 @@ OS revisão 00 prevê ativos A e B. Na visita, A é atendido, B não é localiza
 | RN-POR-007 | A página inicial será simples, com documentos recentes e atalhos de consulta. Dashboard avançado, notificações, acompanhamento de execução, solicitações e aprovações comerciais no portal estão fora do MVP. |
 
 ## 13. Numeração documental (RF-14)
+
+**Escopo de RN-NUM-001 a RN-NUM-006.** Na empresa ativada, o [registro do atendimento](../../app/Services/ServiceCases/CaseRegistry.php) reserva a referência no primeiro salvamento válido. A coincidência intencional do número apresentado no atendimento, na proposta emitida e na OS liberada representa o mesmo pedido. A unicidade vale no escopo de cada registro tipado. Certificados e laudos conservam séries próprias. O fluxo anterior mantém a configuração por tipo e série até a conciliação.
 
 | ID | Regra de negócio |
 |---|---|
@@ -389,7 +415,7 @@ O [modelo de dados](../engenharia/Modelagem_Banco_Dados_MVP.md) e a [arquitetura
 
 Este BRD v0.1 consolida decisões do PRD e da conversa de levantamento. Os estados, limites de aprovação, detalhes de encerramento e políticas conservadoras explicitadas na seção 15 são propostas de refinamento, não confirmação de procedimento oficial da SEND.
 
-**Ajuste de homologação DEV-011 (17/12/2026):** aprovados os esclarecimentos de RN-ATV-001/002/004/006, RN-OS-002, RN-EXE-005/006 e RN-CER-008 sobre base permanente, cadastro básico, complementação técnica, recebimento independente de proposta e vínculo à OS em rascunho. As exigências técnicas e autorizações das etapas futuras permanecem sujeitas aos procedimentos aplicáveis e aos PV correspondentes.
+**Registro histórico da homologação DEV-011 (17/12/2026).** Para o fluxo vigente, prevalecem RN-OS-002 e RN-EXE-005, com custódia na solicitação antes do aceite e continuidade na OS. Na etapa original, foram aprovados os esclarecimentos de RN-ATV-001/002/004/006, RN-OS-002, RN-EXE-005/006 e RN-CER-008 sobre base permanente, cadastro básico, complementação técnica, recebimento independente de proposta e vínculo à OS em rascunho. As exigências técnicas e autorizações das etapas futuras permanecem sujeitas aos procedimentos aplicáveis e aos PV correspondentes.
 
 
 ## Evolução aprovada — instalações, setores e locais de atendimento (19/12/2026)

@@ -9,6 +9,7 @@ use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
+use App\Livewire\ServiceCases\CaseCustody;
 use App\Models\AssetCustodyEvent;
 use App\Models\CustodyHistory;
 use App\Models\Customer;
@@ -148,6 +149,9 @@ class AssetCustodyEventResource extends Resource
             Notification::make()->danger()->persistent()->title('Falha ao registrar movimentação')
                 ->body('Confira o histórico e tente novamente.')->send();
             $action->halt();
+        }
+        if ($action->getLivewire() instanceof CaseCustody) {
+            $action->getLivewire()->dispatch('case-custody-saved');
         }
         Notification::make()->success()->title($type === AssetCustodyEventType::Received ? 'Recebimento registrado' : 'Movimentação registrada')
             ->body($events->count().' equipamento(s).')->send();

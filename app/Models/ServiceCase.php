@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\ServiceCaseStatus;
 use App\Models\Concerns\BelongsToTenant;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -15,19 +14,17 @@ class ServiceCase extends Model
 
     protected $fillable = ['customer_id', 'owner_id', 'display_number', 'normalized_number', 'origin_key', 'customer_request_id', 'proposal_id', 'work_order_id', 'created_at'];
 
-    protected $attributes = ['status' => 'open'];
-
-    protected $hidden = ['closure_reason', 'closed_by_membership_id', 'origin_key', 'commercial_changes', 'planning_changes', 'internal_assignee_id', 'internal_delivery_date'];
+    protected $hidden = ['legacy_status', 'closure_reason', 'closed_by_membership_id', 'origin_key', 'commercial_changes', 'planning_changes', 'internal_assignee_id', 'internal_delivery_date'];
 
     protected function casts(): array
     {
-        return ['status' => ServiceCaseStatus::class, 'closed_at' => 'immutable_datetime', 'commercial_changes' => 'array', 'planning_changes' => 'array'];
+        return ['closed_at' => 'immutable_datetime', 'commercial_changes' => 'array', 'planning_changes' => 'array'];
     }
 
     protected static function booted(): void
     {
         static::updating(function (self $case) {
-            throw_unless($case->getRawOriginal('status') === 'open', AuthorizationException::class);
+            throw_if($case->getRawOriginal('closed_at') || $case->isDirty(['legacy_status', 'closed_at', 'closed_by_membership_id', 'closure_reason']), AuthorizationException::class);
             foreach (['owner_id', 'customer_id', 'display_number', 'normalized_number', 'origin_key', 'customer_request_id', 'proposal_id', 'work_order_id'] as $field) {
                 throw_if($case->getOriginal($field) !== null && $case->isDirty($field), AuthorizationException::class);
             }
@@ -35,9 +32,9 @@ class ServiceCase extends Model
         static::deleting(fn () => throw new AuthorizationException);
     }
 
-    public function isOpen(): bool
+    public function allowsChanges(): bool
     {
-        return $this->status === ServiceCaseStatus::Open;
+        return $this->closed_at === null;
     }
 
     public function closedBy(): BelongsTo

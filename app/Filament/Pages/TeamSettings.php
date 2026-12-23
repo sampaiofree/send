@@ -199,7 +199,7 @@ class TeamSettings extends Page implements HasTable
             'Descartar alterações no perfil?', 'Você perderá as alterações que ainda não salvou neste perfil.', 'Descartar', 'discardRole',
         )
             ->authorize(fn (?Role $record) => $record ? Gate::allows('update', $record) : Gate::allows('create', Role::class))
-            ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'description', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->all()] : ['active' => true])
+            ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'description', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->diff(PermissionKey::RETIRED)->values()->all()] : ['active' => true])
             ->schema(fn () => [
                 Flex::make([
                     TextInput::make('name')->label('Nome')->required()->maxLength(120),

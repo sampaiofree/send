@@ -62,7 +62,15 @@ class ServiceExecutionItem extends Model
 
     public function confirmedDueRecord(): ?ServiceDueRecord
     {
-        $records = $this->dueRecords->filter(fn (ServiceDueRecord $record) => $record->revision->status === 'published'
+        if ($this->status !== ExecutionItemStatus::Performed || ! $this->asset_id) {
+            return null;
+        }
+        if (! $this->requires_document) {
+            return $this->current_technical_record_id
+                ? $this->dueRecords->firstWhere('technical_record_id', $this->current_technical_record_id)
+                : null;
+        }
+        $records = $this->dueRecords->filter(fn (ServiceDueRecord $record) => $record->revision?->status === 'published'
             && $record->revision->certificate->current_published_revision_id === $record->certificate_revision_id);
 
         return $records->count() === 1 ? $records->first() : null;

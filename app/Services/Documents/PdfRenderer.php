@@ -2,11 +2,8 @@
 
 namespace App\Services\Documents;
 
-use App\Enums\FilePurpose;
 use App\Models\CertificateRevision;
-use App\Models\StoredFile;
 use App\Services\Certificates\PressureGaugeTemplate;
-use App\Services\Files\PrivateFileContents;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Tenancy\TenantContext;
 use Dom\HTMLDocument;
@@ -38,7 +35,9 @@ class PdfRenderer
 
             return $this->renderHtml(view($revision->template->renderer_key, [
                 'revision' => $revision, 'qr' => base64_encode(app(QrCode::class)->encode($revision->verification_url)),
-            ])->render(), 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
+            ])->render(), $revision->template->renderer_key === PressureGaugeTemplate::REFERENCE_RENDERER_V2
+                ? 'SEM VALIDADE TÉCNICA'
+                : 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
         }
 
         return $this->renderHtml(view($revision->template->renderer_key, ['revision' => $revision])->render(), 'RASCUNHO • SEM VALIDADE TÉCNICA');
@@ -49,32 +48,20 @@ class PdfRenderer
         throw_unless(($snapshot['issuer']['id'] ?? null) === app(TenantContext::class)->tenantId()
             && hash_equals(ProposalSnapshot::templateChecksum($snapshot['template']), $snapshot['template_checksum'])
             && ($draft || filled($snapshot['number'])), InvalidArgumentException::class);
-        $logo = null;
-        if ($reference = $snapshot['issuer']['logo']) {
-            $file = StoredFile::query()->where('purpose', FilePurpose::CompanyLogo)->whereNull('customer_id')->where('status', 'ready')->findOrFail($reference['id']);
-            throw_unless(hash_equals($reference['sha256'], $file->sha256), InvalidArgumentException::class);
-            $bytes = app(PrivateFileContents::class)->read($file->tenant_id, $file->identifier, $file->disk, $file->storage_key, $file->size_bytes, $file->sha256);
-            $image = @imagecreatefromstring($bytes);
-            throw_unless($image !== false, InvalidArgumentException::class);
-            imagesavealpha($image, true);
-            ob_start();
-            imagepng($image);
-            $logo = base64_encode(ob_get_clean());
-            unset($image);
-        }
+        $logo = ProposalSnapshot::logo($snapshot);
 
         return $this->renderHtml(view($snapshot['template'], ['snapshot' => $snapshot, 'draft' => $draft, 'logo' => $logo])->render(),
-            $draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO');
+            ProposalSnapshot::usesSharedSheet($snapshot['template']) ? null : ($draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO'));
     }
 
     public function renderOrder(array $snapshot): string
     {
         throw_unless(($snapshot['tenant']['id'] ?? null) === app(TenantContext::class)->tenantId() && filled($snapshot['number'] ?? null), InvalidArgumentException::class);
 
-        return $this->renderHtml(view('pdf.work-order-v1', compact('snapshot'))->render(), 'ORDEM DE SERVIÇO • DEMONSTRAÇÃO');
+        return $this->renderHtml(view('pdf.work-order-v1', compact('snapshot'))->render(), 'ORDEM DE SERVIÇO');
     }
 
-    private function renderHtml(string $html, string $header): string
+    private function renderHtml(string $html, ?string $header): string
     {
         $this->assertEmbeddedAssets($html);
 
@@ -85,11 +72,18 @@ class PdfRenderer
             ->blockUrls(['http:', 'https:', 'ftp:', 'ws:', 'wss:'])
             ->disableRedirects()
             ->addChromiumArguments(['disable-background-networking', 'disable-sync', 'no-pings', 'host-resolver-rules' => 'MAP * ~NOTFOUND'])
-            ->format('A4')->margins(16, 15, 18, 15)
-            ->showBackground()->showBrowserHeaderAndFooter()
-            ->headerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">'.e($header).'</div>')
-            ->footerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">Demonstração | Página <span class="pageNumber"></span> / <span class="totalPages"></span></div>')
-            ->timeout(60);
+            ->format('A4')->showBackground()->timeout(60);
+
+        if ($header === null) {
+            // Only the trusted driver runs the shared paginator. JavaScript in the document remains disabled.
+            $paginate = file_get_contents(resource_path('js/proposal-pagination.js'));
+            $shot->margins(0, 0, 0, 0)->setOption('preferCSSPageSize', true)
+                ->waitForFunction("($paginate)(document.querySelector('.proposal-sheets'))", timeout: 15000);
+        } else {
+            $shot->margins(16, 15, 18, 15)->showBrowserHeaderAndFooter()
+                ->headerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">'.e($header).'</div>')
+                ->footerHtml('<div style="font-family:Arial,sans-serif;font-size:10px;width:100%;text-align:center">Página <span class="pageNumber"></span> / <span class="totalPages"></span></div>');
+        }
 
         if ($path = config('documents.chrome_path')) {
             $shot->setChromePath($path);

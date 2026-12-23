@@ -76,6 +76,11 @@ trait EditsItemDetails
         }
 
         $key = $this->originalItem['key'];
+        if (($this->data['items'][$key]['price_choice'] ?? null) === 'pending') {
+            $this->addError("data.items.$key.unit_price", 'Confirme se deseja manter o valor negociado ou informe um novo preço.');
+
+            return;
+        }
         foreach (array_keys($this->getErrorBag()->get("data.items.$key.*")) as $path) {
             $field = str($path)->after("data.items.$key.")->toString();
             if (data_get($this->originalItem['row'], $field) !== data_get($this->data['items'][$key] ?? [], $field)) {

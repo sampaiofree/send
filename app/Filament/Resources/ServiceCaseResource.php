@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\CustomerRequestStatus;
 use App\Enums\PermissionKey;
-use App\Enums\ServiceCaseStatus;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\ServiceCaseResource\Pages;
 use App\Models\ServiceCase;
@@ -81,15 +81,21 @@ class ServiceCaseResource extends Resource
         $access = new CaseAccess(Filament::auth()->user());
         $zone = app(TenantContext::class)->tenant()->timezone;
         $filters = [
-            SelectFilter::make('status')->label('Status do atendimento')->options(ServiceCaseStatus::class),
             Filter::make('period')->schema([DatePicker::make('from')->label('Abertura de'), DatePicker::make('until')->label('Até')])
                 ->query(fn (Builder $query, array $data) => $query->when($data['from'] ?? null, fn ($q, $date) => $q->where('created_at', '>=', Carbon::parse($date, $zone)->utc()))
                     ->when($data['until'] ?? null, fn ($q, $date) => $q->where('created_at', '<', Carbon::parse($date, $zone)->addDay()->utc()))),
             SelectFilter::make('owner_id')->label('Responsável pela abertura')->options(fn () => TenantMembership::query()->where('tenant_id', app(TenantContext::class)->tenantId())->whereIn('id', self::getEloquentQuery()->select('owner_id'))->with('user')->get()->pluck('user.name', 'id')),
         ];
         if ($access->requests) {
-            $filters[] = SelectFilter::make('request')->label('Pedido')->options(['draft' => 'Rascunho', 'pending' => 'Pendentes', 'awaiting_proposal' => 'Aguardando proposta', 'cancelled' => 'Cancelado'])
-                ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('customerRequest', fn ($q) => $q->whereIn('status', $value === 'pending' ? ['draft', 'awaiting_proposal'] : [$value]))));
+            $filters[] = SelectFilter::make('request')->label('Solicitação')
+                ->options(collect(CustomerRequestStatus::CASE_STATUSES)->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())
+                ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('customerRequest',
+                    fn ($q) => $q->whereIn('status', CustomerRequestStatus::caseValues($value)))));
+            if ($access->commercial) {
+                $filters[] = SelectFilter::make('queue')->label('Fila de solicitações')->options(['pending' => 'Pendentes', 'awaiting_proposal' => 'Aguardando proposta'])
+                    ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('customerRequest',
+                        fn ($q) => $q->where(fn ($q) => $q->waitingForProposal()->when($value === 'pending', fn ($q) => $q->orWhere('status', 'draft'))))));
+            }
         }
         if ($access->commercial) {
             $filters[] = SelectFilter::make('commercial')->label('Situação comercial')->options(['draft' => 'Em elaboração', 'awaiting_approval' => 'Aguardando aprovação', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'expired' => 'Vencida', 'pending' => 'Pendentes'])
@@ -103,7 +109,7 @@ class ServiceCaseResource extends Resource
             $filters[] = Filter::make('pending_discrepancies')->label('Divergências pendentes')->query(fn (Builder $query) => $query->whereHas('workOrder', fn ($q) => WorkOrderResource::withPendingDiscrepancies($access->order($q))));
         }
         if ($access->commercial || $access->planning) {
-            $filters[] = Filter::make('review')->label('Com revisão pendente')->query(fn (Builder $query) => $query->where('service_cases.status', 'open')->where(function ($q) use ($access) {
+            $filters[] = Filter::make('review')->label('Com revisão pendente')->query(fn (Builder $query) => $query->whereNull('service_cases.closed_at')->where(function ($q) use ($access) {
                 $q->whereRaw('1=0');
                 if ($access->commercial) {
                     $q->orWhereNotNull('commercial_changes')->orWhereHas('proposal.draftRevision', fn ($q) => $q->where('revision_no', '>', 0));
@@ -124,16 +130,9 @@ class ServiceCaseResource extends Resource
 
             return $items?->count() ? rtrim(rtrim(number_format($items->sum('quantity'), 3, ',', '.'), '0'), ',') : '—';
         };
-        $state = function (ServiceCase $record) use ($access) {
-            [$r,$p,$o] = $access->records($record);
-
-            return implode(' · ', array_filter([
-                $p ? 'Proposta '.($p->currentRevision?->statusLabel() ?? $p->draftRevision?->statusLabel()) : null,
-                $o ? 'OS '.$o->operational_status->getLabel() : null,
-            ])) ?: $r?->status->getLabel();
-        };
+        $state = fn (ServiceCase $record) => CaseAccess::stageLabel(...$access->records($record));
         $pending = function (ServiceCase $record) use ($access) {
-            if (! $record->isOpen()) {
+            if (! $record->allowsChanges()) {
                 return '—';
             }
             [$r,$p,$o] = $access->records($record);
@@ -145,7 +144,7 @@ class ServiceCaseResource extends Resource
                 (bool) $p?->draftRevision => 'Conferir proposta',
                 $p?->currentRevision?->displayStatus() === 'awaiting_approval' => 'Aguardando aprovação',
                 ! $cancelledOrder && $access->planning && $o?->draftRevision => 'A liberar',
-                $r?->status->value === 'awaiting_proposal' => 'Aguardando proposta',
+                $access->commercial && ! $record->proposal_id && ! $record->work_order_id && $r?->status->forCase() === CustomerRequestStatus::Completed => 'Aguardando proposta',
                 default => '—',
             };
         };
@@ -156,7 +155,6 @@ class ServiceCaseResource extends Resource
                 'record' => $record, 'quantity' => $quantity($record), 'state' => $state($record), 'pending' => $pending($record), 'zone' => $zone,
             ])),
             TextColumn::make('quantity')->label('Qtd. solicitada')->visibleFrom('md')->state($quantity),
-            TextColumn::make('status')->label('Atendimento')->badge()->visibleFrom('md')->sortable(),
             TextColumn::make('state')->label('Etapa')->visibleFrom('md')->wrap()->state($state),
             TextColumn::make('pending')->label('Pendência')->wrap()->visibleFrom('lg')->state($pending),
             TextColumn::make('owner.user.name')->label('Responsável')->wrap()->visibleFrom('lg'),

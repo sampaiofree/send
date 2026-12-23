@@ -3,7 +3,7 @@
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-start gap-2 text-sm text-gray-500 dark:text-gray-400">
                 <x-filament::icon icon="heroicon-o-information-circle" class="mt-0.5 size-4 shrink-0"/>
-                <span>{{ $interventions->contains('confirmed', true) ? 'Prazos confirmados por certificado e previsões pendentes.' : 'Previsões aguardam confirmação técnica.' }}</span>
+                <span>{{ $interventions->contains('confirmed', true) ? 'Prazos por serviço e origem da confirmação.' : 'Previsões aguardam confirmação técnica.' }}</span>
             </div>
             @if($interventions->count() > 1)
                 <div class="flex shrink-0 items-center gap-2">
@@ -47,7 +47,7 @@
                         <div class="min-w-0">
                             <p class="mb-1 text-xs text-gray-500 xl:hidden dark:text-gray-400">Próxima intervenção</p>
                             <p class="text-base font-semibold tabular-nums text-gray-950 dark:text-white">{{ isset($definition['next_due_date']) ? \Carbon\CarbonImmutable::parse($definition['next_due_date'])->format('d/m/Y') : '—' }}</p>
-                            @if($intervention['confirmed'])<p class="mt-0.5 text-xs text-success-600 dark:text-success-400">Confirmado</p>@endif
+                            @if($intervention['confirmed'])<p class="mt-0.5 text-xs text-success-600 dark:text-success-400">{{ $intervention['status'] }}</p>@endif
                         </div>
                         <div class="flex min-w-0">
                             <x-filament::badge :color="match($state) {'overdue' => 'danger', 'due_today', 'unconfirmed' => 'warning', 'upcoming' => 'info', default => 'gray'}">

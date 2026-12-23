@@ -98,7 +98,8 @@ class FeedbackTest extends AuthorizationTestCase
         $this->activate($member);
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
         $requests = app(ManageCustomerRequests::class);
-        $service = Service::factory()->create(['active' => true, 'name' => 'Calibração', 'suggested_price' => '150.00']);
+        $service = Service::factory()->create(['active' => true, 'name' => 'Calibração', 'default_classification' => 'non_accredited']);
+        $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '150.00']);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro digital', 'active' => true, 'fields' => []]);
         $source = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [[
             'description' => 'Conferir pressão', 'quantity' => 2, 'asset_type_id' => $type->id, 'tag' => 'MED-01',

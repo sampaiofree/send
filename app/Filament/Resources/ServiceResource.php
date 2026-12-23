@@ -2,18 +2,25 @@
 
 namespace App\Filament\Resources;
 
+use App\Actions\Registrations\CatalogRegistration;
+use App\Actions\Registrations\RegistrationContext;
 use App\Actions\Services\SaveService;
 use App\Enums\ServiceClassification;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ServiceResource\Pages\ListServices;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
+use App\Filament\Support\RegistrationActions;
 use App\Models\AssetType;
 use App\Models\Service;
 use App\Models\ServiceCategory;
+use App\Models\ServiceClassificationPrice;
 use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Interventions\NextIntervention;
+use App\Services\Proposals\ProposalTotals;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -25,12 +32,14 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Validation\ValidationException;
@@ -53,8 +62,18 @@ class ServiceResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        return self::serviceForm($schema);
+    }
+
+    public static function serviceForm(Schema $schema, ?RegistrationContext $origin = null): Schema
+    {
+        $record = $schema->getRecord();
+        $registrations = new RegistrationActions(new CatalogRegistration(Service::class, $record instanceof Service ? $record->id : null, $origin));
         $documentFields = [];
+        $priceFields = [];
         foreach (ServiceClassification::cases() as $classification) {
+            $priceFields[] = TextInput::make('prices.'.$classification->value)
+                ->label($classification->getLabel())->prefix('R$')->inputMode('decimal')->placeholder('Sem preço');
             $documentFields[] = Select::make('document_kinds.'.$classification->value)
                 ->label($classification->getLabel())
                 ->options(['certificate' => 'Certificado', 'report' => 'Laudo'])
@@ -66,34 +85,53 @@ class ServiceResource extends Resource
         return $schema->components([
             Section::make('Identificação e atendimento')->icon('heroicon-o-wrench-screwdriver')->compact()->schema([
                 TextInput::make('code')->label('Código interno')->disabled()->dehydrated(false)->visibleOn('edit')->columnSpanFull(),
-                TextInput::make('name')->label('Nome')->required()->maxLength(200)->columnSpanFull(),
-                Select::make('service_category_id')->tap($named)->label('Categoria')->required()->searchable()
+                TextInput::make('name')->tap(CatalogFields::watch(...))->label('Nome')->required()->maxLength(200)->columnSpanFull(),
+                ...CatalogFields::review(Service::class, $origin !== null),
+                Select::make('service_category_id')->tap(CatalogFields::searchable(...))->tap($named)->label('Categoria')->required()->live()
+                    ->belowContent($registrations->serviceCategory())
                     ->options(fn (?Service $record) => ServiceCategory::query()
                         ->where(fn ($query) => $query->where('active', true)->orWhereKey($record?->service_category_id))
                         ->orderBy('name')->get()->mapWithKeys(fn (ServiceCategory $category) => [$category->id => $category->name.($category->active ? '' : ' (inativa)')])->all()),
-                Select::make('execution_modes')->tap($named)->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false),
-                TextInput::make('suggested_price')->tap($named)->label('Preço sugerido')->prefix('R$')->inputMode('decimal')->placeholder('0,00')
-                    ->helperText('Valor de referência para negociação. Use até duas casas decimais.'),
-                TextInput::make('billing_unit')->tap($named)->label('Unidade de cobrança')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indica como o serviço é cobrado, por exemplo, por unidade ou por hora.')->default('unidade')->required()->maxLength(32),
+                Select::make('execution_modes')->tap($named)->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false)->live(),
                 OptionalSection::make('Descrição comercial do serviço', 'heroicon-o-document-text', ['commercial_description'])->tap($named)->schema([
                     Textarea::make('commercial_description')->label('Descrição comercial do serviço')->hiddenLabel()->rows(3)->maxLength(10000)->columnSpanFull(),
                 ]),
                 Toggle::make('active')->tap($named)->label('Ativo')->default(true)->visibleOn('create'),
             ])->columns(2)->columnSpanFull(),
+            Section::make('Preços sugeridos por classificação')->tap($named)->icon('heroicon-o-banknotes')->compact()
+                ->description(fn (?Service $record) => $record?->legacy_price_pending
+                    ? 'Preço anterior de '.ProposalTotals::format($record->suggested_price).' sem classificação. Informe o valor na classificação correspondente para concluir a revisão.'
+                    : 'Valores opcionais para negociação. Deixe em branco quando não houver sugestão.')
+                ->schema([
+                    Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
+                        ->placeholder('A confirmar')->helperText('Sugestão inicial para novos itens. A classificação efetiva exige confirmação técnica.'),
+                    TextInput::make('billing_unit')->label('Unidade de cobrança')->default('unidade')->required()->maxLength(32)
+                        ->helperText('A mesma unidade se aplica a todos os preços.'),
+                    Grid::make(3)->schema($priceFields)->columnSpanFull(),
+                ])->columns(2)->columnSpanFull(),
             Section::make('Equipamentos compatíveis')->tap($named)->icon('heroicon-o-cube')->compact()->schema([
                 Toggle::make('requires_asset')->label('Exige equipamento')->default(true),
                 Select::make('compatibility_mode')->label('Compatibilidade')->options(ServiceCompatibility::class)->required()
                     ->default('all')->selectablePlaceholder(false)->live()
                     ->afterStateUpdated(fn (Set $set, $state) => in_array($state, ['all', ServiceCompatibility::All], true) ? $set('asset_type_ids', []) : null),
-                Select::make('asset_type_ids')->label('Tipos de equipamentos')->multiple()->searchable()->default([])
+                Select::make('asset_type_ids')->tap(CatalogFields::searchable(...))->label('Tipos de equipamentos')->multiple()->default([])->live()
+                    ->belowContent($registrations->assetType())
                     ->options(fn (?Service $record) => AssetType::query()
                         ->where(fn ($query) => $query->where('active', true)->orWhereIn('id', $record?->assetTypeLinks()->pluck('asset_type_id') ?? []))
                         ->orderBy('name')->get()->mapWithKeys(fn (AssetType $type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')])->all())
                     ->visible(fn (Get $get) => in_array($get('compatibility_mode'), ['specific', ServiceCompatibility::Specific], true))->required()->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
+            Section::make('Periodicidade e próxima intervenção')->tap($named)->icon('heroicon-o-calendar-days')->compact()
+                ->description('O prazo é contado a partir da realização do serviço em cada equipamento, com ou sem certificado. O técnico pode ajustar a data na execução.')
+                ->schema([
+                    Toggle::make('has_recurrence')->label('Possui periodicidade')->default(false)->live(),
+                    Grid::make(4)->visible(fn (Get $get) => (bool) $get('has_recurrence'))->schema([
+                        TextInput::make('recurrence_value')->label('Período')->integer()->minValue(1)->maxValue(9999)->required(),
+                        Select::make('recurrence_unit')->label('Unidade')->options(NextIntervention::UNITS)->required(),
+                        Select::make('recurrence_source')->label('Origem do prazo')->options(NextIntervention::SOURCES)->required()->columnSpan(['lg' => 2]),
+                    ]),
+                ])->columnSpanFull(),
             Section::make('Documentação técnica')->tap($named)->icon('heroicon-o-document-check')->compact()->schema([
-                Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
-                    ->placeholder('A confirmar')->helperText('Indicação inicial. A classificação efetiva depende da confirmação e autorização técnica.')->columnSpanFull(),
                 Toggle::make('requires_document')->label('Exige certificado ou laudo')->default(true)->live(),
                 Toggle::make('requires_technical_approval')->label('Exige aprovação técnica')->default(true),
                 Section::make('Documento esperado por classificação')
@@ -126,24 +164,30 @@ class ServiceResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn ($query) => $query->with('category')->withCount('assetTypeLinks'))
+        return $table->modifyQueryUsing(fn ($query) => $query->with('category')->withCount('assetTypeLinks')->addSelect([
+            'default_price' => ServiceClassificationPrice::query()->select('suggested_price')
+                ->whereColumn('service_id', 'services.id')->whereColumn('classification', 'services.default_classification'),
+        ]))
             ->columns([
                 TextColumn::make('name')->weight('semibold')->label('Serviço')->searchable()->sortable()->wrap()
                     ->description(fn (Service $record) => view('filament.services.mobile-description', ['record' => $record])),
                 TextColumn::make('code')->label('Código interno')->searchable()->toggleable(isToggledHiddenByDefault: true)->copyable(),
                 TextColumn::make('compatibility_mode')->label('Compatibilidade')->formatStateUsing(fn (Service $record) => $record->compatibility_mode === ServiceCompatibility::All ? 'Sem restrição' : ($record->asset_type_links_count === 1 ? '1 tipo' : $record->asset_type_links_count.' tipos'))->visibleFrom('lg'),
-                TextColumn::make('suggested_price')->label('Preço sugerido')->money('BRL')->placeholder('—')->visibleFrom('md')->sortable(),
-                TextColumn::make('default_classification')->label('Classificação')->placeholder('A confirmar')->visibleFrom('xl'),
+                TextColumn::make('default_price')->label('Preço do padrão')->formatStateUsing(fn (string $state) => ProposalTotals::format($state))
+                    ->description(fn (Service $record) => $record->default_classification?->getLabel() ?? 'A confirmar')
+                    ->placeholder('—')->visibleFrom('md')->sortable(),
                 TextColumn::make('active')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state ? 'Ativo' : 'Inativo')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->filters([
                 SelectFilter::make('service_category_id')->label('Categoria')->options(fn () => ServiceCategory::query()->orderBy('name')->pluck('name', 'id')),
                 SelectFilter::make('execution_modes')->label('Modalidade')->options(ServiceExecutionMode::class),
                 SelectFilter::make('active')->label('Situação')->options(['1' => 'Ativo', '0' => 'Inativo']),
+                Filter::make('legacy_price_pending')->label('Preço anterior pendente de classificação')->query(fn ($query) => $query->where('legacy_price_pending', true)),
             ])->recordActions([
                 ActionGroup::make([
                     EditAction::make()->slideOver()->modalWidth(Width::ThreeExtraLarge)->closeModalByClickingAway(false)->unsavedChangesAlert()
                         ->mutateRecordDataUsing(function (array $data, Service $record): array {
                             $form = SaveService::formData($record);
+                            $form['has_recurrence'] = $record->recurrence_value !== null;
                             $form['document_kinds'] = array_replace(array_fill_keys(array_column(ServiceClassification::cases(), 'value'), 'certificate'), $form['document_kinds']);
 
                             return $form + ['code' => $record->code];

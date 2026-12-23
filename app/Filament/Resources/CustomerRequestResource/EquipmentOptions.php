@@ -6,6 +6,7 @@ use App\Enums\AssetStatus;
 use App\Models\Asset;
 use App\Models\AssetTypeVersion;
 use App\Models\CustomerRequest;
+use App\Services\Catalog\CatalogSearch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -35,13 +36,12 @@ final class EquipmentOptions
 
     public function search(?int $customer, string $search): array
     {
-        $query = $this->assets($customer)->where(function (Builder $query) use ($search) {
-            foreach (['internal_code', 'tag', 'name', 'serial_number'] as $column) {
-                $query->orWhereLike($column, '%'.$search.'%');
-            }
-        });
+        $rows = $this->assets($customer)->select(['id', 'internal_code', 'name', 'tag', 'serial_number'])
+            ->toBase()->lazyById(500)->mapWithKeys(fn ($row) => [$row->id => implode(' · ', array_filter([
+                $row->internal_code, $row->name, $row->tag, $row->serial_number,
+            ], filled(...)))]);
 
-        return $this->labels($query->orderBy('internal_code')->limit(30))->all();
+        return CatalogSearch::options($rows, $search, 30);
     }
 
     public function selected($livewire, ?int $id): ?string

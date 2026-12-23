@@ -57,14 +57,15 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage);
         $this->customer = $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício DEV-030', 'new_locations' => [['name' => 'Instalação fictícia', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
-        $this->service = $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'suggested_price' => '200.00', 'commercial_description' => 'Calibração fictícia']);
+        $this->service = $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'default_classification' => 'non_accredited', 'commercial_description' => 'Calibração fictícia']);
+        $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '200.00']);
         $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'technical',
             'issue_date' => now($member->tenant->timezone)->toDateString(), 'valid_until' => now($member->tenant->timezone)->addDays(30)->toDateString(),
             'technical_scope' => 'Calibração de 20 manômetros', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
             'customer_responsibilities' => 'Disponibilizar equipamentos', 'supplier_responsibilities' => 'Executar o serviço',
-            'items' => [['service_id' => $service->id, 'asset_type_id' => $type->id, 'quantity' => '20', 'unit_price' => '110.25', 'discount' => '5.00', 'planned_mode' => 'field']],
+            'items' => [['service_id' => $service->id, 'classification_hint' => 'non_accredited', 'asset_type_id' => $type->id, 'quantity' => '20', 'unit_price' => '110.25', 'discount' => '5.00', 'planned_mode' => 'field']],
         ];
     }
 
@@ -117,18 +118,20 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->assertSame(filled($supplier) ? $supplier : null, $issued->snapshot['terms']['supplier_responsibilities']);
         $this->assertSame(filled($customer) ? $customer : null, $issued->snapshot['terms']['customer_responsibilities']);
         $title = $type === 'technical' ? 'Proposta técnico-comercial' : 'Proposta comercial';
-        $html = view('pdf.proposal-v2', ['snapshot' => $issued->snapshot, 'logo' => null])->render();
+        $html = view('pdf.proposal-v4', ['snapshot' => $issued->snapshot, 'logo' => null])->render();
         $this->assertStringContainsString("<h1>$title</h1>", $html);
         $this->assertSame($type === 'technical', str_contains($html, 'Responsabilidades das partes'));
         $this->assertSame(filled($supplier), str_contains($html, '<p class="term-title">Empresa prestadora</p>'));
         $this->assertSame(filled($customer), str_contains($html, '<p class="term-title">Cliente</p>'));
 
         $extractor = (new ExecutableFinder)->find('pdftotext');
-        foreach ([$preview, Storage::disk('private')->get($issued->pdfFile->storage_key)] as $pdf) {
+        foreach ([$preview, Storage::disk('private')->get($issued->pdfFile->storage_key)] as $index => $pdf) {
             $this->assertGreaterThan(0, app(PdfValidator::class)->inspect($pdf)->getPageCount());
             if ($extractor) {
                 $text = (new Process([$extractor, '-', '-'], input: $pdf))->mustRun()->getOutput();
                 $this->assertStringContainsString($title, $text);
+                $this->assertStringNotContainsString('DEMONSTRAÇÃO', mb_strtoupper($text));
+                $this->assertSame($index === 0, str_contains($text, 'RASCUNHO'));
                 $this->assertStringContainsString('Calibração de 20 manômetros', $text);
                 $this->assertStringContainsString('Pontos 45 e 90', $text);
                 $this->assertSame($type === 'technical', str_contains($text, 'Responsabilidades das partes'));
@@ -245,9 +248,9 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $firstBytes = Storage::disk('private')->get($first->pdfFile->storage_key);
         $this->assertSame(hash('sha256', $firstBytes), $first->pdfFile->sha256);
         $this->assertSame(ProposalSnapshot::hash($first->snapshot), $first->content_hash);
-        $this->assertSame('pdf.proposal-v2', $first->snapshot['template']);
+        $this->assertSame('pdf.proposal-v4', $first->snapshot['template']);
         $this->assertSame($this->data['items'][0]['technical_instructions'], $first->snapshot['items'][0]['technical_instructions']);
-        $this->view('pdf.proposal-v2', ['snapshot' => $first->snapshot, 'draft' => false, 'logo' => null])
+        $this->view('pdf.proposal-v4', ['snapshot' => $first->snapshot, 'draft' => false, 'logo' => null])
             ->assertSee('Proposta técnico-comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
             ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame('2200.00', $first->snapshot['totals']['grand_total']);
@@ -269,7 +272,8 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->assertSame('110.25', $next->items->sole()->unit_price);
         $this->assertNull($next->items->sole()->service_snapshot);
         $this->customer->update(['legal_name' => 'Cliente atualizado fictício']);
-        $this->service->update(['suggested_price' => '300.00', 'name' => 'Serviço atualizado fictício']);
+        $this->service->classificationPrices()->sole()->update(['suggested_price' => '300.00']);
+        $this->service->update(['name' => 'Serviço atualizado fictício']);
         $edit = $proposal->draftData();
         $edit['model_type'] = 'technical';
         $edit['supplier_responsibilities'] = null;
@@ -279,9 +283,9 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $new = $issue->execute($actor, $proposal, $next->id, $proposal->fingerprint());
         $this->assertSame($new->id, $proposal->refresh()->current_revision_id);
         $this->assertSame(1, DocumentNumber::count());
-        $this->assertSame('pdf.proposal-v2', $new->snapshot['template']);
+        $this->assertSame('pdf.proposal-v4', $new->snapshot['template']);
         $this->assertSame($this->data['items'][0]['technical_instructions'], $new->snapshot['items'][0]['technical_instructions']);
-        $this->view('pdf.proposal-v2', ['snapshot' => $new->snapshot, 'draft' => false, 'logo' => null])
+        $this->view('pdf.proposal-v4', ['snapshot' => $new->snapshot, 'draft' => false, 'logo' => null])
             ->assertSee('Proposta comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
             ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame($first->snapshot['number'], $new->snapshot['number']);

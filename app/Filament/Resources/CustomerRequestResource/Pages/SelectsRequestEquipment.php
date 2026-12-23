@@ -4,12 +4,13 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Enums\AssetStatus;
 use App\Filament\Resources\AssetResource;
+use App\Filament\Support\CaseItemFields;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\ServiceCase;
 use App\Services\CustomerRequests\RequestEquipment;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Field;
 use Filament\Notifications\Notification;
 use Filament\Support\Components\Attributes\Unexposed;
 use Livewire\Attributes\Locked;
@@ -29,7 +30,7 @@ trait SelectsRequestEquipment
     public ?array $pendingSelection = null;
 
     #[Unexposed]
-    public function selectEquipment(Select $component, mixed $old, mixed $state): void
+    public function selectEquipment(Field $component, mixed $old, mixed $state): void
     {
         if ((string) $old === (string) $state) {
             return;
@@ -42,7 +43,7 @@ trait SelectsRequestEquipment
         $discard = $key === null && $old && ($this->data['customer_contact_id'] || $this->data['customer_location_id']);
         foreach ($affected as $row) {
             $discard = $discard || collect($row['equipment_data'] ?? [])->contains(fn ($value) => filled($value))
-                || filled($row['tag'] ?? null) || ($key === null && filled($row['asset_id'] ?? null))
+                || filled($row['tag'] ?? null) || ($key === null && (filled($row['asset_id'] ?? null) || filled($row['customer_location_id'] ?? null)))
                 || ($field === 'asset_id' && $state && (float) str_replace(',', '.', (string) ($row['quantity'] ?? 1)) !== 1.0);
         }
         if ($discard && ($key !== null || $old)) {
@@ -85,6 +86,14 @@ trait SelectsRequestEquipment
     private function applySelection(?string $key, string $field, mixed $state): void
     {
         $this->authorizeAccess();
+        $this->applyEquipment($key, $field, $state);
+        if ($key !== null && ! empty($this->caseItemsOnly) && isset($this->data['items'][$key])) {
+            CaseItemFields::syncService($this->form->getComponentByStatePath("items.$key.$field", withHidden: true));
+        }
+    }
+
+    private function applyEquipment(?string $key, string $field, mixed $state): void
+    {
         if ($field === 'customer_id') {
             if ($this->getRecord()) {
                 return;
@@ -102,7 +111,7 @@ trait SelectsRequestEquipment
                 if (! empty($row['asset_id'])) {
                     $row['asset_type_version_id'] = null;
                 }
-                $row['asset_id'] = $row['tag'] = null;
+                $row['customer_location_id'] = $row['asset_id'] = $row['tag'] = null;
                 $row['equipment_data'] = [];
             }
             $this->suggestedItems = [];
@@ -113,6 +122,10 @@ trait SelectsRequestEquipment
             return;
         }
         $row = &$this->data['items'][$key];
+        if ($field === 'kind') {
+            $row['kind'] = $state;
+            $state = null;
+        }
         $saved = isset($row['id']) ? $this->getRecord()?->items->find($row['id']) : null;
         if ($saved && $state && (int) $state === $saved->$field) {
             // Returning to the original selection restores its historical version, even for legacy items.

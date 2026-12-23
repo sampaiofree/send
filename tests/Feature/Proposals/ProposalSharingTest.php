@@ -85,7 +85,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::WorkOrdersRevise, PermissionKey::WorkOrdersReconcile, PermissionKey::CustodyRecord, PermissionKey::ExecutionsRecord, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage, PermissionKey::CompanyManage);
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício CT-03', 'new_locations' => [['name' => 'Local fictício', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício CT-03', 'active' => true, 'fields' => []]);
-        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'commercial_description' => 'Calibração fictícia']);
+        $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'laboratory', 'commercial_description' => 'Calibração fictícia']);
         $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'commercial',
@@ -601,7 +601,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->assertSame(1, ProposalMessage::current(Channel::Smtp)['version']);
         $this->assertSame(0, CommunicationDelivery::count());
         $customer = app(ManageCustomers::class)->save($second->user, null, ['person_type' => 'company', 'legal_name' => 'Empresa B', 'email' => 'destino@example.org']);
-        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'requires_asset' => false, 'compatibility_mode' => 'all', 'commercial_description' => 'Inspeção']);
+        $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'laboratory', 'requires_asset' => false, 'compatibility_mode' => 'all', 'commercial_description' => 'Inspeção']);
         $data = $this->data;
         unset($data['customer_contact_id'],$data['items'][0]['asset_type_id']);
         $data['customer_id'] = $customer->id;

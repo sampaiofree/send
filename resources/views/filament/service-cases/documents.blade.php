@@ -21,9 +21,13 @@
 @endphp
 @if($active==='historico')
     <x-filament::section heading="Histórico do atendimento">
-        <ol class="grid gap-4 text-sm">
+        <ol class="divide-y divide-gray-200 text-sm wrap-anywhere dark:divide-white/10">
             @foreach($history->sortByDesc(0) as [$time,$label,$actor,$reason])
-                <li><strong>{{ $label }}</strong><p>{{ $date($time) }} · {{ $actor }}</p>@if($reason)<p>{{ $reason }}</p>@endif</li>
+                <li class="space-y-1 py-3 first:pt-0 last:pb-0">
+                    <strong>{{ $label }}</strong>
+                    <p class="text-gray-600 dark:text-gray-300">{{ $date($time) }} · {{ $actor }}</p>
+                    @if($reason)<p class="whitespace-pre-line">{{ $reason }}</p>@endif
+                </li>
             @endforeach
         </ol>
     </x-filament::section>
@@ -37,7 +41,7 @@
         @if($documents->where(0,$group)->isNotEmpty())
             <x-filament::section compact :heading="$title">
                 @foreach($documents->where(0,$group)->sortByDesc(3) as $doc)
-                    <div class="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 py-3 text-sm wrap-anywhere first:pt-0 last:border-0 last:pb-0 dark:border-white/10">
                         <div><strong>{{ $doc[1] }}</strong><p>{{ $doc[2] }} · {{ $date($doc[3]) }}</p></div>
                         @if(isset($doc[5]) && $doc[5]->document)
                             @if($doc[5]->document->file)
@@ -47,7 +51,7 @@
                                 @can('release',$order) {{ ($this->generatePdfAction)(['revision'=>$doc[5]->id]) }} @endcan
                             @endif
                         @endif
-                        <x-filament::link :href="$doc[4]">{{ isset($doc[5])?'Consulta da revisão':'Abrir proposta' }}</x-filament::link>
+                        <x-filament::link :href="$doc[4]">{{ isset($doc[5])?'Abrir revisão da OS':'Abrir proposta' }}</x-filament::link>
                     </div>
                 @endforeach
             </x-filament::section>

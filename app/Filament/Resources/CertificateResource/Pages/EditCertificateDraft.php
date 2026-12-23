@@ -428,7 +428,7 @@ class EditCertificateDraft extends Page
                 ->action(fn () => $this->runWorkflow(fn () => app(ReviewCertificate::class)->check(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Conferência registrada')),
             Action::make('approve')->label('Aprovar certificado')->icon('heroicon-o-check-circle')
                 ->visible(fn () => $this->revision()->status === 'awaiting_approval' && $this->revision()->public_token && $this->revision()->checked_event_id && Gate::allows('approve', $this->record))
-                ->requiresConfirmation()->modalHeading('Aprovar certificado?')->modalDescription('O aceite da demonstração será registrado para os dados e o PDF candidato exatos desta versão.')
+                ->requiresConfirmation()->modalHeading('Aprovar certificado?')->modalDescription('A aprovação ficará vinculada aos dados e ao PDF exatos desta versão.')
                 ->modalSubmitActionLabel('Aprovar')
                 ->action(fn () => $this->runWorkflow(fn () => app(ReviewCertificate::class)->approve(Filament::auth()->user(), $this->record, $this->workflowFingerprint), 'Aprovação registrada')),
             Action::make('returnForCorrection')->label('Devolver para correção')->color('danger')
@@ -447,7 +447,7 @@ class EditCertificateDraft extends Page
                 ->icon('heroicon-o-document-check')
                 ->visible(fn () => $this->revision()->status === 'approved' && $this->revision()->public_token && Gate::allows('publish', $this->record)
                     && ! $this->revision()->publicationRequests()->where('approved_event_id', $this->revision()->approved_event_id)->first()?->isProcessing())
-                ->requiresConfirmation()->modalHeading('Publicar certificado de demonstração?')
+                ->requiresConfirmation()->modalHeading('Publicar certificado?')
                 ->modalDescription('A publicação verificará as autorizações, a integridade e as pendências do item. O PDF preservado será disponibilizado no ambiente de homologação.')
                 ->modalSubmitActionLabel('Publicar')
                 ->action(function () {

@@ -35,7 +35,8 @@ final class CaseItemRows
                 'details' => self::join([$summary, ...Arr::only($equipment, ['internal_code', 'serial_number']),
                     $name ? ($line['description'] ?? null) : null, $snapshot['service']['billing_unit'] ?? $service?->billing_unit,
                     PlannedMode::OPTIONS[$mode] ?? null,
-                    ServiceClassification::tryFrom($line['classification_hint'] ?? '')?->getLabel(),
+                    ServiceClassification::tryFrom($line['classification_hint'] ?? '')?->getLabel()
+                        ?? ($service && array_key_exists('classification_hint', $line) ? 'A confirmar' : null),
                     $line['technical_instructions'] ?? null, $line['notes'] ?? null]),
             ];
         }

@@ -68,6 +68,14 @@
                 ($wire.mountedActions ?? []).some(action => action.hasUnsavedChangesAlert ?? true);
         }
 
+        @if($caseAdvance ?? false)
+            // The parent can mount an action without navigating away from this embedded editor.
+            const editing = Alpine.effect(() => {
+                window.dispatchEvent(new CustomEvent('case-editing', { detail: hasUnsavedChanges() }));
+            });
+            signal.addEventListener('abort', () => Alpine.release(editing));
+        @endif
+
         function guard(event, proceed) {
             if (leaving || event.defaultPrevented || !hasUnsavedChanges()) return;
 

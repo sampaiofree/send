@@ -179,7 +179,7 @@ final readonly class RecordExecutionItem
                 'quantity' => $data['quantity'], 'requires_document' => $service->requires_document, 'requires_technical_approval' => $service->requires_technical_approval,
                 'asset_snapshot' => $asset ? $asset->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model', 'asset_type_id', 'asset_type_version_id', 'specifications')
                     + app(AssetLocation::class)->snapshot($asset) + ['customer_address' => $order->customer->primaryLocation?->address] : null,
-                'service_snapshot' => $service->only('id', 'code', 'name', 'requires_asset', 'billing_unit'),
+                'service_snapshot' => $service->only('id', 'code', 'name', 'requires_asset', 'billing_unit', 'recurrence_value', 'recurrence_unit', 'recurrence_source'),
                 'location_snapshot' => $attendance->location_snapshot, 'created_by_membership_id' => $member, 'registration_key' => $key,
             ]);
             foreach (array_unique($differences) as $kind) {
@@ -323,7 +323,8 @@ final readonly class RecordExecutionItem
     {
         $previous = $item->currentTechnicalRecord;
         $previousDue = $previous?->data['next_intervention'] ?? [];
-        if (! array_key_exists('technical', $input) && ! array_key_exists('next_intervention', $input) && $previousDue === []) {
+        $due = $this->nextIntervention->forExecution($item, $input, $previousDue);
+        if (! array_key_exists('technical', $input) && $due === [] && $previousDue === []) {
             return;
         }
         $fields = array_keys(self::TECHNICAL_FIELDS);
@@ -331,9 +332,6 @@ final readonly class RecordExecutionItem
         $data = Validator::make($input, ['technical' => ['array:'.implode(',', $fields)], 'change_reason' => 'nullable|string|max:10000'] + $rules)->validate();
         $technical = $data['technical'] ?? $previous?->data ?? [];
         $content = array_filter(Arr::only($technical, $fields), fn ($value) => filled($value));
-        $due = $this->nextIntervention->validate($item, array_key_exists('next_intervention', $input)
-            ? $input['next_intervention']
-            : NextIntervention::fields($previousDue));
         if ($due !== []) {
             $content['next_intervention'] = $due;
         }
@@ -351,7 +349,15 @@ final readonly class RecordExecutionItem
         ]);
         $item->current_technical_record_id = $record->id;
         $item->save();
-        $this->audit->current($actor, 'technical_record.saved', 'technical_record', $record->id, after: ['execution_item_id' => $item->id, 'version_no' => $record->version_no, 'content_hash' => $hash], customerId: $item->customer_id);
+        $after = ['execution_item_id' => $item->id, 'version_no' => $record->version_no, 'content_hash' => $hash];
+        if (! $item->requires_document && $item->asset_id && $item->status === ExecutionItemStatus::Performed && isset($due['next_due_date'])) {
+            $after['due_record_id'] = $item->dueRecords()->create(NextIntervention::fields($due) + [
+                'customer_id' => $item->customer_id, 'asset_id' => $item->asset_id, 'service_id' => $item->service_id,
+                'technical_record_id' => $record->id, 'confirmed_by_membership_id' => $record->created_by_membership_id,
+                'confirmed_at' => now('UTC'),
+            ])->id;
+        }
+        $this->audit->current($actor, 'technical_record.saved', 'technical_record', $record->id, after: $after, customerId: $item->customer_id);
     }
 
     private function invalid(string $field, string $message): never

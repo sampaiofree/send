@@ -53,7 +53,7 @@ final readonly class CreateProposalRevision
                 'base_revision_id' => $base->id, 'change_reason' => $reason, 'created_by_membership_id' => $this->context->membership()->id,
             ]);
             foreach ($base->items as $item) {
-                $revision->items()->create($item->only([...ProposalItem::FIELDS, 'mode_override', 'asset_location_hash', 'source_request_item_id', 'line_no', 'line_total', 'classification_hint']) + ['customer_id' => $proposal->customer_id]);
+                $revision->items()->create($item->only([...ProposalItem::FIELDS, 'mode_override', 'asset_location_hash', 'source_request_item_id', 'line_no', 'line_total', ...ProposalItem::PRICING_FIELDS]) + ['customer_id' => $proposal->customer_id]);
             }
             $this->audit->current($actor, 'proposal.revision_created', 'proposal', $proposal->id, after: ['revision_id' => $revision->id, 'revision_no' => $revision->revision_no, 'base_revision_id' => $base->id, 'reason' => $reason], customerId: $proposal->customer_id);
 

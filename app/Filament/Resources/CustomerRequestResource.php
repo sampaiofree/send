@@ -8,6 +8,7 @@ use App\Filament\Resources\CustomerRequestResource\EquipmentOptions;
 use App\Filament\Resources\CustomerRequestResource\Pages;
 use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\CaseNavigation;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
@@ -16,9 +17,9 @@ use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
-use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\TenantMembership;
+use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
@@ -64,9 +65,15 @@ class CustomerRequestResource extends Resource
 
     public static function getEditAuthorizationResponse(Model $record): Response
     {
-        return $record->status === CustomerRequestStatus::AwaitingProposal
-            ? (Gate::allows('amend', $record) ? Response::allow() : Gate::inspect('convert', $record))
+        return ! ServiceCase::enabled() && $record->status === CustomerRequestStatus::AwaitingProposal
+            ? Gate::inspect('convert', $record)
             : parent::getEditAuthorizationResponse($record);
+    }
+
+    public static function canEditCaseDetails(ServiceCase $case, CustomerRequest $request): bool
+    {
+        return $case->allowsChanges() && ! $case->proposal_id && ! $case->work_order_id
+            && $case->customer_request_id === $request->id && Gate::allows('update', $request);
     }
 
     public static function form(Schema $schema): Schema
@@ -74,21 +81,41 @@ class CustomerRequestResource extends Resource
         $record = $schema->getRecord();
         $options = new RegistrationActions(new RequestRegistration($record));
         $select = fn (Select $component, $livewire, $old, $state) => $livewire->selectEquipment($component, $old, $state);
-        $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal && ! Gate::allows('amend', $record);
+        $pricing = $record?->status === CustomerRequestStatus::AwaitingProposal && ! ServiceCase::enabled();
         $newCase = $record === null && ServiceCase::navigation();
-        $sections = self::requestSections($record, $options, $select, $pricing, $newCase);
-        if ($newCase) {
+        $detailsOnly = $schema->getLivewire()->caseDetailsOnly ?? false;
+        $services = $newCase || $detailsOnly ? collect() : $options->services();
+        $sections = self::requestSections($record, $options, $select, $pricing, $newCase, $services, $detailsOnly);
+        if ($newCase || $detailsOnly) {
             return $schema->components($sections);
         }
 
         $equipment = new EquipmentOptions($record);
         $fields = fn (Get $get, $livewire) => $equipment->fields($livewire, $get('asset_type_version_id'));
         $commercial = Gate::allows('create', Proposal::class);
-        $generate = ! ($schema->getLivewire()->caseItemsOnly ?? false) && $commercial && Gate::allows('generateProposal', CustomerRequest::class);
-        $services = Service::query()->where('active', true)->orderBy('name')
-            ->get(['id', 'name', 'execution_modes', 'requires_asset'])->keyBy('id');
+        $caseItems = $schema->getLivewire()->caseItemsOnly ?? false;
+        $generate = ! $caseItems && $commercial && Gate::allows('generateProposal', CustomerRequest::class);
+        $registerAsset = $options->asset('../../customer_id', null, 'asset_type_id')->hidden($pricing);
+        $registerService = $options->service()->mountUsing(function (Schema $schema, Get $get, $livewire) use ($options) {
+            $schema->fill();
+            if ($get('kind') === 'none') {
+                $schema->fillPartially(['requires_asset' => false], ['requires_asset']);
+            }
+            $typeId = $get('asset_id')
+                ? ($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null)
+                : $get('asset_type_id');
+            if ($typeId && $options->compatibleTypes(null)->has($typeId)) {
+                $schema->fillPartially([
+                    'compatibility_mode' => 'specific', 'asset_type_ids' => [(int) $typeId],
+                ], ['compatibility_mode', 'asset_type_ids']);
+            }
+        });
+        $instructions = $caseItems
+            ? Group::make()
+            : OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'calibration_points'])
+                ->tap(Progressive::after(['description', 'service_id']))->columns(2);
         $needsProposalType = fn (Get $get) => $generate && $pricing && ! $get('asset_id') && ! $get('asset_type_id') && $services->get($get('service_id'))?->requires_asset;
-        $suggestion = fn (Get $get) => $services->has($get('service_id')) ? $options->suggestedPrice($get, $record?->id, 'id') : null;
+        $suggestion = fn (Get $get) => $options->suggestedPrice($get, $record);
 
         return $schema->components([
             ...$sections,
@@ -103,23 +130,30 @@ class CustomerRequestResource extends Resource
                             ->searchPrompt('Busque pelo código, nome, TAG ou número de série')
                             ->getSearchResultsUsing(fn (Get $get, string $search) => $equipment->search($get('../../customer_id'), $search))
                             ->getOptionLabelUsing(fn ($livewire, $value) => $equipment->selected($livewire, $value))
-                            ->suffixAction($options->asset('../../customer_id', null, 'asset_type_id')->hidden($pricing)->iconButton()->tooltip('Cadastrar novo equipamento'))
+                            ->belowContent($registerAsset->label('Cadastrar equipamento do cliente'))
                             ->afterStateUpdated($select),
-                        Select::make('asset_type_id')->hidden($needsProposalType)->label('Tipo de equipamento')->options(fn () => $options->compatibleTypes(null))->searchable()->live()
+                        Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->hidden($needsProposalType)->label('Tipo de equipamento')->options(fn () => $options->compatibleTypes(null))->live()
+                            ->when(! $pricing, fn (Select $field) => $field->belowContent(
+                                $options->assetType($record?->customer_id)->visible(fn (Get $get) => blank($get('asset_id')))
+                            ))
                             ->placeholder(fn (Get $get, $livewire) => $options->compatibleTypes(null)->get($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) ?? 'Tipo de equipamento')
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->afterStateUpdated($select),
                         ...($generate && $pricing ? [
-                            Select::make('proposal_asset_type_id')->label('Tipo de equipamento na proposta')->searchable()
+                            Select::make('proposal_asset_type_id')->tap(CatalogFields::searchable(...))->label('Tipo de equipamento na proposta')
                                 ->visible($needsProposalType)
                                 ->options(fn () => $options->compatibleTypes(null))->helperText('Usado apenas ao gerar a proposta agora.'),
                         ] : []),
                         TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')->live(debounce: 350, condition: $commercial)
                             ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        Select::make('service_id')->label('Serviço')->placeholder('Serviço')->options($services->pluck('name', 'id'))->searchable()->live()
-                            ->afterStateUpdated(function (Set $set, $old, $state) use ($commercial, $generate) {
+                        Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->placeholder('Serviço')->options(fn () => $services->pluck('name', 'id'))->live()
+                            ->belowContent([$options->plannedClassification(request: true), $registerService])
+                            ->afterStateUpdated(function (Get $get, Set $set, $old, $state) use ($commercial, $generate, $services) {
                                 if ((string) $old !== (string) $state) {
                                     $set('planned_mode', null);
+                                    if (PlannedMode::resolve($services->get($state)?->execution_modes, $get('../../default_mode'), null) !== 'field') {
+                                        $set('customer_location_id', null);
+                                    }
                                 }
                                 if ($commercial && (string) $old !== (string) $state) {
                                     $set('negotiated_price', null);
@@ -128,24 +162,14 @@ class CustomerRequestResource extends Resource
                                     }
                                 }
                             }),
-                        TextInput::make('tag')->label('TAG do equipamento')->placeholder('TAG')->disabled($pricing)->maxLength(255),
+                        TextInput::make('tag')->label('TAG do equipamento')->placeholder('TAG')->disabled($pricing)->maxLength(255)
+                            ->visible(fn (Get $get) => ! $caseItems || $get('kind') !== 'none' || filled($get('tag'))),
                         ...ItemModes::fields($services, 'request'),
-                        ...($commercial ? [
-                            TextEntry::make('suggested_price')->label('Preço sugerido')
-                                ->state(fn (Get $get) => ($price = $suggestion($get)) !== null ? ProposalTotals::format($price) : '—'),
-                            TextInput::make('negotiated_price')->label('Valor negociado')->inputMode('decimal')->live(debounce: 350)
-                                ->placeholder('—')->disabled(fn (Get $get) => blank($get('service_id')))
-                                ->formatStateUsing(fn ($state) => filled($state) ? str_replace('.', ',', (string) $state) : null)
-                                ->dehydrateStateUsing(fn ($state) => filled($state) ? str_replace(',', '.', (string) $state) : null),
-                            TextEntry::make('line_total')->label('Valor total')->weight('semibold')
-                                ->state(function (Get $get) use ($suggestion) {
-                                    $unit = filled($get('negotiated_price')) ? $get('negotiated_price') : $suggestion($get);
-                                    $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $unit]);
-
-                                    return $line ? ProposalTotals::format($line['line_total']) : '—';
-                                }),
-                        ] : []),
-                        Textarea::make('notes')->label('Observação')->disabled($pricing)->maxLength(5000)->rows(1)->autosize(),
+                        ItemModes::location($options, $pricing, $record?->items->pluck('customer_location_id', 'id')->all() ?? [])
+                            ->visible(fn (Get $get) => PlannedMode::resolve($services->get($get('service_id'))?->execution_modes, $get('../../default_mode'), $get('planned_mode')) === 'field'),
+                        ...($commercial ? self::itemPrices($suggestion, $caseItems) : []),
+                        Textarea::make('notes')->label('Observação')->disabled($pricing)->maxLength(5000)->autosize()
+                            ->rows($caseItems ? 2 : 1)->columnSpan(['default' => $caseItems ? 'full' : 1]),
                         Group::make([
                             OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->disabled($pricing)->columnSpanFull()->columns(2)
                                 ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
@@ -163,19 +187,39 @@ class CustomerRequestResource extends Resource
 
                                     return $inputs;
                                 }),
-                            OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'execution_location', 'calibration_points'])->disabled($pricing)->columnSpanFull()->tap(Progressive::after(['description', 'service_id']))->columns(2)->schema([
+                            $instructions->disabled($pricing)->columnSpanFull()->schema([
                                 TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
                                     ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
-                                TextInput::make('execution_location')->label('Local solicitado para o serviço')->maxLength(255),
                                 Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
                             ]),
                         ])->columns(2)->columnSpanFull(),
-                    ], ['quantity' => 'Qtd.', ...($commercial ? ['negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : [])]),
+                    ], ['quantity' => 'Qtd.', ...($commercial ? ['negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : [])], $caseItems ? $options : null),
             ]),
         ]);
     }
 
-    private static function requestSections(?CustomerRequest $record, RegistrationActions $options, Closure $select, bool $pricing, bool $newCase): array
+    private static function itemPrices(Closure $suggestion, bool $caseItems): array
+    {
+        $suggested = TextEntry::make('suggested_price')->label('Preço sugerido')
+            ->state(fn (Get $get) => ($price = $suggestion($get)) !== null ? ProposalTotals::format($price) : '—');
+        $negotiated = TextInput::make('negotiated_price')->label('Valor negociado')->inputMode('decimal')->live(debounce: 350)
+            ->placeholder('—')->disabled(fn (Get $get) => blank($get('service_id')))
+            ->formatStateUsing(fn ($state) => filled($state) ? str_replace('.', ',', (string) $state) : null)
+            ->dehydrateStateUsing(fn ($state) => filled($state) ? str_replace(',', '.', (string) $state) : null);
+        $total = TextEntry::make('line_total')->label('Valor total')->weight('semibold')
+            ->state(function (Get $get) use ($suggestion) {
+                $unit = filled($get('negotiated_price')) ? $get('negotiated_price') : $suggestion($get);
+                $line = ProposalTotals::previewLine(['quantity' => $get('quantity'), 'unit_price' => $unit]);
+
+                return $line ? ProposalTotals::format($line['line_total']) : '—';
+            });
+
+        return $caseItems
+            ? [$negotiated, Group::make([$suggested, $total])->columns(['default' => 2])->columnSpanFull()]
+            : [$suggested, $negotiated, $total];
+    }
+
+    private static function requestSections(?CustomerRequest $record, RegistrationActions $options, Closure $select, bool $pricing, bool $newCase, Collection $services, bool $detailsOnly): array
     {
         $context = app(TenantContext::class);
         $registeredBy = 'Registrado por '.($record?->attendant->user->name ?? $context->actor()->name).' · '
@@ -185,22 +229,33 @@ class CustomerRequestResource extends Resource
             ->afterStateUpdated($select);
         $contact = Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
             ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()->hidden($pricing));
-        $location = Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+        $location = Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
             ->options(fn (Get $get) => $options->locations($get('customer_id')))->belowContent($options->location()->hidden($pricing));
-        $mode = ItemModes::defaultMode()
+        $mode = ItemModes::header($services, 'request')
             ->when($record === null, fn (Select $field) => $field->options([
                 'laboratory' => 'Laboratório (dentro da SEND)',
                 'field' => 'Campo (fora da SEND)',
             ]));
         $notes = Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull();
+        $inCase = ServiceCase::navigation();
+        if ($inCase && ! $pricing) {
+            $contact->required(fn ($livewire) => empty($livewire->caseItemsOnly))
+                ->placeholder(fn (Get $get) => ($id = $record?->customer_id ?? $get('customer_id')) && $options->contacts($id)->isEmpty()
+                    ? 'Nenhum contato ativo' : 'Selecione o solicitante')
+                ->validationMessages(['required' => $newCase ? 'Selecione um solicitante para abrir o atendimento.' : 'Selecione um solicitante para salvar o atendimento.']);
+        }
+        if ($detailsOnly) {
+            return [
+                $customer->options([$record->customer_id => $record->customer->legal_name]),
+                $contact->options(fn () => $options->contacts($record->customer_id)),
+                $location->options(fn () => $options->locations($record->customer_id)),
+                $mode,
+                $notes,
+            ];
+        }
         $customerSelected = Progressive::after('customer_id');
 
         if ($newCase) {
-            $contact->required()
-                ->placeholder(fn (Get $get) => $get('customer_id') && $options->contacts($get('customer_id'))->isEmpty()
-                    ? 'Nenhum contato ativo' : 'Selecione o solicitante')
-                ->validationMessages(['required' => 'Selecione um solicitante para abrir o atendimento.']);
-
             return [
                 Section::make('Dados do cliente')->icon('heroicon-o-user-circle')->compact()->columns(['lg' => 3])->columnSpanFull()
                     ->schema([$customer, $contact->tap($customerSelected), $location->tap($customerSelected)]),
@@ -214,13 +269,13 @@ class CustomerRequestResource extends Resource
                 ->columns(2)->columnSpanFull()->schema([
                     $customer,
                     $mode,
-                    OptionalSection::make('Contato, local, prazo e observações', 'heroicon-o-calendar-days',
+                    OptionalSection::make($inCase ? 'Contato, local e observações' : 'Contato, local, prazo e observações', 'heroicon-o-calendar-days',
                         ['customer_contact_id', 'customer_location_id', 'desired_date', 'notes'])
                         ->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)
                         ->schema([
                             $contact,
                             $location,
-                            DatePicker::make('desired_date')->label('Data desejada pelo cliente'),
+                            ...($inCase ? [] : [DatePicker::make('desired_date')->label('Data desejada pelo cliente')]),
                             $notes,
                         ]),
                 ]),
@@ -229,7 +284,11 @@ class CustomerRequestResource extends Resource
 
     public static function visibleStatuses(): Collection
     {
-        return collect(CustomerRequestStatus::cases())
+        if (ServiceCase::enabled()) {
+            return collect(CustomerRequestStatus::CASE_STATUSES);
+        }
+
+        return collect(CustomerRequestStatus::cases())->reject(fn ($status) => $status === CustomerRequestStatus::Completed)
             ->reject(fn (CustomerRequestStatus $status) => $status === CustomerRequestStatus::Linked && ! CustomerRequest::query()->where('status', $status)->exists());
     }
 
@@ -244,10 +303,12 @@ class CustomerRequestResource extends Resource
                 TextColumn::make('desired_date')->label('Data desejada')->date('d/m/Y')->placeholder('—')->sortable()->visibleFrom('md'),
                 TextColumn::make('attendant.user.name')->color('gray')->label('Registrado por')->visibleFrom('lg'),
                 TextColumn::make('items_count')->color('gray')->label('Itens')->alignCenter()->visibleFrom('md'),
-                TextColumn::make('status')->label('Situação')->badge()->wrap(),
+                TextColumn::make('status')->label('Situação')->badge()->wrap()
+                    ->state(fn (CustomerRequest $record) => ServiceCase::enabled() ? $record->status->forCase() : $record->status),
             ])->filters([
                 SelectFilter::make('status')->label('Situação')->options(fn () => self::visibleStatuses()
-                    ->mapWithKeys(fn (CustomerRequestStatus $status) => [$status->value => $status->getLabel()])->all()),
+                    ->mapWithKeys(fn (CustomerRequestStatus $status) => [$status->value => $status->getLabel()])->all())
+                    ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereIn('status', ServiceCase::enabled() ? CustomerRequestStatus::caseValues($value) : [$value]))),
                 SelectFilter::make('customer_id')->label('Cliente')->searchable()->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id')),
                 SelectFilter::make('created_by_membership_id')->label('Registrado por')->searchable()->options(fn () => TenantMembership::query()->where('tenant_id', app(TenantContext::class)->tenantId())->whereIn('id', CustomerRequest::query()->select('created_by_membership_id'))->with('user')->get()->pluck('user.name', 'id')),
                 Filter::make('period')->schema([DatePicker::make('from')->label('Registrada a partir de'), DatePicker::make('until')->label('Registrada até')])
@@ -261,7 +322,7 @@ class CustomerRequestResource extends Resource
                 ViewAction::make()->label('Abrir solicitação'),
                 EditAction::make()->label(fn (CustomerRequest $record) => $record->status === CustomerRequestStatus::AwaitingProposal ? 'Editar serviços e valores' : 'Editar rascunho'),
                 Action::make('convert')->label('Gerar proposta')->icon('heroicon-o-document-plus')
-                    ->authorize('convert')
+                    ->visible(fn () => ! ServiceCase::navigation())->authorize('convert')
                     ->url(fn (CustomerRequest $record) => ProposalResource::getUrl('create', ['source_request' => $record->id])),
             ])])
             ->emptyStateHeading('Nenhuma solicitação encontrada')->emptyStateDescription('Confira os filtros ou registre uma nova solicitação.');

@@ -11,7 +11,10 @@ use App\Models\ServiceCategory;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Catalog\DuplicateCheck;
 use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Interventions\NextIntervention;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -28,23 +31,43 @@ final readonly class SaveService
             $service = $record === null ? new Service : Service::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize($record === null ? 'create' : 'update', $record === null ? Service::class : $service);
             $before = $record === null ? [] : self::formData($service) + ['code' => $service->code];
-            if (is_string($data['suggested_price'] ?? null)) {
-                $price = str_replace(',', '.', trim($data['suggested_price']));
-                $data['suggested_price'] = $price === '' ? null : $price;
-            }
-            if (is_float($data['suggested_price'] ?? null)) {
-                throw ValidationException::withMessages(['suggested_price' => 'Informe o valor decimal com até duas casas.']);
+            foreach (['recurrence_value', 'recurrence_unit', 'recurrence_source'] as $field) {
+                if (isset($data['has_recurrence']) && ! $data['has_recurrence']) {
+                    $data[$field] = null;
+                } elseif (! array_key_exists($field, $data)) {
+                    $data[$field] = $before[$field] ?? null;
+                } elseif ($data[$field] === '') {
+                    $data[$field] = null;
+                }
             }
             foreach (['compatibility_mode', 'execution_modes', 'default_classification'] as $field) {
                 if (($data[$field] ?? null) instanceof \BackedEnum) {
                     $data[$field] = $data[$field]->value;
                 }
             }
+            // Older callers can assign a single amount only to an explicit default.
+            if (! array_key_exists('prices', $data) && isset($data['suggested_price']) && $data['suggested_price'] !== '') {
+                $default = $data['default_classification'] ?? null;
+                if (! is_string($default) || ! ServiceClassification::tryFrom($default)) {
+                    throw ValidationException::withMessages(['default_classification' => 'Selecione a classificação do preço informado.']);
+                }
+                $data['prices'] = [$default => $data['suggested_price']];
+            }
+            if (is_array($data['prices'] ?? null)) {
+                foreach ($data['prices'] as $classification => $amount) {
+                    if ($amount !== null && ! is_string($amount) && ! is_int($amount)) {
+                        throw ValidationException::withMessages(['prices.'.$classification => 'Informe um valor não negativo com até duas casas decimais.']);
+                    }
+                    $price = str_replace(',', '.', trim((string) $amount));
+                    $data['prices'][$classification] = $price === '' ? null : $price;
+                }
+            }
             $validated = Validator::make($data, [
                 'name' => ['required', 'string', 'max:200', 'not_regex:/[<>]/'],
                 'service_category_id' => ['required', 'integer'],
                 'commercial_description' => ['nullable', 'string', 'max:10000', 'not_regex:/[<>]/'],
-                'suggested_price' => ['nullable', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/D'],
+                'prices' => ['array:accredited,non_accredited,not_applicable'],
+                'prices.*' => ['nullable', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/D'],
                 'billing_unit' => ['required', 'string', 'max:32', 'not_regex:/[<>]/'],
                 'execution_modes' => ['required', Rule::enum(ServiceExecutionMode::class)],
                 'compatibility_mode' => ['required', Rule::enum(ServiceCompatibility::class)],
@@ -54,11 +77,19 @@ final readonly class SaveService
                 'requires_asset' => ['required', 'boolean'],
                 'requires_document' => ['required', 'boolean'],
                 'requires_technical_approval' => ['required', 'boolean'],
+                'has_recurrence' => ['sometimes', 'boolean'],
+                'recurrence_value' => ['nullable', Rule::requiredIf((bool) ($data['has_recurrence'] ?? false)), 'required_with:recurrence_unit,recurrence_source', 'integer', 'between:1,9999'],
+                'recurrence_unit' => ['nullable', 'required_with:recurrence_value', Rule::in(array_keys(NextIntervention::UNITS))],
+                'recurrence_source' => ['nullable', 'required_with:recurrence_value', Rule::in(array_keys(NextIntervention::SOURCES))],
                 'active' => ['required', 'boolean'],
                 'document_kinds' => ['required_if:requires_document,1', 'array:accredited,non_accredited,not_applicable'],
                 'native_template' => ['nullable', Rule::in([PressureGaugeTemplate::KEY])],
                 'native_accredited_template' => ['nullable', Rule::in([PressureGaugeTemplate::ACCREDITED_KEY])],
-            ])->validate();
+            ], ['prices.*.regex' => 'Informe um valor não negativo com até duas casas decimais.'])->validate();
+
+            if ($validated['recurrence_unit'] === 'years' && now(app(TenantContext::class)->tenant()->timezone)->year + $validated['recurrence_value'] > 9999) {
+                throw ValidationException::withMessages(['recurrence_value' => 'A periodicidade ultrapassa o ano 9999. Informe um período menor.']);
+            }
 
             $category = ServiceCategory::query()->find($validated['service_category_id']);
             if (! $category || (! $category->active && $category->id !== $service->service_category_id)) {
@@ -101,11 +132,23 @@ final readonly class SaveService
                 $templates[$classification] = $template;
             }
 
-            $service->fill(collect($validated)->except(['asset_type_ids', 'document_kinds', 'native_template', 'native_accredited_template'])->all());
+            $review = DuplicateCheck::verify($service, $validated + ['confirm_duplicates' => $data['confirm_duplicates'] ?? false]);
+            $service->fill(collect($validated)->except(['prices', 'asset_type_ids', 'document_kinds', 'native_template', 'native_accredited_template', 'has_recurrence'])->all());
+            $prices = $validated['prices'] ?? [];
+            if ($service->legacy_price_pending && array_filter($prices, fn ($amount) => $amount !== null)) {
+                $service->legacy_price_pending = false;
+            }
             if ($record === null) {
                 $service->code = 'SVC-'.Str::uuid();
             }
             $service->save();
+            foreach ($prices as $classification => $amount) {
+                if ($amount === null) {
+                    $service->classificationPrices()->where('classification', $classification)->delete();
+                } else {
+                    $service->classificationPrices()->updateOrCreate(['classification' => $classification], ['suggested_price' => $amount]);
+                }
+            }
             $service->assetTypeLinks()->whereNotIn('asset_type_id', $ids)->delete();
             foreach ($ids as $id) {
                 $service->assetTypeLinks()->firstOrCreate(['asset_type_id' => $id]);
@@ -120,7 +163,7 @@ final readonly class SaveService
 
             $after = self::formData($service) + ['code' => $service->code];
             if ($before !== $after) {
-                $this->audit->current($actor, $record === null ? 'service.created' : 'service.updated', 'service', $service->id, $before, $after);
+                $this->audit->current($actor, $record === null ? 'service.created' : 'service.updated', 'service', $service->id, $before, $after, $review);
             }
 
             return $service;
@@ -148,12 +191,15 @@ final readonly class SaveService
     public static function formData(Service $service): array
     {
         return $service->only([
-            'name', 'service_category_id', 'commercial_description', 'suggested_price', 'billing_unit',
+            'name', 'service_category_id', 'commercial_description', 'billing_unit',
             'requires_asset', 'requires_document', 'requires_technical_approval', 'active',
+            'recurrence_value', 'recurrence_unit', 'recurrence_source',
         ]) + [
             'execution_modes' => $service->execution_modes->value,
             'compatibility_mode' => $service->compatibility_mode->value,
             'default_classification' => $service->default_classification?->value,
+            'prices' => $service->classificationPrices()->orderBy('classification')->get()
+                ->mapWithKeys(fn ($price) => [$price->classification->value => $price->suggested_price])->all(),
             'asset_type_ids' => $service->assetTypeLinks()->orderBy('asset_type_id')->pluck('asset_type_id')->all(),
             'native_template' => $service->documentDefaults()->where('classification', 'non_accredited')->value('template_key'),
             'native_accredited_template' => $service->documentDefaults()->where('classification', 'accredited')->value('template_key'),

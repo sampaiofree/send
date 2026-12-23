@@ -1,4 +1,7 @@
 <x-filament-panels::page>
+    @if($snapshot === null)
+        <x-filament::callout color="warning" heading="Proposta em rascunho" :description="$revision->reviewWarning()" />
+    @else
     @php
         $money = fn ($amount) => \App\Services\Proposals\ProposalTotals::format($amount);
         $quantity = fn ($value) => str_replace('.', ',', rtrim(rtrim($value, '0'), '.'));
@@ -136,4 +139,5 @@
     @can('deliveryHistory', $proposal)
         @include('filament.proposals.history')
     @endcan
+    @endif
 </x-filament-panels::page>

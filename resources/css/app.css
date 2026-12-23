@@ -39,6 +39,16 @@
     & .send-filters input[type=search]:focus { background: white; }
     & article:focus-within { background: #f5f8fb; }
     & article > div { min-width: 0; }
+    & article > div a {
+        text-decoration: underline;
+        text-decoration-color: #8aa6bf;
+        text-underline-offset: .2em;
+    }
+    & article > div a:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+    & article :is(a, p), & header strong { max-width: 100%; overflow-wrap: anywhere; }
+    & :is(#batch-form label, input[type=checkbox], button:enabled) { cursor: pointer; }
+    & #batch-form input[type=checkbox] { width: 1.125rem; height: 1.125rem; accent-color: #203b56; }
+    & article:has(input:checked) { background: #edf5fc; box-shadow: inset 3px 0 #36546e; }
     & article input[type=checkbox] { width: 1.125rem; height: 1.125rem; accent-color: #203b56; }
     @media (max-width: 639px) {
         & :is(input:not([type=checkbox]), select, main a, #batch-form label) { min-height: 44px; }
@@ -46,6 +56,8 @@
         & .send-filters a { justify-content: center; }
         & .send-filters > div { display: grid; grid-template-columns: 1fr 1fr; }
         & .send-filters > div > label { grid-column: 1 / -1; min-width: 0; }
+        & #batch-form { gap: .25rem; padding: .75rem 1rem; }
+        & #batch-form > div { width: 100%; justify-content: space-between; }
         & article input[type=checkbox] { width: 1.5rem; height: 1.5rem; margin: .625rem; vertical-align: middle; }
         & article { padding: 1rem; gap: .5rem; }
     }

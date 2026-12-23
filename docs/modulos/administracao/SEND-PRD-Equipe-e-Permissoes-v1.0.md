@@ -3,9 +3,13 @@
 **PRD complementar • Equipe e permissões • v1.0 • 21/12/2026**
 **Destino** Codex · **Área** CFG-04 e administração SaaS · **Base** DEV-004, DEV-006 e DEV-040
 
-## Atualização de 22/12/2026 · Encerramento de atendimentos
+**Revisão de 23/12/2026.** O [catálogo](../../../app/Enums/PermissionKey.php) tem 38 permissões vigentes em [oito categorias](../../../app/Filament/Support/PermissionGroups.php). A lista de cada gestor depende do que ele pode delegar. As chaves `service_cases.complete` e `service_cases.cancel` são históricas e ficam fora do catálogo ativo. [Evidências da equipe](../../evidencias/Equipe-e-perfis/README.md) · [Decisões de acesso](../../planejamento/pendencias.md#decisões-prioritárias)
 
-Em **Perfis**, a categoria **Atendimentos** reúne **Concluir atendimentos** e **Cancelar atendimentos com proposta gerada**. A categoria **Ordens de serviço** inclui **Cancelar ordens de serviço**. Os perfis existentes continuam com suas atribuições. O proprietário em acesso total possui as novas permissões. Em modo de atuação, vale o perfil selecionado. O acesso à ficha permite cancelar antes do primeiro rascunho da proposta, inclusive com perfil de consulta. As condições de encerramento aplicam-se a todos os perfis. [Regras de transição](../../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-06--referências-que-a-tela-deve-distinguir)
+## Atualização de 22/12/2026 · Permissões por etapa
+
+Em **Perfis**, as permissões globais de encerramento foram retiradas. As atribuições anteriores permanecem registradas sem conceder ações. Em **Solicitações**, selecionar **Consultar solicitações de clientes** e **Cancelar solicitações de clientes** (`customer_requests.cancel`) para permitir o cancelamento justificado de rascunhos. A nova permissão não é atribuída automaticamente aos perfis. Na ficha, é preciso também devolver os equipamentos pendentes e ainda não ter proposta ou OS. Gerenciar permite editar e encaminhar. **Iniciar proposta** exige consultar e converter em **Solicitações** e elaborar em **Propostas comerciais**. A edição comercial fica disponível após a criação do rascunho conforme o perfil. Em **Cadastros**, gerenciar clientes (`customers.manage`) permite consultar os dados do cliente no painel lateral da ficha e abrir o cadastro em outra aba. **Ordens de serviço** mantém o cancelamento da OS. O proprietário em atuação segue o perfil selecionado. [Regras por etapa](../../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-06--referências-que-a-tela-deve-distinguir)
+
+**Prazos por serviço · 23/12/2026.** Em **Cadastros**, `services.manage` permite configurar o prazo no catálogo. Em **Recebimento e execução**, `executions.record` permite ajustar a próxima intervenção nas execuções autorizadas. Para serviços sem documento, a conclusão do item pelo técnico autorizado confirma o prazo informado. A confirmação de certificados e laudos permanece vinculada à publicação. A implementação reaproveita as permissões existentes e preserva as atribuições dos perfis.
 
 ## 1. Resultado esperado
 
@@ -80,7 +84,7 @@ Preservar a distinção entre `provision` e `recovery`. Recuperar o acesso do ti
 
 Somente empresas novas recebem os três modelos no primeiro provisionamento. Todos podem ser renomeados, modificados, desativados ou excluídos. Empresas existentes mantêm inclusive os antigos papéis padrão, com seus nomes e atribuições. Não consolidar nem apagar papéis na migração.
 
-**Permissões iniciais sugeridas para implementação.** Os nomes foram aprovados. A composição abaixo é uma proposta técnica editável para aproveitar o catálogo existente.
+**Perfis iniciais implementados.** O [TenantRoleSeeder](../../../database/seeders/TenantRoleSeeder.php) usa a composição abaixo no provisionamento. O proprietário pode editar os perfis. O cadastro não atribui esses perfis automaticamente a todos os usuários e não redefine perfis já personalizados.
 
 | Perfil | Permissões iniciais |
 |---|---|
@@ -132,7 +136,7 @@ Referência consultada no workspace em 21/12/2026, com HEAD local `39914c9`. Con
 | Ponto existente | Ajuste localizado |
 |---|---|
 | `Tenant`, `TenantMembership` e migração | Sugestão de menor impacto — referência anulável `tenants.owner_membership_id`, com FK composta `(id, owner_membership_id) → tenant_user(tenant_id, id)` e exclusão restrita. O vínculo já possui índice único compatível. Permitir nulo para provisionamento e pendência. Impedir troca após definição e escrita por formulários genéricos. |
-| `ListTenants`, `IssueAdministratorInvite`, `ClaimAdministratorInvite` | Adaptar rótulos, aceite e pendência. O aceite atual procura “Administrador da empresa” pelo nome. Remover essa dependência do provisionamento e desacoplar a recuperação. Preservar eventos históricos e a compatibilidade com convites válidos em aberto. |
+| `ListTenants`, `IssueAdministratorInvite`, `ClaimAdministratorInvite` | Adaptar rótulos, aceite e pendência. A associação pelo nome “Administrador da empresa” pertencia ao fluxo anterior. O [aceite inicial](../../../app/Actions/Platform/ClaimAdministratorInvite.php) vincula a titularidade e inicializa os três perfis. A recuperação preserva a titularidade. Preservar eventos históricos e a compatibilidade com convites válidos em aberto. |
 | `TenantRoleSeeder`, `PermissionKey` | Aplicar os três modelos apenas na inicialização nova. Verificar se rotinas de demonstração e testes dependem dos sete modelos antigos. Manter dados específicos de teste fora do provisionamento real. |
 | `PermissionResolver`, `TenantContext` | Concentrar o cálculo de permissões no resolvedor atual. Preservar `activeMembership`, a união de papéis dos funcionários e `canDelegate`. Invalidar projeções temporárias ao trocar de modo. Evitar consultas por linha. |
 | `RolePolicy`, `SaveRole`, `ManageRoleAssignment`, `ManageEmployeeAccess`, `TeamSettings` | Harmonizar as verificações da página e do servidor. A exceção para atuar sobre os próprios papéis exige titularidade e modo total. Proteger o titular mesmo sem papel. Reutilizar `AuthorizationTransaction` para mutações de acesso. |
@@ -153,11 +157,11 @@ Depois do cálculo, manter Gates, Policies e validações das Actions. Não usar
 
 **Cuidado com consultas de autorização fora da tela.** Distinguir as permissões do ator em uma requisição das verificações de outro vínculo em `allowsMembership` e `hasCurrentGrant`. O aceite de um convite verifica a capacidade vigente do emissor, inclusive se ele for um proprietário sem papéis. Não aplicar a sessão do destinatário ao emissor. Para ações assíncronas iniciadas em modo restrito, manter os limites da autorização original e as revalidações existentes. Não elevar o alcance da operação por ausência de sessão no processamento.
 
-### 6.2 Dependência identificada na versão consultada
+### 6.2 Convites internos e entrega de e-mail
 
-`ManageEmployeeAccess::available()` restringe convites internos a ambiente local ou de teste com demonstração habilitada e empresa de prévia. O fluxo de convite do proprietário é separado. Verificar a revisão de destino antes de alterar esse ponto.
+A versão inicial restringia convites internos à demonstração. Hoje, [ManageEmployeeAccess](../../../app/Actions/Authorization/ManageEmployeeAccess.php) exige empresa ativa e permite o convite em demonstração autorizada ou com [entrega configurada](../../../app/Services/Platform/AdministratorInvitationDelivery.php). A emissão exige `users.manage`. Na demonstração, o operador recebe o link. Fora dela, o serviço tenta enviar o convite ao destinatário. Uma falha revoga o convite ainda não aceito e registra o evento.
 
-O resultado funcional exige que o proprietário e gestores autorizados consigam formar a equipe. Se a restrição persistir, reutilizar a emissão e o aceite existentes, separar a entrega real pelo canal de convite já homologado da exibição de link de demonstração e preservar as validações de identidade, empresa e emissor. Não liberar ferramentas de demonstração em produção. Se a entrega real ainda não estiver disponível, registrar essa dependência na homologação e distinguir o que foi testado localmente do que está disponível em produção.
+Antes do piloto, validar entrega, aceite, revogação, expiração e reenvio em caixa controlada. O convite do proprietário usa o fluxo administrativo da plataforma. O [convite para o portal do cliente](../../../app/Actions/Portal/ManageCustomerPortal.php) é separado e a entrega externa continua pendente.
 
 ## 7. Critérios de aceite
 

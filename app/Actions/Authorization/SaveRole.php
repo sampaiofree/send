@@ -53,6 +53,10 @@ final class SaveRole
             ])->validate();
 
             $before = $role->exists ? ['active' => $role->active, 'permission_ids' => $role->permissionAssignments()->pluck('permission_id')->all()] : [];
+            if ($role->exists) {
+                $retired = Permission::query()->whereIn('key', PermissionKey::RETIRED)->whereIn('id', $before['permission_ids'])->pluck('id');
+                $ids = [...$ids, ...$retired];
+            }
             $role->fill($data + ['active' => $active])->save();
 
             RolePermission::query()->where('role_id', $role->id)->whereNotIn('permission_id', $ids)->delete();

@@ -1,3 +1,5 @@
+@use('App\Enums\ServiceClassification')
+@use('App\Services\PlannedMode')
 @use('App\Services\Proposals\ProposalTotals')
 <x-filament::section icon="heroicon-o-inbox" compact>
     <x-slot name="heading">Itens solicitados ({{ $items->count() }})</x-slot>
@@ -40,12 +42,14 @@
                                     'Valor total' => $unit !== null ? ProposalTotals::format(ProposalTotals::line($item->quantity, $unit, '0')['line_total']) : '—',
                                 ];
                             }
+                            $mode = PlannedMode::resolve($item->service?->execution_modes, $request->default_mode, $item->planned_mode);
                             $instructions = array_filter([
                                 ...$item->reportedFields(),
                                 ['Faixa informada na solicitação original', $item->measurement_range],
                                 ['TAG do equipamento', $item->tag],
                                 ['Pontos de calibração', $item->calibration_points],
-                                ['Local solicitado para o serviço', $item->execution_location],
+                                ['Local solicitado para o serviço', $mode === 'field' ? ($item->location?->name ?? $request->location?->name ?? 'A definir') : null],
+                                ['Local informado originalmente', $item->execution_location],
                             ], fn ($field) => filled($field[1]));
                         @endphp
                         <tr id="item-{{ $item->id }}" wire:key="request-item-{{ $item->id }}">
@@ -54,7 +58,12 @@
                             <td data-label="Equipamento">{{ $equipment ?? '—' }}</td>
                             <td data-label="Tipo de equipamento">{{ $type ?? 'A identificar' }}</td>
                             <td data-label="Qtd." class="item-quantity">{{ $quantity }}</td>
-                            <td data-label="Serviço">{{ $item->service?->name ?? 'A identificar' }}</td>
+                            <td data-label="Serviço">
+                                {{ $item->service?->name ?? 'A identificar' }}
+                                @if ($item->service_id)
+                                    <div class="text-xs text-gray-500 dark:text-gray-400">Classificação prevista · {{ ServiceClassification::tryFrom($item->classification_hint ?? '')?->getLabel() ?? 'A confirmar' }}</div>
+                                @endif
+                            </td>
                             @foreach ($prices as $label => $amount)
                                 <td data-label="{{ $label }}" class="item-price">{{ $amount }}</td>
                             @endforeach

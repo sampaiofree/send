@@ -40,7 +40,7 @@ final class GenerateOrderPdf
         });
     }
 
-    private static function digest(WorkOrderRevision $revision): string
+    public static function digest(WorkOrderRevision $revision): string
     {
         return hash('sha256', json_encode($revision->snapshot, JSON_THROW_ON_ERROR));
     }

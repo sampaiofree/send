@@ -95,11 +95,15 @@ class Asset extends Model
             ->when($exceptId, fn (Builder $query) => $query->whereKeyNot($exceptId))
             ->where(function (Builder $query) use ($tag, $serial) {
                 $query->whereRaw('1 = 0');
-                if (filled($tag)) {
-                    $query->orWhere('tag', trim($tag));
-                }
-                if (filled($serial)) {
-                    $query->orWhere('serial_number', trim($serial));
+                foreach (['tag' => $tag, 'serial_number' => $serial] as $column => $value) {
+                    if (blank($value)) {
+                        continue;
+                    }
+                    $query->orWhere($column, trim($value));
+                    $normalized = preg_replace('/[^\pL\pN]/u', '', $value);
+                    if ($normalized !== '') {
+                        $query->orWhereRaw("REGEXP_REPLACE({$column}, '[^[:alnum:]]', '') = ?", [$normalized]);
+                    }
                 }
             });
     }

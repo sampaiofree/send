@@ -5,6 +5,7 @@ namespace App\Filament\Resources\AssetCustodyEventResource;
 use App\Actions\Custody\CustodyRegistration;
 use App\Enums\AssetCustodyEventType;
 use App\Filament\Resources\AssetCustodyEventResource as Receipts;
+use App\Filament\Support\CatalogFields;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
@@ -70,10 +71,10 @@ final class ReceiveEquipment
                 Select::make('work_order_id')->label('Ordem de serviço')->options(fn () => Receipts::orderOptions(true))
                     ->visible(fn (Get $get) => ! $fixedSource && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
                     ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
-                Select::make('asset_ids')->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $fixedSource))->label('Equipamentos recebidos')
+                Select::make('asset_ids')->tap(CatalogFields::searchable(...))->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $fixedSource))->label('Equipamentos recebidos')
                     ->placeholder('Buscar por código, nome, TAG ou série')
                     ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
-                    ->multiple()->searchable()->required()->maxItems(100)->live()
+                    ->multiple()->required()->maxItems(100)->live()
                     ->hint(function (Get $get): string {
                         $count = count((array) $get('asset_ids'));
 

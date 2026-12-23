@@ -3,7 +3,10 @@
     <div class="lg:hidden">
         {{ $record->compatibility_mode === \App\Enums\ServiceCompatibility::All ? 'Sem restrição de tipo' : ($record->asset_type_links_count === 1 ? '1 tipo compatível' : $record->asset_type_links_count.' tipos compatíveis') }}
     </div>
-    @if($record->suggested_price !== null)
-        <div class="md:hidden">R$ {{ number_format((float) $record->suggested_price, 2, ',', '.') }}</div>
+    <div class="md:hidden">
+        {{ $record->default_classification?->getLabel() ?? 'A confirmar' }} · {{ $record->default_price === null ? '—' : \App\Services\Proposals\ProposalTotals::format($record->default_price) }}
+    </div>
+    @if($record->legacy_price_pending)
+        <div class="text-warning-600 dark:text-warning-400">Preço anterior pendente de classificação</div>
     @endif
 </div>

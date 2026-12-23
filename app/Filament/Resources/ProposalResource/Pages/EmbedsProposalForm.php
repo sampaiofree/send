@@ -19,7 +19,7 @@ trait EmbedsProposalForm
             return parent::getFormActions();
         }
 
-        return [$this instanceof CreateProposal ? $this->getCreateFormAction() : $this->getSaveFormAction()];
+        return [$this->getSaveFormAction()];
     }
 
     #[Exposed]
@@ -27,11 +27,7 @@ trait EmbedsProposalForm
     {
         abort_unless($this->proposalCaseId, 403);
         $this->previewAfterSave = true;
-        if ($this instanceof CreateProposal) {
-            $this->create();
-        } else {
-            $this->save();
-        }
+        $this->save();
     }
 
     protected function proposalTabUrl(): string

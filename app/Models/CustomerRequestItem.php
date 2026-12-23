@@ -18,17 +18,33 @@ class CustomerRequestItem extends Model
 
     public $timestamps = false;
 
-    public const FIELDS = ['planned_mode', 'asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'execution_location', 'description', 'notes'];
+    public const FIELDS = ['planned_mode', 'asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'customer_location_id', 'description', 'notes'];
 
     public const PRICES = ['suggested_price', 'negotiated_price'];
 
     protected $hidden = self::PRICES;
 
-    protected $fillable = ['customer_id', 'equipment_label', ...self::FIELDS, ...self::PRICES];
+    protected $fillable = ['customer_id', 'equipment_label', 'classification_hint', ...self::FIELDS, ...self::PRICES];
 
     protected function casts(): array
     {
         return ['equipment_data' => 'array', 'suggested_price' => 'decimal:2', 'negotiated_price' => 'decimal:2'];
+    }
+
+    public function proposalPricing(?Service $service): array
+    {
+        $same = $service && $service->id === $this->service_id;
+        $classification = $same ? $this->classification_hint : null;
+        $reference = $classification ? ($this->suggested_price ?? $service->suggestedPriceFor($classification)) : null;
+
+        return [
+            'service_id' => $same ? $service->id : null,
+            'classification_hint' => $classification,
+            'suggested_price' => $reference,
+            // Unclassified legacy prices remain available for review as manual amounts.
+            'unit_price' => $same ? ($this->negotiated_price ?? $this->suggested_price ?? $reference) : null,
+            'price_source' => $reference !== null && $this->negotiated_price === null ? 'automatic' : 'manual',
+        ];
     }
 
     public function schemaVersion(): BelongsTo
@@ -77,9 +93,14 @@ class CustomerRequestItem extends Model
         return $rows;
     }
 
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
+    }
+
     public function service(): BelongsTo
     {
-        return $this->belongsTo(Service::class)->select(['services.id', 'services.name']);
+        return $this->belongsTo(Service::class)->select(['services.id', 'services.name', 'services.execution_modes']);
     }
 
     public function asset(): BelongsTo

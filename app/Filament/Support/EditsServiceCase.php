@@ -5,7 +5,9 @@ namespace App\Filament\Support;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Models\ServiceCase;
 use App\Services\ServiceCases\CaseAccess;
+use App\Services\ServiceCases\CaseFlow;
 use Filament\Actions\Action;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Attributes\Locked;
 
 /** Keep the existing editor and its single unsaved-changes guard inside the case navigation. */
@@ -50,6 +52,22 @@ trait EditsServiceCase
         return once(fn () => ServiceCaseResource::sourceQuery($this->getRecord())?->first());
     }
 
+    public function getHeading(): string|Htmlable|null
+    {
+        if ($this->caseItemsOnly || ! empty($this->proposalCaseId) || ! ($case = $this->editingCase())) {
+            return parent::getHeading();
+        }
+
+        $step = app(CaseFlow::class)->build($case, $this->caseAreas($case), currentOnly: true)['current'];
+
+        return view('filament.service-cases.heading', ['title' => $this->getTitle(), 'step' => $step]);
+    }
+
+    private function caseAreas(ServiceCase $case): array
+    {
+        return once(fn () => CaseNavigation::areas(...(new CaseAccess(auth()->user()))->records($case)));
+    }
+
     public function getBreadcrumbs(): array
     {
         if (! $case = $this->editingCase()) {
@@ -66,8 +84,7 @@ trait EditsServiceCase
     protected function getLayoutData(): array
     {
         if (! $this->caseItemsOnly && ($case = $this->editingCase())) {
-            [$request, $proposal, $order] = (new CaseAccess(auth()->user()))->records($case);
-            $areas = CaseNavigation::areas($request, $proposal, $order);
+            $areas = $this->caseAreas($case);
             CaseNavigation::register($case, $areas, isset($areas[$this->caseTab]) ? $this->caseTab : 'atendimento');
         }
 

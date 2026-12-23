@@ -2,28 +2,37 @@
 
 namespace App\Filament\Support;
 
+use App\Actions\Registrations\CatalogRegistration;
 use App\Actions\Registrations\RegisterFormOption;
 use App\Actions\Registrations\RegistrationContext;
 use App\Enums\AssetStatus;
+use App\Enums\PermissionKey;
+use App\Enums\ServiceClassification;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\AssetResource;
+use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CustomerResource;
+use App\Filament\Resources\ServiceCategoryResource;
 use App\Filament\Resources\ServiceResource;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerContact;
 use App\Models\CustomerLocation;
-use App\Models\CustomerRequestItem;
+use App\Models\CustomerLocationType;
+use App\Models\CustomerRequest;
 use App\Models\Service;
+use App\Models\ServiceCategory;
+use App\Models\WorkOrder;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Illuminate\Support\Collection;
@@ -45,9 +54,7 @@ final class RegistrationActions
 
     private ?Collection $types = null;
 
-    private ?Collection $sourceItems = null;
-
-    private ?Collection $catalogPrices = null;
+    private ?Collection $locationTypes = null;
 
     public function __construct(private readonly RegistrationContext $context) {}
 
@@ -65,35 +72,50 @@ final class RegistrationActions
     public function services(): Collection
     {
         return $this->services ??= Service::query()->where('active', true)->with('assetTypeLinks')->orderBy('name')
-            ->get(['id', 'name', 'commercial_description', 'execution_modes', 'compatibility_mode', 'requires_asset'])->keyBy('id');
+            ->get(['id', 'name', 'commercial_description', 'execution_modes', 'compatibility_mode', 'requires_asset', 'default_classification'])->keyBy('id');
     }
 
-    // The request ID comes from the record or the locked proposal origin, never from the editable row.
-    public function suggestedPrice(Get $get, ?int $requestId, string $itemKey): ?string
+    public function plannedClassification(bool $request = false): Text
     {
-        $serviceId = (int) $get('service_id');
-        if (! $serviceId) {
+        return Text::make(function ($state, Get $get, $livewire): string {
+            $classification = $this->services()->get($state)?->default_classification;
+            $record = $livewire->getRecord();
+            $id = $get->integer('../id');
+
+            // Requests and accepted plans retain the original hint for an unchanged service.
+            $original = null;
+            if ($id && $record instanceof CustomerRequest) {
+                $original = $record->items->find($id);
+            } elseif ($id && $record instanceof WorkOrder && $record->source_proposal_id) {
+                $line = $record->draftRevision?->items->find($id);
+                $original = $line?->source_proposal_item_id ? $line : null;
+            }
+            if ($original && $original->service_id === (int) $state) {
+                $classification = ServiceClassification::tryFrom($original->classification_hint ?? '');
+            }
+
+            return 'Classificação prevista · '.($classification?->getLabel() ?? 'A confirmar');
+        })->visible(fn ($state, $livewire) => ($request || ! empty($livewire->caseItemsOnly))
+            && is_numeric($state) && $this->services()->has($state));
+    }
+
+    public function suggestedPrice(Get $get, ?CustomerRequest $request): ?string
+    {
+        $service = $this->services()->get($get('service_id'));
+        if (! $service) {
             return null;
         }
-        if ($requestId) {
-            $this->sourceItems ??= CustomerRequestItem::query()->where('customer_request_id', $requestId)
-                ->get(['id', 'service_id', 'suggested_price'])->keyBy('id');
-            $source = $this->sourceItems->get($get($itemKey));
-            if ($source?->service_id === $serviceId && $source->suggested_price !== null) {
-                return $source->suggested_price;
-            }
+        $source = $request?->items->find($get->integer('id'));
+        if ($source?->service_id === $service->id) {
+            return $source->suggested_price;
         }
 
-        if ($this->catalogPrices === null) {
-            $ids = collect($get('../../items'))->filter(function ($row) use ($itemKey) {
-                $item = $this->sourceItems?->get($row[$itemKey] ?? null);
-
-                return $item?->suggested_price === null || $item->service_id !== (int) ($row['service_id'] ?? null);
-            })->pluck('service_id')->filter()->unique()->values();
-            $this->catalogPrices = Service::query()->where('active', true)->whereKey($ids->all())->pluck('suggested_price', 'id');
+        if (! $service->relationLoaded('classificationPrices')) {
+            $ids = collect($get('../../items'))->pluck('service_id')->push($service->id)->filter()->all();
+            $this->services()->only($ids)->loadMissing('classificationPrices');
         }
 
-        return $this->catalogPrices->get($serviceId);
+        return $service->suggestedPriceFor($service->default_classification?->value);
     }
 
     public function serviceItemLabel(array $state, ?int $index): string
@@ -127,11 +149,25 @@ final class RegistrationActions
         if (! $customerId) {
             return collect();
         }
-        $assets = $this->assets[$customerId] ??= Asset::query()->where('customer_id', $customerId)
-            ->where('status', AssetStatus::Active)->orderBy('internal_code')->get(['id', 'asset_type_id', 'internal_code', 'tag', 'name', 'serial_number']);
 
-        return $assets->whereIn('asset_type_id', $this->compatibleTypes($serviceId)->keys())
+        return $this->activeAssets($customerId)->whereIn('asset_type_id', $this->compatibleTypes($serviceId)->keys())
             ->mapWithKeys(fn ($asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number')))]);
+    }
+
+    public function assetTypeId(int $customerId, ?int $assetId): ?int
+    {
+        return $assetId ? $this->activeAssets($customerId)->get($assetId)?->asset_type_id : null;
+    }
+
+    private function activeAssets(int $customerId): Collection
+    {
+        return $this->assets[$customerId] ??= Asset::query()->where('customer_id', $customerId)
+            ->where('status', AssetStatus::Active)->orderBy('internal_code')->get(['id', 'asset_type_id', 'internal_code', 'tag', 'name', 'serial_number'])->keyBy('id');
+    }
+
+    public function locationTypes(): Collection
+    {
+        return $this->locationTypes ??= CustomerLocationType::query()->orderBy('name')->get()->keyBy('id');
     }
 
     public function locations(?int $customerId, ?int $existingId = null): Collection
@@ -174,22 +210,69 @@ final class RegistrationActions
             ->schema(fn (Schema $schema) => $schema->model(CustomerContact::class)->components(CustomerResource::contactFields()));
     }
 
-    public function location(string $customerPath = 'customer_id'): Action
+    public function location(string|int $customerPath = 'customer_id'): Action
     {
+        $customerId = fn (Get $get) => is_int($customerPath) ? $customerPath : $get($customerPath);
+
         return $this->drawer('registerLocation', 'Cadastrar unidade ou instalação', Width::TwoExtraLarge, 'Instalação cadastrada e selecionada',
-            fn ($register, $actor, $data, Get $get) => $register->location($actor, $this->context, (int) $get($customerPath), $data))
-            ->authorize(fn (Get $get) => $this->editableCustomer($get($customerPath)) !== null)
-            ->modalDescription(fn (Get $get) => 'A instalação ficará cadastrada em '.$this->editableCustomer($get($customerPath))?->legal_name.', mesmo se você descartar o formulário.')
-            ->schema(fn (Schema $schema) => $schema->model(CustomerLocation::class)->components(CustomerResource::locationFields()));
+            fn ($register, $actor, $data, Get $get) => $register->location($actor, $this->context, (int) $customerId($get), $data))
+            ->authorize(fn (Get $get) => $this->editableCustomer($customerId($get)) !== null)
+            ->modalDescription(fn (Get $get) => 'A instalação ficará cadastrada em '.$this->editableCustomer($customerId($get))?->legal_name.', mesmo se você descartar o formulário.')
+            ->schema(fn (Schema $schema, Get $get) => $schema->model(CustomerLocation::class)->components(CustomerResource::locationFields(
+                new CatalogRegistration(Customer::class, (int) $customerId($get), $this->context, (int) $customerId($get))
+            )));
     }
 
     public function service(): Action
     {
         return $this->drawer('registerService', 'Cadastrar novo serviço', Width::ThreeExtraLarge, 'Serviço cadastrado e selecionado',
             fn ($register, $actor, $data) => $register->service($actor, $this->context, $data))
+            ->tap($this->offerExisting(Service::class))
             ->authorize(Gate::allows('create', Service::class))
             ->modalDescription('O serviço ficará ativo no catálogo mesmo se você descartar o formulário.')
-            ->schema(fn (Schema $schema) => ServiceResource::form($schema->model(Service::class)));
+            ->schema(fn (Schema $schema) => ServiceResource::serviceForm($schema->model(Service::class), $this->context));
+    }
+
+    public function serviceCategory(): Action
+    {
+        return $this->drawer('registerServiceCategory', 'Cadastrar categoria de serviço', Width::Medium, 'Categoria cadastrada e selecionada',
+            fn ($register, $actor, $data) => $register->serviceCategory($actor, $this->context, $data))
+            ->tap($this->offerExisting(ServiceCategory::class))
+            ->authorize(Gate::allows('create', ServiceCategory::class))
+            ->modalDescription('A categoria ficará no catálogo mesmo se você descartar o serviço.')
+            ->schema(fn (Schema $schema) => $schema->model(ServiceCategory::class)->components(ServiceCategoryResource::identificationFields(quick: true)));
+    }
+
+    public function locationType(): Action
+    {
+        return $this->drawer('registerLocationType', 'Cadastrar tipo de instalação', Width::Medium, 'Tipo de instalação cadastrado e selecionado',
+            fn ($register, $actor, $data) => $register->locationType($actor, $this->context, $data))
+            ->authorize(Gate::allows(PermissionKey::LocationCatalogManage->value))
+            ->modalDescription('O tipo ficará no catálogo mesmo se você descartar a instalação.')
+            ->schema([TextInput::make('name')->label('Nome do tipo de instalação')->required()->maxLength(160)]);
+    }
+
+    public function sector(?int $customerId = null): Action
+    {
+        return $this->drawer('createOption', 'Cadastrar setor', Width::Medium, 'Setor cadastrado',
+            fn ($register, $actor, $data, Get $get) => $register->sector($actor, $this->context, $customerId ?? (int) $get('customer_id'), (int) $get('customer_location_id'), $data))
+            ->visible(fn (Get $get) => filled($get('customer_location_id')))
+            ->authorize(Gate::allows(PermissionKey::SectorCreate->value) || Gate::allows(PermissionKey::LocationCatalogManage->value))
+            ->modalDescription('O setor ficará disponível para instalações do mesmo tipo mesmo se você descartar o equipamento.')
+            ->schema([TextInput::make('name')->label('Nome do setor')->required()->maxLength(160)]);
+    }
+
+    public function assetType(?int $customerId = null, int|string|null $service = null): Action
+    {
+        $serviceId = fn (Get $get) => is_string($service) ? (int) $get($service) : $service;
+
+        return $this->drawer('registerAssetType', 'Cadastrar tipo de equipamento', Width::Medium, 'Tipo de equipamento cadastrado',
+            fn ($register, $actor, $data, Get $get) => $register->assetType($actor, $this->context, $customerId, $data, $serviceId($get)))
+            ->tap($this->offerExisting(AssetType::class, fn () => $customerId, $serviceId))
+            ->visible(fn (Get $get) => $service === null || $this->services()->get($serviceId($get))?->compatibility_mode === ServiceCompatibility::All)
+            ->authorize(Gate::allows('create', AssetType::class))
+            ->modalDescription('O tipo ficará disponível para toda a empresa, mesmo se você descartar o formulário. Configure os campos técnicos depois em Tipos de Equipamentos e Instrumentos.')
+            ->schema(fn (Schema $schema) => $schema->model(AssetType::class)->components(AssetTypeResource::identificationFields(quick: true)));
     }
 
     public function asset(string|Closure $customerPath = 'customer_id', ?string $servicePath = null, ?string $typePath = null): Action
@@ -199,6 +282,7 @@ final class RegistrationActions
 
         return $this->drawer('registerAsset', 'Cadastrar novo equipamento', Width::ThreeExtraLarge, 'Equipamento cadastrado e selecionado',
             fn ($register, $actor, $data, Get $get) => $register->asset($actor, $this->context, (int) $customerId($get), $serviceId($get), $data))
+            ->tap($this->offerExisting(Asset::class, $customerId, $serviceId))
             ->visible(fn (Get $get) => $customerId($get) && ($servicePath === null || $serviceId($get)))
             ->authorize(Gate::allows('create', Asset::class))
             ->modalHeading('Cadastrar equipamento')
@@ -206,9 +290,51 @@ final class RegistrationActions
             ->schema(fn (Schema $schema, Get $get) => AssetResource::basicForm(
                 $schema->model(Asset::class),
                 (int) $customerId($get),
-                $this->compatibleTypes($serviceId($get))->all(),
+                $serviceId($get),
                 $typePath === null ? null : $get($typePath),
+                $this->context,
             ));
+    }
+
+    private function offerExisting(string $model, ?Closure $customerId = null, ?Closure $serviceId = null): Closure
+    {
+        return function (Action $drawer) use ($model, $customerId, $serviceId) {
+            $drawer->registerModalActions([
+                Action::make('reuseRegistration')->cancelParentActions($drawer->getName())
+                    ->action(function (Action $action, Action $parentAction, array $arguments, RegisterFormOption $register) use ($model, $customerId, $serviceId) {
+                        $component = $parentAction->getSchemaComponent();
+                        $get = $component->makeGetUtility();
+                        $id = $arguments['id'] ?? null;
+                        try {
+                            $record = is_numeric($id) ? $register->existing(
+                                Filament::auth()->user(), $this->context, $model, (int) $id,
+                                $customerId ? $customerId($get) : null, $serviceId ? $serviceId($get) : null,
+                            ) : null;
+                        } catch (ValidationException) {
+                            $record = null;
+                        }
+                        if (! $record) {
+                            Notification::make()->danger()->persistent()->title('Registro indisponível')
+                                ->body('Confira o cadastro e selecione outra opção.')->send();
+                            $action->cancelParentActions(false)->cancel();
+                        }
+                        self::select($component, $record->id);
+                        Notification::make()->success()->title('Cadastro existente selecionado')->send();
+                    }),
+            ]);
+        };
+    }
+
+    private static function select(Select $component, int $id): void
+    {
+        $state = $component->getState();
+        if ($component->isMultiple() ? in_array($id, (array) $state) : (int) $state === $id) {
+            return;
+        }
+        $value = $component->isMultiple() ? [...($state ?? []), $id] : $id;
+        // Programmatic selections need the same previous state as browser changes.
+        $component->getLivewire()->updatingInteractsWithSchemas($component->getStatePath());
+        $component->makeSetUtility()($component->getName(), $value, shouldCallUpdatedHooks: true);
     }
 
     private function drawer(string $name, string $label, Width $width, string $success, Closure $save): Action
@@ -220,7 +346,7 @@ final class RegistrationActions
             'Os dados deste painel serão perdidos. Os demais campos do formulário serão mantidos.',
             'Descartar cadastro',
         )
-            ->action(function (Action $action, Select $component, Get $get, Set $set, Schema $schema, array $data, RegisterFormOption $register) use ($save, $success) {
+            ->action(function (Action $action, Select $component, Get $get, Schema $schema, array $data, RegisterFormOption $register) use ($save, $success) {
                 try {
                     $record = $save($register, Filament::auth()->user(), $data, $get);
                 } catch (ValidationException $failure) {
@@ -243,11 +369,14 @@ final class RegistrationActions
                 if ($record instanceof Asset) {
                     unset($this->assets[$record->customer_id]);
                 }
+                if ($record instanceof CustomerLocationType) {
+                    $this->locationTypes = null;
+                }
+                if ($record instanceof AssetType) {
+                    $this->types = null;
+                }
 
-                $value = $component->isMultiple() ? [...($component->getState() ?? []), $record->id] : $record->id;
-                // Programmatic selections need the same previous state as browser changes.
-                $component->getLivewire()->updatingInteractsWithSchemas($component->getStatePath());
-                $set($component->getName(), $value, shouldCallUpdatedHooks: true);
+                self::select($component, $record->id);
                 Notification::make()->success()->title($success)->send();
             });
     }

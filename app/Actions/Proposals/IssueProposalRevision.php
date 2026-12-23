@@ -143,7 +143,7 @@ final readonly class IssueProposalRevision
             'payment_terms.required' => 'Informe as condições de pagamento.',
             'delivery_terms.required' => 'Informe o prazo de execução ou entrega.',
         ])->validate();
-        $plan = $this->resolver->execute(['customer_id' => $proposal->customer_id] + $data);
+        $plan = $this->resolver->execute(['customer_id' => $proposal->customer_id] + $data, confirmedItems: $data['items']);
         foreach (['subtotal', 'discount_total', 'grand_total'] as $field) {
             if ($plan['revision'][$field] !== $revision->$field) {
                 $this->invalid('revision', 'Confira e salve novamente os valores da proposta.');
