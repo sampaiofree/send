@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
-use App\Services\WorkOrders\CommercialPolicy;
 
 class WorkOrderPolicy
 {
@@ -45,21 +44,21 @@ class WorkOrderPolicy
 
     public function receive(User $actor, WorkOrder $order): bool
     {
-        return $this->recordCustody($actor, $order) && $order->operational_status !== WorkOrderStatus::Cancelled && ($order->operational_status !== WorkOrderStatus::Draft
-            || $order->origin === 'proposal' || ! app(CommercialPolicy::class)->requiresApprovedProposal());
+        return $this->recordCustody($actor, $order) && $order->operational_status !== WorkOrderStatus::Cancelled && (! $order->operational_status->isBeforeRelease()
+            || $order->origin === 'proposal');
     }
 
     public function cancel(User $actor, WorkOrder $order): bool
     {
         return $this->view($actor, $order)
-            && in_array($order->operational_status, [WorkOrderStatus::Draft, WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
+            && in_array($order->operational_status, [WorkOrderStatus::AwaitingOpening, WorkOrderStatus::Planning, WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)
             && $this->permissions->allows($actor, PermissionKey::WorkOrdersCancel);
     }
 
     public function recordCustody(User $actor, WorkOrder $order): bool
     {
         return $this->view($actor, $order)
-            && in_array($order->operational_status, [WorkOrderStatus::Draft, WorkOrderStatus::Open, WorkOrderStatus::InProgress, WorkOrderStatus::Cancelled], true)
+            && in_array($order->operational_status, [WorkOrderStatus::AwaitingOpening, WorkOrderStatus::Planning, WorkOrderStatus::Open, WorkOrderStatus::InProgress, WorkOrderStatus::Cancelled], true)
             && $this->permissions->allows($actor, PermissionKey::CustodyRecord);
     }
 
@@ -93,7 +92,8 @@ class WorkOrderPolicy
 
     public function create(User $actor): bool
     {
-        return $this->manage($actor) && ! app(CommercialPolicy::class)->requiresApprovedProposal();
+        // RN-OS-002: only the first acceptance can create an order.
+        return false;
     }
 
     private function manage(User $actor): bool
@@ -101,14 +101,20 @@ class WorkOrderPolicy
         return $this->available($actor) && $this->permissions->allows($actor, PermissionKey::WorkOrdersManage);
     }
 
+    public function startPlanning(User $actor, WorkOrder $order): bool
+    {
+        return $this->manage($actor) && $order->tenant_id === $this->context->tenantId()
+            && $order->operational_status === WorkOrderStatus::AwaitingOpening;
+    }
+
     public function update(User $actor, WorkOrder $order): bool
     {
-        return $this->manage($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status === WorkOrderStatus::Draft;
+        return $this->manage($actor) && $order->tenant_id === $this->context->tenantId() && $order->operational_status === WorkOrderStatus::Planning;
     }
 
     public function release(User $actor, WorkOrder $order): bool
     {
-        return $this->available($actor) && $order->tenant_id === $this->context->tenantId() && ! in_array($order->operational_status, [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled], true) && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
+        return $this->available($actor) && $order->tenant_id === $this->context->tenantId() && in_array($order->operational_status, [WorkOrderStatus::Planning, WorkOrderStatus::Open, WorkOrderStatus::InProgress], true) && $this->permissions->allows($actor, PermissionKey::WorkOrdersRelease);
     }
 
     public function assign(User $actor): bool

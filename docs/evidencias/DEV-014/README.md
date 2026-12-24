@@ -44,6 +44,10 @@ No Chrome local, o cadastro do Estaleiro Horizonte (Demo), do contato e da Unida
 
 Os cinco atalhos usam o mesmo [componente compartilhado](../../../app/Filament/Support/RegistrationActions.php). O [guia para desenvolvedores](../../engenharia/Cadastros_Rapidos_Filament.md) explica como conectar cada campo e como autorizar o formulário de origem. Um formulário de teste sem acesso a OS verificou os cinco cadastros, com nomes de campo próprios, dois contatos selecionados e um equipamento sem serviço. A OS continua exigindo serviço para esse cadastro. Outro teste confirmou a recusa quando o ator podia criar o serviço, mas não tinha autorização no formulário de origem.
 
+## Ajuda contextual no planejamento da OS
+
+Em 24/12/2026, o teste de abertura e liberação da OS confirmou no Chrome os textos e o fechamento das dicas de **Pedido do cliente** e **Referência da solicitação**. O cenário passou com 170 asserções e verificou os ícones por mouse a 1.366 px, teclado a 820 px e toque a 390 px. Pint e build também passaram.
+
 ## Roteiro para homologação
 
 1. No ambiente local de demonstração, entrar no Atlas e abrir Operacional → Ordens de serviço. O comando `php artisan send:preview --work-orders` habilita as permissões no papel de demonstração do Atlas já preparado.

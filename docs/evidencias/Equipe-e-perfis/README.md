@@ -2,6 +2,12 @@
 
 Validação local de 21/12/2026 sobre a base `739afd0`. [Requisitos EQ-01 a EQ-07](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md), RN-TEN-002/003/006/007, RN-ACL-001 a 006, ADR-02 e UX-16.
 
+## Nomes da equipe local
+
+Em 24/12/2026, a consulta de **Equipe e permissões → Usuários** em `send_dev` retornou 17 nomes fictícios distintos na SEND, sem “Demo” ou códigos de teste. Os 6 vínculos ativos e 11 inativos mantiveram a situação anterior. A comparação antes e depois confirmou a preservação das credenciais, da titularidade, dos perfis atribuídos, das permissões e das autorizações técnicas. A conta compartilhada com a Norte aparece como Marina Costa nas duas empresas. Os convites já aceitos mantêm os dados originais.
+
+O Pint aprovou `PrepareUiPreview.php`. Com PHP 8.5.1, MySQL de testes e Chrome local, `TeamSettingsTest` e `OwnerAccessTest` passaram com 15 testes e 322 asserções.
+
 ## Identificação de empresas antigas
 
 Validamos as migrations aditivas `000059` e `000060` em MySQL de testes antes da aplicação em `send_dev`. A primeira protege a referência ao vínculo da mesma empresa. A segunda mantém o perfil usado no lote de comunicação para revalidar entregas.

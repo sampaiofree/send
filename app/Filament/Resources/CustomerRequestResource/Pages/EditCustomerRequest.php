@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
 use App\Filament\Resources\AssetResource;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsServiceCase;
 use App\Models\Proposal;
 use App\Models\ServiceCase;
@@ -53,6 +54,11 @@ class EditCustomerRequest extends EditRecord
         $this->version = $this->record->version;
         if ($this->caseDetailsOnly) {
             return $this->record->only(['customer_id', 'customer_contact_id', 'customer_location_id', 'default_mode', 'notes']);
+        }
+        if (! $this->caseItemsOnly && request()->query('aba') !== 'itens' && ($case = $this->editingCase())) {
+            $this->redirect(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento']));
+
+            return [];
         }
         $this->equipmentVersions = [];
         $this->legacyRanges = [];

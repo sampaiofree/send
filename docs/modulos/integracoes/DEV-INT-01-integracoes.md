@@ -1,4 +1,4 @@
-**DEV-INT-01 · PRD v1.0 · 20/12/2026 · Configurações → Integrações**
+**DEV-INT-01 · PRD v1.0 · 20/12/2026 · Configurações → Comunicações → Integrações**
 
 **Situação em 23/12/2026.** A configuração e os testes manuais por empresa têm [implementação local](../../evidencias/DEV-INT-01/README.md). As restrições de escopo deste PRD se aplicam ao teste dos canais. O [envio comercial](DEV-INT-02-envio-de-propostas.md) é uma entrega posterior, com permissões próprias. A homologação dos provedores permanece [pendente](../../planejamento/pendencias.md).
 
@@ -8,7 +8,7 @@ Cada empresa prestadora poderá configurar e testar **uma conta SMTP e um webhoo
 
 # 1. Resultado esperado e limites
 
-O administrador abre **Configurações → Integrações**, cadastra um canal e testa a conexão. Ao retornar, vê o resultado do último teste da configuração vigente. Pode corrigir uma falha, substituir a credencial ou desativar o canal sem pedir alteração de código.
+O administrador abre **Configurações → Comunicações → Integrações**, cadastra um canal e testa a conexão. Ao retornar, vê o resultado do último teste da configuração vigente. Pode corrigir uma falha, substituir a credencial ou desativar o canal sem pedir alteração de código.
 
 | Canal | O que a empresa fornece | O que o teste comprova |
 | - | - | - |
@@ -17,11 +17,11 @@ O administrador abre **Configurações → Integrações**, cadastra um canal e 
 
 **Decisão de produto.** A configuração pertence à empresa prestadora e vale para o seu ambiente. O SMTP administrativo da plataforma permanece separado.
 
-**Convenções propostas para a implementação.** Reutilizar a permissão de gestão da empresa, restringir o e-mail de teste à conta do próprio operador, exigir novo teste após mudanças e limitar o Chait aos domínios autorizados na implantação.
+**Convenções propostas para a implementação.** Reutilizar a permissão de gestão da empresa, pedir um destinatário a cada teste de e-mail, exigir novo teste após mudanças e limitar o Chait aos domínios autorizados na implantação.
 
 ## Fora do escopo
 
-- Definir momentos de envio, eventos comerciais, agendamentos, destinatários, telefone de WhatsApp, preferências ou combinações entre canais.
+- Definir momentos de envio, eventos comerciais, agendamentos, destinatários comerciais, telefone de WhatsApp, preferências ou combinações entre canais.
 
 - Enviar documentos ou links de negócio. Alterar solicitações, recebimentos, propostas, aceites, OS, certificados, vencimentos, convites ou portal.
 
@@ -29,15 +29,15 @@ O administrador abre **Configurações → Integrações**, cadastra um canal e 
 
 - Configurar números, QR Code, contatos, tags, regras, fluxos ou provedores dentro do SEND. O Chait administra esses recursos. Nenhum endpoint de entrada será criado no SEND.
 
-Mantém-se o adiamento de WhatsApp automático e avisos previsto na seção 9 do [PRD_1.md](../../produto/PRD_1.md). O contrato de teste deste PRD não define os dados dos futuros envios comerciais.
+Mantém-se o adiamento de WhatsApp automático e avisos previsto na seção 9 do [PRD_1.md](../../produto/PRD_1.md). O teste usa os mesmos quatro campos do [envio manual de propostas](DEV-INT-02-envio-de-propostas.md#rf-com-08--whatsapp-por-webhook-externo-do-chait), sempre com dados fictícios.
 
 # 2. Experiência do administrador
 
 ## RF-INT-01 · Acesso e visão geral
 
-Registrar **Integrações** no painel empresarial, em `/app/{tenant}/settings/integrations`, depois de **Empresa**. Exigir conta, empresa e vínculo ativos e a permissão `company.manage`. O administrador global do SaaS só acessa essa área com vínculo empresarial autorizado. Um perfil de cliente, técnico ou comercial por si só não concede acesso.
+A aba **Integrações** de **Comunicações** mantém o endereço `/app/{tenant}/settings/integrations`. Exigir conta, empresa e vínculo ativos e a permissão `company.manage`. O administrador global do SaaS só acessa essa área com vínculo empresarial autorizado. Um perfil de cliente, técnico ou comercial por si só não concede acesso.
 
-Apresentar duas linhas fixas, adaptadas a cartões em telas pequenas. Mostrar canal, situação por extenso, data e hora do último teste da versão vigente no fuso da empresa e ações disponíveis. No SMTP, mostrar o remetente. No Chait, indicar apenas “Webhook cadastrado” ou “Webhook ausente”. Abrir a página não cria registros.
+Apresentar duas linhas fixas, adaptadas a cartões em telas pequenas. Mostrar canal, situação por extenso, data e hora do último teste da versão vigente no fuso da empresa e ações disponíveis. No SMTP, mostrar o remetente. No Chait, indicar apenas “Webhook cadastrado” ou “Webhook ausente”. Abrir a página não cria registros. A seção **Fila de envios** informa se o processador consultou a fila no último minuto, mostra as contagens de pendências e envios em processamento da empresa ativa e destaca envios sem atualização há mais de dois minutos. Não mostrar dados de destinatários nem oferecer reenvio nessa seção.
 
 | Situação | Quando aparece | Ações disponíveis |
 | - | - | - |
@@ -63,7 +63,7 @@ Aplicar os padrões homologados do Filament. Mostrar validação junto ao campo,
 | E-mail do remetente | Um endereço válido, até 255 caracteres. |
 | Nome do remetente | Obrigatório, até 255 caracteres. Rejeitar quebras de linha em campos de cabeçalho. |
 
-O remetente pertence à integração. Alterá-lo preserva os dados cadastrais e documentais da empresa. Na edição, abrir o campo de senha vazio, com “Senha cadastrada. Deixe em branco para manter”. Exigir nova senha ao trocar servidor, porta, segurança ou usuário. Isso impede o envio da senha anterior a um novo destino.
+O remetente pertence à integração. Alterá-lo preserva os dados cadastrais e documentais da empresa. Na edição, abrir o campo vazio. Se houver senha salva e legível, mostrar o selo verde **Senha cadastrada** com ícone de confirmação junto ao rótulo e orientar a deixar o campo em branco para mantê-la. Ocultar o selo durante a digitação da substituta. A indicação de cadastro independe do resultado do teste SMTP. Exigir nova senha ao trocar servidor, porta, segurança ou usuário. Isso impede o envio da senha anterior a um novo destino.
 
 ## RF-INT-03 · Configurar WhatsApp via Chait
 
@@ -77,11 +77,11 @@ A ação **Ver exemplo de teste** apresenta o JSON da seção 3 com a descriçã
 
 ## RF-INT-04 · Testar e-mail
 
-1. Exibir o endereço da conta autenticada e pedir confirmação em **Enviar e-mail de teste**. Obter o endereço no servidor. Se estiver ausente ou inválido, orientar a correção antes de prosseguir. Recusar destinatário, assunto ou corpo vindos do navegador.
+1. Ao clicar em **Testar** ou **Testar novamente**, abrir **Enviar e-mail de teste** com o campo **E-mail do destinatário** vazio e obrigatório. O operador informa um único endereço e confirma o envio. Validar o endereço no servidor antes de consumir uma tentativa ou abrir conexão. Recusar listas, quebras de linha e alterações do assunto ou corpo. Exibir o erro junto ao campo. Usar o destinatário apenas nesta tentativa, sem gravá-lo na configuração ou na auditoria.
 
 2. Criar uma conexão exclusiva para a operação usando o SMTP salvo da empresa ativa. Utilizar o remetente cadastrado, assunto “Teste de e-mail do SEND” e texto fixo identificando o teste e a empresa. Excluir documentos, links de acesso e dados de clientes.
 
-3. Registrar sucesso somente quando o servidor aceitar a mensagem. Exibir “O servidor aceitou o e-mail de teste. Confira sua caixa de entrada e a pasta de spam.” Interrupção ou falha de autenticação, certificado ou conexão não gera verificação.
+3. Registrar sucesso somente quando o servidor aceitar a mensagem. Exibir “O servidor aceitou o e-mail de teste. Confira a caixa de entrada e a pasta de spam do destinatário.” Interrupção ou falha de autenticação, certificado ou conexão não gera verificação.
 
 Preservar `config('mail.default')`, o remetente global e o serviço `AdministratorInvitationDelivery`. Nunca substituir SMTP empresarial indisponível pelo SMTP do SaaS, por outro canal ou por `log`.
 
@@ -93,15 +93,14 @@ Enviar um único `POST` à URL salva com `Content-Type: application/json` e `Acc
 
 ```json
 {
-  "event": "integration.test",
   "event_id": "send-test-jqptwazbmdfc",
   "whatsapp": "telefone-ficticio",
-  "name": "Contato de teste",
-  "email": "teste@example.com"
+  "nome": "Contato de teste",
+  "mensagem": "Olá! Esta é uma mensagem de teste do SEND."
 }
 ```
 
-O campo `event` identifica o teste. Gerar um `event_id` distinto por tentativa com o prefixo `send-test-` e sufixo aleatório alfabético. Os campos `whatsapp`, `name` e `email` representam um contato fictício. Manter a amostra inteira sem telefone válido, inclusive no identificador. Não incluir IDs internos, valores, anexos ou informações de clientes.
+O prefixo `send-test-` identifica a amostra. Gerar um `event_id` distinto por tentativa com doze letras minúsculas aleatórias após o prefixo. Os campos `whatsapp`, `nome` e `mensagem` permitem configurar o fluxo diretamente a partir da captura. Manter a amostra inteira sem telefone válido, inclusive no identificador. Não incluir IDs internos, valores, anexos ou informações de clientes.
 
 | Resposta | Conduta |
 | - | - |
@@ -203,8 +202,8 @@ Executar a suíte em `send_test` com MySQL 8.4 e dados fictícios. Simular DNS e
 | CA-INT-03 | Alternar entre duas empresas e adulterar canal, identificador, estado ou versão | Acesso cruzado e sobrescrita por tela antiga são negados antes da conexão. |
 | CA-INT-04 | Tentar pelo menu, URL, Livewire e ação direta sem permissão ou com vínculo inativo | Nenhum dado retornado, nenhuma gravação ou tentativa externa. |
 | CA-INT-05 | Salvar, editar, deixar segredo em branco, trocar host SMTP ou substituir URL | Campo vazio mantém o segredo quando permitido. Novo destino SMTP exige senha. Mudança efetiva invalida o teste. Salvamento idêntico preserva o resultado. |
-| CA-INT-06 | Testar SMTP em STARTTLS e TLS implícito, inclusive falhas de autenticação e certificado | Destino fixado no usuário autenticado, remetente correto, nenhum envio sem TLS e nenhum uso do e-mail global. |
-| CA-INT-07 | Simular respostas do Chait e inspecionar o JSON | Somente 200 com `received` verifica. Amostra com os cinco campos previstos, identificador distinto e nenhum telefone utilizável. |
+| CA-INT-06 | Testar SMTP em STARTTLS e TLS implícito, inclusive falhas de autenticação e certificado | A mensagem usa o remetente configurado e tem como único destino o endereço informado. Endereço ausente ou inválido impede a tentativa. Exigir TLS e preservar o e-mail global. |
+| CA-INT-07 | Simular respostas do Chait e inspecionar o JSON | Somente 200 com `received` verifica. Amostra com os quatro campos do envio comercial, identificador distinto e nenhum telefone utilizável. |
 | CA-INT-08 | Testar domínio não autorizado, DNS misto, IP privado, mudança na resolução, redirecionamento e resposta acima de 16 KiB | Nenhuma conexão com destino proibido. Sem confirmação falsa ou dados brutos na interface. |
 | CA-INT-09 | Repetir teste com falha após sucesso, desativar e reabilitar | Falha invalida verificação. Desativado conserva configuração e bloqueia teste. Reabilitado exige novo teste. |
 | CA-INT-10 | Alterar configuração durante teste, simular clique duplo e exceder o limite | Resultado antigo descartado. Uma tentativa simultânea por canal da empresa. A quarta em 60 s é recusada. |

@@ -28,9 +28,9 @@ Na mesma proposta, duas calibrações acreditadas com desconto de R$ 20,00 na li
 
 - Usar um cadastro por serviço, com classificação padrão e preços sugeridos por classificação. Preservar a negociação manual.
 - Permitir editar a classificação prevista por item durante o rascunho da proposta. A solicitação mantém a previsão em consulta.
-- Permitir **A confirmar** no rascunho. Bloquear a emissão se qualquer item ainda estiver nessa condição, inclusive quando já houver preço.
+- Exigir classificação ao salvar cada item incluído ou editado na proposta. A importação da solicitação pode trazer pendências. Enquanto houver uma linha sem classificação, bloquear a emissão mesmo com preço válido.
 - Exigir nova revisão para qualquer mudança na proposta emitida, inclusive preço, logotipo ou apresentação visual. A mudança de classificação afeta o escopo da OS. A mudança isolada de preço afeta somente a proposta.
-- Adotar a folha **FM-COM-001 · Rev. 07** de **Proposta → Visualizar** como layout único da pré-visualização e do PDF.
+- Adotar a folha **FM-COM-001** de **Proposta → Visualizar** como layout único da pré-visualização e do PDF.
 - Confirmar a classificação efetiva na execução e na aprovação técnica. A seleção comercial não concede autorização técnica.
 
 O comercial é responsável pelo preço negociado (D1). Permanecem [em aberto](#8-decisões-em-aberto) os casos de laudo com **Não aplicável** e a validação da migração dos preços anteriores.
@@ -47,7 +47,7 @@ Esta especificação substitui a orientação de leitura da classificação **so
 
 ### PRC-01 · Cadastro de serviço
 
-1. No cadastro completo e no cadastro rápido autorizado, manter **Classificação padrão** e substituir o preço único pelo bloco **Preços sugeridos por classificação**. Mostrar a unidade de cobrança comum aos valores.
+1. No cadastro completo e no cadastro rápido autorizado, manter **Classificação padrão** e substituir o preço único pelo bloco **Preços sugeridos por classificação**. Selecionar uma unidade de cobrança comum aos valores. As opções são **Unidade (por equipamento)**, **Hora**, **Diária** e **Quilômetro (km)**. A unidade padrão aparece como **Unidade (por equipamento)** ou, na compatibilidade **Não se aplica**, **Unidade (por serviço)**. As duas opções gravam `unidade`. Mudar a unidade mantém os preços informados.
 2. Exibir campos monetários opcionais para **Acreditado**, **Não acreditado** e **Não aplicável**. Permitir cadastrar apenas as sugestões utilizadas. A ausência de preço não determina quais classificações o serviço pode oferecer.
 3. **A confirmar** representa ausência de classificação. Não tem preço próprio. **Não aplicável** é uma decisão explícita para um serviço ao qual a distinção de acreditação não se aplica.
 4. Aceitar reais com até duas casas decimais e valor não negativo. Campo vazio significa ausência de sugestão. Zero é um valor informado. Mostrar erros junto ao respectivo campo.
@@ -61,7 +61,7 @@ Esta especificação substitui a orientação de leitura da classificação **so
 - Ao selecionar um serviço, registrar a classificação padrão de referência junto à sugestão do item, a partir do catálogo da empresa ativa. Quando faltar classificação, mostrar **A confirmar**. Não escolher a opção mais barata nem usar a sugestão de outra classificação.
 - Mostrar a classificação em consulta. Somente o perfil comercial autorizado vê sugestão, valor negociado e totais da solicitação. O atendimento sem acesso comercial pode registrar o pedido normalmente.
 - O valor negociado informado prevalece sobre a sugestão, inclusive se for zero. Se o serviço mudar, limpar a negociação da linha e buscar o padrão do novo serviço, conforme o comportamento atual. O descarte do painel restaura os dados anteriores.
-- Encaminhar a solicitação continua permitido sem classificação definida. O impedimento comercial ocorre na emissão da proposta.
+- Encaminhar a solicitação continua permitido sem classificação definida. O comercial deve definir a classificação ao editar o item na proposta.
 
 ### PRC-03 · Início da proposta e inclusão de itens
 
@@ -79,7 +79,7 @@ Manter o vínculo entre valor e classificação. Se a sugestão salva pertencia 
 
 ### PRC-04 · Editor do item na proposta
 
-Em **Atendimento → Itens** quando o editor for comercial e em **Proposta → Informações**, usar o mesmo painel de inclusão e edição. Exibir **Classificação prevista** como seletor abaixo de **Serviço**. Incluir os três valores definidos e o estado vazio **A confirmar**. Ao selecionar a classificação, mostrar a sugestão correspondente junto ao **Preço unitário** editável.
+Na ficha, usar o painel de inclusão e edição de **Equipamentos e serviços** para negociar preços. **Proposta → Informações** exibe os valores salvos com atalho para essa aba. Exibir **Classificação prevista** abaixo de **Serviço** quando o serviço estiver visível e selecionado. Ao mudar a forma de identificar o equipamento, aguardar a escolha do tipo ou equipamento antes de mostrar a classificação. Oferecer apenas **Acreditado**, **Não acreditado** e **Não aplicável**. Sem classificação herdada, exibir **Selecione a classificação** e exigir a escolha ao salvar. Ao selecionar a classificação, mostrar a sugestão correspondente junto ao **Preço unitário** editável.
 
 Exemplo após uma negociação:
 
@@ -101,15 +101,15 @@ Mostrar o padrão do serviço quando ele diferir da previsão. Oferecer **Usar p
 | Alterar o unitário manualmente | Preservar o valor e identificar a origem manual, mesmo que coincida com a sugestão. |
 | Trocar a classificação com preço manual | Manter o valor visível até a decisão do comercial. Oferecer **Manter valor negociado** ou **Usar preço sugerido** conforme D1. |
 | Alterar quantidade, desconto, descrição ou modalidade | Preservar classificação e unitário. Recalcular os totais quando necessário. |
-| Limpar a classificação | Mostrar **A confirmar**, retirar a sugestão automática e preservar eventual negociação para conferência. Impedir emissão. |
+| Salvar item sem classificação | Impedir a gravação, manter os dados preenchidos e apontar o campo obrigatório. Na edição rápida, abrir o painel do item. |
 | Reabrir, salvar outra linha ou alterar o cabeçalho | Manter as escolhas salvas. Não reaplicar preços ou padrões do catálogo. |
 | Cancelar a edição | Restaurar a linha anterior, inclusive classificação, origem e valores. Preservar as demais linhas. |
 
-**Ausência de sugestão.** Exibir “Sem preço sugerido para esta classificação. Informe o preço unitário.” O preenchimento manual continua disponível. Nunca converter ausência em R$ 0,00. Preservar a regra atual que permite importar itens incompletos e exige preço válido ao concluir a edição comercial normal. Um rascunho pode ter classificação pendente e preço manual válido.
+**Ausência de sugestão.** Exibir “Sem preço sugerido para esta classificação. Informe o preço unitário.” O preenchimento manual continua disponível. Nunca converter ausência em R$ 0,00. Preservar a regra atual que permite importar itens incompletos e exige preço válido ao concluir a edição comercial normal. Um preço manual vindo da solicitação não dispensa a classificação ao editar a linha.
 
 **Cálculo.** Usar o cálculo decimal existente. Por linha, multiplicar quantidade pelo unitário, arredondar o bruto para centavos e subtrair o desconto monetário da linha. Somar os totais das linhas. Preservar o desconto ao trocar de classificação e apontar o erro se ele superar o novo bruto. Nenhum total negativo ou parcial deve parecer definitivo.
 
-**Interação.** Usar componentes nativos do Filament, suporte a teclado e celular e as proteções de alterações pendentes já existentes. Atualizar o valor e o total na própria linha. A troca de classificação não salva, emite ou encaminha automaticamente. Manter a diferença atual entre **Aplicar** no formulário da proposta e **Salvar item** na ficha.
+**Interação.** Usar componentes nativos do Filament, suporte a teclado e celular e as proteções de alterações pendentes já existentes. Atualizar o valor e o total na própria linha. A troca de classificação não salva, emite ou encaminha automaticamente. Usar **Salvar item** para gravar a linha. Quando a edição partir da proposta, oferecer também **Salvar e voltar à proposta**.
 
 ### PRC-05 · Validação e emissão
 
@@ -128,10 +128,10 @@ Identificar as linhas pendentes e levar o usuário ao item correspondente. Prese
 
 Usar a [folha oficial de referência](https://send.test/app/ui-preview-atlas/atendimentos/31?aba=proposta&subaba=visualizar) como layout único da proposta. A referência identifica a apresentação. Cada empresa fornece seus próprios dados e identidade visual.
 
-- Compartilhar a estrutura documental da folha FM-COM-001, Rev. 07 entre tela e PDF, com o mesmo conteúdo, ordem, valores, condições, paginação A4 e identificação da revisão.
+- Compartilhar a estrutura documental da folha FM-COM-001 entre tela e PDF, com o mesmo conteúdo, ordem, valores, condições, paginação A4 e identificação da revisão.
 - Mostrar a classificação acordada em **Tipo de serviço**, por item. Usar o unitário comercial da proposta e refletir o desconto no total da linha. O cliente não recebe a sugestão interna, a origem do preço ou os controles de edição.
 - Validar as variantes comercial e técnico-comercial, inclusive responsabilidades e textos extensos. A emissão utiliza os dados da revisão, sem consultar preços atuais para compor o documento.
-- Confirmar que o arquivo baixado e o compartilhado correspondem ao PDF emitido. O modelo `pdf.proposal-v4` compartilha a folha e a paginação com a pré-visualização.
+- Confirmar que o arquivo baixado e o compartilhado correspondem ao PDF emitido. O modelo `pdf.proposal-v7` compartilha a folha e a paginação com a pré-visualização.
 
 ### PRC-07 · Revisão, aceite e execução
 
@@ -141,7 +141,7 @@ Usar a [folha oficial de referência](https://send.test/app/ui-preview-atlas/ate
 | Classificação após emissão, mesmo com preço igual | Nova revisão e novo aceite do escopo | Mostrar impacto, aplicar o aceite e liberar a revisão aplicável da mesma OS |
 | Preço ou padrão no catálogo | Usar em novas seleções | Preservar o plano existente |
 
-No padrão SEND, o primeiro aceite válido cria uma única OS em rascunho. A OS recebe a classificação acordada por linha, sem preços. Uma revisão em preparação não altera o plano liberado. A execução registra sua classificação efetiva e mantém as verificações de autorização técnica, conferência e publicação. O certificado usa a classificação da execução. Uma divergência segue o fluxo aplicável e não reescreve a proposta.
+Em todas as empresas, o primeiro aceite válido cria uma única OS em **Aguardando abertura**. A OS recebe a classificação acordada por linha, sem preços. Uma revisão em preparação não altera o plano liberado. A execução registra sua classificação efetiva e mantém as verificações de autorização técnica, conferência e publicação. O certificado usa a classificação da execução. Uma divergência segue o fluxo aplicável e não reescreve a proposta.
 
 ## 4. Acesso, privacidade e auditoria
 
@@ -181,7 +181,7 @@ A origem do preço precisa ser explícita. Comparar o unitário ao preço atual 
 - [Sugestão nos formulários](../../../app/Filament/Support/RegistrationActions.php), [pedido](../../../app/Actions/CustomerRequests/ManageCustomerRequests.php) e [conversão](../../../app/Actions/CustomerRequests/ConvertCustomerRequest.php). O [editor de preço](../../../app/Filament/Support/ProposalPricingFields.php) distingue valor automático, manual e escolha pendente após troca de classificação.
 - [Editor](../../../app/Filament/Resources/ProposalResource.php), [resolução](../../../app/Actions/Proposals/ResolveProposalDraft.php), [gravação](../../../app/Actions/Proposals/SaveProposalDraft.php) e [alterações na ficha](../../../app/Actions/ServiceCases/EditCase.php). Esses caminhos preservam a escolha comercial.
 - [Dados da revisão](../../../app/Models/ProposalRevision.php), [totais](../../../app/Services/Proposals/ProposalTotals.php), [emissão](../../../app/Actions/Proposals/IssueProposalRevision.php) e [snapshot](../../../app/Services/Proposals/ProposalSnapshot.php). A revisão verifica pendências de importação, localização e classificação. A emissão revalida o conteúdo e a versão do rascunho.
-- [Folha na ficha](../../../resources/views/filament/service-cases/proposal-sheet.blade.php), [PDF atual](../../../resources/views/pdf/proposal-v4.blade.php), [comparação de impacto](../../../app/Services/ServiceCases/CaseImpact.php) e [plano aceito](../../../app/Services/WorkOrders/ProposalOperationalPlan.php).
+- [Folha na ficha](../../../resources/views/filament/service-cases/proposal-sheet.blade.php), [PDF atual](../../../resources/views/pdf/proposal-v7.blade.php), [comparação de impacto](../../../app/Services/ServiceCases/CaseImpact.php) e [plano aceito](../../../app/Services/WorkOrders/ProposalOperationalPlan.php).
 
 ## 6. Critérios de aceite
 
@@ -195,7 +195,7 @@ Usar empresas, usuários, clientes e serviços fictícios. Executar testes de in
 | CA-PRC-04 | Negociar R$ 140,00 na solicitação e iniciar a proposta | Preservar R$ 140,00 como manual e R$ 150,00 como sugestão de referência. A solicitação original permanece íntegra. |
 | CA-PRC-05 | Mudar a classificação da linha negociada para **Acreditado** | Conforme D1, oferecer manter R$ 140,00 ou usar R$ 250,00. Cancelar restaura a condição inicial. Cada escolha permanece após salvar e reabrir. |
 | CA-PRC-06 | Escolher classificação sem preço cadastrado | Nenhum reaproveitamento automático de outra classe. Informar valor manual permite prosseguir. R$ 0,00 explícito é distinto de vazio. |
-| CA-PRC-07 | Salvar item com **A confirmar** e preço válido | O rascunho permanece editável. Emitir pela barra, pela folha ou diretamente no servidor falha com indicação da linha, sem reservar número. |
+| CA-PRC-07 | Editar item importado sem classificação e com preço válido | O painel, a edição rápida e o servidor bloqueiam o salvamento da linha até escolher a classificação. É possível corrigir outra linha. A emissão pela barra, pela folha e pelo servidor continua bloqueada sem reservar número. |
 | CA-PRC-08 | Alterar quantidade ou desconto e salvar outra linha | Previsão e negociação permanecem. Desconto acima do bruto, valor negativo ou com três casas decimais gera erro localizado. |
 | CA-PRC-09 | Alterar padrão e preço no catálogo e reabrir o rascunho | Valores e classificações já salvos permanecem. Uma inclusão nova usa o catálogo atualizado. |
 | CA-PRC-10 | Substituir o serviço e descartar a edição | O novo serviço usa seu próprio padrão durante a edição. O descarte restaura o serviço, a previsão e o preço anteriores. |
@@ -208,7 +208,7 @@ Usar empresas, usuários, clientes e serviços fictícios. Executar testes de in
 | CA-PRC-17 | Selecionar **Não aplicável** em serviço que exige certificado | Conforme D2, a emissão exige uma classificação compatível com o documento previsto. |
 | CA-PRC-18 | Registrar a execução de um item cotado como acreditado | A previsão comercial não confirma a classificação técnica nem dispensa a autorização vigente para aprovar o certificado. |
 
-A verificação local e os cenários de navegador estão registrados na [entrega de 23/12](../../evidencias/Precos-por-classificacao/README.md). A ficha e o PDF compartilham a [página da proposta](../../../resources/views/pdf/proposal-page-v4.blade.php) e a [paginação](../../../resources/js/proposal-pagination.js). A versão v4 preserva a identificação de rascunhos e retira a marca de demonstração. A v3 permanece disponível para o histórico. O aceite da apresentação comercial é independente da autorização de emissão oficial.
+A verificação local e os cenários de navegador estão registrados na [entrega de 23/12](../../evidencias/Precos-por-classificacao/README.md). A ficha e o PDF compartilham a [página da proposta](../../../resources/views/pdf/proposal-page-v7.blade.php) e a [paginação](../../../resources/js/proposal-pagination.js). A versão v7 exibe o nome informado em “Analisado criticamente por”, mostra a revisão comercial na faixa, preserva a identificação de rascunhos e só exibe a inscrição estadual da emitente se registrada. As versões v3 a v6 permanecem disponíveis para o histórico. O aceite da apresentação comercial é independente da autorização de emissão oficial.
 
 ## 7. Sequência de entrega proposta
 

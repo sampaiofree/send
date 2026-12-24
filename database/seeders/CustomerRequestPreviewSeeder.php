@@ -38,7 +38,7 @@ final class CustomerRequestPreviewSeeder extends Seeder
                     }
                 }
                 $customer = Customer::where('legal_name', 'Brisa Naval (Demo)')->where('active', true)->sole();
-                $service = Service::where('name', 'Consultoria técnica (Demo)')->where('active', true)->sole();
+                $service = Service::where('name', 'Consultoria técnica')->where('active', true)->sole();
                 $free = ['quantity' => 1, 'description' => 'O aparelho de medir pressão está com defeito.', 'tag' => 'MAN-029A', 'measurement_range' => '0 a 10 bar', 'execution_location' => 'Oficina'];
                 foreach (['Rascunho para complementar', 'Necessidade a identificar', 'Dois itens para orçamento', 'Atendimento encerrado'] as $i => $label) {
                     $notes = 'DEV-029A · '.$label;

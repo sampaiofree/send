@@ -16,6 +16,7 @@ use App\Filament\Support\EditableItems;
 use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
+use App\Filament\Support\ProposalCondition;
 use App\Filament\Support\ProposalPricingFields;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
@@ -70,52 +71,102 @@ class ProposalResource extends Resource
 
         $customerSelected = Progressive::after('customer_id');
 
-        return $schema->components([
-            Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns(4)->columnSpanFull()->schema([
-                Select::make('customer_id')->columnSpan(ServiceCase::navigation() ? 1 : 2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
-                    ->disabled(fn ($livewire) => ! isset($livewire->directKey))->dehydrated()
-                    ->afterStateUpdated(function (Get $get, Set $set, $old, $state) {
-                        if ($old && (string) $old !== (string) $state) {
-                            $set('customer_contact_id', null);
-                            $set('customer_location_id', null);
-                            foreach (array_keys($get('items') ?? []) as $key) {
-                                $set("items.$key.customer_location_id", null);
-                                $set("items.$key.asset_id", null);
-                            }
+        $page = $schema->getLivewire();
+        $linked = ! empty($page->linkedCaseId) && ! $page->caseItemsOnly;
+        $customerPath = $linked ? $page->getRecord()->customer_id : 'customer_id';
+        $contactFields = [
+            Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $linked && ! $get('customer_id'))
+                ->options(fn (Get $get) => $registrations->contacts($linked ? $page->getRecord()->customer_id : $get('customer_id')))->belowContent($registrations->contact($customerPath)),
+            Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $linked && ! $get('customer_id'))
+                ->options(fn (Get $get) => $registrations->locations($linked ? $page->getRecord()->customer_id : $get('customer_id')))->belowContent($registrations->location($customerPath)),
+        ];
+        if ($linked && $page->caseContactOnly) {
+            return $schema->components([
+                Section::make('Solicitante e local')->tap(CaseNavigation::editTarget('case-contact'))
+                    ->icon('heroicon-o-user-circle')->compact()->columns(2)->columnSpanFull()->schema([
+                        Text::make(fn () => $page->getRecord()->customer->legal_name)->columnSpanFull(),
+                        Callout::make('Confira o cadastro do cliente')->danger()->columnSpanFull()
+                            ->visible(fn () => $page->getErrorBag()->has('data.customer_id'))
+                            ->description(fn () => $page->getErrorBag()->first('data.customer_id')),
+                        ...$contactFields,
+                        ItemModes::defaultMode(),
+                    ]),
+                View::make('filament.service-cases.item-errors')->viewData(['url' => $page->caseItemsUrl()])
+                    ->visible(fn () => $page->getErrorBag()->hasAny(['data.items', 'data.items.*']))->columnSpanFull(),
+            ]);
+        }
+        $proposalFields = [
+            DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->markAsRequired($linked)->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
+            TextInput::make('reviewer_name')->tap($customerSelected)->label('Analisado criticamente por')
+                ->default(fn () => app(TenantContext::class)->actor()->name)->maxLength(255),
+        ];
+        $order = TextInput::make('purchase_order_reference')->tap($customerSelected)->label('Ordem de compra do cliente')
+            ->hintAction(Action::make('purchaseOrderHelp')
+                ->label('Como preencher a ordem de compra do cliente')
+                ->icon('heroicon-o-information-circle')->iconButton()->color('gray')
+                ->tooltip('Informe o número da ordem de compra emitida pelo cliente, como OC-2026-015. Se ainda não recebeu a ordem, deixe o campo em branco.')
+                ->livewireClickHandlerEnabled(false))
+            ->maxLength(120)->columnSpan($linked ? 1 : 2);
+        [$commercial, $additional] = ProposalCondition::commercialSections($linked ? $order : null);
+        $header = $linked ? $proposalFields : [
+            Select::make('customer_id')->columnSpan(ServiceCase::navigation() ? 1 : 2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
+                ->disabled(fn ($livewire) => ! isset($livewire->directKey))->dehydrated()
+                ->afterStateUpdated(function (Get $get, Set $set, $old, $state) {
+                    if ($old && (string) $old !== (string) $state) {
+                        $set('customer_contact_id', null);
+                        $set('customer_location_id', null);
+                        foreach (array_keys($get('items') ?? []) as $key) {
+                            $set("items.$key.customer_location_id", null);
+                            $set("items.$key.asset_id", null);
                         }
-                    })
-                    ->belowContent($registrations->customer()->visible(fn ($livewire) => isset($livewire->directKey))),
-                ...(ServiceCase::navigation() ? [ItemModes::header($registrations->services(), 'proposal')] : []),
-                DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
-                DatePicker::make('valid_until')->tap($customerSelected)->label('Válida até')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Defina a validade antes de emitir a proposta.'),
-                OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)->schema([
-                    Select::make('customer_contact_id')->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                        ->options(fn (Get $get) => $registrations->contacts($get('customer_id')))->belowContent($registrations->contact()),
-                    Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
-                        ->options(fn (Get $get) => $registrations->locations($get('customer_id')))->belowContent($registrations->location()),
-                ]),
-            ]),
-            Callout::make('Confira a localização dos itens')->warning()->columnSpanFull()
-                ->visible(fn (?Proposal $record) => filled($record?->draftRevision?->locationWarning()))
-                ->description(fn (?Proposal $record) => $record?->draftRevision?->locationWarning()),
-            View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($get('items') ?? [])])->columnSpanFull(),
-            self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations), ! empty($schema->getLivewire()->caseItemsOnly) || ! empty($schema->getLivewire()->proposalCaseId))->tap($customerSelected),
-            OptionalSection::make('Escopo e condições', 'heroicon-o-clipboard-document-list', ['technical_scope', 'payment_terms', 'delivery_terms'])->tap(CaseNavigation::editTarget('case-terms'))->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
-                Textarea::make('technical_scope')->label('Escopo dos serviços')->rows(3)->maxLength(10000)->columnSpanFull(),
-                Textarea::make('payment_terms')->label('Condições de pagamento')->rows(2)->maxLength(10000),
-                Textarea::make('delivery_terms')->label('Prazo de execução ou entrega')->rows(2)->maxLength(10000),
-            ]),
-            Section::make('Responsabilidades das partes')->tap($customerSelected)->icon('heroicon-o-users')->compact()->columns(2)->columnSpanFull()
-                ->description(fn (Get $get) => 'Título do PDF · '.ProposalModelType::forResponsibilities(
-                    $get('supplier_responsibilities'), $get('customer_responsibilities'),
-                )->pdfTitle())
+                    }
+                })
+                ->belowContent($registrations->customer()->visible(fn ($livewire) => isset($livewire->directKey))),
+            ...(ServiceCase::navigation() ? [ItemModes::header($registrations->services(), 'proposal')] : []),
+            ...$proposalFields,
+            $order,
+            OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)->schema($contactFields),
+        ];
+
+        $details = Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns($linked ? 2 : 4)->columnSpanFull()->schema($header);
+        if ($linked) {
+            $details->tap(CaseNavigation::editTarget('case-proposal-data'));
+        }
+        $responsibilities = $linked
+            ? ProposalCondition::disclosure('case-responsibilities', 'Responsabilidades das partes', 'heroicon-o-users',
+                ['supplier_responsibilities', 'customer_responsibilities'])
+                ->collapsed(fn (?Proposal $record) => ! $record?->draftRevision?->responsibilityWarning())
+            : Section::make('Responsabilidades das partes')->icon('heroicon-o-users')->compact()->columnSpanFull()
                 ->collapsed(fn (?Proposal $record) => ! $record?->draftRevision?->responsibilityWarning()
                     && blank($record?->draftRevision?->supplier_responsibilities)
                     && blank($record?->draftRevision?->customer_responsibilities))
                 ->extraAlpineAttributes([
                     'x-on:form-validation-error.window' => "\$nextTick(() => \$el.querySelector('[data-validation-error]')?.dispatchEvent(new CustomEvent('expand', { bubbles: true })))",
-                ])
+                ]);
+        $notes = $linked
+            ? ProposalCondition::disclosure('case-notes', 'Observações', 'heroicon-o-chat-bubble-left-ellipsis', ['notes'])
+            : OptionalSection::make('Observações', 'heroicon-o-chat-bubble-left-ellipsis', ['notes']);
+        $title = fn (Get $get) => 'Título do PDF · '.ProposalModelType::forResponsibilities(
+            $get('supplier_responsibilities'), $get('customer_responsibilities'),
+        )->pdfTitle();
+
+        return $schema->components([
+            $details,
+            ...($linked ? [$commercial] : []),
+            Callout::make('Confira a localização dos itens')->warning()->columnSpanFull()
+                ->visible(fn (?Proposal $record) => filled($record?->draftRevision?->locationWarning()))
+                ->description(fn (?Proposal $record) => $record?->draftRevision?->locationWarning()),
+            ...($linked ? [
+                View::make('filament.service-cases.proposal-items')->columnSpanFull(),
+            ] : [
+                self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations), ! empty($page->caseItemsOnly))->tap($customerSelected),
+            ]),
+            View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($linked ? $page->proposalBaseline['items'] : ($get('items') ?? []))])->columnSpanFull(),
+            ...ProposalCondition::textSections($linked),
+            $responsibilities->tap($customerSelected)->columns(2)
+                ->description($linked ? null : $title)
                 ->schema([
+                    ...($linked ? [Text::make($title)->columnSpanFull()] : []),
                     Callout::make('Confira as responsabilidades')->warning()->columnSpanFull()
                         ->visible(fn (?Proposal $record) => filled($record?->draftRevision?->responsibilityWarning()))
                         ->description(fn (?Proposal $record) => $record?->draftRevision?->responsibilityWarning()),
@@ -123,12 +174,9 @@ class ProposalResource extends Resource
                     Textarea::make('supplier_responsibilities')->label('Responsabilidades da empresa')->rows(3)->maxLength(10000)->live(debounce: 400),
                     Textarea::make('customer_responsibilities')->label('Responsabilidades do cliente')->rows(3)->maxLength(10000)->live(debounce: 400),
                 ]),
-            OptionalSection::make('Condições adicionais', 'heroicon-o-adjustments-horizontal', ['freight_terms', 'billing_instructions', 'purchase_order_reference', 'commercial_conditions', 'notes'])->tap($customerSelected)->columns(2)->columnSpanFull()->schema([
-                Textarea::make('freight_terms')->label('Logística e frete')->rows(2)->maxLength(10000),
-                Textarea::make('billing_instructions')->label('Instruções de faturamento')->rows(2)->maxLength(10000),
-                TextInput::make('purchase_order_reference')->label('Referência do pedido ou solicitação')->maxLength(120)->columnSpanFull(),
-                Textarea::make('commercial_conditions')->label('Outras condições comerciais')->rows(2)->maxLength(10000),
-                Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000),
+            $additional ?? $commercial->tap($customerSelected),
+            $notes->tap($customerSelected)->schema([
+                Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(3)->maxLength(10000),
             ]),
         ]);
     }
@@ -148,7 +196,9 @@ class ProposalResource extends Resource
             ...$pricing->metadata(),
             Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->live()->columnSpan(2)
                 ->belowContent([
-                    $registrations->service(),
+                    $registrations->service($guided ? fn (Get $get, $livewire) => $get('asset_id')
+                        ? $registrations->assetTypeId($livewire->getRecord()->customer_id, $get('asset_id'))
+                        : $get('asset_type_id') : null),
                     Action::make('originItem')->link()->label('Consultar item da solicitação')->openUrlInNewTab()
                         ->visible(fn (Get $get, $livewire) => ! $guided && filled($get('source_request_item_id')) && ($livewire->sourceRequestId ?? $livewire->originRequestId ?? null))
                         ->url(fn (Get $get, $livewire) => CustomerRequestResource::getUrl('view', ['record' => $livewire->sourceRequestId ?? $livewire->originRequestId]).'#item-'.(int) $get('source_request_item_id')),
@@ -162,7 +212,7 @@ class ProposalResource extends Resource
                         }
                         $set('unit_price', null);
                     }
-                    if (! $guided && (blank($get('source_request_item_id')) || (! $get('asset_id') && ! $get('asset_type_id')))) {
+                    if (! $guided && ($service?->requires_asset === false || blank($get('source_request_item_id')) || (! $get('asset_id') && ! $get('asset_type_id')))) {
                         $compatible = $types($get);
                         $set('asset_id', null);
                         $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
@@ -187,7 +237,9 @@ class ProposalResource extends Resource
             })->required()->live()->afterStateUpdated(fn (Set $set) => $set('customer_location_id', null)),
         ];
         $equipment = [
-            ...($guided ? [] : [ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
+            ...($guided ? [] : [ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => $services->get($get('service_id'))?->requires_asset === false
+                            ? ['none' => 'Sem equipamento']
+                            : ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento'])
                 ->default('type')->required()->live()->inline()->columnSpanFull()
                 ->visible(fn (Get $get) => filled($get('service_id')))
                 ->afterStateUpdated(function (Set $set) {
@@ -209,7 +261,7 @@ class ProposalResource extends Resource
             TextInput::make('quantity')->label('Quantidade')->default('1')->required()->inputMode('decimal')->live(onBlur: true)
                 ->disabled(fn (Get $get) => $get('kind') === 'asset')->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
             TextInput::make('unit_price')->label('Preço unitário')->prefix('R$')->required()->inputMode('decimal')->live(onBlur: true)
-                ->formatStateUsing(fn ($state, $livewire) => (! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId)) && filled($state) ? str_replace('.', ',', (string) $state) : $state)
+                ->formatStateUsing(fn ($state, $livewire) => ! empty($livewire->caseItemsOnly) && filled($state) ? str_replace('.', ',', (string) $state) : $state)
                 ->helperText($pricing->hint(...))->afterStateUpdated($pricing->edited(...))
                 ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
             $pricing->resolution(),

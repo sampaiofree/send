@@ -2,22 +2,31 @@
 
 namespace Tests\Feature\Integrations;
 
+use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Integrations\ManageIntegrations;
+use App\Actions\Platform\DefineTenantOwner;
 use App\Enums\IntegrationChannel as Channel;
 use App\Enums\IntegrationError as Failure;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\IntegrationSettings;
+use App\Filament\Pages\MessageTemplates;
 use App\Models\TenantIntegration;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
+use App\Models\User;
 use App\Services\Integrations\AuthenticatedSmtp;
 use App\Services\Integrations\ChaitTest;
+use App\Services\Integrations\CommunicationQueue;
 use App\Services\Integrations\IntegrationConfiguration;
 use App\Services\Integrations\ProbeProcess;
+use App\Services\Tenancy\TenantContext;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
+use Illuminate\Queue\Events\JobPopping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -35,6 +44,8 @@ class IntegrationSettingsTest extends AuthorizationTestCase
     private ProbeProcess $process;
 
     private ChaitTest $http;
+
+    private const RECIPIENT = 'teste+smtp@example.net';
 
     private const SMTP = [
         'host' => ' Smtp.Example.COM ', 'port' => 587, 'encryption' => 'starttls',
@@ -131,6 +142,59 @@ class IntegrationSettingsTest extends AuthorizationTestCase
             ->where('subject_type', 'tenant_integration')->get()->toJson();
     }
 
+    public function test_communications_keeps_tab_permissions_and_audits_only_the_customization_change(): void
+    {
+        $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        $settings = TenantSetting::firstOrNew([]);
+        $settings->document_defaults = ['footer' => 'Preservar'];
+        $settings->save();
+        $page = Livewire::test(IntegrationSettings::class)->assertSee('Comunicações')->assertSee('Fila de envios')
+            ->assertDontSee('Modelos de mensagens')->assertSee('Edição antes do envio')
+            ->mountAction('customization')->assertMountedActionModalSee('Permitir edição antes do envio?');
+        $this->assertFalse($settings->fresh()->allow_message_customization);
+        $page->callMountedAction()->assertHasNoErrors()->assertSee('Permitida');
+        $this->assertTrue($settings->fresh()->allow_message_customization);
+        $this->assertSame(['footer' => 'Preservar'], $settings->fresh()->document_defaults);
+        Livewire::test(MessageTemplates::class)->assertForbidden();
+
+        $this->roleFor($this->member, PermissionKey::MessageTemplatesManage);
+        Livewire::test(IntegrationSettings::class)->assertSee('Modelos de mensagens')->assertDontSee('Edição antes do envio');
+        Livewire::test(MessageTemplates::class)->assertSee('Integrações')->assertSee('Edição antes do envio')
+            ->mountAction('customization')->assertMountedActionModalSee('Envios personalizados ainda pendentes serão bloqueados.')
+            ->callMountedAction()->assertHasNoErrors()->assertSee('Bloqueada');
+        $this->assertFalse($settings->fresh()->allow_message_customization);
+        $this->assertSame(2, DB::table('activity_logs')->where('tenant_id', $this->member->tenant_id)
+            ->where('action', 'company.message_customization_changed')->count());
+
+        $editor = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($editor);
+        $this->actingAs($editor->user);
+        $this->roleFor($editor, PermissionKey::MessageTemplatesManage);
+        Livewire::test(MessageTemplates::class)->assertSee('Envio de proposta')->assertDontSee('Integrações')
+            ->assertDontSee('sender@example.org')->assertDontSee('Fila de envios')->assertDontSee('Edição antes do envio')
+            ->mountAction('customization')->assertActionNotMounted('customization');
+        Livewire::test(IntegrationSettings::class)->assertForbidden();
+        $this->assertDenied(fn () => CommunicationQueue::summary());
+        $this->assertDenied(fn () => app(UpdateCompanySettings::class)->setMessageCustomization($editor->user, true));
+        $this->assertFalse($settings->fresh()->allow_message_customization);
+        $this->assertSame([], $this->process->calls);
+    }
+
+    public function test_queue_signal_is_specific_to_the_connection_and_queue_and_expires(): void
+    {
+        config(['queue.default' => 'redis']);
+        event(new JobPopping('redis', 'send'));
+        event(new JobPopping('other', 'communications'));
+        Livewire::test(IntegrationSettings::class)->assertSee('Sem sinal recente');
+        event(new JobPopping('redis', 'send,communications'));
+        Livewire::test(IntegrationSettings::class)->assertSee('Atividade recente');
+        Queue::pause('redis', 'communications');
+        $this->assertSame('Pausada', CommunicationQueue::summary()['label']);
+        Queue::resume('redis', 'communications');
+        $this->travel(61)->seconds();
+        $this->assertSame('Sem sinal recente', CommunicationQueue::summary()['label']);
+    }
+
     public function test_page_and_drawer_only_return_public_fields_and_save_explicit_credentials(): void
     {
         $args = ['channel' => 'smtp', 'version' => 0];
@@ -139,7 +203,8 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $form = self::SMTP;
         $secret = $form['password'];
         unset($form['password']);
-        $page->mountAction('configure', arguments: $args)->setActionData($form)
+        $page->mountAction('configure', arguments: $args)->assertMountedActionModalDontSee('Senha cadastrada')
+            ->setActionData($form)
             ->call('callMountedAction', ['credential' => $secret])->assertHasNoActionErrors()
             ->assertSee('Pendente de teste')->assertSee('sender@example.org')->assertDontSee('distinctive-PaSsWoRd');
         $record = TenantIntegration::sole();
@@ -149,11 +214,13 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertStringNotContainsString('distinctive-PaSsWoRd', $cipher.$record->toJson().$this->events());
         $args['version'] = 1;
         $page->mountAction('configure', arguments: $args)->assertDontSee($cipher)->assertDontSee('distinctive-PaSsWoRd')
+            ->assertMountedActionModalSee('Senha cadastrada')
             ->setActionData(['host' => 'different.example.net'])->callMountedAction()->assertHasActionErrors(['password'])
             ->assertSet('mountedActions.0.data.from_address', 'sender@example.org')
             ->call('callMountedAction', ['credential' => 'new-secret'])->assertHasNoActionErrors();
         $this->assertSame(2, $record->fresh()->version);
         $page->mountAction('configure', arguments: ['channel' => 'chait', 'version' => 0])
+            ->assertMountedActionModalDontSee('Senha cadastrada')
             ->call('callMountedAction', ['credential' => self::URL.'?bad'])->assertHasActionErrors(['webhook_url'])
             ->assertDontSee(self::URL)->call('callMountedAction', ['credential' => self::URL])->assertHasNoActionErrors()
             ->assertSee('Webhook cadastrado')->assertDontSee(self::URL);
@@ -167,7 +234,7 @@ class IntegrationSettingsTest extends AuthorizationTestCase
     {
         $global = config('mail');
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
-        $this->assertNull($this->manage->test(Channel::Smtp, 1));
+        $this->assertNull($this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
         $record = TenantIntegration::sole();
         $this->assertTrue($record->verified_at->equalTo($record->last_test_at));
         [$dns, $smtp] = $this->process->calls;
@@ -175,7 +242,7 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertSame('smtp', $smtp[0]);
         $this->assertSame($dns[2], $smtp[2]);
         $this->assertSame('8.8.8.8', $smtp[1]['ip']);
-        $this->assertSame($this->member->user->email, $smtp[1]['recipient']);
+        $this->assertSame(self::RECIPIENT, $smtp[1]['recipient']);
         $this->assertStringContainsString('sender@example.org', $smtp[1]['message']);
         $this->assertStringContainsString('Teste de e-mail do SEND', $smtp[1]['message']);
         $this->assertSame(self::SMTP['password'], $smtp[1]['settings']['password']);
@@ -186,25 +253,25 @@ class IntegrationSettingsTest extends AuthorizationTestCase
             $this->invalid(fn () => $this->manage->save(Channel::Smtp, 1, [$field => $value, 'password' => ''] + self::SMTP), 'password');
         }
         $this->process->result = 'auth_failed';
-        $this->assertSame(Failure::Auth, $this->manage->test(Channel::Smtp, 1));
+        $this->assertSame(Failure::Auth, $this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
         $this->assertNull($record->fresh()->verified_at);
         $this->manage->save(Channel::Smtp, 1, ['from_name' => 'Atualizado', 'password' => ''] + self::SMTP);
         $this->assertNull($record->fresh()->last_test_at);
         $this->manage->setEnabled(Channel::Smtp, 2, false);
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 3), 'test');
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 3, self::RECIPIENT), 'test');
         $this->manage->setEnabled(Channel::Smtp, 3, true);
         $this->assertSame('Pendente de teste', $record->fresh()->statusLabel());
         $this->assertSame(self::SMTP['password'], $record->fresh()->settings()['password']);
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1), 'version');
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT), 'version');
         $this->assertCount(4, $this->process->calls);
         $this->process->result = 'tls_failed';
-        $this->assertSame(Failure::Tls, $this->manage->test(Channel::Smtp, 4));
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 4), 'test');
+        $this->assertSame(Failure::Tls, $this->manage->test(Channel::Smtp, 4, self::RECIPIENT));
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 4, 'outro@example.net'), 'test');
         $other = $this->manager();
         $this->assertSame(0, TenantIntegration::count());
         $this->manage->save(Channel::Smtp, 0, ['port' => 465, 'encryption' => 'tls', 'password' => 'other', 'from_address' => 'other@example.org'] + self::SMTP);
         $this->process->result = 'success';
-        $this->assertNull($this->manage->test(Channel::Smtp, 1));
+        $this->assertNull($this->manage->test(Channel::Smtp, 1, $other->user->email));
         $second = $this->process->calls[7][1];
         $this->assertSame('tls', $second['settings']['encryption']);
         $this->assertSame('other', $second['settings']['password']);
@@ -221,7 +288,8 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $args = ['channel' => 'chait', 'version' => 1];
         $page = Livewire::test(IntegrationSettings::class)->mountAction('sample')->assertActionMounted('sample');
         $example = $page->instance()->getMountedAction()->getModalContent()->render();
-        $this->assertStringContainsString('telefone-ficticio', $example);
+        $this->assertStringContainsString(e(json_encode(ChaitTest::sample(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)), $example);
+        $this->assertSame(1, substr_count($example, '<textarea'));
         $this->assertStringNotContainsString(self::URL, $example);
         $page->unmountAction()->mountAction('test', arguments: $args)->assertActionMounted('test');
         $this->assertStringContainsString('modo Teste', $page->instance()->getMountedAction()->getModalDescription());
@@ -251,9 +319,15 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertSame(['Content-Type: application/json', 'Accept: application/json'], $request[CURLOPT_HTTPHEADER]);
         $payload = json_decode($request[CURLOPT_POSTFIELDS], true);
         $this->assertMatchesRegularExpression('/^send-test-[a-z]{12}$/', $payload['event_id']);
-        $this->assertSame(['event_id' => $payload['event_id']] + ChaitTest::SAMPLE, ['event_id' => $payload['event_id']] + $payload);
+        $this->assertSame([
+            'event_id' => $payload['event_id'],
+            'whatsapp' => 'telefone-ficticio',
+            'nome' => 'Contato de teste',
+            'mensagem' => 'Olá! Esta é uma mensagem de teste do SEND.',
+        ], $payload);
+        $this->assertSame(array_replace(ChaitTest::sample(), ['event_id' => $payload['event_id']]), $payload);
         $this->assertDoesNotMatchRegularExpression('/\d/', $request[CURLOPT_POSTFIELDS]);
-        $this->assertNotSame($request[CURLOPT_POSTFIELDS], $this->http->calls[1][CURLOPT_POSTFIELDS]);
+        $this->assertNotSame($payload['event_id'], json_decode($this->http->calls[1][CURLOPT_POSTFIELDS], true)['event_id']);
         $this->manage->save(Channel::Chait, 1, ['webhook_url' => '']);
         $record = TenantIntegration::where('channel', 'chait')->sole();
         $this->assertNotNull($record->verified_at);
@@ -271,6 +345,7 @@ class IntegrationSettingsTest extends AuthorizationTestCase
     public function test_browser_drawer_desktop_mobile_keyboard_and_slow_navigation(): void
     {
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        $this->roleFor($this->member, PermissionKey::MessageTemplatesManage);
         $this->member->tenant->update(['trade_name' => 'Laboratório de demonstração']);
         $this->member->user->update(['name' => 'Administrador de teste']);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
@@ -287,8 +362,9 @@ class IntegrationSettingsTest extends AuthorizationTestCase
                 $line = substr($buffer, 0, $end);
                 $buffer = substr($buffer, $end + 1);
                 Livewire::flushState();
-                if ($line === 'fixture') {
-                    $html = $this->get('https://localhost/app/'.$this->member->tenant->slug.'/settings/integrations')->assertOk()->getContent();
+                if (in_array($line, ['fixture', 'templates'], true)) {
+                    $tab = $line === 'fixture' ? 'integrations' : 'message-templates';
+                    $html = $this->get('https://localhost/app/'.$this->member->tenant->slug.'/settings/'.$tab)->assertOk()->getContent();
                     $input->write(json_encode($html, JSON_THROW_ON_ERROR)."\n");
                 } else {
                     $result = $this->postJson('https://localhost'.app('livewire')->getUpdateUri(), json_decode($line, true), ['X-Livewire' => 'true'])->assertOk();
@@ -299,7 +375,9 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertTrue($browser->isSuccessful(), $browser->getErrorOutput());
         $this->activate($this->member);
         $this->assertSame('browser-FICTITIOUS-value', TenantIntegration::sole()->settings()['password']);
-        $this->assertSame([], $this->process->calls);
+        $this->assertSame(['dns', 'smtp', 'dns', 'smtp'], array_column($this->process->calls, 0));
+        $this->assertSame('destino-1440@example.org', $this->process->calls[1][1]['recipient']);
+        $this->assertSame('destino-390@example.org', $this->process->calls[3][1]['recipient']);
     }
 
     public function test_forbidden_fields_destinations_and_headers_are_rejected_even_when_disabled(): void
@@ -376,11 +454,11 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->manage->save(Channel::Chait, 0, ['webhook_url' => self::URL]);
         $this->process->during = function () {
             $this->assertSame(1, DB::transactionLevel()); // Only the PHPUnit fixture transaction.
-            $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1), 'test');
+            $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT), 'test');
             $this->assertNull($this->manage->test(Channel::Chait, 1));
             $this->manage->setEnabled(Channel::Smtp, 1, false);
         };
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1), 'test');
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT), 'test');
         $this->assertCount(3, $this->process->calls);
         $this->assertSame(1, substr_count($this->events(), 'integration.test_discarded'));
         $this->assertStringContainsString('configuration_changed', $this->events());
@@ -389,22 +467,42 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->invalid(fn () => $this->manage->save(Channel::Smtp, 1, self::SMTP), 'version');
         $this->process->during = null;
         $this->manage->setEnabled(Channel::Smtp, 2, true);
-        $this->assertNull($this->manage->test(Channel::Smtp, 3));
-        $this->assertNull($this->manage->test(Channel::Smtp, 3));
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 3), 'test');
+        $this->assertNull($this->manage->test(Channel::Smtp, 3, self::RECIPIENT));
+        $this->assertNull($this->manage->test(Channel::Smtp, 3, self::RECIPIENT));
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 3, self::RECIPIENT), 'test');
         $this->assertNotNull(TenantIntegration::where('channel', 'smtp')->sole()->verified_at);
         $this->travel(61)->seconds();
-        $this->assertNull($this->manage->test(Channel::Smtp, 3));
+        $this->assertNull($this->manage->test(Channel::Smtp, 3, self::RECIPIENT));
+    }
+
+    public function test_smtp_respects_full_and_restricted_owner_access(): void
+    {
+        $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        $owner = TenantMembership::factory()->for($this->member->tenant)->create();
+        app(TenantContext::class)->clear();
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $owner->tenant, $owner->id, 'Empresa legada', 'password');
+        $this->activate($owner);
+        $this->actingAs($owner->user);
+        $this->assertTrue(IntegrationSettings::canAccess() && MessageTemplates::canAccess());
+        $this->assertSame(0, CommunicationQueue::summary()['pending']);
+        $this->assertNull($this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
+
+        $restricted = $this->roleWith([PermissionKey::CustomersManage]);
+        app(TenantContext::class)->activate($owner->user, $owner->tenant, $restricted->id);
+        $this->assertFalse(IntegrationSettings::canAccess() || MessageTemplates::canAccess());
+        $this->assertDenied(fn () => CommunicationQueue::summary());
+        $this->assertDenied(fn () => app(UpdateCompanySettings::class)->setMessageCustomization($owner->user, true));
+        $this->assertDenied(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
+        $this->assertCount(2, $this->process->calls);
     }
 
     public function test_no_access_by_url_livewire_or_direct_action_and_revocation_during_send(): void
     {
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
         $page = Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: ['channel' => 'smtp', 'version' => 1])
-            ->assertActionMounted('test');
-        $this->assertStringContainsString($this->member->user->email, $page->instance()->getMountedAction()->getModalDescription());
+            ->assertActionMounted('test')->setActionData(['recipient' => self::RECIPIENT]);
         $this->process->during = fn () => $this->member->update(['disabled_at' => now()]);
-        $this->assertDenied(fn () => $this->manage->test(Channel::Smtp, 1));
+        $this->assertDenied(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
         $this->assertNull(TenantIntegration::sole()->last_test_at);
         $this->assertStringNotContainsString('test_completed', $this->events());
         $page->callMountedAction()->assertForbidden();
@@ -414,7 +512,7 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->actingAs($other->user);
         $this->assertFalse(IntegrationSettings::canAccess());
         $this->assertDenied(fn () => $this->manage->save(Channel::Smtp, 1, self::SMTP));
-        $this->assertDenied(fn () => $this->manage->test(Channel::Smtp, 1));
+        $this->assertDenied(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
         $this->assertDenied(fn () => $this->manage->setEnabled(Channel::Smtp, 1, false));
         Livewire::test(IntegrationSettings::class)->assertForbidden();
         $this->get('/app/'.$other->tenant->slug.'/settings/integrations')->assertForbidden()->assertDontSee('sender@example.org');
@@ -433,8 +531,12 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: $args + ['tenant_id' => 1])->assertForbidden();
         Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: $args)
             ->call('callMountedAction', ['to' => 'client@example.com'])->assertForbidden();
+        Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: $args)
+            ->set('mountedActions.0.data.subject', 'Outro assunto')->assertForbidden();
+        Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: ['channel' => 'chait', 'version' => 1])
+            ->set('mountedActions.0.data.recipient', self::RECIPIENT)->assertForbidden();
         $this->assertSame([], $this->process->calls);
-        Livewire::test(IntegrationSettings::class)->callAction('test', arguments: $args)->assertSee('Teste concluído')
+        Livewire::test(IntegrationSettings::class)->callAction('test', ['recipient' => self::RECIPIENT], arguments: $args)->assertSee('Teste concluído')
             ->callAction('disable', arguments: $args)->assertSee('Desativado')
             ->callAction('enable', arguments: ['channel' => 'smtp', 'version' => 2])->assertSee('Pendente de teste');
         $this->assertCount(2, $this->process->calls);
@@ -444,13 +546,15 @@ class IntegrationSettingsTest extends AuthorizationTestCase
     {
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
         TenantIntegration::query()->update(['configuration' => 'damaged-ciphertext']);
-        $this->assertSame(Failure::Configuration, $this->manage->test(Channel::Smtp, 1));
+        Livewire::test(IntegrationSettings::class)->mountAction('configure', arguments: ['channel' => 'smtp', 'version' => 1])
+            ->assertMountedActionModalDontSee(['Senha cadastrada', 'Deixe em branco para manter']);
+        $this->assertSame(Failure::Configuration, $this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
         $this->invalid(fn () => $this->manage->save(Channel::Smtp, 1, ['password' => ''] + self::SMTP), 'password');
         $this->manage->save(Channel::Smtp, 1, self::SMTP);
         $this->assertSame(self::SMTP['password'], TenantIntegration::sole()->settings()['password']);
         $this->process->during = fn () => throw new \RuntimeException('private-provider-text'.self::URL);
         Log::spy();
-        $this->assertSame(Failure::Connection, $this->manage->test(Channel::Smtp, 2));
+        $this->assertSame(Failure::Connection, $this->manage->test(Channel::Smtp, 2, self::RECIPIENT));
         Log::shouldNotHaveReceived('error');
         Log::shouldNotHaveReceived('warning');
         $this->assertStringNotContainsString('private-provider-text', $this->events());
@@ -518,7 +622,7 @@ class IntegrationSettingsTest extends AuthorizationTestCase
             });
         };
         Log::spy();
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1), 'test');
+        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1, self::RECIPIENT), 'test');
         $this->assertCount(2, $this->process->calls);
         $this->assertNull(TenantIntegration::sole()->verified_at);
         $this->assertStringContainsString('test_started', $this->events());
@@ -526,11 +630,39 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         Log::shouldHaveReceived('error')->once()->with('integration.test_inconclusive', \Mockery::on(fn ($args) => array_keys($args) === ['attempt_id']));
     }
 
-    public function test_invalid_account_and_unprotected_form_are_blocked_before_any_delivery(): void
+    public function test_smtp_requires_one_recipient_per_attempt_without_saving_it(): void
     {
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
-        $this->member->user->update(['email' => 'invalid']);
-        $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1), 'test');
+        $args = ['channel' => 'smtp', 'version' => 1];
+        $page = Livewire::test(IntegrationSettings::class)->mountAction('test', arguments: $args)
+            ->assertSet('mountedActions.0.data.recipient', null)
+            ->callMountedAction()->assertHasActionErrors(['recipient' => 'required'])
+            ->setActionData(['recipient' => 'invalid'])->callMountedAction()->assertHasActionErrors(['recipient' => 'email'])
+            ->assertSet('mountedActions.0.data.recipient', 'invalid');
+        $this->assertSame([], $this->process->calls);
+        $this->assertStringNotContainsString('test_started', $this->events());
+
+        $page->setActionData(['recipient' => self::RECIPIENT])->callMountedAction()
+            ->assertHasNoActionErrors()->assertSee('Teste concluído')->assertActionNotMounted('test');
+        $this->assertCount(2, $this->process->calls);
+        $smtp = $this->process->calls[1][1];
+        $this->assertSame(self::RECIPIENT, $smtp['recipient']);
+        $this->assertStringContainsString('To: '.self::RECIPIENT, $smtp['message']);
+        $this->assertStringNotContainsString(self::RECIPIENT, $this->events().json_encode(TenantIntegration::sole()->settings()).$page->html());
+        $page->mountAction('test', arguments: $args)->assertSet('mountedActions.0.data.recipient', null)
+            ->setActionData(['recipient' => 'outro@example.net'])->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame('outro@example.net', $this->process->calls[3][1]['recipient']);
+    }
+
+    public function test_invalid_recipients_and_unprotected_form_are_blocked_before_any_delivery(): void
+    {
+        $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        foreach ([null, '', 'invalid', 'a@example.org,b@example.org', "a@example.org\r\nBcc: b@example.org", str_repeat('x', 255).'@example.org'] as $recipient) {
+            $this->invalid(fn () => $this->manage->test(Channel::Smtp, 1, $recipient), 'recipient');
+        }
+        $this->invalid(fn () => $this->manage->test(Channel::Chait, 1, self::RECIPIENT), 'recipient');
+        $this->assertStringNotContainsString('test_started', $this->events());
+        $this->assertNull(TenantIntegration::sole()->last_test_at);
         app('url')->forceScheme('http');
         Livewire::test(IntegrationSettings::class)->mountAction('configure', arguments: ['channel' => 'smtp', 'version' => 1])
             ->assertActionNotMounted('configure')->assertDontSee('data-credential');

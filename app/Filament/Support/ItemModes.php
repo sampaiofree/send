@@ -44,21 +44,23 @@ final class ItemModes
         $field = Select::make($kind === 'request' ? 'planned_mode' : 'mode_override')
             ->label('Modalidade')->options(PlannedMode::OPTIONS)->live()
             ->disabled(fn (Get $get) => $fixed($get) !== null)
+            ->prefixIcon(fn (Get $get, $livewire) => ! empty($livewire->caseItemsOnly) && $fixed($get) ? 'heroicon-m-lock-closed' : null)
             ->helperText(function (Get $get, $livewire, $state) use ($fixed) {
-                if (empty($livewire->caseItemsOnly) && empty($livewire->proposalCaseId)) {
+                if (empty($livewire->caseItemsOnly)) {
                     return null;
                 }
-                if ($fixed($get)) {
-                    return 'Modalidade definida pelo serviço.';
-                }
 
-                return $state ? 'Definida neste item.' : null;
+                return match ($fixed($get)) {
+                    'laboratory' => 'Este serviço está cadastrado para execução exclusiva em laboratório.',
+                    'field' => 'Este serviço está cadastrado para execução exclusiva em campo.',
+                    default => $state ? 'Definida neste item.' : null,
+                };
             })
             ->placeholder(function (Get $get, $livewire) use ($fixed) {
                 if ($mode = $fixed($get)) {
                     return PlannedMode::OPTIONS[$mode];
                 }
-                if (! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId)) {
+                if (! empty($livewire->caseItemsOnly)) {
                     $default = PlannedMode::OPTIONS[$get('../../default_mode')] ?? null;
 
                     return $default ? $default.' (padrão)' : 'A definir';

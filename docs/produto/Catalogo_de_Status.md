@@ -8,7 +8,9 @@ SEND · Referência da implementação local em 23/12/2026
 
 A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. O [modelo de Atendimento](../../app/Models/ServiceCase.php) preserva as fichas encerradas no fluxo anterior e bloqueia sua edição. Se o perfil não puder consultar rascunhos de OS, uma OS ainda sem plano liberado não entra no resumo dele.
 
-Quando a proposta tem uma revisão emitida e outra em elaboração, o resumo mantém a emitida e indica a revisão pendente separadamente. Uma OS cancelada ainda pode ter uma devolução pendente. O Fluxo orienta essa tarefa enquanto o cabeçalho mostra **OS · Cancelada**.
+Ao lado do número, o selo identifica o documento e seu status por texto e cor. A proposta em rascunho ou vencida usa âmbar. Aguardando aprovação usa azul, aprovada usa verde e recusada usa vermelho. A solicitação e a OS seguem as cores dos respectivos estados.
+
+Quando a proposta tem uma revisão emitida e outra em elaboração, o resumo mantém a emitida e indica a revisão pendente separadamente. Uma OS cancelada ainda pode ter uma devolução pendente. O Fluxo orienta essa tarefa enquanto o cabeçalho mostra **OS cancelada**.
 
 [Resumo por perfil](../../app/Services/ServiceCases/CaseAccess.php) · [Cancelamento da OS](../../app/Actions/WorkOrders/CancelWorkOrder.php)
 
@@ -36,9 +38,10 @@ A barra apresenta até uma ação principal. Uma orientação curta explica o pr
 | Solicitação em rascunho | **Encaminhar ao comercial** exige cliente e solicitante ativos, ao menos um item salvo e confirmação. |
 | Aguardando proposta | **Iniciar proposta** cria e vincula o rascunho ao pedido concluído e abre **Proposta → Informações** para edição. Sair do formulário preserva o rascunho criado. |
 | Proposta ou revisão em elaboração | **Gerar proposta** abre a folha salva. Na folha, exige confirmação da emissão. |
-| Aguardando aprovação | **Registrar resposta** abre o formulário da revisão emitida, inclusive se existir outro rascunho. |
-| Avaliar nova proposta | **Preparar revisão** exige justificativa e preserva o documento anterior. |
-| Aguardando liberação da OS | **Liberar OS** leva à folha e exige confirmação do plano. O responsável, o escopo e a autorização comercial permanecem obrigatórios quando aplicáveis. |
+| Aguardando aprovação | **Enviar ao cliente** abre a conferência da revisão emitida para quem pode compartilhar. Para quem pode registrar decisões, **Registrar resposta** aparece após o primeiro lote dessa revisão ou desde a emissão se o perfil não puder enviar. **Proposta → Resposta do cliente** permanece acessível independentemente do envio. |
+| Avaliar nova proposta | **Preparar nova revisão** exige justificativa e preserva o documento anterior. Uma proposta vencida ainda pode receber recusa em **Resposta do cliente**. |
+| Aguardando abertura da OS | **Abrir OS** exige confirmação e registra quem assumiu a coordenação e quando. |
+| OS em planejamento | **Liberar OS** leva à folha e exige confirmação do plano. O responsável, o escopo e a autorização comercial permanecem obrigatórios quando aplicáveis. |
 | Aguardando execução ou em execução | **Iniciar execução** abre o registro. **Continuar execução** abre as ocorrências da OS. A gravação operacional governa a etapa. |
 | Documentação ou devolução pendente | **Regularizar documentação** e **Registrar devolução** levam à área correspondente. A operação permanece individual. |
 | Verificar pendências ou aguardar conclusão da OS | **Conferir pendências da OS** abre os impedimentos. Com o plano apto, **Concluir OS** leva à confirmação na mesma área. |
@@ -73,7 +76,7 @@ Cada revisão tem uma situação própria. O aceite vale para a revisão identif
 |---|---|---|
 | `draft` | Rascunho | Revisão em elaboração, com itens e condições comerciais editáveis. |
 | `awaiting_approval` | Aguardando aprovação | Revisão emitida, dentro da validade e aguardando decisão do cliente. |
-| `approved` | Aprovada | Aceite do cliente registrado para aquela revisão. Na configuração padrão da SEND, o primeiro aceite válido cria a OS em rascunho. |
+| `approved` | Aprovada | Aceite do cliente registrado para aquela revisão. Em todas as empresas, o primeiro aceite válido cria a OS em **Aguardando abertura**. |
 | `rejected` | Recusada | Recusa do cliente registrada para aquela revisão. |
 | `expired` | Vencida | O prazo de validade passou enquanto a revisão aguardava aprovação. |
 
@@ -81,7 +84,7 @@ O sistema calcula **Vencida** ao exibir uma revisão pendente cuja data de valid
 
 **Resumo e filtros.** A [situação comercial](../../app/Filament/Resources/ProposalResource.php) filtra pela última revisão. Na presença de uma emitida e outra em rascunho, o filtro **Em elaboração** pode encontrar uma ficha cujo resumo ainda mostra a emitida. O filtro **Pendentes** inclui rascunhos para quem elabora propostas e revisões aguardando resposta dentro da validade para quem registra decisões.
 
-**Pendências do rascunho.** **A confirmar** na classificação e **A definir** no total quando falta um preço indicam dados a completar. Nenhum deles muda o estado da revisão. A [prévia em PDF e a emissão](../../app/Actions/Proposals/IssueProposalRevision.php) exigem a conferência dos itens importados e da classificação. Ver [D1 a D3](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
+**Pendências do rascunho.** **A confirmar** indica uma classificação pendente na importação. Ao salvar o item na proposta, é obrigatório escolher uma classificação. **A definir** no total indica que falta um preço. Nenhum deles muda o estado da revisão. A [prévia em PDF e a emissão](../../app/Actions/Proposals/IssueProposalRevision.php) exigem a conferência dos itens importados e da classificação. Ver [D1 a D3](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
 
 **Campo** `proposal_revisions.status` · [Cálculo e rótulos](../../app/Models/ProposalRevision.php) · [BRD, seção 5.1](BRD_2.md#51-estados-da-revisão-de-proposta)
 
@@ -89,13 +92,14 @@ O sistema calcula **Vencida** ao exibir uma revisão pendente cuja data de valid
 
 | Código | Status exibido | Significado |
 |---|---|---|
-| `draft` | Rascunho | OS criada, com planejamento pendente de liberação. A execução ainda não está autorizada. |
+| `awaiting_opening` | Aguardando abertura | O cliente aprovou a proposta. O laboratório pode consultar e confirmar a abertura. |
+| `draft` | Em planejamento | A equipe pode editar o plano. A execução depende de liberação. |
 | `open` | Liberada | Planejamento liberado para execução. |
 | `in_progress` | Em execução | A execução dos serviços começou. |
 | `completed` | Concluída | A OS foi encerrada após a verificação das condições de conclusão. |
 | `cancelled` | Cancelada | Interrompe execução e novas entradas, preservando as devoluções, os planos, as execuções e os certificados já existentes. |
 
-O filtro **Ativas** inclui `open` e `in_progress`. **A liberar** corresponde ao rascunho para quem pode consultá-lo. O [cancelamento](../../app/Policies/WorkOrderPolicy.php) exige `work_orders.cancel`, acesso à OS e situação de rascunho, liberada ou em execução.
+O filtro **Ativas** inclui `open` e `in_progress`. A fila distingue **Aguardando abertura** e **Em planejamento**. A revisão do plano continua em rascunho até a liberação. O [cancelamento](../../app/Policies/WorkOrderPolicy.php) exige `work_orders.cancel`, acesso à OS e situação aguardando abertura, em planejamento, liberada ou em execução.
 
 **Campo** `work_orders.operational_status` · [Códigos e rótulos](../../app/Enums/WorkOrderStatus.php)
 

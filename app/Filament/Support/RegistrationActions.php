@@ -137,7 +137,7 @@ final class RegistrationActions
             return $types;
         }
         $service = $this->services()->get($serviceId);
-        if (! $service) {
+        if (! $service?->requires_asset) {
             return collect();
         }
 
@@ -201,12 +201,14 @@ final class RegistrationActions
             ->schema(fn (Schema $schema) => $schema->model(Customer::class)->components(CustomerResource::quickRegistrationFields())->columns(2));
     }
 
-    public function contact(string $customerPath = 'customer_id'): Action
+    public function contact(string|int $customerPath = 'customer_id'): Action
     {
+        $customerId = fn (Get $get) => is_int($customerPath) ? $customerPath : $get($customerPath);
+
         return $this->drawer('registerContact', 'Cadastrar novo contato', Width::ExtraLarge, 'Contato cadastrado e selecionado',
-            fn ($register, $actor, $data, Get $get) => $register->contact($actor, $this->context, (int) $get($customerPath), $data))
-            ->authorize(fn (Get $get) => $this->editableCustomer($get($customerPath)) !== null)
-            ->modalDescription(fn (Get $get) => 'O contato ficará cadastrado em '.$this->editableCustomer($get($customerPath))?->legal_name.', mesmo se você descartar o formulário.')
+            fn ($register, $actor, $data, Get $get) => $register->contact($actor, $this->context, (int) $customerId($get), $data))
+            ->authorize(fn (Get $get) => $this->editableCustomer($customerId($get)) !== null)
+            ->modalDescription(fn (Get $get) => 'O contato ficará cadastrado em '.$this->editableCustomer($customerId($get))?->legal_name.', mesmo se você descartar o formulário.')
             ->schema(fn (Schema $schema) => $schema->model(CustomerContact::class)->components(CustomerResource::contactFields()));
     }
 
@@ -223,14 +225,23 @@ final class RegistrationActions
             )));
     }
 
-    public function service(): Action
+    public function service(?Closure $itemType = null): Action
     {
         return $this->drawer('registerService', 'Cadastrar novo serviço', Width::ThreeExtraLarge, 'Serviço cadastrado e selecionado',
             fn ($register, $actor, $data) => $register->service($actor, $this->context, $data))
             ->tap($this->offerExisting(Service::class))
             ->authorize(Gate::allows('create', Service::class))
-            ->modalDescription('O serviço ficará ativo no catálogo mesmo se você descartar o formulário.')
-            ->schema(fn (Schema $schema) => ServiceResource::serviceForm($schema->model(Service::class), $this->context));
+            ->modalDescription('Ao salvar, o serviço será selecionado neste item e continuará ativo no catálogo mesmo se você descartar o item.')
+            ->schema(function (Schema $schema, Get $get, $livewire) use ($itemType) {
+                $typeId = $itemType ? $itemType($get, $livewire) : null;
+                $withoutEquipment = $itemType && $get('kind') === 'none';
+
+                return ServiceResource::serviceForm(
+                    $schema->model(Service::class), $this->context,
+                    $typeId && $this->compatibleTypes(null)->has($typeId) ? (int) $typeId : null,
+                    $withoutEquipment,
+                );
+            });
     }
 
     public function serviceCategory(): Action
@@ -269,7 +280,7 @@ final class RegistrationActions
         return $this->drawer('registerAssetType', 'Cadastrar tipo de equipamento', Width::Medium, 'Tipo de equipamento cadastrado',
             fn ($register, $actor, $data, Get $get) => $register->assetType($actor, $this->context, $customerId, $data, $serviceId($get)))
             ->tap($this->offerExisting(AssetType::class, fn () => $customerId, $serviceId))
-            ->visible(fn (Get $get) => $service === null || $this->services()->get($serviceId($get))?->compatibility_mode === ServiceCompatibility::All)
+            ->visible(fn (Get $get) => $service === null || $this->services()->get($serviceId($get))?->equipmentCompatibility() === ServiceCompatibility::All)
             ->authorize(Gate::allows('create', AssetType::class))
             ->modalDescription('O tipo ficará disponível para toda a empresa, mesmo se você descartar o formulário. Configure os campos técnicos depois em Tipos de Equipamentos e Instrumentos.')
             ->schema(fn (Schema $schema) => $schema->model(AssetType::class)->components(AssetTypeResource::identificationFields(quick: true)));
@@ -313,7 +324,7 @@ final class RegistrationActions
                         } catch (ValidationException) {
                             $record = null;
                         }
-                        if (! $record) {
+                        if (! $record || ($record instanceof Service && ! isset($component->getOptions()[$record->id]))) {
                             Notification::make()->danger()->persistent()->title('Registro indisponível')
                                 ->body('Confira o cadastro e selecione outra opção.')->send();
                             $action->cancelParentActions(false)->cancel();

@@ -9,7 +9,7 @@
         <a class="block font-medium text-primary-600 hover:underline dark:text-primary-300" href="{{ \App\Filament\Resources\CustomerRequestResource::getUrl('view', ['record' => $event->related_request_id]) }}">Solicitação #{{ $event->related_request_id }}</a>
     @endif
     @if ($event->related_order_id)
-    <a class="font-medium text-primary-600 hover:underline dark:text-primary-300" href="{{ \App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $event->related_order_id]) }}">{{ $event->workOrder->number?->display_number ?? 'Rascunho #'.$event->related_order_id }}</a>
+    <a class="font-medium text-primary-600 hover:underline dark:text-primary-300" href="{{ \App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $event->related_order_id]) }}">{{ $event->workOrder->number?->display_number ?? $event->workOrder->operational_status->getLabel().' #'.$event->related_order_id }}</a>
     @endif
     @endunless
     <div>{{ $event->occurred_at->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') }}</div>

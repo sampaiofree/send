@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ServiceCaseResource\Pages;
 
+use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\ServiceCases\EditCase;
 use App\Actions\ServiceCases\StartCaseReceipt;
 use App\Actions\WorkOrders\GenerateOrderPdf;
@@ -10,17 +11,18 @@ use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\CustomerRequestResource\HandlesRequestActions;
 use App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest;
-use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\Pages\EditCaseProposal;
 use App\Filament\Resources\ProposalResource\Pages\EditProposal;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
+use App\Filament\Support\AppliesCommercialAcceptance;
 use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\CaseProposalSheet;
 use App\Filament\Support\CaseWorkOrderSheet;
 use App\Filament\Support\DrawerDiscard;
+use App\Filament\Support\FormErrors;
 use App\Filament\Support\IssueProposalAction;
 use App\Filament\Support\ReleasesWorkOrder;
 use App\Filament\Support\RendersPermissionSnapshot;
@@ -41,8 +43,8 @@ use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Support\Enums\Width;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -51,12 +53,14 @@ use Livewire\Attributes\Url;
 
 class ViewServiceCase extends ViewRecord
 {
+    use AppliesCommercialAcceptance;
     use HandlesCancellations, HandlesRequestActions, ShowsCaseAdvance {
         ShowsCaseAdvance::submitRequestAction insteadof HandlesRequestActions;
         HandlesRequestActions::submitRequestAction as private originalSubmitRequest;
         HandlesCancellations::cancelRequestAction insteadof HandlesRequestActions;
         HandlesRequestActions::cancelRequestAction as private cancelOriginalRequest;
     }
+    use ManagesCaseCustomer;
     use ReleasesWorkOrder;
     use RendersPermissionSnapshot;
 
@@ -68,7 +72,10 @@ class ViewServiceCase extends ViewRecord
     public string $tab = 'fluxo';
 
     #[Url(as: 'subaba')]
-    public string $proposalTab = '';
+    public string $subTab = '';
+
+    #[Url(as: 'retorno')]
+    public string $returnTo = '';
 
     #[Locked]
     public bool $editingRequest = false;
@@ -83,20 +90,34 @@ class ViewServiceCase extends ViewRecord
     public ?string $proposalFingerprint = null;
 
     #[Locked]
+    public ?int $issuedRevisionId = null;
+
+    #[Locked]
     public ?string $orderFingerprint = null;
 
     protected function fillForm(): void
     {
         $this->version = $this->record->version;
         [$request, $proposal, $order] = $this->records();
+        $this->issuedRevisionId = $proposal?->current_revision_id;
         $this->requestVersion = $request?->version;
         $this->orderFingerprint = null;
-        if ($this->tab === 'os' && $order?->operational_status === WorkOrderStatus::Draft && Gate::allows('release', $order)) {
+        if ($this->tab === 'os' && $order?->operational_status === WorkOrderStatus::Planning
+            && $this->orderPage($order) === 'visualizar' && Gate::allows('release', $order)) {
             $this->orderFingerprint = $order->fingerprint();
         }
         $this->planId = $order?->current_released_revision_id;
-        $this->proposalFingerprint = $this->tab === 'proposta' && $this->proposalTab === 'visualizar'
+        $this->proposalFingerprint = $this->tab === 'proposta' && $this->subTab === 'visualizar'
             ? $proposal?->draftRevision?->fingerprint() : null;
+    }
+
+    private function orderPage(WorkOrder $order): string
+    {
+        return match ($this->subTab) {
+            'informacoes', 'visualizar' => $this->subTab,
+            default => $order->operational_status === WorkOrderStatus::Planning && $this->releaseBlocker($order)
+                ? 'informacoes' : 'visualizar',
+        };
     }
 
     private function records(): array
@@ -136,14 +157,20 @@ class ViewServiceCase extends ViewRecord
         return [ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos', '#'.$this->record->display_number];
     }
 
-    public function getSubheading(): string
+    public function getHeading(): Htmlable
     {
-        return implode(' · ', array_filter([
-            CaseAccess::stageLabel(...$this->records()),
-            $this->record->customer->legal_name,
-            $this->record->created_at->timezone(app(TenantContext::class)->tenant()->timezone)->format('d/m/Y'),
-            $this->record->owner->user->name,
-        ]));
+        [$document, $status, $color] = CaseAccess::stage(...$this->records());
+
+        return view('filament.service-cases.heading', [
+            'title' => $this->getTitle(),
+            'label' => $document && $this->tab !== 'atendimento' ? $document.' '.($status === 'Rascunho' ? 'em rascunho' : mb_lcfirst($status)) : null,
+            'color' => $color,
+        ]);
+    }
+
+    public function getSubheading(): Htmlable
+    {
+        return view('filament.service-cases.subheading', ['customer' => $this->record->customer->legal_name]);
     }
 
     public function editRequestAction(): Action
@@ -157,40 +184,18 @@ class ViewServiceCase extends ViewRecord
             });
     }
 
-    public function customerDetailsAction(): Action
-    {
-        return Action::make('customerDetails')->label('Dados do cliente')->button()->color('gray')->size('sm')
-            ->icon('heroicon-o-identification')->labeledFrom('sm')->extraAttributes(['aria-label' => 'Ver dados do cliente'])
-            ->authorize(fn () => $this->tab === 'atendimento' && ! $this->editingRequest && Gate::allows('view', $this->record->customer))
-            ->slideOver()->modalWidth(Width::TwoExtraLarge)->modalHeading('Dados do cliente')->modalIcon('heroicon-o-identification')
-            ->stickyModalHeader()->stickyModalFooter()->modalSubmitAction(false)->modalCancelActionLabel('Fechar')
-            ->extraModalFooterActions([
-                Action::make('openCustomer')->label('Abrir cadastro')->icon('heroicon-m-arrow-top-right-on-square')
-                    ->authorize(fn () => Gate::allows('view', $this->record->customer))
-                    ->url(fn () => CustomerResource::getUrl('view', ['record' => $this->record->customer]))->openUrlInNewTab(),
-            ])
-            ->modalContent(function () {
-                $customer = $this->record->customer;
-                Gate::authorize('view', $customer);
-
-                return view('filament.service-cases.customer-details', [
-                    'customer' => $customer,
-                    'contacts' => $customer->contacts()->orderByDesc('active')->orderByDesc('is_primary')->orderBy('name')->get(),
-                    'locations' => $customer->locations()->when($customer->primary_location_id, fn ($query, $id) => $query->whereKeyNot($id))
-                        ->with('locationType')->orderByDesc('active')->orderBy('name')->get(),
-                ]);
-            });
-    }
-
     private function editLinks(string $tab, ?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): array
     {
+        $params = ['record' => $proposal, 'aba' => $tab];
+        if ($tab === 'atendimento' && $this->returnTo === 'proposta') {
+            $params['retorno'] = 'proposta';
+        }
         $proposalEdit = match (true) {
-            $proposal && Gate::allows('update', $proposal) => ProposalResource::getUrl('edit', ['record' => $proposal, 'aba' => $tab]),
-            $proposal && Gate::allows('revise', $proposal) => ProposalResource::getUrl('case-edit', ['record' => $proposal, 'aba' => $tab]),
+            $proposal && Gate::allows('update', $proposal) => ProposalResource::getUrl('edit', $params),
+            $proposal && Gate::allows('revise', $proposal) => ProposalResource::getUrl('case-edit', $params),
             default => null,
         };
-        $orderEdit = $order && Gate::allows('update', $order)
-            ? WorkOrderResource::getUrl('edit', ['record' => $order, 'aba' => $tab]) : null;
+        $orderEdit = $order && $this->record->allowsChanges() && Gate::allows('update', $order);
         $requestEdit = $request && CustomerRequestResource::canEdit($request);
         $items = match (true) {
             (bool) $proposalEdit => $proposal->draftRevision ? EditProposal::class : EditCaseProposal::class,
@@ -204,7 +209,6 @@ class ViewServiceCase extends ViewRecord
             'request' => $this->editingRequest && $tab === 'atendimento' && $request && CustomerRequestResource::canEditCaseDetails($this->record, $request),
             'contact' => $proposalEdit ? $proposalEdit.'#case-contact' : null,
             'items' => $items,
-            'terms' => $proposalEdit ? $proposalEdit.'#case-terms' : null,
             'proposal' => $tab === 'proposta' && $this->record->allowsChanges() && $proposalEdit ? $items : null,
             'order' => $orderEdit,
         ];
@@ -213,7 +217,7 @@ class ViewServiceCase extends ViewRecord
     public function issueAction(): Action
     {
         $proposal = $this->records()[1];
-        if ($this->tab !== 'proposta' || $this->proposalTab !== 'visualizar' || ! $this->proposalFingerprint
+        if ($this->tab !== 'proposta' || $this->subTab !== 'visualizar' || ! $this->proposalFingerprint
             || ! $this->record->allowsChanges() || ! $proposal?->draftRevision || $this->record->commercial_changes) {
             return Action::make('issue')->hidden();
         }
@@ -223,10 +227,31 @@ class ViewServiceCase extends ViewRecord
             ->label('Gerar proposta')->modalSubmitActionLabel('Gerar proposta');
     }
 
+    public function applyCommercialAction(): Action
+    {
+        $order = $this->records()[2];
+        if (! $order || $this->tab !== 'os' || ! $this->record->allowsChanges()) {
+            return Action::make('applyCommercial')->hidden();
+        }
+
+        return $this->commercialAction($order);
+    }
+
+    public function startPlanningAction(): Action
+    {
+        $order = $this->records()[2];
+        if (! $order || ! $this->record->allowsChanges()) {
+            return Action::make('startPlanning')->hidden();
+        }
+
+        return $this->openingAction($order, ServiceCaseResource::orderUrl($this->record, 'informacoes'));
+    }
+
     public function releaseAction(): Action
     {
         $order = $this->records()[2];
-        if ($this->tab !== 'os' || ! $this->orderFingerprint || $order?->operational_status !== WorkOrderStatus::Draft) {
+        if ($this->tab !== 'os' || ! $this->orderFingerprint || ! $this->record->allowsChanges()
+            || $order?->operational_status !== WorkOrderStatus::Planning || $this->orderPage($order) !== 'visualizar') {
             return Action::make('release')->hidden();
         }
 
@@ -288,7 +313,7 @@ class ViewServiceCase extends ViewRecord
             ->slideOver()->modalDescription('Estes dados são exclusivos da ficha. Não aparecem na proposta ou na OS e não exigem revisão.')
             ->fillForm(fn () => $this->record->only(['internal_assignee_id', 'internal_delivery_date']))
             ->schema([
-                Select::make('internal_assignee_id')->label('Responsável interno')->options(fn () => WorkOrderResource::coordinators())
+                Select::make('internal_assignee_id')->label('Responsável interno')->options(fn () => WorkOrderResource::activeMembers())
                     ->visible(fn () => Gate::allows('assign', WorkOrder::class))->searchable(),
                 DatePicker::make('internal_delivery_date')->label('Previsão interna de entrega'),
             ])->modalSubmitActionLabel('Salvar')
@@ -300,7 +325,7 @@ class ViewServiceCase extends ViewRecord
     {
         $o = $this->records()[2];
 
-        return DrawerDiscard::protect(Action::make('planning')->label('Editar')->extraAttributes(['aria-label' => 'Editar planejamento'])->icon('heroicon-o-pencil-square')->color('gray')->size('sm')->slideOver()->modalSubmitActionLabel('Salvar alterações')
+        return DrawerDiscard::protect(Action::make('planning')->label('Revisar planejamento')->icon('heroicon-o-pencil-square')->color('gray')->size('sm')->slideOver()->modalSubmitActionLabel('Salvar alterações')
             ->authorize(fn () => $o && Gate::allows('revise', $o) && ! $o->draftRevision)
             ->modalHeading('Editar planejamento da OS')
             ->modalDescription('Os campos abaixo aparecem no PDF da OS. Alterá-los exige uma revisão antes de substituir o planejamento liberado.')
@@ -315,7 +340,7 @@ class ViewServiceCase extends ViewRecord
             ])
             ->fillForm(fn () => $this->record->planning_changes['data'] ?? CaseImpact::planning($o->releasedRevision))
             ->schema([
-                Select::make('coordinator_membership_id')->label('Responsável')->options(fn () => WorkOrderResource::coordinators())->visible(fn () => Gate::allows('assign', WorkOrder::class))->required(),
+                Select::make('coordinator_membership_id')->label('Coordenador da OS')->options(fn () => WorkOrderResource::coordinators())->visible(fn () => Gate::allows('assign', WorkOrder::class))->required(),
                 DatePicker::make('expected_start_date')->label('Previsão de início'),
                 DatePicker::make('expected_delivery_date')->label('Previsão de entrega')->rule(fn (Get $get) => filled($get('expected_start_date')) ? 'after_or_equal:'.$get('expected_start_date') : null),
                 Textarea::make('notes')->label('Observação interna do laboratório')->helperText('Esta observação é impressa na OS.'),
@@ -326,6 +351,33 @@ class ViewServiceCase extends ViewRecord
     public function prepareProposalAction(): Action
     {
         return $this->prepare(true);
+    }
+
+    public function newRevisionAction(): Action
+    {
+        $proposal = $this->records()[1];
+
+        return Action::make('newRevision')->label('Preparar nova revisão')->icon('heroicon-o-document-plus')
+            ->authorize(fn () => $proposal && $this->issuedRevisionId && ! $proposal->draftRevision
+                && $proposal->current_revision_id === $this->issuedRevisionId && Gate::allows('revise', $proposal))
+            ->modalHeading('Preparar nova revisão?')
+            ->modalDescription('A proposta emitida será copiada para um rascunho. O PDF e a resposta da revisão anterior serão preservados.')
+            ->schema([Textarea::make('reason')->label('Motivo da revisão')->required()->rows(3)->maxLength(10000)])
+            ->modalSubmitActionLabel('Preparar revisão')
+            ->action(function (array $data) use ($proposal) {
+                if ($this->record->commercial_changes) {
+                    $this->change(fn () => app(EditCase::class)->prepare(auth()->user(), $this->record->id, $this->version, true, $data['reason']));
+
+                    return;
+                }
+                try {
+                    app(CreateProposalRevision::class)->execute(auth()->user(), $proposal, $this->issuedRevisionId, $data['reason']);
+                } catch (ValidationException $failure) {
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
+                Notification::make()->success()->title('Revisão criada em rascunho')->send();
+                $this->redirect(ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => 'proposta', 'subaba' => 'informacoes']));
+            });
     }
 
     public function prepareOrderAction(): Action
@@ -354,7 +406,9 @@ class ViewServiceCase extends ViewRecord
             return;
         }
         Notification::make()->success()->title('Atendimento atualizado')->send();
-        $this->redirect(ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => $this->tab]));
+        $this->redirect($this->tab === 'os'
+            ? ServiceCaseResource::orderUrl($this->record, 'informacoes')
+            : ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => $this->tab]));
     }
 
     protected function getViewData(): array
@@ -364,19 +418,41 @@ class ViewServiceCase extends ViewRecord
         [$request,$proposal,$order] = $this->records();
         $direct = $case->allowsChanges() && $proposal && ! $order && ! $case->customer_request_id && Gate::allows('create', CustomerRequest::class) && Gate::allows(PermissionKey::CustodyRecord->value) && Proposal::whereKey($proposal->id)->pendingFirstAcceptance()->exists();
         $tabs = CaseNavigation::areas($request, $proposal, $order, $direct);
+        if ($this->tab === 'cliente') {
+            Gate::authorize('view', $case->customer);
+        }
         $active = isset($tabs[$this->tab]) ? $this->tab : array_key_first($tabs);
-        CaseNavigation::register($case, $tabs, $active);
         $edit = in_array($active, ['atendimento', 'itens', 'proposta', 'os'], true)
             ? $this->editLinks($active, $request, $proposal, $order) : [];
         $zone = app(TenantContext::class)->tenant()->timezone;
         $issued = $proposal?->currentRevision;
+        $showDecision = $active === 'proposta' && $issued && Gate::allows('view', $proposal);
+        $showDelivery = $showDecision && Gate::any(['share', 'deliveryHistory'], $proposal);
+        if ($showDecision && ($this->subTab === 'resposta' || ($showDelivery && $this->subTab === 'enviar'))) {
+            CaseNavigation::register($case, $tabs, $active, $this->subTab, (bool) $edit['proposal'], true, $showDelivery);
+            $active = $this->subTab;
+            $issued->loadMissing('pdfFile');
+            if ($active === 'resposta') {
+                $issued->loadMissing('decision.actor.user', 'decision.evidence');
+            }
+
+            return compact('case', 'active', 'zone', 'order', 'proposal', 'issued');
+        }
+        if ($active === 'documentos' && $this->subTab === 'solicitacao') {
+            abort_unless($request, 404);
+            Gate::authorize('view', $request);
+            CustomerRequestResource::loadDetails($request);
+            CaseNavigation::register($case, $tabs, $active);
+            $active = 'solicitacao';
+
+            return compact('case', 'active', 'zone', 'order', 'request');
+        }
         $working = $proposal?->draftRevision ?? $issued;
-        $workingData = $working ? ($case->commercial_changes['data'] ?? CaseImpact::commercial($working)) : [];
+        $workingData = $working ? CaseImpact::commercial($working, $case->commercial_changes['data'] ?? null) : [];
         $approved = $proposal?->revisions()->where('status', 'approved')->latest('revision_no')->first();
         $released = $order?->releasedRevision;
         $contactName = $locationName = null;
         if ($active === 'atendimento') {
-            $request?->loadMissing('files');
             if ($working) {
                 $contactName = $workingData['customer_contact_id'] ? $case->customer->contacts()->whereKey($workingData['customer_contact_id'])->value('name') : null;
                 $locationName = $workingData['customer_location_id'] ? $case->customer->locations()->whereKey($workingData['customer_location_id'])->value('name') : null;
@@ -389,11 +465,7 @@ class ViewServiceCase extends ViewRecord
         $plan = $canPlan ? ($order->draftRevision ?? $released) : $released;
         $planning = $canPlan ? ($case->planning_changes['data'] ?? null) : null;
         $commercial = $issued ? CaseImpact::compare(CaseImpact::commercial($issued), $workingData) : [];
-        $applicationPending = false;
-        if ($proposal && $order && $acceptance = $order->latestCommercialAcceptance) {
-            $application = $acceptance->latestApplication;
-            $applicationPending = ! $application || $application->revision->status === 'abandoned' || ($application->revision->status === 'draft' && ! ProposalOperationalPlan::matches($application->revision, $acceptance->proposalRevision));
-        }
+        $applicationPending = $order && ($proposal || $active === 'os') && $this->pendingAcceptance($order);
         $operational = [];
         if ($released) {
             $appliedId = $proposal ? (ProposalOperationalPlan::appliedTerms($released)['revision_id'] ?? $order->source_proposal_revision_id) : null;
@@ -409,19 +481,36 @@ class ViewServiceCase extends ViewRecord
                 $commercial = [];
             }
         }
-        $flow = app(CaseFlow::class)->build($case, $tabs, $applicationPending, (bool) $commercial, (bool) $operational, currentOnly: $active !== 'fluxo');
-        $showProposalForm = $active === 'proposta' && $edit['proposal'] && match ($this->proposalTab) {
+        $showProgress = $active === 'fluxo' || ($active === 'atendimento' && $order);
+        $flow = app(CaseFlow::class)->build($case, $tabs, $applicationPending, (bool) $commercial, (bool) $operational, currentOnly: ! $showProgress);
+        $showProposalForm = $active === 'proposta' && $edit['proposal'] && match ($this->subTab) {
             'informacoes' => true,
             'visualizar' => false,
             default => ! $issued || $proposal->draftRevision || $case->commercial_changes,
         };
+        $orderPage = $active === 'os' && $order && $plan ? $this->orderPage($order) : null;
+        CaseNavigation::register($case, $tabs, $active,
+            orderPage: $orderPage,
+            proposalPage: $active === 'proposta' && $working ? ($showProposalForm ? 'informacoes' : 'visualizar') : null,
+            canEditProposal: ! empty($edit['proposal']),
+            showDecision: $showDecision,
+            showDelivery: $showDelivery,
+        );
         $current = $flow['current'];
-        $advance = $case->allowsChanges() ? $this->caseAdvance($flow, $active, $showProposalForm) : null;
+        $advance = $case->allowsChanges() ? $this->caseAdvance($flow, $active, $showProposalForm, $orderPage === 'visualizar') : null;
         $advanceDescription = $advance && ! $advance->isDisabled()
             ? $this->advanceDescription($current['advance'], $advance)
             : null;
         if ($active === 'fluxo') {
             return compact('case', 'active', 'zone', 'order', 'flow', 'tabs', 'advance', 'advanceDescription');
+        }
+        if ($active === 'cliente') {
+            $customerDetails = $this->customerDetails(
+                $working ? $workingData['customer_contact_id'] : ($request?->customer_contact_id ?? $plan?->customer_contact_id),
+                $working ? $workingData['customer_location_id'] : ($request?->customer_location_id ?? $plan?->default_location_id),
+            );
+
+            return compact('case', 'active', 'zone', 'order', 'current', 'advance', 'advanceDescription', 'customerDetails');
         }
         $lines = $workingData['items'] ?? $plan?->items->toArray() ?? $request?->items->toArray() ?? [];
         if ($proposal) {
@@ -436,11 +525,16 @@ class ViewServiceCase extends ViewRecord
                 }
             }
         }
+        $terms = $orderPage && $order->source_proposal_id && (! $released || $orderPage === 'informacoes')
+            ? ProposalOperationalPlan::appliedTerms($released ?? $plan) : [];
         $sheet = match (true) {
             $active === 'proposta' && $working && ! $showProposalForm => CaseProposalSheet::data($case, $working, $workingData, $lines),
-            $active === 'os' && $order && $plan => CaseWorkOrderSheet::data($case, $order, $released ?? $plan),
+            $active === 'os' && $order && $plan => CaseWorkOrderSheet::data($case, $order, $released ?? $plan, $terms['reviewer_name'] ?? null),
             default => null,
         };
+        if ($active === 'documentos') {
+            $request?->loadMissing('files');
+        }
         $certificates = collect();
         if ($active === 'documentos' || $active === 'historico') {
             $proposal?->load('revisions.creator.user', 'revisions.decision.actor.user', 'revisions.formalizer.user');
@@ -450,6 +544,6 @@ class ViewServiceCase extends ViewRecord
             }
         }
 
-        return compact('case', 'current', 'advance', 'advanceDescription', 'showProposalForm', 'edit', 'contactName', 'locationName', 'sheet', 'applicationPending', 'request', 'proposal', 'order', 'direct', 'zone', 'active', 'working', 'issued', 'released', 'approved', 'commercial', 'operational', 'plan', 'lines', 'workingData', 'planning', 'certificates');
+        return compact('case', 'orderPage', 'terms', 'flow', 'current', 'advance', 'advanceDescription', 'showProposalForm', 'edit', 'contactName', 'locationName', 'sheet', 'applicationPending', 'request', 'proposal', 'order', 'direct', 'zone', 'active', 'working', 'issued', 'released', 'approved', 'commercial', 'operational', 'plan', 'lines', 'workingData', 'planning', 'certificates');
     }
 }

@@ -20,10 +20,12 @@ use App\Models\Proposal;
 use App\Models\Service;
 use App\Models\StoredFile;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
 use App\Services\Files\PrivateFiles;
 use App\Services\Proposals\ProposalSnapshot;
+use App\Services\ServiceCases\CaseImpact;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -63,7 +65,7 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'technical',
             'issue_date' => now($member->tenant->timezone)->toDateString(), 'valid_until' => now($member->tenant->timezone)->addDays(30)->toDateString(),
-            'technical_scope' => 'Calibração de 20 manômetros', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
+            'technical_scope' => 'Calibração de 20 manômetros', 'general_conditions' => 'Agendar a entrega.', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
             'customer_responsibilities' => 'Disponibilizar equipamentos', 'supplier_responsibilities' => 'Executar o serviço',
             'items' => [['service_id' => $service->id, 'classification_hint' => 'non_accredited', 'asset_type_id' => $type->id, 'quantity' => '20', 'unit_price' => '110.25', 'discount' => '5.00', 'planned_mode' => 'field']],
         ];
@@ -118,7 +120,7 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->assertSame(filled($supplier) ? $supplier : null, $issued->snapshot['terms']['supplier_responsibilities']);
         $this->assertSame(filled($customer) ? $customer : null, $issued->snapshot['terms']['customer_responsibilities']);
         $title = $type === 'technical' ? 'Proposta técnico-comercial' : 'Proposta comercial';
-        $html = view('pdf.proposal-v4', ['snapshot' => $issued->snapshot, 'logo' => null])->render();
+        $html = view('pdf.proposal-v8', ['snapshot' => $issued->snapshot, 'logo' => null])->render();
         $this->assertStringContainsString("<h1>$title</h1>", $html);
         $this->assertSame($type === 'technical', str_contains($html, 'Responsabilidades das partes'));
         $this->assertSame(filled($supplier), str_contains($html, '<p class="term-title">Empresa prestadora</p>'));
@@ -229,7 +231,10 @@ class ProposalIssuanceTest extends AuthorizationTestCase
     {
         $actor = $this->member->user;
         $this->data['items'][0] += ['technical_instructions' => "Faixa de 0 a 100 bar\nTAG: MAN-001", 'notes' => 'Condição para o cliente'];
+        $this->data['general_conditions'] = 'Condição exclusiva da proposta';
+        $this->data['reviewer_name'] = 'Nome livre da revisão inicial';
         $proposal = $this->save();
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['conditions' => 'Condição posterior']]);
         $draft = $proposal->draftRevision;
         $issue = app(IssueProposalRevision::class);
         $preview = $issue->preview($actor, $proposal, $draft->id);
@@ -248,9 +253,11 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $firstBytes = Storage::disk('private')->get($first->pdfFile->storage_key);
         $this->assertSame(hash('sha256', $firstBytes), $first->pdfFile->sha256);
         $this->assertSame(ProposalSnapshot::hash($first->snapshot), $first->content_hash);
-        $this->assertSame('pdf.proposal-v4', $first->snapshot['template']);
+        $this->assertSame('pdf.proposal-v8', $first->snapshot['template']);
         $this->assertSame($this->data['items'][0]['technical_instructions'], $first->snapshot['items'][0]['technical_instructions']);
-        $this->view('pdf.proposal-v4', ['snapshot' => $first->snapshot, 'draft' => false, 'logo' => null])
+        $this->view('pdf.proposal-v8', ['snapshot' => $first->snapshot, 'draft' => false, 'logo' => null])
+            ->assertSee('Condição exclusiva da proposta')->assertDontSee('Condição posterior')
+            ->assertSee('Rev. 00')->assertDontSee('Revisão 00')
             ->assertSee('Proposta técnico-comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
             ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame('2200.00', $first->snapshot['totals']['grand_total']);
@@ -264,6 +271,10 @@ class ProposalIssuanceTest extends AuthorizationTestCase
 
         $create = app(CreateProposalRevision::class);
         $next = $create->execute($actor, $proposal, $first->id, 'Ajuste de preço solicitado');
+        $this->assertSame('Nome livre da revisão inicial', $first->refresh()->snapshot['terms']['reviewer_name']);
+        $this->assertDenied(fn () => $first->update(['reviewer_name' => 'Troca retroativa']));
+        $this->assertSame($actor->name, $next->reviewer_name);
+        $this->assertSame('Condição exclusiva da proposta', $next->general_conditions);
         $this->assertSame(1, $next->revision_no);
         $this->assertSame($first->id, $next->base_revision_id);
         $this->assertSame($next->id, $create->execute($actor, $proposal, $first->id, 'Ajuste de preço solicitado')->id);
@@ -278,14 +289,17 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $edit['model_type'] = 'technical';
         $edit['supplier_responsibilities'] = null;
         $edit['customer_responsibilities'] = " \t\r\n";
+        $edit['reviewer_name'] = '';
         $edit['items'][0]['unit_price'] = '125.00';
         $proposal = app(SaveProposalDraft::class)->execute($actor, $edit, $proposal, $proposal->fingerprint());
         $new = $issue->execute($actor, $proposal, $next->id, $proposal->fingerprint());
         $this->assertSame($new->id, $proposal->refresh()->current_revision_id);
         $this->assertSame(1, DocumentNumber::count());
-        $this->assertSame('pdf.proposal-v4', $new->snapshot['template']);
+        $this->assertSame('pdf.proposal-v8', $new->snapshot['template']);
+        $this->assertNull($new->snapshot['terms']['reviewer_name']);
         $this->assertSame($this->data['items'][0]['technical_instructions'], $new->snapshot['items'][0]['technical_instructions']);
-        $this->view('pdf.proposal-v4', ['snapshot' => $new->snapshot, 'draft' => false, 'logo' => null])
+        $this->view('pdf.proposal-v8', ['snapshot' => $new->snapshot, 'draft' => false, 'logo' => null])
+            ->assertSee('Rev. 01')->assertDontSee('Revisão 01')
             ->assertSee('Proposta comercial')->assertSee('Instruções técnicas: Faixa de 0 a 100 bar')->assertSee('TAG: MAN-001')
             ->assertSee('Observações comerciais: Condição para o cliente');
         $this->assertSame($first->snapshot['number'], $new->snapshot['number']);
@@ -296,6 +310,13 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->assertSame('2200.00', $first->grand_total);
         $this->assertSame($firstBytes, Storage::disk('private')->get($first->pdfFile->storage_key));
         $this->assertNotSame($first->pdf_file_id, $new->pdf_file_id);
+        if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
+            foreach (['00' => $firstBytes, '01' => Storage::disk('private')->get($new->pdfFile->storage_key)] as $revision => $bytes) {
+                $text = (new Process([$extractor, '-', '-'], input: $bytes))->mustRun()->getOutput();
+                $this->assertMatchesRegularExpression("/FM-COM-001\s*\|\s*Rev\\. $revision\s*\|\s*Folha/", $text);
+                $this->assertStringNotContainsString('Rev. 07', $text);
+            }
+        }
 
         $this->actingAs($actor);
         $tenant = $this->member->tenant->slug;
@@ -387,6 +408,24 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->get(route('proposals.document', ['tenant' => $this->member->tenant->slug, 'proposal' => $proposal->id, 'revision' => $version->id]))->assertStatus(409);
         $this->activate($this->member);
         $this->assertSame($version->pdf_file_id, $version->refresh()->pdf_file_id);
+    }
+
+    public function test_old_snapshots_and_pending_edits_keep_their_original_conditions_even_after_a_change_of_defaults(): void
+    {
+        $base = $this->save()->draftRevision;
+        $snapshot = app(ProposalSnapshot::class)->capture($base, null);
+        unset($snapshot['terms']['general_conditions']);
+        $snapshot['issuer']['conditions'] = 'Condições originais';
+        $base->snapshot = $snapshot;
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['conditions' => 'Novo padrão']]);
+        $pending = $snapshot['terms'] + ['items' => $snapshot['items']];
+        $this->assertSame('Condições originais', CaseImpact::commercial($base, $pending)['general_conditions']);
+        $this->assertNull(CaseImpact::commercial($base, ['general_conditions' => null] + $pending)['general_conditions']);
+        $this->view('pdf.proposal-v8', ['snapshot' => $snapshot, 'draft' => false, 'logo' => null])
+            ->assertSee('Condições originais')->assertDontSee('Novo padrão');
+        $snapshot['terms']['general_conditions'] = null;
+        $this->view('pdf.proposal-v8', ['snapshot' => $snapshot, 'draft' => false, 'logo' => null])
+            ->assertDontSee('Condições originais')->assertDontSee('Novo padrão');
     }
 
     public function test_missing_required_terms_and_stale_fingerprint_do_not_reserve_number(): void

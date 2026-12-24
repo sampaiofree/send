@@ -7,11 +7,14 @@ use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
 use App\Filament\Pages\CompanySettings;
+use App\Filament\Support\CompanyLogoPreview;
 use App\Models\Service;
 use App\Models\StoredFile;
 use App\Models\TenantMembership;
 use App\Models\TenantSetting;
 use App\Services\Files\PrivateFiles;
+use DOMDocument;
+use DOMXPath;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -62,9 +65,62 @@ class PrivateFilesTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
         Livewire::test(CompanySettings::class)
-            ->callAction('logo', data: ['file' => UploadedFile::fake()->image('logo.png')])
-            ->assertHasNoActionErrors();
+            ->assertSee('Adicionar logotipo')->assertDontSee('Baixar logotipo')
+            ->set('data.trade_name', 'Edição pendente')
+            ->callAction('logo', data: ['file' => UploadedFile::fake()->image('logo.png', 600, 240)])
+            ->assertHasNoActionErrors()->assertDispatched('company-logo-updated')
+            ->assertSee('Alterar logotipo')->assertSee('Baixar logotipo')->assertSee('data:image/png;base64,')
+            ->assertSet('data.trade_name', 'Edição pendente');
         $this->assertDatabaseHas('stored_files', ['tenant_id' => $member->tenant_id, 'purpose' => 'company_logo']);
+        $original = TenantSetting::sole()->logo;
+        $this->assertNotSame('Edição pendente', $member->tenant->refresh()->trade_name);
+        Livewire::test(CompanySettings::class)
+            ->callAction('logo', data: ['file' => UploadedFile::fake()->image('large.jpg')->size(2049)])
+            ->assertHasActionErrors(['file']);
+        $this->assertTrue($original->is(TenantSetting::sole()->logo));
+        Livewire::test(CompanySettings::class)
+            ->callAction('logo', data: ['file' => UploadedFile::fake()->image('new.jpg', 120, 300)])
+            ->assertHasNoActionErrors()->assertSee(TenantSetting::sole()->logo->identifier)
+            ->assertDontSee($original->identifier);
+        Storage::disk('private')->assertExists($original->storage_key);
+        Storage::disk('private')->put(TenantSetting::sole()->logo->storage_key, 'corrupt');
+        Livewire::test(CompanySettings::class)
+            ->assertSee('Não foi possível exibir o logotipo')
+            ->assertSee('Alterar logotipo')->assertDontSee('Baixar logotipo');
+    }
+
+    public function test_only_the_active_company_thumbnail_is_shown_without_granting_file_access(): void
+    {
+        Storage::fake('private');
+        $manager = TenantMembership::factory()->create();
+        $this->activate($manager);
+        $this->roleFor($manager, PermissionKey::CompanyManage);
+        $logo = app(PrivateFiles::class)->upload($manager->user, FilePurpose::CompanyLogo, UploadedFile::fake()->image('logo.png', 600, 240));
+        $preview = CompanyLogoPreview::image($logo, compact: true);
+        $this->assertNotNull($preview);
+        $this->assertSame([112, 45], array_slice(getimagesizefromstring(base64_decode(explode(',', $preview)[1])), 0, 2));
+
+        $reader = TenantMembership::factory()->for($manager->tenant)->create();
+        $other = TenantMembership::factory()->for($reader->user)->create();
+        $url = '/app/'.$manager->tenant->slug;
+        $page = $this->actingAs($reader->user)->get($url)->assertOk()->assertDontSee($logo->storage_key);
+        $document = new DOMDocument;
+        @$document->loadHTML($page->getContent());
+        $xpath = new DOMXPath($document);
+        foreach (['send-active-context', 'fi-tenant-menu-trigger'] as $container) {
+            $images = $xpath->query("//*[contains(@class, '$container')]//img");
+            $this->assertGreaterThan(0, $images->length, $container);
+            foreach ($images as $image) {
+                $this->assertSame($preview, $image->getAttribute('src'));
+            }
+        }
+        $this->get($url.'/settings/company')->assertForbidden();
+        $this->postJson(route('private-files.upload', ['tenant' => $manager->tenant->slug, 'purpose' => 'company_logo']),
+            ['file' => UploadedFile::fake()->image('unauthorized.png')])->assertForbidden();
+        $this->get(route('private-files.download', ['tenant' => $manager->tenant->slug, 'identifier' => $logo->identifier]))->assertForbidden();
+        $this->get('/app/'.$other->tenant->slug)->assertOk()->assertDontSee($preview, false);
+        $this->activate($other);
+        $this->assertNull(CompanyLogoPreview::image($logo, compact: true));
     }
 
     public function test_invalid_uploads_and_storage_failure_leave_no_records(): void

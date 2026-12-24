@@ -4,7 +4,7 @@
 
 As especificações complementam os requisitos e as regras. Os arquivos de solicitação mantêm o texto e os critérios recebidos. As instruções antigas de execução registram o contexto da entrega.
 
-**Ordem de leitura em 23/12/2026.** Primeiro identifique o [fluxo habilitado na empresa](../planejamento/estado-atual.md#o-que-muda-conforme-a-empresa). Para novos pedidos conciliados, a DEV-ATD define a ficha, o número herdado e a edição após o encaminhamento. O PRD de preços define a classificação editável no rascunho comercial. As instruções originais em texto continuam disponíveis para consultar os requisitos e os cenários de aceite anteriores.
+**Ordem de leitura em 23/12/2026.** Primeiro identifique o [fluxo habilitado na empresa](../planejamento/estado-atual.md#o-que-muda-conforme-a-empresa). Para novos pedidos conciliados, a DEV-ATD define a ficha, o número herdado e a edição após o encaminhamento. O PRD de preços define a classificação editável no rascunho comercial. A [RN-OS-002](../produto/BRD_2.md#6-ordem-de-serviço-e-planejamento-rf-06-rf-08) substitui a antiga opção por empresa. Toda nova OS exige proposta aprovada. As instruções originais em texto continuam disponíveis para consultar os requisitos e os cenários de aceite anteriores.
 
 | Área | Especificação ou regra | Onde conferir |
 |---|---|---|

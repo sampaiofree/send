@@ -42,9 +42,10 @@ final readonly class CreateProposalRevision
             $base = $proposal->revisions()->whereIn('status', ['awaiting_approval', 'approved', 'rejected'])->lockForUpdate()->findOrFail($baseId);
             $base->load('items');
             // Keep the original type, including any legacy mismatch, until the draft is reviewed.
-            $data = Arr::only($base->snapshot['terms'], ProposalRevision::FIELDS);
+            $data = Arr::only(ProposalRevision::snapshotTerms($base->snapshot), ProposalRevision::FIELDS);
             $today = now($this->context->tenant()->timezone)->toDateString();
             $data['issue_date'] = $today;
+            $data['reviewer_name'] = $actor->name;
             if ($data['valid_until'] && $data['valid_until'] < $today) {
                 $data['valid_until'] = null;
             }

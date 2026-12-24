@@ -9,7 +9,6 @@ use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\AssetCustodyEventType;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
@@ -35,6 +34,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\WorkOrderFixture;
 
 class AssetCustodyTest extends AuthorizationTestCase
 {
@@ -57,11 +57,16 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->activate($manager);
         $this->roleFor($manager, PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::AssetsManage);
         $customer = app(ManageCustomers::class)->save($manager->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente de custódia fictício', 'new_locations' => [['name' => 'Embarcação fictícia', 'type' => 'vessel']]]);
-        $this->type = app(SaveAssetType::class)->execute($manager->user, null, ['name' => 'Manômetro (Demo)', 'active' => true, 'fields' => []]);
+        $this->type = app(SaveAssetType::class)->execute($manager->user, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
         $data = ['customer_id' => $customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active'];
         $this->asset = app(SaveAsset::class)->execute($manager->user, null, $data + ['tag' => 'CUST-A', 'customer_location_id' => $customer->locations()->sole()->id, 'sector_catalog_id' => SectorCatalog::query()->where('name', 'ROV')->sole()->id]);
         $this->second = app(SaveAsset::class)->execute($manager->user, null, $data + ['tag' => 'CUST-B']);
-        $this->order = app(SaveDirectWorkOrder::class)->execute($manager->user, ['customer_id' => $customer->id, 'direct_reason' => 'Recebimento antecipado', 'items' => []]);
+        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'requires_asset' => true]);
+        $service->assetTypeLinks()->create(['asset_type_id' => $this->type->id]);
+        $this->order = WorkOrderFixture::accepted($manager->user, [
+            'customer_id' => $customer->id, 'direct_reason' => 'Recebimento antecipado', 'coordinator_membership_id' => $manager->id,
+            'scope' => 'Calibração fictícia', 'items' => [['service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
+        ]);
         $this->receiver = TenantMembership::factory()->for($manager->tenant)->create();
         $this->roleFor($this->receiver, PermissionKey::CustodyRecord, PermissionKey::AssetsManage);
         $this->activate($this->receiver);
@@ -193,7 +198,7 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->assertCount(0, $this->asset->locationMovements()->get());
         $retry = $this->record(AssetCustodyEventType::Received, ['asset_ids' => [$this->second->id, $this->asset->id]], $key);
         $this->assertSame($received->pluck('id')->sort()->values()->all(), $retry->pluck('id')->sort()->values()->all());
-        $this->assertSame(WorkOrderStatus::Draft, $this->order->refresh()->operational_status);
+        $this->assertSame(WorkOrderStatus::Planning, $this->order->refresh()->operational_status);
         $this->assertNull($this->order->document_number_id);
         $this->assertSame($plan, $this->order->fingerprint());
         $this->assertSame(0, $this->order->executionItems()->count());
@@ -337,15 +342,10 @@ class AssetCustodyTest extends AuthorizationTestCase
         $manager = $this->manager;
         $this->activate($manager);
         $this->roleFor($manager, PermissionKey::ExecutionsRecord);
-        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'requires_asset' => true]);
-        $service->assetTypeLinks()->create(['asset_type_id' => $this->type->id]);
-        $order = app(SaveDirectWorkOrder::class)->execute($manager->user, [
-            'customer_id' => $this->order->customer_id, 'direct_reason' => 'Recebimento antecipado', 'coordinator_membership_id' => $manager->id,
-            'scope' => 'Calibração fictícia', 'items' => [['service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
-        ], $this->order, $this->order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($manager->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Cliente demo', 'method' => 'email', 'reference' => 'REF-CUST', 'occurred_at' => '2025-01-03 10:00:00']);
+        $order = $this->order;
+        $order = app(ReleaseWorkOrder::class)->execute($manager->user, $order, $order->fingerprint());
         $item = app(RecordExecutionItem::class)->create($manager->user, $order, (string) Str::uuid(), [
-            'mode' => 'laboratory', 'service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'status' => 'performed', 'performed_on' => '2025-01-03',
+            'mode' => 'laboratory', 'service_id' => $order->releasedRevision->items->sole()->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'status' => 'performed', 'performed_on' => '2025-01-03',
         ]);
         $this->activate($this->receiver);
         $returned = $this->record(AssetCustodyEventType::Returned, ['occurred_at' => '2025-01-03 12:00:00'])->sole();

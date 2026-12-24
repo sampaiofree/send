@@ -18,11 +18,13 @@ async function testViewport(browser, width, form, html) {
     const input = {
         request: 'input[id$=".quantity"]',
         newCase: 'textarea[id="form.notes"]',
+        proposalDefaults: 'textarea[id="form.technical_scope"]',
         proposal: 'textarea[id="form.technical_scope"]',
         visit: 'textarea',
         preview: 'input[id="form.title"]',
     }[form] ?? 'input[id="form.legal_name"]';
-    const cancelButton = form === 'visit' || form === 'preview' ? 'form a.fi-btn' : '[data-cancel-form]';
+    const cancelLink = ['visit', 'preview', 'proposalDefaults', 'company'].includes(form);
+    const cancelButton = cancelLink ? 'form a.fi-btn' : '[data-cancel-form]';
     const page = await browser.newPage();
     const dialogs = [];
     const errors = [];
@@ -178,13 +180,6 @@ async function testViewport(browser, width, form, html) {
             await page.waitForSelector(instructions, { hidden: true });
             assert.equal(await page.$eval(description, field => field.value), 'Calibrar');
         }
-        if (form === 'proposal') {
-            const scope = '.fi-section:has(' + input + ') > .fi-section-header .fi-section-collapse-btn';
-            await page.waitForSelector(scope, { visible: true });
-            assert.equal(await page.$eval(scope, button => button.getAttribute('aria-expanded')), 'false');
-            await page.focus(scope);
-            await page.keyboard.press('Enter');
-        }
         await page.waitForSelector(input, { visible: true });
         await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
         if (form === 'proposal') {
@@ -230,7 +225,7 @@ async function testViewport(browser, width, form, html) {
 
         // Simulate navigation taking longer than the previous 1000 ms reset.
         // This test used to fail by showing a second, native confirmation.
-        if (form === 'preview' || form === 'visit') {
+        if (cancelLink) {
             await page.$eval(cancelButton, link => {
                 link.addEventListener('click', event => {
                     event.preventDefault();

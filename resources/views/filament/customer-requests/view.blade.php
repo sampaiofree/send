@@ -1,33 +1,15 @@
 <x-filament-panels::page>
     @php
-        $central = \App\Models\ServiceCase::enabled();
-        $status = $central ? $request->status->forCase() : $request->status;
         $events = ['customer_request.created' => 'Rascunho criado', 'customer_request.updated' => 'Rascunho atualizado', 'customer_request.submitted' => 'Encaminhada ao comercial', 'customer_request.cancelled' => 'Solicitação cancelada', 'customer_request.converted' => 'Proposta criada', 'customer_request.linked' => 'Solicitação vinculada à proposta existente', 'customer_request.attached' => 'Arquivo anexado'];
     @endphp
-    <x-filament::section compact>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold break-words">{{ $request->customer->legal_name }}</h2>
-            <x-filament::badge :color="$status->getColor()">{{ $status->getLabel() }}</x-filament::badge>
-        </div>
-        <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            @foreach(['Registrado por' => $request->attendant->user->name.' · '.$request->created_at->timezone($timezone)->format('d/m/Y H:i'), 'Solicitante' => $request->contact?->name, 'Unidade ou instalação' => $request->location?->name, 'Data desejada pelo cliente' => $request->desired_date?->format('d/m/Y')] as $label => $value)
-                @continue($central && $label === 'Data desejada pelo cliente')
-                <div><dt class="text-gray-500 dark:text-gray-400">{{ $label }}</dt><dd class="mt-1 break-words">{{ $value ?? '—' }}</dd></div>
-            @endforeach
-        </dl>
-        @if(filled($request->notes))<p class="mt-4 text-sm whitespace-pre-line break-words">{{ $request->notes }}</p>@endif
-        @if($request->cancellation_reason)<p class="mt-4 text-sm break-words"><strong>Justificativa do cancelamento</strong> · {{ $request->cancellation_reason }}</p>@endif
-    </x-filament::section>
-    @if ($request->status !== \App\Enums\CustomerRequestStatus::Linked)
-        @include('filament.customer-requests.items', ['items' => $request->items])
-    @endif
+    @include('filament.customer-requests.details')
     @if ($custody?->isNotEmpty())
         <x-filament::section heading="Recebimento de equipamentos" icon="heroicon-o-inbox-arrow-down">
             <x-slot name="afterHeader">
                 <x-filament::link :href="\App\Filament\Resources\AssetCustodyEventResource::forSource($request)">Consultar e devolver</x-filament::link>
             </x-slot>
             @if ($order = $custody->first()->first()->workOrder)
-                <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $order])">{{ $order->number?->display_number ?? 'OS em rascunho #'.$order->id }}</x-filament::link>
+                <x-filament::link :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $order])">{{ $order->number?->display_number ?? 'OS · '.$order->operational_status->getLabel() }}</x-filament::link>
             @endif
             <div class="divide-y divide-gray-200 dark:divide-white/10">
                 @foreach ($custody as $movements)

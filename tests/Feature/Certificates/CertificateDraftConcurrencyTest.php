@@ -4,7 +4,6 @@ namespace Tests\Feature\Certificates;
 
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Models\Certificate;
@@ -21,6 +20,7 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Fixtures\WorkOrderFixture;
 use Tests\TestCase;
 
 class CertificateDraftConcurrencyTest extends TestCase
@@ -48,11 +48,11 @@ class CertificateDraftConcurrencyTest extends TestCase
             $customer->save();
             $service = Service::factory()->create(['requires_asset' => false, 'requires_document' => true, 'active' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'laboratory']);
             $service->documentDefaults()->create(['classification' => 'non_accredited', 'generation_mode' => 'imported', 'document_kind' => 'certificate']);
-            $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+            $order = WorkOrderFixture::accepted($actor, [
                 'customer_id' => $customer->id, 'direct_reason' => 'Teste de concorrência', 'scope' => 'Inspeção', 'coordinator_membership_id' => $member->id,
                 'items' => [['service_id' => $service->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
             ]);
-            $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'TEST', 'occurred_at' => '2025-01-01 09:00:00']);
+            $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
             $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
                 'planned_item_id' => $order->releasedRevision->items()->sole()->id, 'service_id' => $service->id,
                 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03',

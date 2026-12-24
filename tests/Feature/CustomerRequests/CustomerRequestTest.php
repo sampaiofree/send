@@ -288,6 +288,11 @@ class CustomerRequestTest extends AuthorizationTestCase
             ['description' => 'Avaliar lote', 'asset_type_id' => $type->id, 'quantity' => 3],
         ]];
         $this->invalid(fn () => $this->requests->save($actor, ['customer_id' => $other->id] + $input), 'items.0.asset_id');
+        foreach ([0, 1] as $index) {
+            $conflict = $input;
+            $conflict['items'][$index]['service_id'] = $this->service->id;
+            $this->invalid(fn () => $this->requests->save($actor, $conflict), "items.$index.service_id");
+        }
         $request = $this->requests->save($actor, $input);
         $this->assertSame($asset->id, $request->items[0]->asset_id);
         $this->assertSame($type->id, $request->items[1]->asset_type_id);
@@ -547,20 +552,22 @@ class CustomerRequestTest extends AuthorizationTestCase
         $path = "data.items.$key";
         $action = TestAction::make('registerService')->schemaComponent("items.$key.service_id");
         $editor->set("$path.kind", 'asset')->set("$path.asset_id", $asset->id)->assertSee('Cadastrar novo serviço')
-            ->assertSet("$path.service_id", $this->service->id)->set("$path.description", 'Calibrar no cais')->set("$path.notes", 'Convés')
+            ->assertSet("$path.service_id", null)->set("$path.description", 'Calibrar no cais')->set("$path.notes", 'Convés')
             ->assertSet("$path.asset_type_id", null)
             ->mountAction($action)->assertActionMounted($action)
             ->assertSet('mountedActions.0.data.compatibility_mode', 'specific')
             ->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
-            ->fillForm(['name' => 'Calibração em campo', 'execution_modes' => 'field', 'prices' => ['non_accredited' => '125,333'], 'default_classification' => 'non_accredited'])
+            ->fillForm(['name' => 'Calibração em campo', 'execution_modes' => 'field', 'billing_unit' => 'hora', 'prices' => ['non_accredited' => '125,333'], 'default_classification' => 'non_accredited'])
+            ->assertFormFieldExists('billing_unit', fn ($field) => array_keys($field->getOptions()) === ['unidade', 'hora', 'diária', 'km'])
             ->callAction(TestAction::make('registerServiceCategory')->schemaComponent('service_category_id', 'mountedActionSchema0'), ['name' => 'Pressão'])
             ->assertHasNoActionErrors()->assertSet('mountedActions.0.data.name', 'Calibração em campo')
-            ->callMountedAction()->assertHasActionErrors(['prices.non_accredited'])->assertSet("$path.service_id", $this->service->id)
+            ->callMountedAction()->assertHasActionErrors(['prices.non_accredited'])->assertSet("$path.service_id", null)
             ->fillForm(['prices' => ['non_accredited' => '125,33']])->callMountedAction()->assertHasNoActionErrors()
             ->assertNotified('Serviço cadastrado e selecionado')->assertSee('Calibração em campo')
             ->assertSee('Classificação prevista · Não acreditado')
-            ->assertSee('Modalidade definida pelo serviço.')->assertSee('Local solicitado para o serviço')->assertSee('R$ 125,33');
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em campo.')->assertSee('Local solicitado para o serviço')->assertSee('R$ 125,33');
         $service = Service::whereName('Calibração em campo')->sole();
+        $this->assertSame('hora', $service->billing_unit);
         $this->assertSame(ServiceCategory::whereName('Pressão')->sole()->id, $service->service_category_id);
         $this->assertSame([$type->id], $service->assetTypeLinks->pluck('asset_type_id')->all());
         $this->assertTrue($service->active);
@@ -585,7 +592,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $page->call('openItemDetails', $key)->set("data.items.$key.kind", 'type')->set("data.items.$key.asset_type_id", $type->id)
             ->mountAction($action)->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
             ->fillForm(['name' => 'Descartar este serviço'])->mountAction('discardRegistration')->callMountedAction()
-            ->assertSet("data.items.$key.service_id", $this->service->id)->assertSet("data.items.$key.quantity", '2')
+            ->assertSet("data.items.$key.service_id", null)->assertSet("data.items.$key.quantity", '2')
             ->mountAction($action)->fillForm(['name' => 'Inspeção visual', 'service_category_id' => $this->service->service_category_id])
             ->set('mountedActions.0.data.compatibility_mode', 'all')->callMountedAction()->assertHasNoActionErrors()
             ->call('cancelItemDetails')->callMountedAction()->assertSet("data.items.$key.service_id", $this->service->id);
@@ -769,7 +776,7 @@ class CustomerRequestTest extends AuthorizationTestCase
             ->assertFormFieldDoesNotExist('desired_date')
             ->assertDontSee('Contato, local, prazo e observações')->assertFormFieldDoesNotExist('items')
             ->assertDontSee('Encaminhar ao comercial')->assertDontSee('Salvar e gerar proposta')
-            ->assertSee('Salvar e ir para Itens')->call('create')->assertHasFormErrors(['customer_id']);
+            ->assertSee('Salvar e ir para Equipamentos e serviços')->call('create')->assertHasFormErrors(['customer_id']);
         $this->assertSame(0, ServiceCase::count());
         foreach (['saveAndSubmit', 'saveAndGenerate'] as $method) {
             Livewire::test(CreateCustomerRequest::class)->call($method)->assertForbidden();

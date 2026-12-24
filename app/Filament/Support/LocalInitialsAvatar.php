@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Models\Tenant;
 use Filament\AvatarProviders\Contracts\AvatarProvider;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,10 @@ class LocalInitialsAvatar implements AvatarProvider
 {
     public function get(Model $record): string
     {
+        if ($record instanceof Tenant && ($logo = CompanyLogoPreview::forNavigation($record))) {
+            return $logo;
+        }
+
         $initials = Str::of(Filament::getNameForDefaultAvatar($record))
             ->trim()->explode(' ')->filter()->take(2)
             ->map(fn (string $word): string => mb_strtoupper(mb_substr($word, 0, 1)))

@@ -54,7 +54,7 @@ class PrepareUiPreview extends Command
         }
 
         $email = 'ui-preview@send.test';
-        $name = 'Marina Costa (Demonstração)';
+        $name = 'Marina Costa';
         if ($this->option('communications') || $this->option('work-orders') || $this->option('customers') || $this->option('asset-types') || $this->option('assets') || $this->option('services') || $this->option('numbering')) {
             return $this->refreshAtlasDemo($context, $email, $name);
         }
@@ -216,19 +216,19 @@ class PrepareUiPreview extends Command
     private function seedAssetTypes(User $actor): void
     {
         $examples = [
-            'Manômetro (Demo)' => [
+            'Manômetro' => [
                 ['label' => 'Faixa inicial', 'type' => 'decimal', 'unit' => 'bar', 'required' => true],
                 ['label' => 'Faixa final', 'type' => 'decimal', 'unit' => 'bar', 'required' => true],
                 ['label' => 'Resolução', 'type' => 'decimal', 'unit' => 'bar', 'required' => false, 'min' => '0'],
                 ['label' => 'Unidade', 'type' => 'select', 'required' => true, 'options' => ['bar', 'psi', 'MPa']],
             ],
-            'Termômetro (Demo)' => [
+            'Termômetro' => [
                 ['label' => 'Faixa de medição', 'type' => 'string', 'required' => true],
                 ['label' => 'Sensor', 'type' => 'select', 'required' => true, 'options' => ['Termopar', 'RTD']],
                 ['label' => 'Digital', 'type' => 'boolean', 'required' => false],
                 ['label' => 'Data de fabricação', 'type' => 'date', 'required' => false],
             ],
-            'Balança (Demo)' => [
+            'Balança' => [
                 ['label' => 'Capacidade', 'type' => 'decimal', 'required' => true, 'unit' => 'kg', 'min' => '0'],
                 ['label' => 'Número de divisões', 'type' => 'integer', 'required' => false, 'min' => '1'],
                 ['label' => 'Classe', 'type' => 'select', 'required' => false, 'options' => ['I', 'II', 'III', 'IIII']],
@@ -249,10 +249,10 @@ class PrepareUiPreview extends Command
     private function seedAssets(User $actor): void
     {
         $samples = [
-            ['Manômetro de linha (Demo)', 'Manômetro (Demo)', 'Atlas Equipamentos (Demo)', 'MP-101', 'SN-8451', 'active', ['Faixa inicial' => '0.00', 'Faixa final' => '100.00', 'Resolução' => '0.01', 'Unidade' => 'bar']],
-            ['Manômetro de bancada (Demo)', 'Manômetro (Demo)', 'Atlas Equipamentos (Demo)', 'MP-102', 'SN-8452', 'out_of_service', ['Faixa inicial' => '0', 'Faixa final' => '60', 'Unidade' => 'bar']],
-            ['Termômetro digital (Demo)', 'Termômetro (Demo)', 'Brisa Naval (Demo)', null, null, 'active', ['Faixa de medição' => '-20 a 120 °C', 'Sensor' => 'RTD', 'Digital' => true, 'Data de fabricação' => '2026-01-15']],
-            ['Balança de precisão (Demo)', 'Balança (Demo)', 'Caminho Industrial (Demo)', 'BL-021', null, 'inactive', ['Capacidade' => '30.000', 'Número de divisões' => '3000', 'Classe' => 'III']],
+            ['Manômetro de linha (Demo)', 'Manômetro', 'Atlas Equipamentos (Demo)', 'MP-101', 'SN-8451', 'active', ['Faixa inicial' => '0.00', 'Faixa final' => '100.00', 'Resolução' => '0.01', 'Unidade' => 'bar']],
+            ['Manômetro de bancada (Demo)', 'Manômetro', 'Atlas Equipamentos (Demo)', 'MP-102', 'SN-8452', 'out_of_service', ['Faixa inicial' => '0', 'Faixa final' => '60', 'Unidade' => 'bar']],
+            ['Termômetro digital (Demo)', 'Termômetro', 'Brisa Naval (Demo)', null, null, 'active', ['Faixa de medição' => '-20 a 120 °C', 'Sensor' => 'RTD', 'Digital' => true, 'Data de fabricação' => '2026-01-15']],
+            ['Balança de precisão (Demo)', 'Balança', 'Caminho Industrial (Demo)', 'BL-021', null, 'inactive', ['Capacidade' => '30.000', 'Número de divisões' => '3000', 'Classe' => 'III']],
         ];
 
         foreach ($samples as [$name, $typeName, $customerName, $tag, $serial, $status, $values]) {
@@ -299,17 +299,17 @@ class PrepareUiPreview extends Command
     private function seedServices(User $actor): void
     {
         $categories = [];
-        foreach (['Calibração (Demo)', 'Inspeção (Demo)', 'Consultoria (Demo)'] as $name) {
+        foreach (['Calibração', 'Inspeção', 'Consultoria'] as $name) {
             $categories[$name] = ServiceCategory::query()->where('name', $name)->first()
                 ?? app(SaveServiceCategory::class)->execute($actor, null, ['name' => $name, 'active' => true]);
         }
 
         $samples = [
-            ['Calibração de pressão (Demo)', 'Calibração (Demo)', ['Manômetro (Demo)'], 'laboratory', ['accredited' => '180.00', 'non_accredited' => '150.00'], 'accredited', true, true],
-            ['Calibração de temperatura (Demo)', 'Calibração (Demo)', ['Termômetro (Demo)'], 'both', ['accredited' => '280.00', 'non_accredited' => '220.50'], 'non_accredited', true, true],
-            ['Inspeção de instrumentos (Demo)', 'Inspeção (Demo)', ['Manômetro (Demo)', 'Termômetro (Demo)', 'Balança (Demo)'], 'field', ['non_accredited' => '150.00'], 'non_accredited', true, true],
-            ['Avaliação técnica (Demo)', 'Inspeção (Demo)', [], 'both', [], null, true, false],
-            ['Consultoria técnica (Demo)', 'Consultoria (Demo)', [], 'field', ['not_applicable' => '350.00'], 'not_applicable', false, true],
+            ['Calibração de pressão', 'Calibração', ['Manômetro'], 'laboratory', ['accredited' => '180.00', 'non_accredited' => '150.00'], 'accredited', true, true],
+            ['Calibração de temperatura', 'Calibração', ['Termômetro'], 'both', ['accredited' => '280.00', 'non_accredited' => '220.50'], 'non_accredited', true, true],
+            ['Inspeção de instrumentos', 'Inspeção', ['Manômetro', 'Termômetro', 'Balança'], 'field', ['non_accredited' => '150.00'], 'non_accredited', true, true],
+            ['Avaliação técnica', 'Inspeção', [], 'both', [], null, true, false],
+            ['Consultoria técnica', 'Consultoria', [], 'field', ['not_applicable' => '350.00'], 'not_applicable', false, true],
         ];
 
         foreach ($samples as [$name, $categoryName, $typeNames, $mode, $prices, $classification, $requiresAsset, $active]) {
@@ -322,9 +322,9 @@ class PrepareUiPreview extends Command
                 'name' => $name, 'service_category_id' => $category->id,
                 'commercial_description' => 'Dados fictícios para homologação da DEV-012.',
                 'prices' => $prices, 'billing_unit' => $requiresAsset ? 'unidade' : 'hora',
-                'execution_modes' => $mode, 'compatibility_mode' => $ids === [] ? 'all' : 'specific',
+                'execution_modes' => $mode, 'compatibility_mode' => $requiresAsset ? ($ids === [] ? 'all' : 'specific') : 'none',
                 'asset_type_ids' => $ids, 'default_classification' => $classification,
-                'requires_asset' => $requiresAsset, 'requires_document' => $requiresAsset,
+                'requires_document' => $requiresAsset,
                 'requires_technical_approval' => $requiresAsset, 'active' => $active,
                 'document_kinds' => $requiresAsset ? array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'certificate') : [],
             ]);

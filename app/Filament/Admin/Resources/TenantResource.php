@@ -33,8 +33,10 @@ class TenantResource extends Resource
             TextInput::make('legal_name')->label('Razão social')->required()->maxLength(255),
             TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
             TextInput::make('tax_id')->label('CNPJ')->maxLength(20),
+            TextInput::make('state_registration')->label('Inscrição Estadual')->maxLength(20),
             TextInput::make('email')->label('E-mail de contato')->email()->maxLength(255),
             TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
+            TextInput::make('website')->label('Site da empresa')->inputMode('url')->autocomplete('url')->placeholder('www.empresa.com.br')->maxLength(255),
             Select::make('timezone')->label('Fuso horário')->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
                 ->searchable()->default('America/Sao_Paulo')->required(),
         ];

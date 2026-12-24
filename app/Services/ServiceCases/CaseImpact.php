@@ -21,16 +21,21 @@ final class CaseImpact
     public const LABELS = [
         'unit_price' => 'Valor unitário', 'discount' => 'Desconto', 'service_id' => 'Serviço', 'asset_id' => 'Equipamento', 'asset_type_id' => 'Tipo',
         'quantity' => 'Quantidade', 'technical_instructions' => 'Instruções técnicas', 'description' => 'Descrição', 'notes' => 'Observação',
-        'classification_hint' => 'Classificação', 'planned_mode' => 'Modalidade', 'customer_location_id' => 'Local', 'technical_scope' => 'Escopo',
+        'classification_hint' => 'Classificação', 'planned_mode' => 'Modalidade', 'customer_location_id' => 'Local', 'technical_scope' => 'Condições técnicas para realização dos serviços',
+        'general_conditions' => 'Condições gerais', 'reviewer_name' => 'Analisado criticamente por',
         'supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente',
-        'purchase_order_reference' => 'Referência do pedido', 'customer_contact_id' => 'Solicitante', 'payment_terms' => 'Pagamento', 'delivery_terms' => 'Prazo',
+        'purchase_order_reference' => 'Ordem de compra do cliente', 'customer_contact_id' => 'Solicitante', 'payment_terms' => 'Pagamento', 'delivery_terms' => 'Prazo',
         'freight_terms' => 'Frete', 'billing_instructions' => 'Faturamento', 'commercial_conditions' => 'Condições comerciais', 'valid_until' => 'Validade', 'issue_date' => 'Data',
         'expected_start_date' => 'Previsão de início', 'expected_delivery_date' => 'Previsão de entrega', 'coordinator_membership_id' => 'Responsável',
     ];
 
-    public static function commercial(ProposalRevision $revision): array
+    public static function commercial(ProposalRevision $revision, ?array $pending = null): array
     {
         $data = $revision->formData();
+        if ($pending !== null) {
+            return $pending + ['general_conditions' => $data['general_conditions']];
+        }
+
         foreach ($revision->items as $i => $item) {
             $data['items'][$i] += $item->only('line_no', 'classification_hint', 'line_total');
         }

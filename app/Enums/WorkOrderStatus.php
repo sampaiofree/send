@@ -7,17 +7,24 @@ use Filament\Support\Contracts\HasLabel;
 
 enum WorkOrderStatus: string implements HasColor, HasLabel
 {
-    case Cancelled = 'cancelled';
-    case Draft = 'draft';
+    case AwaitingOpening = 'awaiting_opening';
+    case Planning = 'draft';
     case Open = 'open';
     case InProgress = 'in_progress';
     case Completed = 'completed';
+    case Cancelled = 'cancelled';
+
+    public function isBeforeRelease(): bool
+    {
+        return in_array($this, [self::AwaitingOpening, self::Planning], true);
+    }
 
     public function getLabel(): string
     {
         return match ($this) {
             self::Cancelled => 'Cancelada',
-            self::Draft => 'Rascunho',
+            self::AwaitingOpening => 'Aguardando abertura',
+            self::Planning => 'Em planejamento',
             self::Open => 'Liberada',
             self::InProgress => 'Em execução',
             self::Completed => 'Concluída',
@@ -28,7 +35,8 @@ enum WorkOrderStatus: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::Cancelled => 'danger',
-            self::Draft => 'warning',
+            self::AwaitingOpening => 'warning',
+            self::Planning => 'info',
             self::Open => 'success',
             self::InProgress => 'info',
             self::Completed => 'success',

@@ -7,6 +7,8 @@ use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
@@ -100,16 +102,38 @@ final class PermissionResolver
             return array_column(PermissionKey::cases(), 'value');
         }
 
+        $grants = $this->roleGrants($membership->tenant_id, $owner ? $this->context->actingRoleId() : null);
+        if (! $owner) {
+            $grants->where('assignment.tenant_user_id', $membership->id);
+        }
+
+        return $grants->distinct()->pluck('permission.key')
+            ->filter(fn (string $key) => PermissionKey::tryFrom($key) !== null)->values()->all();
+    }
+
+    /** Candidate eligibility uses the member's grants. The acting user's authority is checked separately. */
+    public function membersWith(PermissionKey $permission): Builder
+    {
+        $tenantId = $this->context->tenantId();
+        $assigned = $this->roleGrants($tenantId)->where('permission.key', $permission->value)
+            ->select('assignment.tenant_user_id');
+
+        return TenantMembership::query()->where('tenant_id', $tenantId)->withActiveAccess()
+            ->where(fn (Builder $members) => $members->whereIn('id', $assigned)
+                ->orWhereHas('tenant', fn (Builder $tenant) => $tenant->whereColumn('tenants.owner_membership_id', 'tenant_user.id')));
+    }
+
+    private function roleGrants(int $tenantId, ?int $actingRoleId = null): QueryBuilder
+    {
         // Every join across tenant-owned tables includes the tenant column.
-        // Fresh lookup for mutations, downloads, and each new rendering snapshot.
-        $roles = DB::table('roles as role')->where('role.tenant_id', $membership->tenant_id);
-        if ($owner) {
-            $roles->where('role.id', $this->context->actingRoleId());
+        $roles = DB::table('roles as role')->where('role.tenant_id', $tenantId);
+        if ($actingRoleId !== null) {
+            $roles->where('role.id', $actingRoleId);
         } else {
             $roles->join('tenant_user_role as assignment', function (JoinClause $join) {
                 $join->on('role.id', '=', 'assignment.role_id')
                     ->on('role.tenant_id', '=', 'assignment.tenant_id');
-            })->where('assignment.tenant_user_id', $membership->id);
+            });
         }
 
         return $roles
@@ -118,9 +142,7 @@ final class PermissionResolver
                     ->on('grant.tenant_id', '=', 'role.tenant_id');
             })
             ->join('permissions as permission', 'permission.id', '=', 'grant.permission_id')
-            ->where('role.active', true)
-            ->distinct()->pluck('permission.key')
-            ->filter(fn (string $key) => PermissionKey::tryFrom($key) !== null)->values()->all();
+            ->where('role.active', true);
     }
 
     public function allows(User $actor, PermissionKey $permission): bool

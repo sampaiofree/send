@@ -13,9 +13,9 @@ final class ProposalChannels
     {
         $record = TenantIntegration::query()->where('channel', $channel->value)->first();
         $error = match (true) {
-            ! $record => 'Configure a integração em Configurações → Integrações.',
+            ! $record => 'Configure a integração em Configurações → Comunicações → Integrações.',
             ! $record->enabled => 'A integração está desativada.',
-            ! $record->verified_at => 'Teste a configuração vigente em Integrações.',
+            ! $record->verified_at => 'Teste a configuração vigente em Comunicações → Integrações.',
             $expected !== null && $record->version !== $expected => 'A integração mudou. Confira novamente.',
             $channel === Channel::Chait && ! config('services.chait.commercial_enabled') => 'WhatsApp comercial aguarda homologação nesta instalação.',
             default => null,
@@ -24,7 +24,7 @@ final class ProposalChannels
             try {
                 IntegrationConfiguration::normalize($channel, $record->settings() ?? []);
             } catch (ValidationException) {
-                $error = 'Revise as credenciais e o domínio autorizado em Integrações.';
+                $error = 'Revise as credenciais e o domínio autorizado em Comunicações → Integrações.';
             }
         }
         if ($error) {

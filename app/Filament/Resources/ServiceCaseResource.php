@@ -10,7 +10,6 @@ use App\Models\ServiceCase;
 use App\Models\TenantMembership;
 use App\Services\ServiceCases\CaseAccess;
 use App\Services\Tenancy\TenantContext;
-use App\Services\WorkOrders\CommercialPolicy;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
@@ -41,6 +40,21 @@ class ServiceCaseResource extends Resource
         return 'cases.'.app(TenantContext::class)->modeStamp();
     }
 
+    public static function orderUrl(ServiceCase $case, string $page): string
+    {
+        return self::getUrl('view', ['record' => $case, 'aba' => 'os', 'subaba' => $page]);
+    }
+
+    public static function proposalUrl(ServiceCase $case, string $page): string
+    {
+        return self::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => $page]);
+    }
+
+    public static function requestUrl(ServiceCase $case): string
+    {
+        return self::getUrl('view', ['record' => $case, 'aba' => 'documentos', 'subaba' => 'solicitacao']);
+    }
+
     public static function forSource(Model $source, string $tab = 'atendimento'): ?string
     {
         $id = self::sourceQuery($source)?->value('id');
@@ -68,8 +82,7 @@ class ServiceCaseResource extends Resource
 
         // Atlas demonstrates the approval flow. Keep legacy orders and their execution history intact.
         if (app()->environment('local', 'testing') && config('ui.preview_enabled')
-            && app(TenantContext::class)->tenant()->slug === 'ui-preview-atlas'
-            && app(CommercialPolicy::class)->requiresApprovedProposal()) {
+            && app(TenantContext::class)->tenant()->slug === 'ui-preview-atlas') {
             $query->whereDoesntHave('workOrder', fn (Builder $order) => $order->where('origin', 'direct'));
         }
 
@@ -102,7 +115,7 @@ class ServiceCaseResource extends Resource
                 ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('proposal', fn ($q) => ProposalResource::filterStatus($q, $value))));
         }
         if ($access->orders) {
-            $filters[] = SelectFilter::make('operation')->label('Situação operacional')->options(($access->drafts ? ['draft' => 'A liberar'] : []) + ['active' => 'Ativas', 'open' => 'Liberada', 'in_progress' => 'Em execução', 'completed' => 'Concluída', 'cancelled' => 'Cancelada'])
+            $filters[] = SelectFilter::make('operation')->label('Situação operacional')->options(($access->drafts ? ['awaiting_opening' => 'Aguardando abertura', 'draft' => 'Em planejamento'] : []) + ['active' => 'Ativas', 'open' => 'Liberada', 'in_progress' => 'Em execução', 'completed' => 'Concluída', 'cancelled' => 'Cancelada'])
                 ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('workOrder', fn ($q) => $access->order($q)->whereIn('operational_status', $value === 'active' ? ['open', 'in_progress'] : [$value]))));
         }
         if ($access->orders && Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
@@ -143,6 +156,7 @@ class ServiceCaseResource extends Resource
                 (bool) ($p && $record->commercial_changes || ! $cancelledOrder && $access->planning && $o && $record->planning_changes) => 'Preparar revisão',
                 (bool) $p?->draftRevision => 'Conferir proposta',
                 $p?->currentRevision?->displayStatus() === 'awaiting_approval' => 'Aguardando aprovação',
+                $o?->operational_status === WorkOrderStatus::AwaitingOpening => 'Aguardando abertura',
                 ! $cancelledOrder && $access->planning && $o?->draftRevision => 'A liberar',
                 $access->commercial && ! $record->proposal_id && ! $record->work_order_id && $r?->status->forCase() === CustomerRequestStatus::Completed => 'Aguardando proposta',
                 default => '—',

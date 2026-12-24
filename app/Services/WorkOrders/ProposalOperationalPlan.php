@@ -55,11 +55,10 @@ final class ProposalOperationalPlan
     private static function printedResponsibilities(array $snapshot): array
     {
         $terms = $snapshot['terms'];
-        $printed = match ($snapshot['template']) {
-            'pdf.proposal-technical-v1' => true,
-            'pdf.proposal-v2', 'pdf.proposal-v3', ProposalSnapshot::CURRENT_TEMPLATE => $terms['model_type'] === ProposalModelType::Technical->value,
-            default => false,
-        };
+        $template = $snapshot['template'];
+        $printed = $template === 'pdf.proposal-technical-v1'
+            || (($template === 'pdf.proposal-v2' || ProposalSnapshot::usesSharedSheet($template))
+                && $terms['model_type'] === ProposalModelType::Technical->value);
 
         return $printed ? array_filter(Arr::only($terms, ['supplier_responsibilities', 'customer_responsibilities']), filled(...)) : [];
     }
@@ -67,6 +66,12 @@ final class ProposalOperationalPlan
     public static function appliedResponsibilities(WorkOrderRevision $revision): array
     {
         return self::appliedTerms($revision)['responsibilities'] ?? [];
+    }
+
+    /** Freeze only the approved fields printed on the order, also used for stale draft checks. */
+    public static function documentFields(WorkOrderRevision $revision): array
+    {
+        return array_filter(Arr::only(self::appliedTerms($revision), ['responsibilities', 'reviewer_name']), filled(...));
     }
 
     /** Only the accepted operational projection may reach the work order view. */
@@ -109,6 +114,7 @@ final class ProposalOperationalPlan
 
         return [
             'revision_id' => $commercial->id, 'revision' => $commercial->displayNumber(),
+            'reviewer_name' => $commercial->snapshot['terms']['reviewer_name'] ?? null,
             'delivery_terms' => $commercial->snapshot['terms']['delivery_terms'] ?? null,
             'responsibilities' => self::printedResponsibilities($commercial->snapshot),
         ];

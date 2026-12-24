@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProposalResource;
 
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Models\Proposal;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -13,13 +14,18 @@ use Throwable;
 
 final class DraftEditor
 {
+    public static function url(Proposal $record): string
+    {
+        return ServiceCaseResource::forSource($record, 'proposta') ?? ProposalResource::getUrl('edit', ['record' => $record]);
+    }
+
     public static function action(): Action
     {
         return Action::make('edit')->label('Editar rascunho')->icon('heroicon-o-pencil-square')
             ->authorize('update')
             ->action(function (Action $action, Proposal $record) {
                 if (self::prepare($record) !== null) {
-                    $action->redirect(ProposalResource::getUrl('edit', ['record' => $record]));
+                    $action->redirect(self::url($record));
                 }
             });
     }

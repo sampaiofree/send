@@ -36,13 +36,18 @@ final readonly class ProposalPricingFields
     public function classification(): Select
     {
         return Select::make('classification_hint')->label('Classificação prevista')
-            ->options(collect(ServiceClassification::cases())->mapWithKeys(fn ($value) => [$value->value => $value->getLabel()])->all())->placeholder('A confirmar')->live()->columnSpanFull()
+            ->options(collect(ServiceClassification::cases())->mapWithKeys(fn ($value) => [$value->value => $value->getLabel()])->all())
+            ->required()
+            ->placeholder('Selecione a classificação')
+            ->selectablePlaceholder(fn (Get $get): bool => blank($get('classification_hint')))
+            ->validationMessages(['required' => 'Selecione a classificação prevista para salvar o item.'])
+            ->live()->columnSpanFull()
             ->visible(fn (Get $get) => filled($get('service_id')))
             ->helperText(function (Get $get): ?string {
                 $default = $this->services->get($get('service_id'))?->default_classification;
 
-                return $default?->value === ($get('classification_hint') ?: null) ? null
-                    : 'Padrão do serviço: '.($default?->getLabel() ?? 'A confirmar');
+                return $default && $default->value !== $get('classification_hint')
+                    ? 'Padrão do serviço: '.$default->getLabel() : null;
             })
             ->afterStateUpdated(function (Get $get, Set $set, $state) {
                 $price = $this->services->get($get('service_id'))?->suggestedPriceFor($state);

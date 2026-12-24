@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\WorkOrderResource;
 
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
+use App\Actions\WorkOrders\UpdateWorkOrderDraft;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
 use Filament\Facades\Filament;
@@ -15,9 +15,9 @@ final class DraftForm
 {
     // One multi-select represents several independent lines. Keep the form
     // row for each line so validation still points to the right repeater.
-    public static function save(array $data, ?WorkOrder $order = null, ?string $fingerprint = null): WorkOrder
+    public static function save(array $data, WorkOrder $order, string $fingerprint): WorkOrder
     {
-        return self::persist($data, $order?->initialRevision->items->keyBy('id'), fn ($normalized) => app(SaveDirectWorkOrder::class)->execute(Filament::auth()->user(), $normalized, $order, $fingerprint));
+        return self::persist($data, $order->initialRevision->items->keyBy('id'), fn ($normalized) => app(UpdateWorkOrderDraft::class)->execute(Filament::auth()->user(), $normalized, $order, $fingerprint));
     }
 
     public static function saveRevision(array $data, WorkOrder $order, WorkOrderRevision $revision, string $fingerprint): WorkOrderRevision

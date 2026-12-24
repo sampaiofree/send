@@ -14,6 +14,13 @@
             <p class="mt-1 text-sm text-gray-600 dark:text-gray-300" data-advance-description @if(!$advance->getUrl()) x-show="!editing" @endif>{{ $advanceDescription }}</p>
         @elseif($advance?->isDisabled() && $advance->getTooltip())
             <p class="mt-1 text-sm text-gray-700 dark:text-gray-200" role="status">{{ $advance->getTooltip() }}</p>
+            @if($active === 'proposta' && $edit['proposal'] && $proposal?->draftRevision)
+                <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                    @foreach(\App\Filament\Support\IssueProposalAction::pendingFields($proposal->draftRevision) as $field => $label)
+                        <x-filament::link :href="\App\Filament\Resources\ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes']).'#form.'.$field">{{ $label }}</x-filament::link>
+                    @endforeach
+                </div>
+            @endif
         @endif
         @if($advance && !$advance->getUrl())
             <p x-cloak x-show="editing" class="mt-1 text-sm text-gray-700 dark:text-gray-200" role="status">

@@ -13,6 +13,7 @@ use App\Filament\Pages\Overview;
 use App\Filament\Pages\Preview\ComponentList;
 use App\Filament\Pages\Preview\FormExample;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Filament\Pages\ProposalDefaults;
 use App\Filament\Pages\TeamSettings;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
@@ -54,7 +55,7 @@ class AppPanelProvider extends PanelProvider
             ->login()
             ->profile(AccountProfile::class)
             ->tenant(Tenant::class, slugAttribute: 'slug')
-            ->navigation(function (NavigationBuilder $builder) use ($previewPages): NavigationBuilder {
+            ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
                 if ($navigation = request()->attributes->get(CaseNavigation::class)) {
                     return $navigation;
                 }
@@ -102,10 +103,12 @@ class AppPanelProvider extends PanelProvider
                 if (CompanySettings::canAccess()) {
                     $settings = CompanySettings::getNavigationItems();
                 }
+                if (ProposalDefaults::canAccess()) {
+                    $settings = [...$settings, ...ProposalDefaults::getNavigationItems()];
+                }
                 if (IntegrationSettings::canAccess()) {
                     $settings = [...$settings, ...IntegrationSettings::getNavigationItems()];
-                }
-                if (MessageTemplates::canAccess()) {
+                } elseif (MessageTemplates::canAccess()) {
                     $settings = [...$settings, ...MessageTemplates::getNavigationItems()];
                 }
                 if (LocationCatalog::canAccess()) {
@@ -126,16 +129,6 @@ class AppPanelProvider extends PanelProvider
                 if (AuditHistory::canAccess()) {
                     $settings = [...$settings, ...AuditHistory::getNavigationItems()];
                 }
-                $previewItems = [];
-                foreach ($previewPages as $page) {
-                    if ($page::canAccess()) {
-                        $previewItems = [...$previewItems, ...$page::getNavigationItems()];
-                    }
-                }
-
-                if ($previewItems !== []) {
-                    $builder->group(NavigationGroup::make('Homologação visual')->items($previewItems)->collapsed());
-                }
                 if ($settings !== []) {
                     $builder->group(NavigationGroup::make('Configurações')->items($settings)
                         ->icon('heroicon-o-cog-6-tooth')->collapsed()
@@ -145,7 +138,7 @@ class AppPanelProvider extends PanelProvider
                 return $builder;
             })
             ->resources([ServiceCaseResource::class, CustomerRequestResource::class, ProposalResource::class, WorkOrderResource::class, AssetCustodyEventResource::class, CertificateResource::class, CustomerResource::class, AssetTypeResource::class, AssetResource::class, ServiceResource::class, ServiceCategoryResource::class])
-            ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
+            ->pages([Overview::class, AuditHistory::class, TeamSettings::class, CompanySettings::class, ProposalDefaults::class, IntegrationSettings::class, MessageTemplates::class, LocationCatalog::class, NumberingSettings::class, ...$previewPages])
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.components.acting-mode'))
             ->renderHook(PanelsRenderHook::TOPBAR_AFTER, fn () => view('filament.components.acting-notice'))
             ->renderHook(PanelsRenderHook::TOPBAR_START, fn () => view('filament.components.active-context', ['mobile' => true]))

@@ -3,7 +3,6 @@
 namespace Tests\Feature\WorkOrders;
 
 use App\Actions\WorkOrders\ReleaseWorkOrder;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Models\Customer;
@@ -23,6 +22,7 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Fixtures\WorkOrderFixture;
 use Tests\TestCase;
 
 class WorkOrderConcurrencyTest extends TestCase
@@ -45,7 +45,7 @@ class WorkOrderConcurrencyTest extends TestCase
         $customer->internal_code = 'CLI-DEMO';
         $customer->save();
         $service = Service::factory()->create(['requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all']);
-        $draft = fn () => app(SaveDirectWorkOrder::class)->execute($member->user, [
+        $draft = fn () => WorkOrderFixture::accepted($member->user, [
             'customer_id' => $customer->id, 'direct_reason' => 'Contrato fictício', 'scope' => 'Escopo demo', 'coordinator_membership_id' => $member->id,
             'items' => [['service_id' => $service->id, 'quantity' => '1.250', 'planned_mode' => 'field']],
         ]);
@@ -127,8 +127,8 @@ class WorkOrderConcurrencyTest extends TestCase
         $customer->internal_code = 'CLI-REV';
         $customer->save();
         $service = Service::factory()->create(['requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all']);
-        $order = app(SaveDirectWorkOrder::class)->execute($member->user, ['customer_id' => $customer->id, 'direct_reason' => 'Contrato fictício', 'scope' => 'Escopo inicial', 'coordinator_membership_id' => $member->id, 'items' => [['service_id' => $service->id, 'quantity' => '1.250', 'planned_mode' => 'field']]]);
-        $order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'TESTE-027', 'occurred_at' => '2025-01-01 09:00:00']);
+        $order = WorkOrderFixture::accepted($member->user, ['customer_id' => $customer->id, 'direct_reason' => 'Contrato fictício', 'scope' => 'Escopo inicial', 'coordinator_membership_id' => $member->id, 'items' => [['service_id' => $service->id, 'quantity' => '1.250', 'planned_mode' => 'field']]]);
+        $order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint());
         $numberId = $order->document_number_id;
         try {
             $result = $this->revisionWorkers($tenant, $member, $order->id, 'create', [(string) Str::uuid(), (string) Str::uuid()]);

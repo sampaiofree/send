@@ -10,20 +10,22 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class CommercialReleaseGuard
 {
-    public function __construct(private CommercialPolicy $policy) {}
-
     public function initialBlocker(WorkOrder $order): ?string
     {
-        if ($order->operational_status !== WorkOrderStatus::Draft) {
+        if ($order->operational_status === WorkOrderStatus::AwaitingOpening) {
+            return 'Abra a OS para iniciar o planejamento antes de liberar a execução.';
+        }
+        if ($order->operational_status !== WorkOrderStatus::Planning) {
             return null;
         }
         if (! $order->source_proposal_id) {
-            return $this->policy->requiresApprovedProposal() ? 'A política da empresa exige proposta aprovada para liberar esta OS.' : null;
-        }
-        if (! $order->source_proposal_revision_id || ! $order->latestCommercialAcceptance()->exists()) {
-            return 'A proposta vinculada ainda aguarda aceite comercial.';
+            return 'A liberação da OS exige uma proposta aprovada.';
         }
         $acceptance = $order->latestCommercialAcceptance()->first();
+        if ($order->origin !== 'proposal' || ! $order->source_proposal_revision_id || ! $acceptance
+            || $acceptance->decision->decision !== 'approved' || $acceptance->proposalRevision->status !== 'approved') {
+            return 'A proposta vinculada ainda aguarda aceite comercial.';
+        }
         if ($acceptance->latestApplication?->work_order_revision_id !== $order->initialRevision->id) {
             return 'Aplique o aceite comercial vigente ao rascunho.';
         }
@@ -34,13 +36,13 @@ final readonly class CommercialReleaseGuard
         return null;
     }
 
-    public function initial(WorkOrder $order): ?WorkOrderCommercialAcceptance
+    public function initial(WorkOrder $order): WorkOrderCommercialAcceptance
     {
         if ($reason = $this->initialBlocker($order)) {
             throw ValidationException::withMessages(['revision' => $reason]);
         }
 
-        return $order->source_proposal_id ? $order->latestCommercialAcceptance()->firstOrFail() : null;
+        return $order->latestCommercialAcceptance()->firstOrFail();
     }
 
     public function revision(WorkOrder $order, WorkOrderRevision $revision): ?WorkOrderCommercialAcceptance

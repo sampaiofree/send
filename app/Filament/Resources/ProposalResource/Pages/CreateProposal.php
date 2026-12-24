@@ -10,6 +10,7 @@ use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
 use App\Models\ServiceCase;
+use App\Models\TenantSetting;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -59,6 +60,8 @@ class CreateProposal extends CreateRecord
         if (! $this->sourceRequestId && ServiceCase::navigation()) {
             $this->directKey = (string) Str::uuid();
             parent::fillForm();
+            $this->form->fill(TenantSetting::proposalDefaults() + $this->data);
+            $this->rememberData();
 
             return;
         }

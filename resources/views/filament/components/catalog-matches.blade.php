@@ -24,7 +24,7 @@
                 <div>TAG {{ $item->tag ?: '—' }} · Série {{ $item->serial_number ?: '—' }}</div>
                 <div>{{ implode(' · ', array_filter([$item->manufacturer, $item->model])) }}</div>
             @elseif ($item instanceof \App\Models\Service)
-                <div>{{ $item->category->name }} · {{ $item->execution_modes->getLabel() }} · {{ Str::limit($item->assetTypeLinks->pluck('assetType.name')->join(', ') ?: 'Sem restrição de tipo', 100) }}</div>
+                <div>{{ $item->category->name }} · {{ $item->execution_modes->getLabel() }} · {{ Str::limit($item->assetTypeLinks->pluck('assetType.name')->join(', ') ?: $item->equipmentCompatibility()->getLabel(), 100) }}</div>
             @elseif ($item->description)
                 <div>{{ Str::limit($item->description, 120) }}</div>
             @endif

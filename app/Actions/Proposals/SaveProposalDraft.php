@@ -6,9 +6,11 @@ use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ServiceCase;
+use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
@@ -20,9 +22,9 @@ final readonly class SaveProposalDraft
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolveProposalDraft $resolver) {}
 
-    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, ?int $sourceRequestId = null, bool $importing = false, array $confirmedItems = []): Proposal
+    public function execute(User $actor, array $input, ?Proposal $record = null, ?string $fingerprint = null, ?int $sourceRequestId = null, bool $importing = false, array $confirmedItems = [], bool $preserveImports = false): Proposal
     {
-        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $sourceRequestId, $importing, $confirmedItems) {
+        return $this->transaction->run(function () use ($actor, $input, $record, $fingerprint, $sourceRequestId, $importing, $confirmedItems, $preserveImports) {
             $gate = Gate::forUser($actor);
             $gate->authorize('create', Proposal::class);
             $memberId = $this->context->membership()->id;
@@ -39,7 +41,7 @@ final readonly class SaveProposalDraft
                 }
                 $before = $proposal->draftData();
                 // Omitted fields must not silently erase legacy text. Explicit blanks clear it.
-                $input += Arr::only($before, ['supplier_responsibilities', 'customer_responsibilities']);
+                $input += Arr::only($before, ['reviewer_name', 'supplier_responsibilities', 'customer_responsibilities', 'technical_scope', 'general_conditions']);
             } else {
                 if (! $sourceRequestId && ServiceCase::enabled()) {
                     Validator::make($input, ['registration_key' => 'required|uuid'])->validate();
@@ -54,12 +56,34 @@ final readonly class SaveProposalDraft
                 if ($sourceRequestId) {
                     [$request, $origins] = $this->source($actor, $sourceRequestId, $input);
                 }
+                $input += ['reviewer_name' => $actor->name];
+                if (! array_key_exists('technical_scope', $input) || ! array_key_exists('general_conditions', $input)) {
+                    $input += TenantSetting::proposalDefaults();
+                }
             }
 
             if ($importing) {
                 abort_unless(ServiceCase::navigation() && ! $proposal && $sourceRequestId && count($origins) === count($input['items']), 403);
             }
-            $plan = $this->resolver->execute($input, $importing, array_column($before['items'] ?? [], null, 'id'), $origins, $confirmedItems);
+            $existing = array_column($before['items'] ?? [], null, 'id');
+            $pending = [];
+            $unchanged = [];
+            if ($preserveImports && $proposal && ServiceCase::navigation()) {
+                // Only unchanged rows from the locked import may remain incomplete.
+                $imports = $revision->items->where('needs_completion', true)->keyBy('id');
+                foreach (array_values($input['items']) as $index => $line) {
+                    $id = $line['id'] ?? null;
+                    if ($line !== ($existing[$id] ?? null)) {
+                        continue;
+                    }
+                    $unchanged[] = $index;
+                    if ($imports->has($id)) {
+                        $pending[] = $index;
+                    }
+                }
+                $input = PlannedMode::changeDefault($input, $before['default_mode']);
+            }
+            $plan = $this->resolver->execute($input, $importing, $existing, $origins, $confirmedItems, $pending, $unchanged);
             if ($proposal && $proposal->customer_id !== $plan['customer_id']) {
                 throw ValidationException::withMessages(['customer_id' => 'O cliente da proposta é permanente.']);
             }

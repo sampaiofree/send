@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Filament\Resources\ProposalResource;
 use Filament\Actions\Action;
 use Livewire\Attributes\Locked;
 
@@ -13,7 +14,20 @@ trait EditsItemDetails
 
     private function itemDrawerId(string $key): string
     {
-        return ! empty($this->caseItemsOnly) || ! empty($this->proposalCaseId) ? 'case-item-drawer' : "details-$key";
+        return ! empty($this->caseItemsOnly) ? 'case-item-drawer' : "details-$key";
+    }
+
+    private function itemValidationNotificationId(): string
+    {
+        return 'item-validation-'.$this->getId();
+    }
+
+    private function closeItemDrawer(string $key): void
+    {
+        if (! empty($this->caseItemsOnly)) {
+            $this->dispatch('close-notification', id: $this->itemValidationNotificationId());
+        }
+        $this->dispatch('close-modal', id: $this->itemDrawerId($key));
     }
 
     public function openItemDetails(string $key): void
@@ -65,7 +79,7 @@ trait EditsItemDetails
         } elseif (isset($this->data['items'][$key])) {
             $this->data['items'][$key] = $this->originalItem['row'];
         }
-        $this->applyItemDetails();
+        $this->finishItemDetails($key);
     }
 
     public function applyItemDetails(): void
@@ -76,11 +90,19 @@ trait EditsItemDetails
         }
 
         $key = $this->originalItem['key'];
+        if (static::getResource() === ProposalResource::class) {
+            $this->validateOnly("data.items.$key.classification_hint");
+        }
         if (($this->data['items'][$key]['price_choice'] ?? null) === 'pending') {
             $this->addError("data.items.$key.unit_price", 'Confirme se deseja manter o valor negociado ou informe um novo preço.');
 
             return;
         }
+        $this->finishItemDetails($key);
+    }
+
+    private function finishItemDetails(string $key): void
+    {
         foreach (array_keys($this->getErrorBag()->get("data.items.$key.*")) as $path) {
             $field = str($path)->after("data.items.$key.")->toString();
             if (data_get($this->originalItem['row'], $field) !== data_get($this->data['items'][$key] ?? [], $field)) {
@@ -88,7 +110,7 @@ trait EditsItemDetails
             }
         }
         $this->originalItem = null;
-        $this->dispatch('close-modal', id: $this->itemDrawerId($key));
+        $this->closeItemDrawer($key);
     }
 
     public function discardItemDetailsAction(): Action

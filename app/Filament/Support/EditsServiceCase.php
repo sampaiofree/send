@@ -28,6 +28,18 @@ trait EditsServiceCase
             return;
         }
 
+        if (! empty($this->orderCaseId)) {
+            $this->caseTab = 'os';
+
+            return;
+        }
+
+        if (! empty($this->proposalCaseId)) {
+            $this->caseTab = 'proposta';
+
+            return;
+        }
+
         $tab = request()->query('aba');
         if ($tab === 'itens' && ($url = $this->caseItemsUrl())) {
             $this->redirect($url);
@@ -60,7 +72,15 @@ trait EditsServiceCase
 
         $step = app(CaseFlow::class)->build($case, $this->caseAreas($case), currentOnly: true)['current'];
 
-        return view('filament.service-cases.heading', ['title' => $this->getTitle(), 'step' => $step]);
+        return view('filament.service-cases.heading', [
+            'title' => $this->getTitle(),
+            'label' => $step['title'],
+            'color' => match ($step['tone']) {
+                'done' => 'success',
+                'warning', 'danger' => $step['tone'],
+                default => 'info',
+            },
+        ]);
     }
 
     private function caseAreas(ServiceCase $case): array
@@ -83,7 +103,7 @@ trait EditsServiceCase
 
     protected function getLayoutData(): array
     {
-        if (! $this->caseItemsOnly && ($case = $this->editingCase())) {
+        if (! $this->caseItemsOnly && empty($this->proposalCaseId) && empty($this->orderCaseId) && ($case = $this->editingCase())) {
             $areas = $this->caseAreas($case);
             CaseNavigation::register($case, $areas, isset($areas[$this->caseTab]) ? $this->caseTab : 'atendimento');
         }

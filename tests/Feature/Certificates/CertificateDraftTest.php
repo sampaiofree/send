@@ -25,7 +25,6 @@ use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
@@ -84,6 +83,7 @@ use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 use Tests\Feature\Integrations\GuardsBusinessFlows;
+use Tests\Fixtures\WorkOrderFixture;
 
 class CertificateDraftTest extends AuthorizationTestCase
 {
@@ -119,11 +119,11 @@ class CertificateDraftTest extends AuthorizationTestCase
             'document_kinds' => array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'certificate'),
             'native_template' => PressureGaugeTemplate::KEY,
         ]);
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::accepted($actor, [
             'customer_id' => $customer->id, 'direct_reason' => 'Homologação fictícia', 'scope' => 'Calibração de manômetro', 'coordinator_membership_id' => $member->id,
             'items' => [['service_id' => $service->id, 'asset_id' => $asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
         ]);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Responsável fictício', 'method' => 'email', 'reference' => 'DEMO', 'occurred_at' => '2025-01-01 09:00:00']);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $this->item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
             'planned_item_id' => $order->releasedRevision->items()->sole()->id,
             'service_id' => $service->id, 'asset_id' => $asset->id, 'quantity' => '1', 'mode' => 'laboratory',
@@ -591,8 +591,8 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->activate($this->member);
         $latestItem = $this->item;
         $actor = $this->member->user;
-        $lateOrder = app(SaveDirectWorkOrder::class)->execute($actor, ['customer_id' => $this->asset->customer_id, 'direct_reason' => 'Lançamento tardio fictício', 'scope' => 'Serviço anterior', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $latestItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
-        $lateOrder = app(ReleaseWorkOrder::class)->execute($actor, $lateOrder, $lateOrder->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'LATE-DEMO', 'occurred_at' => '2025-01-01 09:00:00']);
+        $lateOrder = WorkOrderFixture::accepted($actor, ['customer_id' => $this->asset->customer_id, 'direct_reason' => 'Lançamento tardio fictício', 'scope' => 'Serviço anterior', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $latestItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
+        $lateOrder = app(ReleaseWorkOrder::class)->execute($actor, $lateOrder, $lateOrder->fingerprint());
         $this->item = app(RecordExecutionItem::class)->create($actor, $lateOrder, (string) Str::uuid(), ['planned_item_id' => $lateOrder->releasedRevision->items()->sole()->id, 'service_id' => $latestItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-02', 'technical' => ['procedure' => 'Procedimento fictício', 'results' => 'Valores anteriores'], 'next_intervention' => ['next_due_date' => '2028-02-03', 'source' => 'customer']]);
         $lateCertificate = $this->approveNumberedCertificate('2028-02-03');
         $lateRevision = $lateCertificate->workingRevision()->sole();
@@ -803,15 +803,15 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->activate($this->member);
         $service = app(SaveService::class)->execute($actor, null, [
             'name' => 'Inspeção fictícia sem equipamento', 'service_category_id' => $this->item->service->service_category_id, 'execution_modes' => 'laboratory',
-            'compatibility_mode' => 'all', 'asset_type_ids' => [], 'billing_unit' => 'unidade', 'requires_asset' => false,
+            'compatibility_mode' => 'none', 'asset_type_ids' => [], 'billing_unit' => 'unidade',
             'requires_document' => true, 'requires_technical_approval' => true, 'active' => true,
             'document_kinds' => array_fill_keys(['accredited', 'non_accredited', 'not_applicable'], 'report'),
         ]);
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::accepted($actor, [
             'customer_id' => $this->asset->customer_id, 'direct_reason' => 'Laudo fictício', 'scope' => 'Inspeção individual', 'coordinator_membership_id' => $this->member->id,
             'items' => [['service_id' => $service->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
         ]);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Responsável fictício', 'method' => 'email', 'reference' => 'DEMO-LAU', 'occurred_at' => '2025-01-01 09:00:00']);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
             'planned_item_id' => $order->releasedRevision->items()->sole()->id, 'service_id' => $service->id,
             'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03',
@@ -853,8 +853,12 @@ class CertificateDraftTest extends AuthorizationTestCase
     {
         foreach (['accredited' => 1, 'non_accredited' => 5] as $classification => $previousVersion) {
             $current = PressureGaugeTemplate::version($classification);
-            $this->assertSame($previousVersion + 2, $current->version_no);
-            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V2, $current->renderer_key);
+            $this->assertSame($previousVersion + 4, $current->version_no);
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V3, $current->renderer_key);
+            $v2 = CertificateTemplateVersion::query()->where('template_key', $current->template_key)
+                ->where('version_no', $previousVersion + 2)->sole();
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V2, $v2->renderer_key);
+            $this->assertTrue($v2->is(PressureGaugeTemplate::draftVersion(PressureGaugeTemplate::numberedVersion($v2))));
             PressureGaugeTemplate::assertRenderer($current);
 
             $previous = CertificateTemplateVersion::query()->where('template_key', $current->template_key)
@@ -873,15 +877,16 @@ class CertificateDraftTest extends AuthorizationTestCase
 
     public function test_reference_accredited_template_requires_matching_technical_authorization_and_preserves_manual_values(): void
     {
+        $this->member->tenant->update(['state_registration' => '001.234.567']);
         Storage::fake('private');
         $actor = $this->member->user;
         $service = $this->item->service;
         app(SaveService::class)->execute($actor, $service, array_replace(SaveService::formData($service), ['native_accredited_template' => PressureGaugeTemplate::ACCREDITED_KEY]));
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::accepted($actor, [
             'customer_id' => $this->asset->customer_id, 'direct_reason' => 'Homologação acreditada fictícia', 'scope' => 'Calibração de manômetro', 'coordinator_membership_id' => $this->member->id,
             'items' => [['service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']],
         ]);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Responsável fictício', 'method' => 'email', 'reference' => 'DEMO-032', 'occurred_at' => '2025-01-01 09:00:00']);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $item = app(RecordExecutionItem::class)->create($actor, $order, (string) Str::uuid(), [
             'planned_item_id' => $order->releasedRevision->items()->sole()->id,
             'service_id' => $service->id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory',
@@ -904,7 +909,9 @@ class CertificateDraftTest extends AuthorizationTestCase
             ],
         ]);
         $draft = $this->completeSpecifications($certificate, $draft);
+        $this->member->tenant->update(['state_registration' => null]);
         $html = view($draft->template->renderer_key, ['revision' => $draft])->render();
+        $this->assertStringContainsString('Insc. Estadual: 001.234.567', $html);
         foreach (['Acreditado', 'RASCUNHO — SEM VALIDADE TÉCNICA', 'aguardam homologação técnica', '0,100', '0,42', '-0,01234567', '0,99876543', 'REF-RASTRO', 'Infinito'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
@@ -913,8 +920,9 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame('0,100', $draft->technical_snapshot['rows'][0]['indicated_si']);
         $review = app(ReviewCertificate::class);
         $candidate = $review->submit($actor, $certificate, $draft->workflowFingerprint());
-        $this->assertSame(4, $candidate->template->version_no);
+        $this->assertSame(6, $candidate->template->version_no);
         $numbered = view($candidate->template->renderer_key, ['revision' => $candidate])->render();
+        $this->assertStringContainsString('Insc. Estadual: 001.234.567', $numbered);
         $this->assertStringNotContainsStringIgnoringCase('demonstração', $numbered);
         $this->assertStringContainsString('SEM VALIDADE TÉCNICA', $numbered);
         $this->assertStringNotContainsString('RASCUNHO', $numbered);
@@ -1356,8 +1364,9 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertStringStartsWith('DEMO-CERT-', $number);
         $this->assertTrue(Str::isUuid($token));
         $this->assertStringContainsString($token, $revision->verification_url);
-        $this->assertSame(8, $revision->template->version_no);
+        $this->assertSame(10, $revision->template->version_no);
         $html = view($revision->template->renderer_key, ['revision' => $revision])->render();
+        $this->assertStringNotContainsString('Insc. Estadual', $html);
         $this->assertStringContainsString('Não acreditado', $html);
         $this->assertStringContainsString('SEM VALIDADE TÉCNICA', $html);
         $this->assertStringNotContainsStringIgnoringCase('demonstração', $html);
@@ -1656,8 +1665,8 @@ class CertificateDraftTest extends AuthorizationTestCase
         $originalAsset = $this->asset;
         $actor = $this->member->user;
         $this->asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $other->id, 'asset_type_id' => $originalAsset->asset_type_id, 'tag' => 'OUTRO-CLIENTE-DOC', 'status' => 'active']);
-        $otherOrder = app(SaveDirectWorkOrder::class)->execute($actor, ['customer_id' => $other->id, 'direct_reason' => 'Homologação fictícia', 'scope' => 'Documento de outro cliente', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $originalItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
-        $otherOrder = app(ReleaseWorkOrder::class)->execute($actor, $otherOrder, $otherOrder->fingerprint(), ['authorized_by_name' => 'Cliente fictício', 'method' => 'email', 'reference' => 'OTHER-CUSTOMER', 'occurred_at' => '2025-01-01 09:00:00']);
+        $otherOrder = WorkOrderFixture::accepted($actor, ['customer_id' => $other->id, 'direct_reason' => 'Homologação fictícia', 'scope' => 'Documento de outro cliente', 'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $originalItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'planned_mode' => 'laboratory']]]);
+        $otherOrder = app(ReleaseWorkOrder::class)->execute($actor, $otherOrder, $otherOrder->fingerprint());
         $this->item = app(RecordExecutionItem::class)->create($actor, $otherOrder, (string) Str::uuid(), ['planned_item_id' => $otherOrder->releasedRevision->items()->sole()->id, 'service_id' => $originalItem->service_id, 'asset_id' => $this->asset->id, 'quantity' => '1', 'mode' => 'laboratory', 'status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03', 'technical' => ['procedure' => 'Procedimento fictício', 'results' => 'Valores manuais registrados']]);
         $foreignCertificate = $this->approveNumberedCertificate();
         $foreignRevision = $foreignCertificate->workingRevision()->sole();

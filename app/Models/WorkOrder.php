@@ -15,13 +15,20 @@ class WorkOrder extends Model
 {
     use BelongsToWorkOrderPlan;
 
+    protected $attributes = ['operational_status' => WorkOrderStatus::AwaitingOpening->value];
+
     protected $hidden = ['cancellation_reason', 'cancelled_by_membership_id'];
 
     protected $fillable = ['customer_id', 'direct_reason', 'customer_request', 'coordinator_membership_id', 'created_by_membership_id'];
 
     protected function casts(): array
     {
-        return ['operational_status' => WorkOrderStatus::class, 'opened_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime'];
+        return ['operational_status' => WorkOrderStatus::class, 'planning_started_at' => 'immutable_datetime', 'opened_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime'];
+    }
+
+    public function planningStartedBy(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'planning_started_by_membership_id');
     }
 
     public function completedBy(): BelongsTo
@@ -119,8 +126,8 @@ class WorkOrder extends Model
     {
         $plan = $this->planningData();
         $plan['mode_settings'] = $this->initialRevision->modeSettings();
-        if ($this->source_proposal_id && ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($this->initialRevision))) {
-            $plan['responsibilities'] = $responsibilities;
+        if ($this->source_proposal_id) {
+            $plan += ProposalOperationalPlan::documentFields($this->initialRevision);
         }
 
         return hash('sha256', json_encode($plan, JSON_THROW_ON_ERROR));

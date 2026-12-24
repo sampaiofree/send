@@ -3,6 +3,7 @@
 namespace Tests\Feature\Filament;
 
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Company\UpdateProposalDefaults;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\ServiceCases\TransitionCases;
@@ -10,9 +11,11 @@ use App\Enums\PermissionKey;
 use App\Filament\Admin\Resources\TenantResource\Pages\ListTenants;
 use App\Filament\Pages\CompanySettings;
 use App\Filament\Pages\Preview\InterfaceStates;
+use App\Filament\Pages\ProposalDefaults;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -91,6 +94,10 @@ class FeedbackTest extends AuthorizationTestCase
         $base = '/app/'.$member->tenant->slug;
         $fixtures = ['preview' => $this->get($base.'/preview/formulario')->assertOk()->getContent()];
         Livewire::flushState();
+        $fixtures['company'] = $this->get($base.'/settings/company')->assertOk()->assertDontSee('Política comercial')->assertDontSee('Exigir proposta aprovada')->getContent();
+        Livewire::flushState();
+        $fixtures['proposalDefaults'] = $this->get($base.'/settings/proposal-defaults')->assertOk()->getContent();
+        Livewire::flushState();
         $fixtures['customer'] = $this->get($base.'/customers/create')->assertOk()->getContent();
         Livewire::flushState();
         $fixtures['request'] = $this->get($base.'/customer-requests/create')->assertOk()->getContent();
@@ -149,6 +156,90 @@ class FeedbackTest extends AuthorizationTestCase
             ->callAction('activateSample')->assertNotified('Amostra ativada');
         Livewire::test(InterfaceStates::class)
             ->callAction('removeSample')->assertNotified('Amostra removida');
+    }
+
+    public function test_proposal_defaults_page_preserves_existing_defaults_and_saves_independently_from_company_settings(): void
+    {
+        $member = $this->previewMember();
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => [
+            'footer' => 'Rodapé', 'technical_scope' => 'Técnica anterior', 'conditions' => 'Geral anterior',
+        ]]);
+        $company = Livewire::test(CompanySettings::class)
+            ->assertDontSee('Condições técnicas para realização dos serviços')
+            ->assertSet('data.document_defaults', ['footer' => 'Rodapé']);
+        $form = Livewire::test(ProposalDefaults::class)
+            ->assertSeeInOrder(['Condições técnicas para realização dos serviços', 'Condições gerais', 'Salvar padrões'])
+            ->assertSet('data.technical_scope', 'Técnica anterior')->assertSet('data.general_conditions', 'Geral anterior')
+            ->assertDontSee('Rodapé padrão')->assertDontSee('Razão social')
+            ->fillForm(['technical_scope' => str_repeat('A', 10001), 'general_conditions' => str_repeat('B', 10001)])
+            ->call('save')->assertHasFormErrors(['technical_scope', 'general_conditions']);
+        $this->assertSame('Geral anterior', TenantSetting::proposalDefaults()['general_conditions']);
+        $form->fillForm(['technical_scope' => 'Acesso à bancada', 'general_conditions' => 'Prazo acordado'])
+            ->call('save')->assertHasNoFormErrors()->assertNotified('Padrões da proposta salvos');
+        $this->assertDatabaseHas('activity_logs', ['tenant_id' => $member->tenant_id, 'action' => 'company.proposal_defaults_updated']);
+        $this->assertSame('Rodapé', TenantSetting::sole()->document_defaults['footer']);
+        $company->set('data.document_defaults.footer', 'Rodapé atualizado')->call('save')->assertHasNoFormErrors();
+        Livewire::test(ProposalDefaults::class)
+            ->assertSet('data.technical_scope', 'Acesso à bancada')
+            ->assertSet('data.general_conditions', 'Prazo acordado')
+            ->fillForm(['technical_scope' => null, 'general_conditions' => null])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame(['technical_scope' => null, 'general_conditions' => null], TenantSetting::proposalDefaults());
+        $this->assertSame('Rodapé atualizado', TenantSetting::sole()->document_defaults['footer']);
+    }
+
+    public function test_proposal_defaults_navigation_and_writes_follow_the_active_membership(): void
+    {
+        $manager = $this->previewMember();
+        $other = TenantMembership::factory()->for($manager->user)->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::ProposalsManage);
+        $this->activate($manager);
+        $save = app(UpdateProposalDefaults::class);
+        $input = ['technical_scope' => 'Texto privado', 'general_conditions' => 'Geral', 'tenant_id' => $other->tenant_id];
+        $save->execute($manager->user, $input);
+        $this->assertSame('Texto privado', TenantSetting::proposalDefaults()['technical_scope']);
+        $this->get('/app/'.$manager->tenant->slug.'/settings/proposal-defaults')->assertOk()
+            ->assertSee('id="discard-changes"', false)->assertSee('Texto privado');
+        $this->get('/app/'.$other->tenant->slug)->assertOk()->assertDontSee('/settings/proposal-defaults');
+        $this->get('/app/'.$other->tenant->slug.'/settings/proposal-defaults')->assertForbidden();
+        $this->activate($other);
+        $this->assertNull(TenantSetting::proposalDefaults()['technical_scope']);
+        $this->assertDenied(fn () => $save->execute($other->user, $input));
+    }
+
+    public function test_company_state_registration_can_be_saved_and_cleared(): void
+    {
+        $member = $this->previewMember();
+        $form = Livewire::test(CompanySettings::class)
+            ->assertSeeInOrder(['CNPJ', 'Inscrição Estadual', 'E-mail'])
+            ->fillForm(['state_registration' => str_repeat('1', 21)])
+            ->call('save')->assertHasFormErrors(['state_registration'])
+            ->fillForm(['state_registration' => '000.123-4'])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('000.123-4', $member->tenant->fresh()->state_registration);
+        $form->fillForm(['state_registration' => '   '])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($member->tenant->fresh()->state_registration);
+    }
+
+    public function test_company_website_is_optional_and_only_accepts_web_addresses(): void
+    {
+        $member = $this->previewMember();
+        $form = Livewire::test(CompanySettings::class)
+            ->assertSeeInOrder(['Telefone', 'Site da empresa', 'Fuso horário'])
+            ->fillForm(['website' => 'www.empresa.example/contato'])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('https://www.empresa.example/contato', $member->tenant->fresh()->website);
+
+        foreach (['endereço inválido', 'mailto:contato@empresa.example', 'ftp://empresa.example'] as $invalid) {
+            $form->fillForm(['website' => $invalid])->call('save')
+                ->assertHasFormErrors(['website'])->assertSet('data.website', $invalid);
+        }
+        $this->assertSame('https://www.empresa.example/contato', $member->tenant->fresh()->website);
+        $form->fillForm(['website' => 'http://empresa.example'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame('http://empresa.example', $member->tenant->fresh()->website);
+        $form->fillForm(['website' => '  '])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($member->tenant->fresh()->website);
     }
 
     public function test_company_domain_validation_appears_at_original_field(): void

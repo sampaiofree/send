@@ -27,6 +27,11 @@ async function check(browser, html, width) {
         if (url.hostname !== 'localhost') return request.abort();
         if (request.isNavigationRequest()) {
             if (url.pathname !== '/fixture') await new Promise(resolve => setTimeout(resolve, 1600));
+            if (url.pathname.endsWith('/settings/message-templates')) {
+                await responses;
+                console.log('templates');
+                return request.respond({contentType: 'text/html', body: JSON.parse((await lines.next()).value)});
+            }
             return request.respond({ contentType: 'text/html', body: url.pathname === '/fixture' ? html : 'Destino' });
         }
         if (request.method() === 'POST') {
@@ -57,12 +62,68 @@ async function check(browser, html, width) {
         };
         await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
         await capture('integracoes');
+        const tabs = 'nav[aria-label="Comunicações"]';
+        assert.equal(await page.$$eval(tabs + ' a', links => links.length), 2);
+        assert(await page.$(tabs + ' a.fi-active[href$="/settings/integrations"]'));
+        assert(await page.evaluate(() => document.body.innerText.includes('Fila de envios')));
+        const sample = await page.waitForSelector('button.fi-ac-link-action[wire\\:click*="sample"]', {visible:true});
+        await sample.focus();
+        await page.keyboard.press('Enter');
+        const json = 'textarea[aria-label="Exemplo de webhook do Chait"]';
+        await page.waitForSelector(json, {visible:true});
+        const payload = JSON.parse(await page.$eval(json, el => el.value));
+        assert.deepEqual(Object.keys(payload), ['event_id', 'whatsapp', 'nome', 'mensagem']);
+        assert.equal(payload.whatsapp, 'telefone-ficticio');
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(json, {hidden:true});
+        const recipient = 'input[id$=".recipient"]';
+        const openTest = async () => {
+            const button = await page.waitForSelector('button::-p-text(Testar)', {visible:true});
+            await button.focus();
+            await page.keyboard.press('Enter');
+            await page.waitForSelector(recipient, {visible:true});
+            assert.equal(await page.$eval(recipient, el => el.value), '');
+        };
+        await openTest();
+        await page.waitForFunction(() => document.activeElement?.id.endsWith('.recipient'));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        await capture('destinatario');
+        await page.locator('button::-p-text(Cancelar)').click();
+        await page.waitForSelector(recipient, {hidden:true});
+        await openTest();
+        const address = 'destino-' + width + '@example.org';
+        await page.type(recipient, address);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.body.innerText.includes('Descartar destinatário?'));
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.body.innerText.includes('Descartar destinatário?'));
+        assert.equal(await page.$eval(recipient, el => el.value), address);
+        await page.locator('button::-p-text(Cancelar)').click();
+        await page.locator('.fi-modal-open button.fi-color-danger').click();
+        await page.waitForSelector(recipient, {hidden:true});
+        await openTest();
+        await page.type(recipient, 'invalido');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.body.innerText.includes('Informe um e-mail válido.'));
+        assert.equal(await page.$eval(recipient, el => el.value), 'invalido');
+        await page.locator(recipient).fill(address);
+        assert.equal(await page.$eval(recipient, el => el.value), address);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(recipient, {hidden:true});
+        await page.waitForFunction(() => document.body.innerText.includes('Teste concluído'));
+        await page.locator('.fi-no-notification-close-btn').click();
+        await page.waitForSelector('.fi-no-notification', {hidden:true});
+        const savedPassword = drawer + ' .fi-badge.fi-color-success';
         const edit = async () => {
             const button = await page.waitForSelector('button::-p-text(Editar)', {visible:true});
             await button.focus();
             await page.keyboard.press('Enter');
             await page.waitForSelector(credential, {visible:true});
             assert.equal(await page.$eval(credential, el => el.value.length), 0);
+            await page.waitForSelector(savedPassword, {visible:true});
+            assert.equal(await page.$eval(savedPassword, el => el.innerText.trim()), 'Senha cadastrada');
         };
         await edit();
         await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
@@ -72,6 +133,12 @@ async function check(browser, html, width) {
         await page.waitForSelector(drawer, {hidden:true});
         await page.waitForFunction(() => !document.querySelector('[data-local-credential]'));
         await edit();
+        await page.type(credential, secret);
+        await page.waitForSelector(savedPassword, {hidden:true});
+        await page.$eval(credential, el => el.select());
+        await page.keyboard.press('Backspace');
+        assert.equal(await page.$eval(credential, el => el.value.length), 0);
+        await page.waitForSelector(savedPassword, {visible:true});
         await page.type(credential, secret);
         await page.keyboard.press('Escape');
         await page.waitForSelector(discard, {visible:true});
@@ -99,9 +166,24 @@ async function check(browser, html, width) {
         await page.waitForFunction(() => !document.querySelector('[data-local-credential]'));
         await edit();
         await page.type(credential, secret);
-        await page.evaluate(() => document.querySelector('a[href*="/settings/company"]').click());
+        await page.evaluate(selector => document.querySelector(selector).click(), tabs + ' a[href$="/settings/message-templates"]');
         await page.waitForSelector('#discard-changes.fi-modal-open .fi-modal-window', {visible:true});
         await Promise.all([page.waitForNavigation(), page.click('#discard-changes .fi-color-danger.fi-btn')]);
+        await page.waitForFunction(() => window.Livewire?.all().length);
+        assert(await page.$(tabs + ' a.fi-active[href$="/settings/message-templates"]'));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        await capture('modelos');
+        const editor = await page.waitForSelector('button::-p-text(Editar)', {visible:true});
+        await editor.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('[data-template-body]', {visible:true});
+        await page.waitForFunction(() => document.body.innerText.includes('Prévia com dados fictícios'));
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-template-body]', {hidden:true});
+        await page.focus(tabs + ' a[href$="/settings/integrations"]');
+        await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+        assert(new URL(page.url()).pathname.endsWith('/settings/integrations'));
         assert.deepEqual(errors, []);
     } catch (error) {
         console.error({ width, errors, visible: await page.evaluate(() => document.body.innerText.slice(-850)) });

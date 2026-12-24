@@ -4,6 +4,12 @@
 
 Escopo RF-03, CFG-01, RN-ATV-004/005, RN-TEN-002/003, RN-ACL-001/006, RN-AUD-001/002/008 e CA-01.
 
+## Nomes dos tipos no catálogo local
+
+Em 23/12/2026, a edição auditada por `SaveAssetType` com a permissão `asset_types.manage` retirou o sufixo “(Demo)” de Manômetro, Termômetro e Balança. A comparação antes e depois confirmou a preservação de IDs, códigos, versões técnicas, 49 equipamentos e seis vínculos explícitos com serviços. Os nomes dos equipamentos individuais permanecem iguais.
+
+Os exemplos de tipos, equipamentos e compatibilidade de serviços usam os novos nomes. O PHPUnit local passou em AssetTypeTest, AssetCustodyTest e ServiceCatalogTest com 32 testes e 413 asserções. Pint e a verificação de sintaxe passaram nos dois arquivos PHP alterados.
+
 ## Entrega
 
 - Migration incremental `2026_12_17_000016_create_asset_types.php` com `asset_types`, `asset_type_versions`, unicidade por tenant, FKs compostas para tipo, versão vigente e autor, e rollback bloqueado se houver histórico.

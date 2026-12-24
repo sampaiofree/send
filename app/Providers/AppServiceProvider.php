@@ -24,6 +24,7 @@ use App\Policies\TenantPolicy;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Authorization\TechnicalAuthorizationResolver;
+use App\Services\Integrations\CommunicationQueue;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Notifications\Livewire\Notifications;
@@ -38,6 +39,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobPopping;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -55,6 +57,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Event::listen(JobPopping::class, CommunicationQueue::recordPoll(...));
+
         RateLimiter::for('shared-proposal', fn (Request $request) => Limit::perMinute(30)->by($request->ip())
             ->response(fn (Request $request, array $headers) => SharedProposalController::unavailable(429, $headers)));
 

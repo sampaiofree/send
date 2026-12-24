@@ -19,6 +19,25 @@ final class PlannedMode
         return self::fixed($mode) ?? $override ?? $default;
     }
 
+    /** Recompute inherited modes on the server when the case header changes. */
+    public static function changeDefault(array $data, ?string $previous): array
+    {
+        if (($data['default_mode'] ?? null) !== $previous) {
+            foreach ($data['items'] as &$item) {
+                if (empty($item['mode_override'])) {
+                    // Preserve explicit modes on older lines that predate inheritance.
+                    if (! $previous && ! empty($item['planned_mode'])) {
+                        $item['mode_override'] = $item['planned_mode'];
+                    } else {
+                        $item['planned_mode'] = null;
+                    }
+                }
+            }
+        }
+
+        return $data;
+    }
+
     // A row without metadata predates inheritance. Preserve its recorded choice.
     public static function line(ServiceExecutionMode $mode, ?string $default, array $row, int $index): array
     {

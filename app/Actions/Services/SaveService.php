@@ -2,6 +2,7 @@
 
 namespace App\Actions\Services;
 
+use App\Enums\ServiceBillingUnit;
 use App\Enums\ServiceClassification;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
@@ -40,7 +41,7 @@ final readonly class SaveService
                     $data[$field] = null;
                 }
             }
-            foreach (['compatibility_mode', 'execution_modes', 'default_classification'] as $field) {
+            foreach (['billing_unit', 'compatibility_mode', 'execution_modes', 'default_classification'] as $field) {
                 if (($data[$field] ?? null) instanceof \BackedEnum) {
                     $data[$field] = $data[$field]->value;
                 }
@@ -68,13 +69,12 @@ final readonly class SaveService
                 'commercial_description' => ['nullable', 'string', 'max:10000', 'not_regex:/[<>]/'],
                 'prices' => ['array:accredited,non_accredited,not_applicable'],
                 'prices.*' => ['nullable', 'regex:/^\d{1,12}(?:\.\d{1,2})?$/D'],
-                'billing_unit' => ['required', 'string', 'max:32', 'not_regex:/[<>]/'],
+                'billing_unit' => ['required', 'string', Rule::enum(ServiceBillingUnit::class)],
                 'execution_modes' => ['required', Rule::enum(ServiceExecutionMode::class)],
                 'compatibility_mode' => ['required', Rule::enum(ServiceCompatibility::class)],
                 'asset_type_ids' => ['present', 'array', 'required_if:compatibility_mode,specific'],
                 'asset_type_ids.*' => ['required', 'integer', 'distinct'],
                 'default_classification' => ['nullable', Rule::enum(ServiceClassification::class)],
-                'requires_asset' => ['required', 'boolean'],
                 'requires_document' => ['required', 'boolean'],
                 'requires_technical_approval' => ['required', 'boolean'],
                 'has_recurrence' => ['sometimes', 'boolean'],
@@ -85,7 +85,10 @@ final readonly class SaveService
                 'document_kinds' => ['required_if:requires_document,1', 'array:accredited,non_accredited,not_applicable'],
                 'native_template' => ['nullable', Rule::in([PressureGaugeTemplate::KEY])],
                 'native_accredited_template' => ['nullable', Rule::in([PressureGaugeTemplate::ACCREDITED_KEY])],
-            ], ['prices.*.regex' => 'Informe um valor não negativo com até duas casas decimais.'])->validate();
+            ], [
+                'billing_unit' => 'Selecione uma unidade de cobrança válida.',
+                'prices.*.regex' => 'Informe um valor não negativo com até duas casas decimais.',
+            ])->validate();
 
             if ($validated['recurrence_unit'] === 'years' && now(app(TenantContext::class)->tenant()->timezone)->year + $validated['recurrence_value'] > 9999) {
                 throw ValidationException::withMessages(['recurrence_value' => 'A periodicidade ultrapassa o ano 9999. Informe um período menor.']);
@@ -96,9 +99,13 @@ final readonly class SaveService
                 throw ValidationException::withMessages(['service_category_id' => 'Selecione uma categoria ativa desta empresa.']);
             }
             $ids = array_map('intval', $validated['asset_type_ids']);
-            if ($validated['compatibility_mode'] === 'all' && $ids !== []) {
-                throw ValidationException::withMessages(['asset_type_ids' => 'Remova os tipos específicos ao escolher compatibilidade geral.']);
+            $compatibility = ServiceCompatibility::from($validated['compatibility_mode']);
+            if ($compatibility !== ServiceCompatibility::Specific && $ids !== []) {
+                throw ValidationException::withMessages(['asset_type_ids' => 'Selecione Tipos específicos para vincular tipos de equipamento.']);
             }
+            // Keep the two existing database columns in sync from a single catalog choice.
+            $validated['requires_asset'] = $compatibility !== ServiceCompatibility::NotApplicable;
+            $validated['compatibility_mode'] = $compatibility === ServiceCompatibility::Specific ? 'specific' : 'all';
             $existingIds = $before['asset_type_ids'] ?? [];
             $validTypes = AssetType::query()->whereIn('id', $ids)
                 ->where(fn ($query) => $query->where('active', true)->orWhereIn('id', $existingIds))->count();
@@ -196,7 +203,7 @@ final readonly class SaveService
             'recurrence_value', 'recurrence_unit', 'recurrence_source',
         ]) + [
             'execution_modes' => $service->execution_modes->value,
-            'compatibility_mode' => $service->compatibility_mode->value,
+            'compatibility_mode' => $service->equipmentCompatibility()->value,
             'default_classification' => $service->default_classification?->value,
             'prices' => $service->classificationPrices()->orderBy('classification')->get()
                 ->mapWithKeys(fn ($price) => [$price->classification->value => $price->suggested_price])->all(),

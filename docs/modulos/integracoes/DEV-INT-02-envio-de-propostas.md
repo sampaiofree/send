@@ -12,7 +12,7 @@
 
 | Decisão acordada | Comportamento esperado |
 | --- | --- |
-| Origem | **Comercial → Propostas → Detalhes → Enviar ao cliente**. Manter as demais ações existentes. |
+| Origem | **Comercial → Atendimentos → Proposta → Enviar ao cliente**. Empresas sem a ficha centralizada continuam em **Comercial → Propostas → Detalhes → Enviar ao cliente**. |
 | Canais | SMTP da empresa e webhook do Chait da mesma empresa. Seleção independente. O documento segue por link, sem anexo. |
 | Destinatários | Listar dados do cliente e dos contatos ativos. Permitir seleção múltipla, endereços em cópia e inclusão manual sem atualizar o cadastro. |
 | Mensagens | Um modelo por empresa, evento e canal. O SEND monta o texto final. A personalização por envio começa bloqueada. |
@@ -30,18 +30,22 @@
 
 ## 2. Jornada na proposta
 
-### RF-COM-01 · Abrir o painel
+### RF-COM-01 · Abrir o envio
 
-No detalhe da revisão elegível, abrir **Enviar ao cliente** em painel lateral Filament. Mostrar número, revisão, cliente, validade, situação e **Visualizar PDF**. Usar a visualização interna autenticada já existente. Abrir, simular ou cancelar o painel não cria link nem registro de envio.
+Na [ficha centralizada](../../evidencias/DEV-ATD/README.md#envio-da-proposta-na-ficha), **Enviar ao cliente** abre uma página própria após a emissão. A barra de avanço sugere o envio a quem tem permissão e passa a sugerir o registro da resposta a quem pode decidir após o primeiro lote da revisão. A decisão continua disponível de forma independente no submenu.
 
-Organizar o painel em quatro seções.
+- **Proposta emitida** identifica a revisão vigente, a situação, a data de emissão, a validade, o valor e o PDF original. O cabeçalho identifica o cliente. Sinalizar alterações em elaboração.
+- **Enviar ao cliente** permite copiar ou revogar o link e preparar a mensagem. **Conferir envio** abre uma confirmação com o conteúdo por destinatário. Voltar para editar preserva o preenchimento.
+- **Histórico de envios** segue RF-COM-09. Permitir a consulta independente da autorização para enviar. **Reenviar** prepara uma tentativa individual na mesma página com a revisão vigente e exige nova conferência.
+
+Na navegação anterior, manter o painel lateral Filament no detalhe da revisão elegível. Abrir a página, conferir a prévia ou cancelar não cria link nem lote. Em ambas as interfaces, seguir estas etapas.
 
 1. **Documento.** Oferecer **Visualizar PDF**, **Copiar link público** e, se aplicável, **Revogar link** no menu secundário. A cópia funciona mesmo sem integração habilitada.
 2. **Canais e destinatários.** Caixas independentes de e-mail e WhatsApp, inicialmente desmarcadas. Mostrar os campos apenas do canal selecionado. Informar o motivo de uma indisponibilidade sem revelar credenciais.
 3. **Mensagem.** Mostrar assunto e texto de e-mail, texto de WhatsApp e prévia por destinatário. Respeitar a configuração de edição da empresa. A prévia usa uma indicação visual do link, sem criar acesso público.
 4. **Conferência.** Resumir quantidades, nomes, endereços e números, destacar destinos manuais e cópias visíveis. Confirmar em **Enviar ao cliente**. Impedir clique duplo. **Cancelar** respeita o descarte de alterações.
 
-No sucesso do agendamento, mostrar “Solicitação registrada. Acompanhe o resultado no histórico.” Fechar o painel, preservar a revisão aberta e atualizar o histórico enquanto houver pendências. Não anunciar entrega antes do processamento. Apresentar erros junto ao campo, preservar os dados corrigíveis e seguir o padrão de notificações e descarte único do SEND em desktop, celular e teclado.
+Após registrar o lote, informar “Solicitação de envio registrada”. Manter a página de envio na ficha ou fechar o painel na navegação anterior. Preservar a revisão aberta e atualizar o histórico autorizado enquanto houver pendências. Não anunciar entrega antes do processamento. Apresentar erros junto ao campo, preservar os dados corrigíveis e seguir o padrão de notificações e descarte único do SEND em desktop, celular e teclado.
 
 ### RF-COM-02 · Verificar se o envio é permitido
 
@@ -70,9 +74,9 @@ Usar os dados atuais do cadastro para oferecer destinos e os dados congelados da
 
 ## 3. Administração e modelos
 
-### RF-COM-04 · Configurações → Empresa → Comunicação
+### RF-COM-04 · Configurações → Comunicações → Edição antes do envio
 
-Adicionar uma chave empresarial com o rótulo **Permitir que os usuários editem as mensagens antes do envio**. Padrão desligado para empresas novas e existentes. Aplicar a todos os eventos de comunicação que venham a adotar o módulo. O administrador autorizado altera a chave e a operação é auditada.
+Em **Modelos de mensagens**, usar **Edição antes do envio → Alterar** para permitir ou bloquear a personalização mediante confirmação. Se o administrador tiver apenas `company.manage`, a preferência fica em **Integrações**. Padrão desligado para empresas novas e existentes. Aplicar a todos os eventos de comunicação que venham a adotar o módulo. O administrador autorizado altera a chave e a operação é auditada.
 
 | Chave | Comportamento no envio |
 | --- | --- |
@@ -81,9 +85,9 @@ Adicionar uma chave empresarial com o rótulo **Permitir que os usuários editem
 
 A chave rege a personalização pontual, inclusive quando o remetente é administrador. A manutenção dos modelos permanentes tem permissão própria. Se a chave for desligada antes de processar um envio personalizado pendente, interromper essa entrega e pedir nova confirmação. Não trocar silenciosamente o conteúdo pelo padrão.
 
-### RF-COM-05 · Configurações → Modelos de mensagens
+### RF-COM-05 · Configurações → Comunicações → Modelos de mensagens
 
-Listar **Envio de proposta** com modelos independentes de e-mail e WhatsApp. Mostrar canal, origem do texto (padrão ou personalizado), versão e última alteração. Abrir edição em painel lateral com assunto apenas para e-mail, corpo, atalhos para inserir variáveis, prévia fictícia e **Restaurar padrão** mediante confirmação. Salvar ou restaurar cria nova versão quando o conteúdo muda. Nenhuma dessas ações envia mensagem.
+Listar **Envio de proposta** com modelos independentes de e-mail e WhatsApp. Mostrar canal, origem do texto (padrão ou personalizado), versão e última alteração. Abrir edição em painel lateral com assunto apenas para e-mail, corpo, atalhos para inserir variáveis, prévia fictícia e **Restaurar padrão** no menu do canal, mediante confirmação. Salvar ou restaurar cria nova versão quando o conteúdo muda. Nenhuma dessas ações envia mensagem.
 
 A edição por envio trabalha sobre uma cópia do texto com variáveis antes da substituição. O servidor expande os campos separadamente para cada destino. A prévia deve permitir trocar de destinatário, sem precisar redigitar o texto. Para CC, manter a mesma mensagem dirigida ao principal.
 
@@ -187,16 +191,15 @@ Para vários principais, criar e-mails separados, sem listar os demais endereço
 
 ### RF-COM-08 · WhatsApp por webhook externo do Chait
 
-Usar a URL criptografada vigente da empresa com `POST` HTTPS e JSON. Reaproveitar as restrições de `CHAIT_ALLOWED_HOSTS`, resolução segura de destino, TLS, limites e ausência de redirecionamento da DEV-INT-01. Criar adaptador de envio comercial próprio. O webhook de teste continua com o contrato original.
+Usar a URL criptografada vigente da empresa com `POST` HTTPS e JSON. Reaproveitar as restrições de `CHAIT_ALLOWED_HOSTS`, resolução segura de destino, TLS, limites e ausência de redirecionamento da DEV-INT-01. Criar adaptador de envio comercial próprio. O teste e o envio usam os mesmos quatro campos de texto, com valores fictícios no teste.
 
 **Contrato do evento de envio.** Gerar um objeto por telefone. A amostra é fictícia para documentação e mapeamento. A URL de exemplo não concede acesso.
 
 ```json
 {
   "event_id": "1b439a9c-2d8a-4a25-b28e-8807c0842ae7",
-  "evento": "proposta_enviada",
-  "nome": "Ana",
   "whatsapp": "telefone-ficticio",
+  "nome": "Ana",
   "mensagem": "Olá, Ana! Consulte a proposta 00235/26, revisão 01, até 31/12/2026.\nhttps://send.example.com/p/token-de-exemplo"
 }
 ```
@@ -204,12 +207,11 @@ Usar a URL criptografada vigente da empresa com `POST` HTTPS e JSON. Reaproveita
 | Campo | Regra |
 | --- | --- |
 | `event_id` | UUID único da entrega lógica. Preservar em repetição técnica do mesmo conteúdo. Nova ação deliberada de reenvio recebe outro UUID. |
-| `evento` | Valor fixo `proposta_enviada`. Identifica o tipo de solicitação. Não representa confirmação de entrega. |
 | `nome` | Nome confirmado ou nome do cliente na ausência de contato identificado. |
 | `whatsapp` | No uso real, número internacional normalizado, sem “+”, espaços ou pontuação. |
 | `mensagem` | Texto completo, já personalizado pelo SEND, com a URL oficial. O Chait não precisa reconstruir os placeholders. |
 
-**Configuração no Chait.** Disponibilizar em Integrações uma referência copiável desta amostra comercial para mapeamento manual, sem disparo. O teste anterior usa `event` e `name`. A mensagem comercial usa `evento` e `nome`. Documentar os dois contratos. Mapear `whatsapp` para o telefone, usar `evento` para selecionar o fluxo e encaminhar `mensagem` intacta. Evitar sobrescrever nomes já cadastrados no CRM sem necessidade. Usar um fluxo dedicado de envio imediato, sem espera intermediária.
+**Configuração no Chait.** Capturar a amostra de **Integrações → Enviar teste** em modo Teste. A mesma estrutura está disponível em **Ver exemplo de teste**. Mapear `whatsapp` para o telefone e `nome` para o contato, evitando sobrescrever nomes existentes no CRM. Configurar no webhook dedicado um fluxo publicado e imediato, sem condição por evento. Encaminhar `mensagem` intacta, inclusive links e valores incluídos no texto. O Chait usa `event_id` para detectar repetições. Antes de ativar o webhook, remover filtros antigos por `evento` e conferir os mapeamentos.
 
 **Interpretação do retorno observado no código local.**
 
@@ -292,7 +294,7 @@ Incluir no `ActivityRecorder` os novos tipos de entidade necessários. Registrar
 | Integrações | `TenantIntegration`, `ManageIntegrations`, `IntegrationConfiguration`, `PublicDestination`, `AuthenticatedSmtp`, `ProbeProcess` e `ChaitTest`. Compartilhar transporte e validação sem confundir teste e envio comercial. |
 | Chait | `ExternalWebhookController::receive`, `WebhookEvents`, `WebhookProcessor` e `WebhookFlowStarter`. Usar como referência de comportamento externo e de homologação. |
 
-**Compatibilidade com DEV-INT-01.** Manter o teste SMTP restrito ao operador e o teste Chait com dados fictícios. Preservar os limites exclusivos de teste. Os envios comerciais usam autorização, destino, limites e histórico próprios. Manter `GuardsBusinessFlows` e ampliar a regressão para verificar ausência de lotes, jobs e chamadas comerciais em emissão, aceite, recebimento e publicação. Nenhuma transição anterior passa a acionar envio.
+**Compatibilidade com DEV-INT-01.** Manter o teste SMTP com um destinatário informado pelo operador em cada tentativa e o teste Chait com dados fictícios. Preservar os limites exclusivos de teste. Os envios comerciais usam autorização, destino, limites e histórico próprios. Manter `GuardsBusinessFlows` e ampliar a regressão para verificar ausência de lotes, jobs e chamadas comerciais em emissão, aceite, recebimento e publicação. Nenhuma transição anterior passa a acionar envio.
 
 **Documentação de segurança.** Aplicar ao novo acesso os princípios de [isolamento entre empresas](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html), [proteção da URL contra vazamentos por referência](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html#url-tokens) e [exclusão de dados sensíveis dos logs](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude) da OWASP. O link da proposta permite consultas repetidas enquanto vigente.
 
@@ -303,7 +305,7 @@ Usar dados fictícios em duas empresas. Para o cenário principal, criar uma pro
 | ID | Verificação | Resultado esperado |
 | --- | --- | --- |
 | CA-COM-01 | Salvar, emitir, aprovar ou recusar proposta, receber equipamento e publicar certificado | Nenhum envio automático, lote, link ou job comercial. Aceite e geração da OS continuam funcionando. |
-| CA-COM-02 | Abrir e cancelar o painel, com e sem canais verificados | Sem efeitos externos. Canais indisponíveis têm orientação. Copiar link independe das integrações. |
+| CA-COM-02 | Abrir e cancelar o envio na página ou no painel, com e sem canais verificados | Sem efeitos externos. Canais indisponíveis têm orientação. Copiar link independe das integrações. |
 | CA-COM-03 | Pesquisar cliente, solicitante e contatos com vários telefones | Listas corretas por empresa e cliente. Sem inativos ou escolha arbitrária de WhatsApp. |
 | CA-COM-04 | Adicionar manualmente, duplicar, adulterar IDs e combinar CC com vários principais | Validar e deduplicar por canal. Impedir CC ambíguo. Não alterar os cadastros nem a revisão. |
 | CA-COM-05 | Enviar e-mail a dois principais e WhatsApp a um deles | Um lote, três entregas, destinos privados, nome correto em cada texto, mesmo PDF e nenhuma exposição entre principais. |
@@ -318,7 +320,7 @@ Usar dados fictícios em duas empresas. Para o cenário principal, criar uma pro
 | CA-COM-14 | Revogar link com entregas pendentes e gerar outro explicitamente | Bloquear a URL original e os envios pendentes daquele link. Nova URL diferente. Nenhuma reativação retroativa. |
 | CA-COM-15 | Token inexistente, empresa desativada, revisão divergente, arquivo trocado ou corrompido | Resposta pública uniforme sem PDF. Testar headers, ausência de cache, limites e sigilo dos logs. |
 | CA-COM-16 | Testar SMTP e proposta no mesmo processo com duas empresas | Credenciais e remetentes corretos. Nenhum anexo de PDF, fallback global ou alteração de convites administrativos. |
-| CA-COM-17 | Inspecionar JSON do WhatsApp e simular retornos do Chait | Cinco chaves comerciais exatas, link correto e identificação única. Distinguir captura, processamento, duplicação, falha e resultado sem confirmação. |
+| CA-COM-17 | Inspecionar JSON do WhatsApp e simular retornos do Chait | As mesmas quatro chaves do teste, mensagem completa com link e identificação única. Distinguir captura, processamento, duplicação, falha e resultado sem confirmação. |
 | CA-COM-18 | Repetir confirmação, duplicar job e interromper worker após transmitir | Nenhuma repetição silenciosa. Resultado incerto requer conferência. A pendência anterior ao início é recuperável. |
 | CA-COM-19 | Desativar integração, revogar permissão, trocar revisão ou vencer o prazo antes da execução | Bloquear a entrega afetada, registrar motivo e limpar o contexto empresarial antes do próximo job. |
 | CA-COM-20 | Simular sucesso parcial e reenviar só a falha | Preservar o sucesso. Novo ID para o reenvio explícito, vinculado à tentativa original. Nenhuma outra mensagem é repetida. |
@@ -328,7 +330,7 @@ Usar dados fictícios em duas empresas. Para o cenário principal, criar uma pro
 
 ### Roteiro mínimo de homologação funcional
 
-1. Em **Empresa → Comunicação**, deixar a edição bloqueada. Configurar o modelo com variáveis e abrir uma proposta emitida. Confirmar prévia sem edição. Liberar a chave, personalizar um envio e confirmar que o próximo continua com o modelo original.
+1. Em **Comunicações → Modelos de mensagens**, deixar a edição bloqueada. Configurar o modelo com variáveis e abrir uma proposta emitida. Confirmar prévia sem edição. Liberar a chave, personalizar um envio e confirmar que o próximo continua com o modelo original.
 2. Selecionar os três destinos do exemplo e simular falha somente no WhatsApp. Verificar o histórico e reenviar apenas essa entrega. Copiar o link em janela anônima e comparar o PDF com o original.
 3. Criar uma revisão em rascunho, testar o link anterior e emitir a revisão. Verificar que o link anterior parou de funcionar. Repetir com revogação e com relógio controlado no vencimento.
 4. Separar os testes simulados dos externos. Para o teste externo, usar ambiente autorizado, caixa controlada, workspace Chait dedicado e número de homologação. Verificar modo Ativo, campos e fluxo, inclusive o CA-COM-23. Não usar dados ou contatos reais de clientes.

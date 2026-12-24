@@ -51,7 +51,7 @@ final class EditableItems extends Repeater
         $this->view('filament.components.editable-items')
             ->hiddenLabel()->defaultItems(1)->reorderable(false)
             // In a case the table and drawer are rendered outside the repeater.
-            ->partiallyRenderAfterActionsCalled(fn ($livewire) => ! empty($livewire->caseItemsOnly) || ! empty($livewire->proposalCaseId) ? false : null)
+            ->partiallyRenderAfterActionsCalled(fn ($livewire) => ! empty($livewire->caseItemsOnly) ? false : null)
             ->addActionLabel('Adicionar item')
             ->addAction(fn (Action $action) => $action->size(Size::Medium)->icon('heroicon-m-plus')->outlined()
                 ->after(function (Repeater $component, $livewire) {
@@ -61,15 +61,6 @@ final class EditableItems extends Repeater
                         $livewire->originalItem['new'] = true;
                     }
                 }))
-            ->deleteAction(function (Action $action, $livewire) {
-                if (! empty($livewire->proposalCaseId)) {
-                    return $action->grouped()->label('Excluir item')->requiresConfirmation()
-                        ->modalHeading('Excluir item da proposta?')
-                        ->modalDescription('O item será retirado do formulário. A exclusão será gravada ao salvar a proposta.')
-                        ->modalSubmitActionLabel('Excluir item');
-                }
-
-                return $action->button()->outlined()->hiddenLabel()->tooltip('Excluir item');
-            });
+            ->deleteAction(fn (Action $action) => $action->button()->outlined()->hiddenLabel()->tooltip('Excluir item'));
     }
 }

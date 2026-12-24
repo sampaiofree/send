@@ -37,7 +37,7 @@ final class CaseHistory
             $subjects['work_order_revision'] = $order->revisions->modelKeys();
             $subjects['service_execution'] = $order->executions()->pluck('id')->all();
             $subjects['service_execution_item'] = $order->executionItems()->pluck('id')->all();
-            $labels += ['work_order.draft_updated' => 'Planejamento atualizado', 'work_order.execution_started' => 'Execução iniciada', 'work_order.cancelled' => 'OS cancelada', 'work_order.completed' => 'OS concluída', 'work_order_revision.abandoned' => 'Revisão da OS abandonada', 'work_order_revision.draft_updated' => 'Revisão da OS atualizada', 'service_execution.recorded' => 'Visita registrada', 'service_execution_item.recorded' => 'Item de execução registrado', 'service_execution_item.updated' => 'Item de execução atualizado'];
+            $labels += ['work_order.planning_started' => 'OS aberta para planejamento', 'work_order.draft_updated' => 'Planejamento atualizado', 'work_order.execution_started' => 'Execução iniciada', 'work_order.cancelled' => 'OS cancelada', 'work_order.completed' => 'OS concluída', 'work_order_revision.abandoned' => 'Revisão da OS abandonada', 'work_order_revision.draft_updated' => 'Revisão da OS atualizada', 'service_execution.recorded' => 'Visita registrada', 'service_execution_item.recorded' => 'Item de execução registrado', 'service_execution_item.updated' => 'Item de execução atualizado'];
             if ($proposal) {
                 $labels += ['work_order.commercial_planning_applied' => 'Aceite aplicado ao planejamento', 'work_order.commercial_linked' => 'Aceite vinculado à OS', 'work_order.commercial_planning_pending' => 'Aplicação do aceite pendente'];
             }

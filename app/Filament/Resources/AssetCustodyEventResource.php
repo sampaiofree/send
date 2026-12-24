@@ -17,7 +17,6 @@ use App\Models\CustomerRequest;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use App\Services\Tenancy\TenantContext;
-use App\Services\WorkOrders\CommercialPolicy;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -100,16 +99,15 @@ class AssetCustodyEventResource extends Resource
     public static function orderOptions(bool $receiving = false): array
     {
         return WorkOrderResource::getEloquentQuery()
-            ->when($receiving, fn ($orders) => $orders->whereIn('operational_status', ['draft', 'open', 'in_progress'])
-                ->when(app(CommercialPolicy::class)->requiresApprovedProposal(), fn ($query) => $query
-                    ->where(fn ($available) => $available->where('origin', 'proposal')->orWhere('operational_status', '!=', 'draft'))))
+            ->when($receiving, fn ($orders) => $orders->whereIn('operational_status', ['awaiting_opening', 'draft', 'open', 'in_progress'])
+                ->where(fn ($available) => $available->where('origin', 'proposal')->orWhere('operational_status', '!=', 'draft')))
             ->with(['customer', 'number'])->latest('id')->get()
             ->mapWithKeys(fn (WorkOrder $order) => [$order->id => self::orderLabel($order)])->all();
     }
 
     public static function orderLabel(WorkOrder $order): string
     {
-        return ($order->number?->display_number ?? 'Rascunho #'.$order->id).' · '.$order->customer->legal_name;
+        return ($order->number?->display_number ?? $order->operational_status->getLabel().' #'.$order->id).' · '.$order->customer->legal_name;
     }
 
     public static function eventFields(AssetCustodyEventType $type): array
@@ -174,7 +172,7 @@ class AssetCustodyEventResource extends Resource
                     TextColumn::make('related_request_id')->label('Solicitação')->formatStateUsing(fn ($state) => '#'.$state)
                         ->url(fn (CustodyHistory $event) => $event->related_request_id ? CustomerRequestResource::getUrl('view', ['record' => $event->related_request_id]) : null)
                         ->visible(fn () => self::canSeeRequests())->visibleFrom('md')->searchable(),
-                    TextColumn::make('order_label')->label('OS')->state(fn (CustodyHistory $event) => $event->related_order_id ? ($event->workOrder->number?->display_number ?? 'Rascunho #'.$event->related_order_id) : null)
+                    TextColumn::make('order_label')->label('OS')->state(fn (CustodyHistory $event) => $event->related_order_id ? ($event->workOrder->number?->display_number ?? $event->workOrder->operational_status->getLabel().' #'.$event->related_order_id) : null)
                         ->url(fn (CustodyHistory $event) => $event->related_order_id ? WorkOrderResource::getUrl('view', ['record' => $event->related_order_id]) : null)
                         ->searchable(query: fn (Builder $query, string $search) => $query->whereHas('workOrder.number', fn ($number) => $number->where('display_number', 'like', '%'.$search.'%')))
                         ->visibleFrom('md'),

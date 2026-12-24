@@ -8,11 +8,10 @@ use App\Services\Tenancy\TenantContext;
 use Filament\Pages\Page;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
-use UnitEnum;
 
 abstract class PreviewPage extends Page
 {
-    protected static string|UnitEnum|null $navigationGroup = 'Homologação visual';
+    protected static bool $shouldRegisterNavigation = false;
 
     protected static function permission(): PermissionKey
     {

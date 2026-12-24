@@ -109,7 +109,9 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 | `owner_membership_id` | bigint unsigned opcional até o aceite inicial ou resolução do legado. FK restritiva `(id, owner_membership_id) → tenant_user(tenant_id, id)` |
 | `legal_name`, `trade_name` | str(255)! / str(255)? |
 | `tax_id` | str(20)? CNPJ normalizado; não é a chave do tenant |
+| `state_registration` | str(20)? Inscrição estadual da emitente. Preserva zeros iniciais e pontuação. Valor em branco grava `NULL`. |
 | `email`, `phone` | str(255)? / str(40)? |
+| `website` | str(255)? URL HTTP ou HTTPS da empresa, opcional. Valor em branco grava `NULL`. |
 | `address` | json? endereço estruturado |
 | `timezone` | str(64)! |
 | `service_case_format` | json? formato que ativa a identidade centralizada do Atendimento |
@@ -120,6 +122,8 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 ### 4.2 `tenant_settings`
 
 `tenant_id! UQ`; `logo_file_id? FK stored_files`; `accreditation_profile? json` (organismo, identificação do laboratório, referências, textos aprovados; não implica acreditação de todos os serviços); `document_defaults? json` (rodapé, condições e configurações aprovadas). 1:1 com tenant. Dados de identidade usados em documentos devem ser copiados em snapshot. Configurações de acesso público não habilitam download público no MVP.
+
+Em `document_defaults`, `technical_scope` e `conditions` são padrões opcionais por empresa para as condições técnicas e gerais da proposta, com até 10.000 caracteres cada. Preservar `footer` separadamente.
 
 A identidade e as configurações da empresa usam vínculo único por tenant. O logotipo é um arquivo privado referenciado por `logo_file_id` com FK composta. A configuração de comunicação controla a edição pontual das mensagens.
 
@@ -229,11 +233,13 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 
 ### 6.2 `services`
 
-`service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money` (histórico), `legacy_price_pending? bool`, `billing_unit! str(32)` (unidade, hora, diária etc.), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
+`service_category_id! FK service_categories`, `code! str(80)`, `name! str(200)`, `commercial_description? text`, `suggested_price? money` (histórico), `legacy_price_pending? bool`, `billing_unit! str(32)` ([ServiceBillingUnit](../../app/Enums/ServiceBillingUnit.php) com `unidade`, `hora`, `diária` ou `km`), `execution_modes! str(16)` (`field`,`laboratory`,`both`), `default_classification? str(32)` (`accredited`,`non_accredited`,`not_applicable`), `requires_asset! bool`, `requires_document! bool`, `requires_technical_approval! bool`, `active! bool`. `UQ(tenant_id,code)`; `IDX(tenant_id,service_category_id,active)`. Preço sugerido não altera valores históricos. O cadastro não autoriza automaticamente a acreditação. Para a SEND, configurar emissão e aprovação como padrão. Não permitir que configuração de serviço contorne aprovação exigida para publicação de certificado.
 
 **Evolução DEV-004 e DEV-012.** A tabela `services` começou com a identidade necessária à autorização técnica. A DEV-012 completou o catálogo, os índices e a FK composta da categoria, preservando os IDs.
 
 **Implementação DEV-012 (17/12/2026).** A migration incremental `2026_12_17_000018_complete_service_catalog` mantém IDs, códigos e FKs das autorizações existentes. Categoria obrigatória com FK composta e índice por tenant/categoria/situação. Para identidades anteriores, a categoria de revisão é criada por tenant e os serviços permanecem inativos, com compatibilidade específica ainda a completar e indicação de certificado importado. O cadastro operacional exige a definição de compatibilidade. `compatibility_mode! str(16)` distingue `all` (sem restrição, sem vínculos) e `specific` (tipos selecionados, ao menos um no cadastro concluído). Categorias e serviços são desativáveis, com código interno UUID gerado pelo servidor e preservado. Novos vínculos exigem categoria e tipos ativos; vínculos anteriores com cadastros desativados permanecem consultáveis. A alteração de categoria não modifica a situação dos serviços vinculados. Preço sugerido preservado em DECIMAL(14,2), sem conversão monetária em ponto flutuante na gravação.
+
+**Compatibilidade no cadastro · 23/12/2026.** [SaveService](../../app/Actions/Services/SaveService.php) deriva os dois campos de uma única escolha. `none` (Não se aplica) usa `requires_asset=false` e `compatibility_mode=all` sem vínculos. `all` (Todos os tipos) usa `true` e `all`. `specific` (Tipos específicos) usa `true` e `specific` com ao menos um tipo. Consultar [Service::equipmentCompatibility](../../app/Models/Service.php) para interpretar o par. O valor `none` circula no formulário e na Action. A coluna física continua aceitando apenas `all` e `specific`. Os registros e documentos existentes são preservados.
 
 ### 6.3 `asset_type_service` e `service_document_defaults`
 
@@ -260,22 +266,25 @@ A [migration 000100](../../database/migrations/2026_12_23_000100_create_service_
 | `proposal_id`, `customer_id` | id! / id! FKs |
 | `revision_no`, `status`, `model_type` | uint!; str(32)!; str(32)! (`commercial`,`technical`) |
 | `customer_contact_id`, `customer_location_id` | id? / id? FKs mesmo cliente |
-| `issue_date`, `valid_until` | date? / date?; exigidas na formalização conforme política |
+| `issue_date`, `valid_until` | date? / date? no rascunho. Ambas obrigatórias na emissão, com validade vigente no fuso da empresa. |
 | `purchase_order_reference` | str(120)? |
 | `payment_terms`, `delivery_terms`, `freight_terms` | text? cada |
 | `billing_instructions` | text? informações manuais do CNPJ faturador |
-| `technical_scope`, `supplier_responsibilities`, `customer_responsibilities` | text? cada |
+| `technical_scope`, `general_conditions` | text? cada. Copiados na criação e editáveis no rascunho. Exigir ambos os textos na emissão. O rascunho admite campos vazios. |
+| `supplier_responsibilities`, `customer_responsibilities` | text? cada |
 | `commercial_conditions`, `notes` | text? cada |
 | `subtotal`, `discount_total`, `grand_total` | money! cada |
 | `snapshot` | json? obrigatório ao formalizar (emissor, cliente, contato, termos, modelo e itens) |
 | `pdf_file_id` | id? FK stored_files; obrigatório quando formalizada |
 | `created_by_membership_id`, `change_reason`, `formalized_at` | id! FK tenant_user; text?; ts? |
 
-`UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Os estados persistidos são `draft`, `awaiting_approval`, `approved` e `rejected`. [ProposalRevision::displayStatus()](../../app/Models/ProposalRevision.php) exibe `expired` quando a revisão aguarda aprovação e a validade já passou no fuso da empresa. Revisão anterior mantém seu aceite; vigência para nova OS depende de ponteiro e política comercial. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
+`UQ(tenant_id,proposal_id,revision_no)`; `IDX(tenant_id,customer_id,status,valid_until)`. Os estados persistidos são `draft`, `awaiting_approval`, `approved` e `rejected`. [ProposalRevision::displayStatus()](../../app/Models/ProposalRevision.php) exibe `expired` quando a revisão aguarda aprovação e a validade já passou no fuso da empresa. Revisão anterior mantém seu aceite; o primeiro aceite da revisão vigente origina a OS. Nova revisão em rascunho não sobrescreve a formalizada. Não admitir duas revisões editáveis simultâneas por proposta (trava transacional).
 
 **Decisão de 19/12/2026 — RF-05, RN-PRO-001/004.** O servidor deriva `model_type` de `supplier_responsibilities` e `customer_responsibilities` ao salvar, com limite de 10.000 caracteres por campo. Mantém-se o valor original em cópias até a conferência de eventual divergência. Não há migração nem reclassificação de documentos. Os snapshots operacionais novos incluem `responsibilities` somente quando há texto impresso e aplicado. Nesse objeto cabem apenas as duas chaves de responsabilidade preenchidas. A ausência do objeto preserva o hash dos planos sem responsabilidades. Aceites, aplicações e autorizações existentes identificam a versão acordada inclusive para consulta de revisões anteriores.
 
 ### 7.3 `proposal_items`
+
+`classification_hint` admite nulo para preservar pendências da solicitação. Ao incluir ou editar um item na proposta, [ResolveProposalDraft](../../app/Actions/Proposals/ResolveProposalDraft.php) exige uma das três classificações do serviço. A regra de salvamento não altera o schema.
 
 A migração 000069 admite pendências nos itens da solicitação importados por **Iniciar proposta**. A restrição `pi_import_check` exige uma origem e ausência de snapshot de emissão para `needs_completion`. Permite serviço e modalidade pendentes, além de preço unitário e total da linha ambos nulos quando falta preço. Preservam-se vínculos compostos, quantidade e cálculos. Enquanto faltar preço, a soma das linhas precificadas fica interna e a interface indica total a definir. A edição validada remove a pendência. A prévia em PDF e a emissão exigem todos os itens completos.
 
@@ -315,6 +324,8 @@ O campo legado `measurement_range` mantém o texto e o destino originais. Uma re
 
 ### Implementação DEV-029 — rascunhos
 
+**Identificação na proposta · 23/12/2026.** A [migration 000111](../../database/migrations/2026_12_23_000111_add_reviewer_name_to_proposal_revisions.php) acrescenta `proposal_revisions.reviewer_name` (texto opcional, até 255 caracteres). Cada rascunho guarda o texto da folha independentemente dos vínculos do criador e do emissor. Na emissão, o snapshot preserva `terms.reviewer_name`. A OS não recebe esse dado.
+
 As tabelas `proposals`, `proposal_revisions` e `proposal_items` são disponibilizadas com cliente fixo, FKs compostas, revisão 00 e estado `draft`. `registration_key` (UUID único por tenant) identifica a solicitação de criação. O item inclui `planned_mode` e `customer_location_id` opcional para reaproveitamento operacional. Quantidades genéricas de equipamento são inteiras e ativos específicos têm quantidade 1. Para serviços fracionáveis sem equipamento, admitir três casas decimais. O valor bruto por item é arredondado para centavos (metade para cima); `discount` é monetário, `line_total = bruto − discount`, e os totais da revisão somam as respectivas linhas. Constraints verificam valores, tipo de modelo, validade e estado inicial. O número, o ponteiro comercial corrente e o snapshot são preenchidos na formalização da proposta (DEV-030). As decisões comerciais seguem DEV-031.
 
 ### Implementação DEV-030 — formalização
@@ -344,7 +355,7 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 
 ### Implementação DEV-031 — decisão e conversão
 
-`proposal_decisions` possui unicidade por revisão, FKs compostas, `content_hash` e `pdf_sha256` da versão formalizada. A decisão altera o estado para `approved` ou `rejected` e preserva o snapshot. A evidência, quando anexada, possui finalidade privada `proposal_decision_evidence`. `work_orders.source_proposal_id` é único por empresa e proposta; `source_proposal_revision_id` conserva a primeira revisão aprovada. `customer_request` é o texto opcional de solicitação. `work_order_revision_items.source_proposal_item_id` identifica a linha comercial incorporada. `work_order_commercial_acceptances` registra cada aceite e hash do planejamento; `work_order_commercial_applications` registra sua aplicação às revisões da mesma OS. Ambos são append-only e usam FKs compostas. `operational_authorizations.commercial_acceptance_id` vincula a autorização comercial à liberação. `tenant_settings.requires_approved_proposal` rege criação, vínculo manual e liberação, com exigência inicial para a SEND.
+`proposal_decisions` possui unicidade por revisão, FKs compostas, `content_hash` e `pdf_sha256` da versão formalizada. A decisão altera o estado para `approved` ou `rejected` e preserva o snapshot. A evidência, quando anexada, possui finalidade privada `proposal_decision_evidence`. `work_orders.source_proposal_id` é único por empresa e proposta; `source_proposal_revision_id` conserva a primeira revisão aprovada. `customer_request` é o texto opcional de solicitação. `work_order_revision_items.source_proposal_item_id` identifica a linha comercial incorporada. `work_order_commercial_acceptances` registra cada aceite e hash do planejamento; `work_order_commercial_applications` registra sua aplicação às revisões da mesma OS. Ambos são append-only e usam FKs compostas. `operational_authorizations.commercial_acceptance_id` vincula a autorização comercial à liberação. A coluna `tenant_settings.requires_approved_proposal` permanece apenas como dado legado, sem leitura ou edição na aplicação. A RN-OS-002 aplica-se a todas as empresas.
 
 ## 8. Ordens de serviço — planejamento
 
@@ -359,17 +370,22 @@ A migração incremental 000056 adiciona `tenant_settings.allow_message_customiz
 | `origin` | str(16)! `proposal`,`direct` |
 | `direct_reason` | text? exigido quando `direct` |
 | `current_released_revision_id` | id? FK work_order_revisions, da mesma OS |
-| `operational_status` | str(32)! `draft`,`open`,`in_progress`,`completed`,`cancelled` |
+| `operational_status` | str(32)! `awaiting_opening`,`draft`,`open`,`in_progress`,`completed`,`cancelled` |
 | `coordinator_membership_id`, `created_by_membership_id` | id? / id! FKs tenant_user |
-| `opened_at`, `completed_at`, `cancelled_at` | ts? cada |
+| `planning_started_at`, `planning_started_by_membership_id` | Data UTC e vínculo de quem abriu, ambos nulos ou preenchidos, FK composta por empresa |
+| `opened_at`, `completed_at`, `cancelled_at` | Liberação inicial, conclusão e cancelamento |
 | `closure_reason`, `completed_by_membership_id` | Motivo e vínculo responsável pela conclusão |
 | `cancellation_reason`, `cancelled_by_membership_id` | Motivo e vínculo responsável pelo cancelamento |
 
-`UQ(tenant_id,document_number_id)`; `IDX(tenant_id,customer_id,operational_status)`; `IDX(tenant_id,coordinator_membership_id,operational_status)`. ORIGEM `proposal` exige FK; `direct` exige justificativa e evidência/autorização aplicável. A [restrição `wo_one_per_proposal_uq`](../../database/migrations/2026_12_19_000043_enable_proposal_decisions_and_work_orders.php) limita o vínculo a uma OS por proposta e empresa. Permitir várias OS e controlar saldo contratado exigiria decisão em PV-10 e revisão dessa restrição. Andamentos comercial, técnico e documental derivados, não campos livres editáveis.
+A [migration 000112](../../database/migrations/2026_12_23_000112_add_work_order_planning_start.php) preserva `draft` para **Em planejamento**. O tempo de espera pode ser calculado do `decided_at` do primeiro aceite até `planning_started_at`. A criação da OS registra a entrada no sistema. Novos aceites não reiniciam o intervalo. Não inferir datas ou responsáveis dos registros anteriores.
+
+`UQ(tenant_id,document_number_id)`; `IDX(tenant_id,customer_id,operational_status)`; `IDX(tenant_id,coordinator_membership_id,operational_status)`. A origem `proposal` exige FK para a revisão aceita. A origem `direct` permanece no banco para preservar o histórico. A [restrição `wo_one_per_proposal_uq`](../../database/migrations/2026_12_19_000043_enable_proposal_decisions_and_work_orders.php) limita o vínculo a uma OS por proposta e empresa. Permitir várias OS e controlar saldo contratado exigiria decisão em PV-10 e revisão dessa restrição. Andamentos comercial, técnico e documental derivados, não campos livres editáveis.
 
 ### 8.2 `work_order_revisions`
 
 `work_order_id! FK`, `customer_id! FK`, `revision_no! uint`, `status! str(32)` (`draft`,`released`,`superseded`,`abandoned`), `customer_contact_id? FK`, `default_location_id? FK customer_locations`, `scope? text`, `expected_start_date? date`, `expected_delivery_date? date`, `purchase_order_reference? str(120)`, `notes? text`, `snapshot? json`, `created_by_membership_id! FK`, `released_by_membership_id? FK`, `released_at? ts`, `change_reason? text`. UQ(tenant_id,work_order_id,revision_no). Snapshot e dados de liberação obrigatórios ao liberar. Nova revisão não toma o lugar da liberada até transação de aprovação. Revisão inicial pode ser 0. Ponteiro da OS referencia a última liberada, mesmo se existir rascunho. Revisão liberada anterior passa a `superseded` sem alterar conteúdo. O campo legado `work_order_revisions.pdf_file_id` permanece nulo pela [restrição da 000034](../../database/migrations/2026_12_19_000034_enable_work_order_revisions.php). A saída privada de cada revisão tem vínculo em [`work_order_documents.stored_file_id`](../../database/migrations/2026_12_21_000062_create_work_order_documents.php).
+
+Na liberação da OS vinculada à proposta, `snapshot.reviewer_name` preserva o nome da análise crítica de `snapshot.terms.reviewer_name` da revisão comercial aceita e aplicada, quando preenchido. A projeção segue o mesmo vínculo de aceite das responsabilidades. Revisões liberadas sem a chave continuam sem o nome. Não há atualização retroativa nem nova coluna.
 
 ### 8.3 `work_order_revision_items`
 
@@ -681,7 +697,7 @@ O [inventário por módulo](schema.md) cobre os arquivos de migration até 00010
 |---|---|
 | RN-TEN, RN-ACL / CT-01,02,12,24 | FK cross-tenant e cross-client rejeitada; papéis isolados; vínculo portal único ativo; signatário sem autorização negado |
 | RN-ATV, RN-SRV / CT-03,06,16,26 | ativo sem TAG; versão de schema preservada; serviço genérico sem identificação; atualização cadastral não muda snapshot |
-| RN-PRO / CT-03,04,05 | revisão e itens históricos, aceite exato e OS direta autorizada |
+| RN-PRO / CT-03,04,05 | revisão e itens históricos, aceite exato e bloqueio da criação direta |
 | RN-OS, RN-EXE / CT-07,08,09,10,25 | substituição/adicional registrados; campo sem custódia; várias visitas; data real; revisão não reescreve execução; encerramento coerente |
 | RN-DIV / CT-06,07,10,11 | alerta deduplicado; impacto granular; resolução não apaga fato; decisão não publicar continua impeditiva |
 | RN-CER, RN-REV / CT-11,13,14,15,16,17 | dois modelos nativos e importado; hash de conteúdo e PDF; revisão vigente única; falha de storage sem status publicado |

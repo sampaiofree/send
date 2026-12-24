@@ -79,7 +79,7 @@ final readonly class SaveCertificateDraft
                 'customer_id' => $item->customer_id, 'execution_item_id' => $item->id,
                 'revision_no' => 0, 'status' => 'draft', 'generation_mode' => $default->generation_mode, 'classification' => $item->classification,
                 'template_version_id' => $template?->id, 'technical_record_id' => $item->current_technical_record_id,
-                'issuer_snapshot' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'address', 'timezone'),
+                'issuer_snapshot' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'address', 'timezone'),
                 'customer_snapshot' => $customer->only('id', 'internal_code', 'legal_name', 'trade_name', 'tax_id') + ['address' => $asset['customer_address'] ?? $customer->primaryLocation?->address, 'contact' => $item->execution->revision?->snapshot['contact']['name'] ?? null],
                 'asset_snapshot' => $asset,
                 'service_snapshot' => $item->service_snapshot + ['work_order_id' => $item->work_order_id, 'work_order_number' => $item->execution->workOrder->number->display_number, 'location' => $item->location_snapshot],

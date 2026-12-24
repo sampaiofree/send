@@ -103,7 +103,7 @@ class PlatformAdministrationTest extends TestCase
 
         $settings = app(UpdateCompanySettings::class)->execute($first->user, [
             'tenant_id' => $second->tenant_id,
-            'legal_name' => 'Perfil atualizado', 'timezone' => 'America/Sao_Paulo',
+            'legal_name' => 'Perfil atualizado', 'state_registration' => '  001.234-5 ', 'website' => 'empresa.example', 'timezone' => 'America/Sao_Paulo',
             'address' => ['city' => 'São Paulo', 'state' => 'SP'],
             'accreditation_profile' => ['responsible_name' => 'Responsável fictício'],
             'document_defaults' => ['footer' => 'Rodapé fictício'],
@@ -111,6 +111,10 @@ class PlatformAdministrationTest extends TestCase
 
         $this->assertSame($first->tenant_id, $settings->tenant_id);
         $this->assertSame('Perfil atualizado', $first->tenant->fresh()->legal_name);
+        $this->assertSame('001.234-5', $first->tenant->fresh()->state_registration);
+        $this->assertNull($second->tenant->fresh()->state_registration);
+        $this->assertSame('https://empresa.example', $first->tenant->fresh()->website);
+        $this->assertNull($second->tenant->fresh()->website);
         $this->assertDatabaseMissing('tenant_settings', ['tenant_id' => $second->tenant_id]);
         $this->assertDatabaseHas('activity_logs', ['tenant_id' => $first->tenant_id, 'actor_membership_id' => $first->id, 'action' => 'company.settings_updated']);
         $context->clear();
@@ -159,9 +163,10 @@ class PlatformAdministrationTest extends TestCase
 
         Livewire::test(ListTenants::class)->callAction('createTenant', data: [
             'slug' => 'empresa-painel', 'legal_name' => 'Empresa Painel', 'timezone' => 'America/Sao_Paulo',
+            'state_registration' => '001.234-5', 'website' => 'https://empresa.example',
         ])->assertHasNoActionErrors();
 
-        $this->assertDatabaseHas('tenants', ['slug' => 'empresa-painel']);
+        $this->assertDatabaseHas('tenants', ['slug' => 'empresa-painel', 'state_registration' => '001.234-5', 'website' => 'https://empresa.example']);
     }
 
     public function test_invite_delivery_refuses_log_transport(): void

@@ -12,11 +12,7 @@ use App\Services\Numbering\DocumentNumberAllocator;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\CommercialReleaseGuard;
 use App\Services\WorkOrders\ProposalOperationalPlan;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 final readonly class ReleaseWorkOrder
 {
@@ -24,9 +20,9 @@ final readonly class ReleaseWorkOrder
 
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit, private ResolvePlanning $planning, private DocumentNumberAllocator $allocator, private CommercialReleaseGuard $commercial) {}
 
-    public function execute(User $actor, WorkOrder $record, string $fingerprint, array $authorization): WorkOrder
+    public function execute(User $actor, WorkOrder $record, string $fingerprint): WorkOrder
     {
-        return $this->transaction->run(function () use ($actor, $record, $fingerprint, $authorization) {
+        return $this->transaction->run(function () use ($actor, $record, $fingerprint) {
             $order = WorkOrder::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('release', $order);
             if (in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true)) {
@@ -35,26 +31,12 @@ final readonly class ReleaseWorkOrder
             $revision = $order->lockPlanning($fingerprint);
             $acceptance = $this->commercial->initial($order);
             $plan = $this->planning->execute($order->planningData(), true, $revision);
-            if ($acceptance) {
-                if ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($revision)) {
-                    $plan['responsibilities'] = $responsibilities;
-                }
-                $data = $this->commercial->authorization($acceptance);
-            } else {
-                $data = Validator::make($authorization, [
-                    'authorized_by_name' => 'required|string|max:255', 'occurred_at' => 'required|date_format:Y-m-d H:i:s',
-                    'method' => ['required', Rule::in(array_keys(self::METHODS))], 'reference' => 'required|string|max:255',
-                ])->validate();
-                $occurred = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $data['occurred_at'], $plan['tenant']['timezone']);
-                if ($occurred->isFuture() || $occurred->format('Y-m-d H:i:s') !== $data['occurred_at'] || $occurred->utc()->year < 1000) {
-                    throw ValidationException::withMessages(['occurred_at' => 'Informe uma data válida de autorização já ocorrida.']);
-                }
-                $data['occurred_at'] = $occurred->utc();
-            }
+            $plan += ProposalOperationalPlan::documentFields($revision);
+            $data = $this->commercial->authorization($acceptance);
             $member = $this->context->membership()->id;
             $approval = OperationalAuthorization::query()->create($data + [
                 'work_order_id' => $order->id, 'work_order_revision_id' => $revision->id, 'customer_id' => $order->customer_id,
-                'kind' => $acceptance ? 'proposal_acceptance' : 'direct_order', 'decision' => 'authorized', 'scope' => $revision->scope, 'recorded_by_membership_id' => $member,
+                'kind' => 'proposal_acceptance', 'decision' => 'authorized', 'scope' => $revision->scope, 'recorded_by_membership_id' => $member,
             ]);
             $number = $this->allocator->assignToWorkOrder($actor, $order);
             $now = now('UTC');
@@ -65,7 +47,7 @@ final readonly class ReleaseWorkOrder
                 $item->save();
             }
             $revision->snapshot = $plan + [
-                'work_order_id' => $order->id, 'revision_no' => 0, 'origin' => $order->origin, 'source_proposal_revision_id' => $order->source_proposal_revision_id, 'commercial_acceptance_id' => $acceptance?->id, 'number' => $number->display_number,
+                'work_order_id' => $order->id, 'revision_no' => 0, 'origin' => $order->origin, 'source_proposal_revision_id' => $order->source_proposal_revision_id, 'commercial_acceptance_id' => $acceptance->id, 'number' => $number->display_number,
                 'released_at' => $now->toIso8601String(), 'released_by' => $actor->name, 'released_by_membership_id' => $member,
                 'authorization' => $approval->attributesToArray(),
             ];

@@ -9,47 +9,24 @@ use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Services\Proposals\ProposalMessage;
 use App\Services\Tenancy\TenantContext;
-use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
-use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
-use Livewire\Attributes\Locked;
 use Throwable;
 
-class MessageTemplates extends Page
+class MessageTemplates extends CommunicationSettings
 {
-    use HasUnsavedDataChangesAlert;
-
     protected static ?string $slug = 'settings/message-templates';
-
-    protected static ?string $title = 'Modelos de mensagens';
-
-    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chat-bubble-bottom-center-text';
-
-    protected string $view = 'filament.messages.index';
-
-    #[Locked]
-    public array $data = [];
-
-    #[Locked]
-    public array $selection = [];
 
     public static function canAccess(): bool
     {
         return Gate::allows(PermissionKey::MessageTemplatesManage->value);
-    }
-
-    public function getBreadcrumbs(): array
-    {
-        return [Overview::getUrl() => 'Visão geral', 'Configurações', static::$title];
     }
 
     private function select(array $arguments): array
@@ -106,7 +83,7 @@ class MessageTemplates extends Page
 
     public function restoreTemplateAction(): Action
     {
-        return Action::make('restoreTemplate')->label('Restaurar padrão')->color('gray')->link()->authorize(fn () => static::canAccess())
+        return Action::make('restoreTemplate')->label('Restaurar padrão')->color('gray')->icon('heroicon-o-arrow-uturn-left')->grouped()->authorize(fn () => static::canAccess())
             ->requiresConfirmation()->modalHeading('Restaurar o texto padrão?')->modalDescription('O modelo padrão será usado nos próximos envios. O histórico ficará preservado.')
             ->modalSubmitActionLabel('Restaurar padrão')->modalSubmitAction(fn (Action $action) => $action->color('primary'))
             ->mountUsing(function (array $arguments) {

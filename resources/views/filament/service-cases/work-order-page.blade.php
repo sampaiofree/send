@@ -7,7 +7,7 @@
         @if($revision->status === 'released')
             <div class="pp-edition">Via operacional · Revisão {{ $revision->displayNumber() }} · {{ $order->operational_status->getLabel() }}</div>
         @endif
-        @include('filament.service-cases.sheet-brand')
+        @include('filament.service-cases.sheet-brand-v2')
         <div class="pp-banner">
             <b>ORDEM DE SERVIÇO Nº {{ $sheet['number'] }}</b>
             <span>FM-COM-002  |  Rev. 07  |  Folha <span data-folio>1/1</span></span>
@@ -18,7 +18,7 @@
             <span>CNPJ/CPF:</span><b>{{ TaxIdentifier::format($sheet['taxId']) }}</b><span>Ordem de compra:</span><b>{{ $sheet['purchaseOrder'] }}</b>
             <span>Contato:</span><b>{{ $sheet['contact'] }}</b><span>Solicitante:</span><b>{{ $sheet['customer'] }}</b>
             <span>E-mail:</span><b>{{ $sheet['email'] }}</b><span>Autorizado por:</span><b>{{ $sheet['authorizedBy'] }}</b>
-            <span>Local:</span><b>{{ $sheet['location'] }}</b><span>Análise crítica por:</span><b></b>
+            <span>Local:</span><b>{{ $sheet['location'] }}</b><span>Análise crítica por:</span><b>{{ $sheet['reviewer'] }}</b>
         </div>
     </header>
     <table aria-label="Itens da ordem de serviço">

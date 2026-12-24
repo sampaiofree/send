@@ -8,8 +8,10 @@ enum CaseAdvance
     case SubmitRequest;
     case StartProposal;
     case IssueProposal;
+    case SendProposal;
     case RecordDecision;
     case ReviseProposal;
+    case OpenOrder;
     case ReleaseOrder;
     case StartExecution;
     case ContinueExecution;

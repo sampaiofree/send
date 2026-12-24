@@ -59,7 +59,7 @@ final readonly class SendProposal
         foreach (Channel::cases() as $channel) {
             $id = $channel->value;
             if (! $editable && (array_key_exists($id.'_body', $data) || array_key_exists($id.'_subject', $data))) {
-                self::invalid('A empresa não permite personalização. Reabra o painel.');
+                self::invalid('A empresa não permite personalização. Abra novamente o formulário de envio.');
             }
             if (! in_array($data[$id] ?? false, [true, '1', 1], true)) {
                 continue;
@@ -105,14 +105,14 @@ final readonly class SendProposal
                 Gate::forUser($actor)->authorize('deliveryHistory', $record);
             }
             if (! Str::isUuid($operation)) {
-                self::invalid('Reabra o painel de envio.');
+                self::invalid('Abra novamente o formulário de envio.');
             }
             $membership = $this->context->membership()->id;
             $hash = $this->digest([$membership, $proposal, $revision, $previous, $signature, $data]);
             $existing = CommunicationBatch::query()->where('operation', $operation)->first();
             if ($existing) {
                 if (! hash_equals($existing->request_hash, $hash)) {
-                    self::invalid('Esta solicitação já foi registrada. Reabra o painel.');
+                    self::invalid('Esta solicitação já foi registrada. Abra novamente o formulário de envio.');
                 }
 
                 return $existing;

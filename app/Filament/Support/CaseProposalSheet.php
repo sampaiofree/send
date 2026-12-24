@@ -35,6 +35,7 @@ final class CaseProposalSheet
         $pending = $case->commercial_changes && $revision->status !== 'draft';
 
         return CaseSheetHeader::data() + [
+            'template' => ProposalSnapshot::CURRENT_TEMPLATE,
             'number' => $case->proposal?->number?->display_number ?? $case->display_number,
             'revision' => $revision->revision_no + (int) $pending,
             'draft' => $pending || $revision->status === 'draft',
@@ -46,12 +47,13 @@ final class CaseProposalSheet
         $issuer = (object) $snapshot['issuer'];
 
         return [
+            'template' => $snapshot['template'],
             'issuer' => $issuer, 'address' => CaseSheetHeader::address($issuer->address),
-            'conditions' => $issuer->conditions, 'logo' => $logo ? 'data:image/png;base64,'.$logo : null,
+            'logo' => $logo ? 'data:image/png;base64,'.$logo : null,
             'number' => $snapshot['number'] ?? $snapshot['case_number'] ?? '—',
             'revision' => $snapshot['revision_no'], 'draft' => $draft,
             'legacy_sheet' => $snapshot['template'] === 'pdf.proposal-v3',
-        ] + self::content($snapshot['terms'], $snapshot['items'], (object) $snapshot['customer'],
+        ] + self::content(ProposalRevision::snapshotTerms($snapshot), $snapshot['items'], (object) $snapshot['customer'],
             $snapshot['contact'] ? (object) $snapshot['contact'] : null, $snapshot['totals']['grand_total']);
     }
 
@@ -96,6 +98,7 @@ final class CaseProposalSheet
         $days = $date && $valid ? (int) $date->diffInDays($valid) : null;
 
         return [
+            'conditions' => $terms['general_conditions'] ?? '',
             'title' => ProposalModelType::from($terms['model_type'])->pdfTitle(), 'customer' => $customer,
             'contact' => $contact?->name, 'phone' => $phones[0] ?? '', 'email' => $contact?->email ?: $customer->email,
             'date' => $date?->format('d/m/Y'), 'validity' => $days === null ? $valid?->format('d/m/Y') : $days.($days === 1 ? ' dia' : ' dias'),

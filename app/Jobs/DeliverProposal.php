@@ -10,6 +10,7 @@ use App\Models\CommunicationDelivery;
 use App\Models\ProposalShareLink;
 use App\Models\TenantSetting;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Integrations\CommunicationQueue;
 use App\Services\Integrations\ProposalTransport;
 use App\Services\Proposals\DeliveryOutcome;
 use App\Services\Proposals\ProposalChannels;
@@ -38,7 +39,7 @@ final class DeliverProposal implements ShouldQueueAfterCommit
 
     public function __construct(public readonly int $tenantId, public readonly int $actorId, public readonly int $deliveryId, public readonly ?int $actingRoleId = null)
     {
-        $this->onQueue('communications');
+        $this->onQueue(CommunicationQueue::NAME);
     }
 
     public function enqueue(): void

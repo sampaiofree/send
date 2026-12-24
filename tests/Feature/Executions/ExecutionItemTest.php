@@ -13,7 +13,6 @@ use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\ExecutionItemStatus;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\AuditHistory;
@@ -51,6 +50,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\WorkOrderFixture;
 
 class ExecutionItemTest extends AuthorizationTestCase
 {
@@ -80,8 +80,8 @@ class ExecutionItemTest extends AuthorizationTestCase
         $location = $customer->locations()->sole()->id;
         $plan = ['customer_id' => $customer->id, 'direct_reason' => 'Demo', 'scope' => 'Calibração', 'coordinator_membership_id' => $member->id, 'default_location_id' => $location,
             'items' => [['service_id' => $service->id, 'asset_type_id' => $type->id, 'quantity' => '1', 'planned_mode' => 'field']]];
-        $order = app(SaveDirectWorkOrder::class)->execute($member->user, $plan);
-        $this->order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF-FICTICIO', 'occurred_at' => '2025-01-02 10:30:00']);
+        $order = WorkOrderFixture::accepted($member->user, $plan);
+        $this->order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint());
         $this->base = ['mode' => 'field', 'customer_location_id' => $location, 'service_id' => $service->id, 'quantity' => '1', 'status' => 'performed', 'performed_on' => '2025-01-03', 'asset_id' => $this->first->id, 'technical' => ['results' => '10,00 bar']];
     }
 
@@ -102,11 +102,11 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame('location_change', $item->discrepancies()->sole()->kind);
         $this->assertSame('Porto fictício', $item->location_snapshot['name']);
         $this->assertSame($plan, $this->order->releasedRevision->snapshot);
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::accepted($actor, [
             'customer_id' => $this->order->customer_id, 'direct_reason' => 'Demo', 'scope' => 'Local a definir',
             'coordinator_membership_id' => $this->member->id, 'items' => [['service_id' => $this->base['service_id'], 'asset_type_id' => $this->first->asset_type_id, 'quantity' => 1, 'planned_mode' => 'field']],
         ]);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF', 'occurred_at' => '2025-01-02 10:30:00']);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $completed = $action->create($actor, $order, (string) Str::uuid(), $input);
         $this->assertCount(0, $completed->discrepancies);
     }
@@ -301,10 +301,10 @@ class ExecutionItemTest extends AuthorizationTestCase
     private function releasedOrder(array $items): WorkOrder
     {
         $actor = $this->member->user;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, ['customer_id' => $this->order->customer_id, 'direct_reason' => 'Comparação fictícia',
+        $order = WorkOrderFixture::accepted($actor, ['customer_id' => $this->order->customer_id, 'direct_reason' => 'Comparação fictícia',
             'scope' => 'Homologação de comparação', 'coordinator_membership_id' => $this->member->id, 'default_location_id' => $this->base['customer_location_id'], 'items' => $items]);
 
-        return app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF-COMPARATIVO', 'occurred_at' => '2025-01-02 10:30:00']);
+        return app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
     }
 
     public function test_authorized_substitution_destines_original_item_and_cannot_duplicate_coverage(): void
@@ -653,8 +653,8 @@ class ExecutionItemTest extends AuthorizationTestCase
             ['service_id' => $this->base['service_id'], 'asset_id' => $this->first->id, 'quantity' => '1', 'planned_mode' => 'field'],
             ['service_id' => $this->base['service_id'], 'asset_id' => $this->second->id, 'quantity' => '1', 'planned_mode' => 'field'],
         ];
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), ['authorized_by_name' => 'Demo', 'method' => 'email', 'reference' => 'REF-TROCA', 'occurred_at' => '2025-01-02 10:30:00']);
+        $order = WorkOrderFixture::accepted($actor, $plan);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $revision = $order->releasedRevision;
         $snapshot = $revision->snapshot;
         [$plannedA, $plannedB] = $revision->items()->pluck('id')->all();
@@ -842,7 +842,7 @@ class ExecutionItemTest extends AuthorizationTestCase
     {
         $actor = $this->member->user;
         $service = Service::findOrFail($this->base['service_id']);
-        $service->update(['requires_document' => false, 'requires_asset' => false]);
+        $service->update(['requires_document' => false]);
         $action = app(RecordExecutionItem::class);
         $manual = ['next_due_date' => '2026-02-03', 'source' => 'customer'];
         $item = $action->create($actor, $this->order, (string) Str::uuid(), ['next_intervention' => $manual] + $this->base);
@@ -851,7 +851,13 @@ class ExecutionItemTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         Livewire::test(ViewAsset::class, ['record' => $this->first->id])->assertSee('Confirmado na execução')->assertSee('03/02/2026');
-        $service->update(['recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'procedure']);
+        $service->update(['requires_asset' => false, 'recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'procedure']);
+        try {
+            $action->create($actor, $this->order, (string) Str::uuid(), $this->base);
+            $this->fail('Serviço sem equipamento aceitou um equipamento.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('asset_id', $error->errors());
+        }
         $other = $action->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => null, 'difference_reason' => 'Atividade avulsa'] + $this->base);
         $this->assertArrayNotHasKey('next_intervention', $other->currentTechnicalRecord->data);
         $this->assertNull($other->confirmedDueRecord());

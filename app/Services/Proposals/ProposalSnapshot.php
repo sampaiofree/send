@@ -17,11 +17,20 @@ use InvalidArgumentException;
 
 final readonly class ProposalSnapshot
 {
-    public const CURRENT_TEMPLATE = 'pdf.proposal-v4';
+    public const CURRENT_TEMPLATE = 'pdf.proposal-v8';
+
+    private const SHEETS = [
+        'pdf.proposal-v3' => ['proposal-page', 'sheet-brand'],
+        'pdf.proposal-v4' => ['proposal-page-v4', 'sheet-brand'],
+        'pdf.proposal-v5' => ['proposal-page-v5', 'sheet-brand-v2'],
+        'pdf.proposal-v6' => ['proposal-page-v6', 'sheet-brand-v2'],
+        'pdf.proposal-v7' => ['proposal-page-v7', 'sheet-brand-v2'],
+        self::CURRENT_TEMPLATE => ['proposal-page-v7', 'sheet-brand-v2'],
+    ];
 
     public static function usesSharedSheet(?string $template): bool
     {
-        return in_array($template, ['pdf.proposal-v3', self::CURRENT_TEMPLATE], true);
+        return isset(self::SHEETS[$template]);
     }
 
     public function __construct(private TenantContext $context) {}
@@ -42,8 +51,8 @@ final readonly class ProposalSnapshot
             'template' => $template, 'template_checksum' => self::templateChecksum($template),
             'proposal_id' => $revision->proposal_id, 'revision_id' => $revision->id, 'revision_no' => $revision->revision_no,
             'number_id' => $number?->id, 'number' => $number?->display_number, 'case_number' => $number ? null : $revision->proposal->serviceCase?->display_number,
-            'issuer' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'address', 'timezone') + [
-                'logo' => $logo?->only('id', 'sha256'), 'conditions' => $settings?->document_defaults['conditions'] ?? '',
+            'issuer' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'address', 'timezone') + [
+                'logo' => $logo?->only('id', 'sha256'),
             ],
             'customer' => $revision->proposal->customer->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phones', 'phone') + ['person_type' => $revision->proposal->customer->person_type->value],
             'contact' => $revision->contact?->only('id', 'name', 'email', 'phones', 'phone'),
@@ -89,14 +98,21 @@ final readonly class ProposalSnapshot
         return ['location_source' => $source, 'location' => $location?->only('id', 'name', 'code', 'address')];
     }
 
+    public static function paginationScript(?string $template): string
+    {
+        return $template === 'pdf.proposal-v8' ? 'js/proposal-pagination-v8.js' : 'js/proposal-pagination.js';
+    }
+
     public static function templateChecksum(string $template): string
     {
         if (self::usesSharedSheet($template)) {
+            [$page, $brand] = self::SHEETS[$template];
             $sources = [
                 'views/'.str_replace('.', '/', $template).'.blade.php',
-                $template === 'pdf.proposal-v3' ? 'views/pdf/proposal-page.blade.php' : 'views/pdf/proposal-page-v4.blade.php',
-                'views/filament/service-cases/sheet-brand.blade.php', 'css/filament/app/proposal-sheet.css',
-                'js/proposal-pagination.js',
+                "views/pdf/{$page}.blade.php",
+                "views/filament/service-cases/{$brand}.blade.php",
+                'css/filament/app/proposal-sheet.css',
+                self::paginationScript($template),
             ];
 
             return hash('sha256', implode('', array_map(fn ($file) => hash_file('sha256', resource_path($file)), $sources)));

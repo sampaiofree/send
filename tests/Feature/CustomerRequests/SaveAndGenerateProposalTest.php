@@ -78,14 +78,27 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame([null, null, 'laboratory'], $revision->items->pluck('mode_override')->all());
     }
 
+    public function test_request_can_transfer_an_unclassified_negotiated_price_to_the_draft(): void
+    {
+        $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage);
+        $this->service->update(['default_classification' => null]);
+        $this->input['items'][0]['negotiated_price'] = '90.00';
+        $request = $this->converter->saveAndGenerate($this->member->user, $this->input, null, null, (string) Str::uuid());
+        $item = $request->proposals->sole()->draftRevision->items->sole();
+        $this->assertNull($item->classification_hint);
+        $this->assertSame('90.00', $item->unit_price);
+    }
+
     public function test_create_generates_one_editable_draft_preserving_zero_origin_and_details(): void
     {
         $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage, Key::AssetsManage, Key::AssetTypesManage);
         $actor = $this->member->user;
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Tipo demo', 'active' => true, 'fields' => []]);
         $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->input['customer_id'], 'asset_type_id' => $type->id, 'status' => 'active']);
+        $calibration = Service::factory()->create(['active' => true, 'requires_asset' => true, 'execution_modes' => 'laboratory', 'compatibility_mode' => 'all', 'default_classification' => 'non_accredited']);
+        $calibration->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '1234.56']);
         $this->input['items'][0]['negotiated_price'] = '0';
-        $this->input['items'][] = ['service_id' => $this->service->id, 'asset_id' => $asset->id, 'quantity' => 1];
+        $this->input['items'][] = ['service_id' => $calibration->id, 'asset_id' => $asset->id, 'quantity' => 1];
         $page = Livewire::test(CreateCustomerRequest::class)->assertSee('Salvar e gerar proposta')->assertSee('Encaminhar ao comercial')->assertSee('Salvar rascunho');
         $key = $page->get('registrationKey');
         $page->fillForm($this->input)->call('saveAndGenerate')->assertHasNoFormErrors()->assertNotified('Proposta criada em rascunho');
@@ -96,6 +109,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame($proposal->id, $request->proposals()->sole()->id);
         $revision = $proposal->draftRevision;
         $this->assertSame('draft', $revision->status);
+        $this->assertSame($actor->name, $revision->reviewer_name);
         $this->assertSame('1234.56', $revision->grand_total);
         $this->assertSame('0.00', $revision->items[0]->unit_price);
         $this->assertSame(['manual', 'automatic'], $revision->items->pluck('price_source')->all());

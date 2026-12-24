@@ -53,7 +53,7 @@ trait SavesRequestDraft
     {
         if ($this instanceof CreateCustomerRequest && ServiceCase::navigation()) {
             return [
-                $this->getSubmitFormAction()->label('Salvar e ir para Itens'),
+                $this->getSubmitFormAction()->label('Salvar e ir para Equipamentos e serviços'),
                 $this->getCancelFormAction(),
             ];
         }
@@ -178,7 +178,7 @@ trait SavesRequestDraft
             return $manage->save($actor, $data, $request, $version, $key);
         } catch (ValidationException $failure) {
             if ($this->editsCaseDetails() && $failure->validator->errors()->hasAny(['items', 'items.*'])) {
-                Notification::make()->danger()->persistent()->title('Confira a aba Itens')->body($failure->getMessage())->send();
+                Notification::make()->danger()->persistent()->title('Confira a aba Equipamentos e serviços')->body($failure->getMessage())->send();
                 $this->halt();
             }
             if ($general = Arr::only($failure->errors(), ['registration_key', 'source'])) {

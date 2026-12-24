@@ -4,6 +4,387 @@
 
 **Guia de leitura de 23/12/2026.** As verificações abaixo foram feitas em etapas. O inventário inicial descreve o ponto de partida. Para o comportamento mais recente, veja [status por etapa](#status-por-etapa), [início da proposta](#iniciar-proposta), [preços e folha v3](../Precos-por-classificacao/README.md) e [revisão visual por perfil](../UX-por-perfil/README.md). A previsão na proposta em rascunho passou a ser editável por linha.
 
+## Destinos das telas anteriores
+
+**23/12/2026 · ATD-03, ATD-04, ATD-10 e ATD-11.** A revisão cruzou as rotas do painel, os recursos Filament, os componentes Livewire e as referências Blade. A raiz já redireciona a `/app`, por isso foi removida a página inicial padrão `welcome.blade.php`. Dos 155 templates restantes, 110 têm referência literal em PHP fora de `resources/views` e os demais são alcançados seguindo as referências entre templates. As 36 classes de páginas encontradas em `app/Filament/Resources/**/Pages` têm referência nos recursos. Essa análise estática indica uso potencial. A disponibilidade em cada empresa também depende das permissões, do vínculo e da etapa.
+
+| Área | Resultado da revisão |
+| --- | --- |
+| Listas e abertura | [Listas anteriores](../../../app/Filament/Support/AuthorizedListRecords.php) encaminham à lista de atendimentos quando a navegação está ativa. [Novo atendimento](../../../app/Filament/Resources/ServiceCaseResource/Pages/ListServiceCases.php) ainda utiliza a criação de solicitação ou de proposta conforme o acesso. |
+| Solicitação | [Documentos](../../../resources/views/filament/service-cases/documents.blade.php) oferece o pedido registrado, inclusive depois de iniciar a proposta. A [consulta compartilhada](../../../resources/views/filament/customer-requests/details.blade.php) reúne o cabeçalho e o antigo parcial de itens, com os campos técnicos, faixa, pontos de calibração e âncoras por item. Os anexos usam o mesmo componente e a mesma rota privada. Consulta em rascunho e edição geral voltam ao resumo. |
+| Proposta | O rascunho abre **Visualizar**. A prévia PDF fica em **Documentos → Em preparação** quando disponível. A edição geral abre **Informações**. Permanecem os editores de itens e solicitante. [Revisões emitidas](../../../app/Filament/Resources/ProposalResource/Pages/ViewProposal.php) mantêm seleção por revisão, arquivo original, histórico e ações autorizadas dentro da navegação da ficha. |
+| OS | [Execução](../../../resources/views/filament/work-orders/view.blade.php) aponta para o resumo e o planejamento da ficha. As contagens e quantidades planejadas continuam disponíveis em seções recolhíveis. As abas anteriores de resumo e planejamento permanecem no fluxo sem ficha. Comparativo, revisões, encerramento e histórico conservam seus destinos. |
+| Custódia e certificados | A ficha já utiliza a tabela de custódia da área de recebimentos e devoluções. A lista independente continua no fluxo anterior. Certificados por execução e a central global atendem consultas diferentes. Os modelos versionados de PDF continuam necessários. |
+
+**Acesso.** A consulta exige o atendimento autorizado e `customer_requests.view` para a solicitação, com os valores reservados a quem pode elaborar propostas. As ações continuam protegidas pelas políticas de solicitação, proposta e OS. Nenhuma permissão ou categoria nova, migração ou alteração de documentos emitidos.
+
+**Chrome com dados fictícios.** O [roteiro](../../../tests/Browser/service-cases.cjs) verifica os destinos de retorno e a largura da página. Para reproduzir, usar `CASE_NAVIGATION_SCREENSHOTS=1` com `CASE_CAPTURE_DIR` apontando para um diretório de teste e o filtro `test_case_(attachments_obey|order_sheet_waits)` no [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php).
+
+| Consulta | Desktop | Tablet | Celular |
+| --- | --- | --- | --- |
+| Solicitação do cliente | [1366](navegacao/solicitacao-1366.png) | [820](navegacao/solicitacao-820.png) | [390](navegacao/solicitacao-390.png) |
+| Execuções da OS | [1366](navegacao/execucoes-1366.png) | [820](navegacao/execucoes-820.png) | [390](navegacao/execucoes-390.png) |
+
+**Verificação local em PHP 8.5.1 e MySQL de testes.** A rodada de `vendor/bin/phpunit` com filtros de navegação, permissões, anexos, custódia, proposta, OS e compatibilidade passou com 27 testes e 1.131 asserções. A rodada complementar com `test_case_(changes_confirm_header|order_sheet_waits|response_uses_the_issued)` passou com 3 testes e 156 asserções, dois deles repetidos com verificações adicionais. Foram conferidos o editor após emissão, o acesso ao PDF da OS e a seleção de uma revisão emitida quando existe outro rascunho. Passaram também `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos arquivos PHP da alteração, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check` nos arquivos afetados. A homologação com usuários da SEND permanece pendente.
+
+## Detalhes do item
+
+**24/12/2026 · RF-06, RN-OS-003/004/007, RN-LOC-001, CA-ATD-17/19 e UX-16.** **Ver detalhes** abre a consulta da linha em um modal do Filament no resumo de Informações da OS e na lista de Equipamentos e serviços. A consulta reúne os dados de identificação, serviço e instruções que estiverem preenchidos. Em propostas e ordens, faixa e pontos oriundos da solicitação podem constar no texto das instruções técnicas. A OS apresenta a revisão exibida. [Componente do modal](../../../resources/views/filament/service-cases/item-details-dialog.blade.php)
+
+Para consultar a OS, valem os perfis autorizados pela política de Ordens de serviço, incluindo `work_orders.manage` para planejamento e `executions.record` para a consulta operacional da revisão liberada. Na lista, a ficha respeita a etapa e a permissão de acesso à solicitação, à proposta ou à OS. O modal recebe apenas campos de consulta da linha. **Editar** segue as autorizações da fonte. [Política da OS](../../../app/Policies/WorkOrderPolicy.php)
+
+| Consulta | Desktop | Tablet | Celular |
+| --- | --- | --- | --- |
+| Resumo da OS | [1366](detalhes-item/os-locais-detalhes-1366.png) | [820](detalhes-item/os-locais-detalhes-820.png) | [390](detalhes-item/os-locais-detalhes-390.png) |
+| Lista de Equipamentos e serviços | [1366](detalhes-item/os-locais-itens-detalhes-1366.png) | [820](detalhes-item/os-locais-itens-detalhes-820.png) | [390](detalhes-item/os-locais-itens-detalhes-390.png) |
+
+O teste de navegador abre o segundo item pelo teclado, confere série, TAG, unidade e instrução, fecha com Escape e verifica o retorno do foco. Ao abrir o terceiro item, confere que o modal passou a mostrar o serviço em laboratório. A consulta no formulário externo preserva a observação ainda em edição. O teste de integração confere o acesso do técnico à revisão liberada. [Teste de navegador](../../../tests/Browser/service-cases.cjs) · [Integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php)
+
+**Resultados locais.** PHP 8.5.1 e MySQL 8.4 de testes. A regressão de Atendimento, proposta e OS passou com 18 testes e 807 asserções, incluindo autorização e isolamento entre empresas. No Chrome, passaram a consulta por item nas duas telas em 1366, 820 e 390 px, a rolagem até as instruções no celular e a consulta com observações ainda em edição na OS. O cenário da solicitação passou com 76 asserções, com um serviço de teste elegível para reutilização em um item sem equipamento. A página preservou as ações de editar, salvar e descartar.
+
+As capturas do modal usam `ORDER_SHEET_SCREENSHOTS=1` e o filtro `case_request_locations`. Passaram `npm run build`, `node --check tests/Browser/service-cases.cjs`, `vendor/bin/pint --test` nos arquivos PHP alterados e `git diff --check` nos caminhos da entrega. A homologação com a SEND segue pendente.
+
+## Local previsto por item na OS
+
+**23/12/2026 · RF-06, RN-LOC-001/002, RN-MOV-006, RN-PRO-005 e UX-16.** A aba [Informações](../../../resources/views/filament/service-cases/order-information.blade.php) concentra planejamento operacional, equipamentos e serviços e observações. O [editor](../../../app/Filament/Resources/WorkOrderResource/Pages/EditWorkOrder.php) recupera do servidor a modalidade e o local de cada linha, inclusive os padrões herdados. Ignora tentativas de substituir esses dados pelo formulário da OS. A [lista completa](../../../resources/views/filament/service-cases/items-table.blade.php) mostra o local em cada linha na ficha com OS, respeitando o fluxo existente de alterações na proposta.
+
+| Cenário | Desktop | Tablet | Celular |
+| --- | --- | --- | --- |
+| Informações da OS | [1366](os-locais/os-informacoes-1366.png) | [820](os-locais/os-informacoes-820.png) | [390](os-locais/os-informacoes-390.png) |
+| Resumo com duas embarcações e laboratório | [1366](os-locais/os-locais-1366.png) | [820](os-locais/os-locais-820.png) | [390](os-locais/os-locais-390.png) |
+| Equipamentos e serviços | [1366](os-locais/os-locais-itens-1366.png) | [820](os-locais/os-locais-itens-820.png) | [390](os-locais/os-locais-itens-390.png) |
+| Folha liberada | [1366](os-locais/os-liberada-1366.png) · [1920](os-locais/os-liberada-1920.png) | [820](os-locais/os-liberada-820.png) | [390](os-locais/os-liberada-390.png) |
+
+**Verificação.** O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) usa um equipamento em três serviços, com unidade herdada, outra unidade escolhida na linha e laboratório. Confere o plano aprovado antes e depois de salvar, a liberação e a localização permanente do equipamento. O [teste de navegador](../../../tests/Browser/service-cases.cjs) confere as três seções, a ordem dos locais na lista e no resumo, a largura da página e a confirmação de descarte. Usar `ORDER_SHEET_SCREENSHOTS=1` e `CASE_CAPTURE_DIR=docs/evidencias/DEV-ATD/os-locais` com o filtro `case_request_locations|case_order_sheet_waits`. A homologação da SEND continua pendente.
+
+**Permissões.** Consulta e alteração do planejamento continuam protegidas pelas políticas existentes, com `work_orders.manage` e `work_orders.assign` na categoria **Ordens de serviço**. A edição por item segue as autorizações da etapa. Este ajuste não cria tabelas, permissões ou perfis.
+
+**Resultados locais.** PHP 8.5.1 e MySQL 8.4 de testes. A seleção do PHPUnit em `WorkOrderTest`, `PermissionGroupsTest` e `CommercialIntegrationTest` teve 38 sucessos e dois bloqueios concorrentes no MySQL. A repetição isolada de `legacy_direct_order_keeps` e `planned_locations_in_preview` passou com 73 asserções. Os 40 cenários passaram considerando as duas execuções. A consulta do técnico preservou o nome registrado mesmo após renomear uma instalação. Os dois cenários com Chrome passaram com 185 asserções após repetir a execução sem concorrência. Passaram `vendor/bin/pint --test` nos arquivos PHP alterados, `npm run build`, `node --check tests/Browser/service-cases.cjs` e `git diff --check` nos caminhos da entrega.
+
+## Planejamento e análise crítica da OS
+
+**23/12/2026 · RF-06, RN-PRO-005, RN-OS-002/005/006/007, CA-ATD-03/09/11/12/17 e UX-16.** Em [Informações](../../../resources/views/filament/service-cases/order-information.blade.php), o solicitante continua no Atendimento e o escopo e as responsabilidades ficam na proposta. O [editor](../../../app/Filament/Resources/WorkOrderResource/Pages/EditWorkOrder.php) restringe os campos aceitos no servidor e preserva os dados do plano ao salvar. O escopo continua editável na OS direta para permitir a liberação.
+
+A [projeção operacional](../../../app/Services/WorkOrders/ProposalOperationalPlan.php) obtém o nome da análise crítica da revisão aceita e aplicada. A liberação grava esse nome na OS para a folha, a impressão e o [PDF v3](../../../resources/views/pdf/work-order-v3.blade.php). O modelo anterior e as revisões liberadas sem nome permanecem inalterados. A categoria **Ordens de serviço** mantém as permissões de planejamento (`work_orders.manage`), atribuição (`work_orders.assign`), liberação (`work_orders.release`) e revisão (`work_orders.revise`). Não houve alteração de perfis ou do banco.
+
+| Cenário | Desktop | Tablet | Celular |
+| --- | --- | --- | --- |
+| Aguardando aceite | [1366](os-analise-critica/os-pendente-1366.png) | [820](os-analise-critica/os-pendente-820.png) | [390](os-analise-critica/os-pendente-390.png) |
+| Informações | [1366](os-analise-critica/os-informacoes-1366.png) | [820](os-analise-critica/os-informacoes-820.png) | [390](os-analise-critica/os-informacoes-390.png) |
+| Prévia com análise crítica | [1366](os-analise-critica/os-rascunho-1366.png) | [820](os-analise-critica/os-rascunho-820.png) | [390](os-analise-critica/os-rascunho-390.png) |
+| Folha liberada | [1366](os-analise-critica/os-liberada-1366.png) · [1920](os-analise-critica/os-liberada-1920.png) | [820](os-analise-critica/os-liberada-820.png) | [390](os-analise-critica/os-liberada-390.png) |
+
+**Verificação local.** PHP 8.5.1, MySQL de testes, Chrome e dados fictícios. O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) verifica o envio indevido de campos, a proteção do histórico, a impressão e o texto extraído do PDF com `pdftotext`. O [teste de navegador](../../../tests/Browser/service-cases.cjs) verifica a ausência dos três campos, o nome na folha, a navegação e o descarte de alterações. As capturas usam `ORDER_SHEET_SCREENSHOTS=1` e `CASE_CAPTURE_DIR=docs/evidencias/DEV-ATD/os-analise-critica` com o filtro `case_order_sheet_waits`. A homologação da SEND continua pendente.
+
+**Resultados.** A seleção do PHPUnit em `WorkOrderTest`, `PermissionGroupsTest` e `CommercialIntegrationTest` passou com 54 testes e 1.469 asserções, incluindo acesso restrito e isolamento entre empresas. O cenário repetido com Chrome passou com 123 asserções. Passaram também `vendor/bin/pint --test` nos arquivos PHP alterados, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check` nos caminhos da entrega.
+
+## Ordem de serviço na ficha
+
+**23/12/2026 · RF-06, RN-OS-002/005/006/007, CA-ATD-03/09/11/12/13/17 e UX-16.** A [área da OS](../../../resources/views/filament/service-cases/work-order.blade.php) separa o planejamento da folha. A mudança preserva a revisão aceita, as regras de autorização e a edição independente das linhas. A consulta antiga e o editor de planejamento encaminham para a ficha nas empresas conciliadas. O acesso por empresa e perfil é verificado no servidor.
+
+| Cenário | Desktop | Tablet | Celular |
+| --- | --- | --- | --- |
+| Antes do aceite | [1366](os-na-ficha/os-pendente-1366.png) | [820](os-na-ficha/os-pendente-820.png) | [390](os-na-ficha/os-pendente-390.png) |
+| Informações do rascunho | [1366](os-na-ficha/os-informacoes-1366.png) | [820](os-na-ficha/os-informacoes-820.png) | [390](os-na-ficha/os-informacoes-390.png) |
+| Visualizar antes da liberação | [1366](os-na-ficha/os-rascunho-1366.png) | [820](os-na-ficha/os-rascunho-820.png) | [390](os-na-ficha/os-rascunho-390.png) |
+| Via operacional | [1366](os-na-ficha/os-liberada-1366.png) · [1920](os-na-ficha/os-liberada-1920.png) | [820](os-na-ficha/os-liberada-820.png) | [390](os-na-ficha/os-liberada-390.png) |
+| Paginação com 21 itens | [1366](os-na-ficha/os-longa-1366.png) | [820](os-na-ficha/os-longa-820.png) | [390](os-na-ficha/os-longa-390.png) |
+| Confirmação de cancelamento | [1366](os-na-ficha/os-cancelar-1366.png) | [820](os-na-ficha/os-cancelar-820.png) | [390](os-na-ficha/os-cancelar-390.png) |
+
+**Acesso.** A categoria **Ordens de serviço** mantém `work_orders.manage`, `work_orders.assign`, `work_orders.release`, `work_orders.revise` e `work_orders.cancel`. O [controle de acesso à OS](../../../app/Policies/WorkOrderPolicy.php) continua distinguindo consulta de rascunho, planejamento, atribuição, liberação e revisão. Nenhuma permissão, atribuição ou tabela nova.
+
+**Verificação local.** PHP 8.5.1, MySQL 8.4 de testes, Chrome em modo headless e dados fictícios. O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) cobre os destinos antigos, a edição, o conflito de versão, a aplicação do aceite, a liberação e a impressão com PDF pendente. O [teste de navegador](../../../tests/Browser/service-cases.cjs) verifica a seleção do submenu, ausência de rolagem horizontal da página, saída sem mudanças, Escape, continuação da edição e descarte com navegação lenta. As capturas usam a opção `ORDER_SHEET_SCREENSHOTS=1` com `CASE_CAPTURE_DIR=docs/evidencias/DEV-ATD/os-na-ficha`. A homologação funcional e gráfica da SEND continua pendente.
+
+**Resultados.** A seleção de regressão do PHPUnit passou com 45 testes e 1.179 asserções em `WorkOrderTest`, `PermissionGroupsTest` e `CommercialIntegrationTest`. A execução de navegador com capturas passou com 3 testes e 167 asserções. A última verificação de desktop e dos perfis de liberação e navegação anterior passou com 3 testes e 140 asserções. As seleções se sobrepõem. O Pint dos arquivos PHP alterados e o build do Vite passaram. Os testes usaram o Chrome instalado no macOS por meio de `PUPPETEER_EXECUTABLE_PATH`.
+
+## Resumo do atendimento
+
+**23/12/2026 · ATD-02/03/04, CA-ATD-03/10/13/17, RN-CLI-001, RN-ACL-001, RN-PRO-005 e UX-16.** A ficha continua abrindo em Fluxo. Selecionar **Atendimento** no [menu lateral](../../../app/Filament/Support/CaseNavigation.php) abre o [Resumo](../../../resources/views/filament/service-cases/summary.blade.php). O submenu mostra [Cliente](#cadastro-do-cliente-na-ficha) para quem tem a permissão de cadastro. Os links existentes com `aba=atendimento` e `aba=cliente` permanecem válidos.
+
+| Para fazer isso | Caminho na ficha |
+| --- | --- |
+| Consultar a etapa e a próxima ação | Barra acima do resumo |
+| Ajustar solicitante, local ou modalidade | Atendimento → Resumo → Informações do atendimento → Editar |
+| Alterar dados de uma pessoa ou empresa | Atendimento → Cliente |
+| Consultar itens e valores autorizados | Equipamentos e serviços |
+| Conferir condições, análise crítica e resposta | Proposta |
+| Conferir planejamento ou acompanhamento interno | Ordem de serviço |
+| Anexar ou baixar arquivos privados do pedido | Documentos → Anexos da solicitação |
+
+A [página](../../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServiceCase.php) usa os documentos autorizados e os indicadores do Fluxo. A consulta distingue a quantidade pedida das unidades identificadas, o valor em preparação do último aceite e a execução real do plano liberado. O menu de três pontos preserva o cancelamento da solicitação em rascunho. Não houve mudança de banco, de ações de negócio ou de permissões. A edição do cliente continua exigindo **Cadastros → Gerenciar clientes**.
+
+| Cenário local com dados fictícios | Computador | Tablet | Celular |
+| --- | --- | --- | --- |
+| Solicitação em rascunho | [1366 px](resumo/pedido-1366.png) | [820 px](resumo/pedido-820.png) | [390 px](resumo/pedido-390.png) |
+| OS liberada | [1366 px](resumo/liberada-1366.png) | [820 px](resumo/liberada-820.png) | [390 px](resumo/liberada-390.png) |
+| Execução parcial | [1366 px](resumo/execucao-1366.png) | [820 px](resumo/execucao-820.png) | [390 px](resumo/execucao-390.png) |
+| OS concluída | [1366 px](resumo/concluido-1366.png) | [820 px](resumo/concluido-820.png) | [390 px](resumo/concluido-390.png) |
+| Anexos em Documentos | [1366 px](resumo/documentos-1366.png) | [820 px](resumo/documentos-820.png) | [390 px](resumo/documentos-390.png) |
+| Submenu | [1366 px](resumo/liberada-1366.png) | [820 px](resumo/menu-820.png) | [390 px](resumo/menu-390.png) |
+
+**Verificação local em PHP 8.5.1 e MySQL 8.4.** Passaram 21 cenários distintos de [integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) em grupos, incluindo os casos repetidos após disputa de locks no banco de testes e a atualização dos arquivos do Vite durante uma captura. A verificação cobriu acesso restrito, cadastro compartilhado, OS direta, um ativo com três serviços, revisão de valores e progresso de execução e devoluções. Pint, build Vite e sintaxe do roteiro de navegador passaram.
+
+O [roteiro de navegador](../../../tests/Browser/service-cases.cjs) usa `CASE_SUMMARY_SCREENSHOTS=1` para a consulta e `CASE_ATTACHMENTS_SCREENSHOTS=1` para o painel de anexos. No Chrome, verificamos navegação por teclado, margens dos cartões, edição sob demanda e confirmação de descarte. A [homologação com a SEND](../../planejamento/pendencias.md) continua pendente. As capturas abaixo desta seção registram as versões anteriores.
+
+## Cadastro do cliente na ficha
+
+**23/12/2026 · RF-02, RN-CLI-001/002, RN-ACL-001, RN-PRO-005, CA-ATD-03/10/13/17 e UX-16.** A [aba Cliente](../../../resources/views/filament/service-cases/customer-details.blade.php) substitui o painel de consulta da entrega anterior. O [menu da ficha](cliente-na-ficha/menu-cliente-1366.png) mantém a identificação do atendimento e o caminho de volta à lista.
+
+| Tarefa | Onde fazer | Alcance |
+| --- | --- | --- |
+| Corrigir nome, documento, e-mail, telefones ou endereço principal | Cliente → Editar cadastro | Cadastro compartilhado do cliente |
+| Atualizar o telefone do solicitante | Cliente → Pessoas de contato → Editar contato | Cadastro da pessoa, mantendo o vínculo do pedido |
+| Cadastrar ou corrigir uma unidade ou embarcação | Cliente → Unidades e instalações | Cadastro de locais do cliente |
+| Escolher outra pessoa ou unidade para o pedido | Atendimento → Solicitante e local → Editar | Solicitação ou proposta, conforme etapa e autorização |
+
+O acesso exige consulta ao atendimento e **Cadastros → Gerenciar clientes** (`customers.manage`). As [ações da ficha](../../../app/Filament/Resources/ServiceCaseResource/Pages/ManagesCaseCustomer.php) reutilizam os formulários de [Clientes](../../../app/Filament/Resources/CustomerResource.php) e a gravação por [ManageCustomers](../../../app/Actions/Customers/ManageCustomers.php). O servidor obtém o cliente pelo atendimento e busca os contatos e instalações nas relações desse cliente. Não houve mudança de banco, perfil, permissão ou autorização documental.
+
+| Consulta ou edição | Computador | Tablet | Celular |
+| --- | --- | --- | --- |
+| Atendimento | [1366 px](cliente-na-ficha/pedido-1366.png) | [820 px](cliente-na-ficha/pedido-820.png) | [390 px](cliente-na-ficha/pedido-390.png) |
+| Cliente | [1366 px](cliente-na-ficha/cliente-1366.png) | [820 px](cliente-na-ficha/cliente-820.png) | [390 px](cliente-na-ficha/cliente-390.png) |
+| Editar cadastro | [1366 px](cliente-na-ficha/editar-cliente-1366.png) | [820 px](cliente-na-ficha/editar-cliente-820.png) | [390 px](cliente-na-ficha/editar-cliente-390.png) |
+
+**Verificação local com dados fictícios.** Em PHP 8.5.1 com MySQL de testes, passaram 15 testes de [integração da ficha](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) com 842 asserções, incluindo edição sem alteração do pedido, revisão emitida preservada, perfis restritos, rejeição de identificadores de outro cliente e isolamento entre empresas. Os testes de `tests/Feature/Customers` e `tests/Unit/PermissionGroupsTest.php` passaram com 20 testes e 326 asserções. O build Vite e o Pint passaram.
+
+O [roteiro de navegador](../../../tests/Browser/service-cases.cjs) usa `CASE_CUSTOMER_SCREENSHOTS=1` para a aba Cliente e `CASE_SCREENSHOTS=1` para o pedido em `test_case_attachments_obey_request_view_and_manage_permissions`. O Chrome verificou as três larguras, os links de telefone e e-mail, a abertura dos três editores, a preservação ao continuar editando, o descarte e o salvamento de um contato na ficha. A avaliação com pessoas da SEND está [pendente](../../planejamento/pendencias.md).
+
+## Envio da proposta na ficha
+
+**23/12/2026 · DEV-INT-02, RF-COM-01, RF-COM-02, RF-COM-09, CA-COM-01, 02 e 10, UX-16.** O [fluxo](../../../app/Services/ServiceCases/CaseFlow.php) oferece **Enviar ao cliente** para uma revisão emitida válida aguardando aprovação. Depois do primeiro lote da revisão, prioriza **Registrar resposta** para quem pode registrar decisões. A resposta continua acessível no submenu sem exigir lote.
+
+A [página de envio](../../../app/Livewire/ServiceCases/CaseProposalDelivery.php) verifica o atendimento e a revisão vigente no contexto da empresa. Reutiliza a [composição](../../../app/Filament/Resources/ProposalResource/Pages/SharesProposals.php) e a [confirmação](../../../app/Actions/Proposals/SendProposal.php) existentes. **Propostas comerciais** mantém `proposals.share` para copiar, revogar e enviar e `proposals.delivery_history` para consultar. Reenviar exige ambas. A personalização depende da configuração da empresa. Nenhuma permissão ou tabela nova.
+
+| Dados fictícios em navegador | Computador | Celular |
+| --- | --- | --- |
+| Revisão e canais | [1440 px](envio-proposta/enviar-1440.png) | [390 px](envio-proposta/enviar-390.png) |
+| Destinatários e histórico | [1440 px](envio-proposta/destinatarios-1440.png) | [390 px](envio-proposta/destinatarios-390.png) |
+| Conferência por destino | [1440 px](envio-proposta/confirmar-envio-1440.png) | [390 px](envio-proposta/confirmar-envio-390.png) |
+
+O [teste de navegador](../../../tests/Browser/proposal-sharing.cjs) verificou a saída sem alterações, a seleção pelo teclado, **Continuar editando**, Escape, o descarte durante navegação lenta, a largura dos campos, o retorno da conferência e a confirmação. A execução isolada de `test_browser_case_delivery_with_keyboard_and_discard` passou com 22 asserções. A fila e os provedores são simulados. A validação de entrega externa e CA-COM-23 permanecem pendentes.
+
+Resultados locais com PHP 8.5.1 e MySQL de teste, em 23/12/2026. O teste isolado de navegador já está incluído na primeira suíte.
+
+| Verificação | Resultado |
+| --- | --- |
+| `vendor/bin/phpunit tests/Feature/Proposals/ProposalSharingTest.php` | 26 testes, 370 asserções. Inclui os dois canais, personalização, conferência, envio e consulta separados por perfil, isolamento entre empresas, reenvio e navegação anterior. |
+| `vendor/bin/phpunit tests/Feature/Proposals/CommercialIntegrationTest.php` com o filtro abaixo | 9 testes, 520 asserções de navegação, emissão, avanço e decisão. |
+| `vendor/bin/pint --test` nos dez arquivos PHP desta entrega, `node --check tests/Browser/proposal-sharing.cjs`, `npm run build`, `git diff --check`, `composer validate` e `composer check-platform-reqs --lock` | Aprovados. |
+
+Filtro da segunda execução
+
+```sh
+--filter 'case_response_|case_flow_tracks|case_advance_uses|case_sidebar_|case_proposal_sheet_shows_saved'
+```
+
+## Resposta do cliente na ficha
+
+**23/12/2026 · RF-05, RN-PRO-005 a 009, CA-ATD-11 e 12, UX-16.** A [navegação da ficha](../../../app/Filament/Support/CaseNavigation.php) acrescenta **Resposta do cliente** após a emissão. A barra de avanço e **Atendimento → Aprovação do cliente** chegam à mesma página. O [resumo](../../../resources/views/filament/service-cases/proposal-response.blade.php) utiliza o valor e o PDF da revisão emitida vigente, mesmo se houver um rascunho diferente. O [formulário](../../../app/Livewire/ServiceCases/CaseProposalDecision.php) mantém a revisão e o hash protegidos e delega a gravação a [RecordProposalDecision](../../../app/Actions/Proposals/RecordProposalDecision.php).
+
+**Acesso.** Em **Propostas comerciais**, `proposals.manage` ou `proposals.record_decision` permitem consultar a proposta conforme a política. O registro exige `proposals.record_decision`. Criar revisão requer autorização para revisar. Comprovantes e PDF seguem as políticas dos arquivos privados. O acesso à OS depende de sua visibilidade em **Ordens de serviço**. Sem nova permissão, migração ou alteração de PDF emitido.
+
+**Validação local.** PHP 8.5.1 e MySQL 8.4. A seleção de [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) passou em 24 testes com 851 asserções. Inclui aceite com referência ou comprovante, criação de uma OS em rascunho, recusa, vencimento, nova revisão, formulário desatualizado, perfis e acesso entre empresas. Composer, Pint nos PHP alterados, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check` passaram.
+
+O [Chrome local](../../../tests/Browser/service-cases.cjs) verificou o submenu ativo, os dois cartões, a largura da página, Escape, continuar editando e o descarte pelo menu com navegação lenta e sem diálogo nativo. Capturas com dados fictícios em [1366 px](resposta-cliente/resposta-1366.png), [820 px](resposta-cliente/resposta-820.png) e [390 px](resposta-cliente/resposta-390.png). Para repetir a captura em um diretório temporário próprio, usar `CASE_RESPONSE_SCREENSHOTS=1` e `CASE_CAPTURE_DIR` com o filtro `case_response_registers`.
+
+## Cabeçalho da ficha
+
+**23/12/2026 · ATD-02, ATD-03, CA-ATD-03 e CA-ATD-12.** A [ficha](../../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServiceCase.php) mostra um selo junto ao número e o nome do cliente abaixo. A [seleção do documento](../../../app/Services/ServiceCases/CaseAccess.php) usa os registros autorizados pelas políticas de **Solicitações**, **Propostas comerciais** e **Ordens de serviço**, inclusive as restrições de rascunho. Sem alteração de permissões ou de documentos emitidos. A barra de avanço continua indicando a tarefa do perfil.
+
+Em **Atendimento → Cliente e solicitante**, a data e hora de abertura no fuso da empresa e o responsável ficam abaixo dos dados de contato. Em **Proposta → Informações**, o formulário começa em **Dados da proposta**. Para editar o solicitante, local ou modalidade, usar **Atendimento** pela lateral e **Editar** no bloco do cliente. O editor mantém o retorno à proposta. O cliente aparece no cabeçalho e continua na folha da proposta.
+
+| Chrome local com dados fictícios | Desktop | Tablet | Celular |
+|---|---|---|---|
+| Atendimento e abertura | [1366](cabecalho-ficha/pedido-1366.png) | [820](cabecalho-ficha/pedido-820.png) | [390](cabecalho-ficha/pedido-390.png) |
+| Proposta em rascunho | [1366](cabecalho-ficha/proposta-retorno-1366.png) | [820](cabecalho-ficha/proposta-retorno-820.png) | [390](cabecalho-ficha/proposta-retorno-390.png) |
+| Atendimento acessado pela proposta | [1366](cabecalho-ficha/atendimento-proposta-1366.png) | [820](cabecalho-ficha/atendimento-proposta-820.png) | [390](cabecalho-ficha/atendimento-proposta-390.png) |
+
+Os cenários `case_attachments_obey` e `case_proposal_has_links` de [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) geraram as capturas com `CASE_STATUS_SCREENSHOTS=1` e `CASE_RETURN_SCREENSHOTS=1`, respectivamente, usando diretórios temporários em `CASE_CAPTURE_DIR`. Após remover o resumo do solicitante e o link de edição, o segundo cenário passou com 94 asserções. O [teste de navegador](../../../tests/Browser/service-cases.cjs) conferiu o espaço para o selo, o acesso pela lateral, a confirmação de saída, o retorno dos dois editores e o uso do teclado.
+
+No MySQL 8.4 de testes com PHP 8.5.1, `vendor/bin/phpunit tests/Feature/Proposals/CommercialIntegrationTest.php --filter test_case_` passou em 65 dos 66 casos. O último teste ainda exigia contato e local em Informações. Após corrigir essa expectativa para verificar a ausência na proposta e a presença em Atendimento, a reexecução de `case_contact_editor_cannot|case_proposal_has_links|case_proposal_shows_read_only|case_request_locations_reach` passou nos quatro casos, com 100 asserções. Sem mudança de código da aplicação entre essas duas execuções. Pint nos PHP alterados, verificação do JavaScript, build e `git diff --check` passaram.
+
+## Submenu e formulário da proposta
+
+**23/12/2026 · RF-05, RN-PRO-001/004/005 e UX-16.** O [menu do atendimento](../../../app/Filament/Support/CaseNavigation.php) mantém **Proposta** como entrada e mostra os destinos autorizados quando a área está ativa. Antes de criar o documento, só há a entrada principal. O rascunho abre [Informações](../../../resources/views/filament/service-cases/proposal-information.blade.php). A consulta sem edição e a proposta emitida abrem [Visualizar](../../../resources/views/filament/service-cases/proposal.blade.php). As duas páginas preservam os links existentes. O editor incorporado deixa a ficha controlar a navegação lateral.
+
+**Informações.** A identificação do cliente está no cabeçalho. O acesso a **Atendimento** fica na lateral. O resumo mostra quantidade e valor de até três itens e oferece acesso à lista completa. O resumo financeiro soma todos os itens. Os [cinco cartões](../../../app/Filament/Support/ProposalCondition.php) indicam campos obrigatórios em branco, texto igual ao padrão atual da empresa, texto personalizado e presença de dados opcionais. A comparação ignora espaços nas pontas e diferenças de quebra de linha. Nenhum texto é substituído por essa comparação. O rascunho guarda os dois textos e mantém a confirmação de restauração.
+
+**Pendências.** A [faixa de preparação](../../../resources/views/filament/service-cases/proposal-readiness.blade.php) acompanha o preenchimento dos seis campos e os avisos do rascunho. Cada pendência permite abrir o campo ou acessar a edição dos itens. O [servidor](../../../app/Actions/Proposals/IssueProposalRevision.php) confere as regras de emissão, inclusive datas na empresa, itens atuais e totais. A mensagem de prontidão orienta a conferência. O documento só é emitido quando o usuário confirma em Visualizar.
+
+**Acesso.** Sem migração ou nova permissão. Na categoria Propostas comerciais, elaborar e emitir continuam com `proposals.manage`. O perfil com apenas `proposals.record_decision` na categoria pode consultar a proposta e não vê Informações. Somente `company.manage` permite abrir a configuração de padrões. A mudança de tela com edição pendente passa pela confirmação compartilhada. A ação de editar itens ou atendimento preserva o destino de retorno e os dados salvos.
+
+**Conferência no Chrome com dados fictícios.** Informações em [1366 px](proposta-compacta/proposta-retorno-1366.png), [820 px](proposta-compacta/proposta-retorno-820.png) e [390 px](proposta-compacta/proposta-retorno-390.png). Também foram registradas as [pendências](proposta-compacta/pendencias-1366.png), a [restauração dos dois textos](proposta-compacta/proposta-padroes-390.png), a [confirmação de saída](proposta-compacta/proposta-retorno-confirmacao-390.png) e a [página Visualizar](proposta-compacta/proposta-1366.png). A largura dos valores no resumo foi corrigida no celular. Os [testes de navegador](../../../tests/Browser/service-cases.cjs) conferem os links laterais, pendências, restauração de textos, cancelamento por Escape e retorno com os valores atualizados.
+
+**Resultado local.** PHP 8.5.1 e MySQL de teste. Passaram 52 testes com 1.839 asserções nos cenários selecionados de `CommercialIntegrationTest`, `ProposalIssuanceTest` e `ProposalSheetTest`. Quatro cenários foram executados também com o Chrome, com 225 asserções. A correção da navegação preserva o menu da ficha durante a renderização do editor. O estado inicial dos cartões usa os dados salvos para que restaurar um texto não feche o outro. Na emulação móvel, os testes usam toque desde a abertura do cartão até o fechamento da dica. Composer, Pint, `npm run build`, `node --check` e `git diff --check` passaram.
+
+## Paginação da proposta
+
+**23/12/2026 · RF-05 e RN-PRO-001/004/005.** Nas novas propostas e nos rascunhos, a [folha v8](../../../resources/views/pdf/proposal-v8.blade.php) mantém a tipografia e os campos do formulário. O [paginador](../../../resources/js/proposal-pagination-v8.js) mede as linhas preenchidas, o total, as condições e a autorização. A tabela recebe até doze linhas contando as vazias, desde que caibam. Doze não é limite para os itens reais. Se necessário, o sistema reduz as áreas reservadas para escrita antes de abrir outra folha. Cada continuação recebe o cabeçalho e a numeração atualizada.
+
+A prévia e o PDF escolhem o paginador pela versão em [ProposalSnapshot](../../../app/Services/Proposals/ProposalSnapshot.php). A OS e as propostas v3 a v7 mantêm o script anterior. Os documentos emitidos continuam associados aos arquivos originais. A edição e a emissão continuam protegidas por `proposals.manage` em Propostas comerciais, sem alteração no banco ou no catálogo de permissões.
+
+**Conferência local.** No rascunho indicado, a tabela tinha dois itens reais e dez linhas vazias. A autorização ficava sozinha na segunda folha. Com a v8, a prévia e a renderização do PDF de rascunho em memória mostraram uma página. A verificação não emitiu o documento. As capturas anexadas usam somente dados fictícios. O [teste de navegador](../../../tests/Browser/service-cases.cjs) cobre a proposta com dois itens em [1366 px](paginacao-proposta/proposta-compacta-1366.png), [820 px](paginacao-proposta/proposta-compacta-820.png) e [390 px](paginacao-proposta/proposta-compacta-390.png), a [proposta de trinta itens](paginacao-proposta/proposta-longa-820.png) e a conservação dos textos longos. O [teste de emissão](../../../tests/Feature/Proposals/ProposalSheetTest.php) confere a contagem de páginas físicas, os valores, a autorização e a cópia compartilhada.
+
+**Outras condições comerciais.** A [dica](../../../app/Filament/Support/ProposalCondition.php) exemplifica condições negociadas e explica que o conteúdo é enviado ao cliente. O campo continua opcional. Ver [mouse](paginacao-proposta/outras-condicoes-1366.png), [teclado](paginacao-proposta/outras-condicoes-820.png) e [toque emulado](paginacao-proposta/outras-condicoes-390.png).
+
+**Validação técnica.** PHP 8.5.1 e MySQL de teste. A primeira rodada no Chrome expôs expectativas de altura fixa, a troca do nome de teste após criar o rascunho e uma rota ausente na captura. Depois dos ajustes, passaram seis cenários da ficha com 147 asserções, 19 de emissão, consulta, OS e ajuda com 786 asserções, além de dois de impressão e paginação da OS com 30 asserções. O último grupo repete a OS longa com captura. Passaram também as verificações do Composer, Pint, `node --check`, `npm run build` e `git diff --check`.
+
+## Instruções de faturamento
+
+**23/12/2026 · RN-TEN-001 e RN-PRO-004.** O [formulário de condições comerciais](../../../app/Filament/Support/ProposalCondition.php) orienta a equipe a informar instruções para a nota fiscal ou dados da empresa responsável pelo faturamento. O ícone de informação avisa que o conteúdo preenchido será exibido ao cliente. O campo continua opcional, com edição por `proposals.manage` em Propostas comerciais. A dica fica apenas no formulário. A [folha da proposta](../../../resources/views/pdf/proposal-page-v7.blade.php) continua exibindo o texto salvo abaixo do pagamento e da validade.
+
+**Validação local.** Quatro testes de integração passaram com 146 asserções no MySQL de teste, incluindo consulta com acesso restrito, edição, prévia e emissão. Após ajustar o fechamento por toque, o [teste no Chrome](../../../tests/Browser/service-cases.cjs) confirmou a dica por [mouse](faturamento/faturamento-1366.png), [teclado](faturamento/faturamento-820.png) e [toque emulado](faturamento/faturamento-390.png). Pint e `node --check` passaram.
+
+## Ordem de compra do cliente
+
+**23/12/2026 · RF-05 e RN-PRO-001.** Em **Proposta → Informações → Dados da proposta**, o [formulário](../../../app/Filament/Resources/ProposalResource.php) identifica o campo opcional `purchase_order_reference` como **Ordem de compra do cliente**. A consulta e a comparação de revisões usam o mesmo rótulo. A dica mostra um exemplo e orienta a deixar o campo em branco se o cliente ainda não enviou a ordem. Continuam valendo a permissão `proposals.manage` (Propostas comerciais), a exibição no PDF e a transferência para a OS após o aceite.
+
+**Validação local.** Seis testes de integração passaram com 256 asserções no MySQL de teste. O [teste no Chrome](../../../tests/Browser/service-cases.cjs) abriu a dica por [mouse](ordem-compra/ordem-compra-1366.png), [teclado](ordem-compra/ordem-compra-820.png) e [toque emulado](ordem-compra/ordem-compra-390.png) e verificou seu fechamento ao selecionar o campo. Pint e `node --check` passaram.
+
+## Campos de condições comerciais
+
+**23/12/2026 · RF-05 e RN-PRO-004.** O [editor da proposta](../../../app/Filament/Resources/ProposalResource.php) reúne prazo de entrega, transporte/frete, condições de pagamento, validade, instruções de faturamento e outras condições comerciais no [bloco aberto](../../../app/Filament/Support/ProposalCondition.php) identificado por `#case-terms`. O atalho de edição no Atendimento leva a esse bloco. A referência do pedido pertence a Dados da proposta. As observações têm seção própria. Os textos técnicos e gerais continuam em Escopo e condições, com acesso aos padrões para o perfil autorizado.
+
+**Validação local.** PHP 8.5.1, MySQL de teste e dados fictícios. Passaram 20 testes de proposta e atendimento com 620 asserções, incluindo gravação, prévia, permissões e emissão. A verificação no Chrome com `CASE_CONDITIONS_SCREENSHOTS=1` foi repetida após um timeout e passou com 57 asserções. O [teste de navegador](../../../tests/Browser/service-cases.cjs) confere os seis campos e a posição do título em [1366 px](condicoes-comerciais/comerciais-1366.png), [820 px](condicoes-comerciais/comerciais-820.png) e [390 px](condicoes-comerciais/comerciais-390.png). Pint nos arquivos PHP alterados, `node --check`, `npm run build` e `git diff --check` passaram.
+
+A elaboração continua com `proposals.manage` em Propostas comerciais. Sem mudanças em permissões, banco de dados, regras de emissão, modelo do PDF ou documentos emitidos.
+
+
+## Página de padrões da proposta
+
+**23/12/2026 · RF-01, RF-05, RN-PRO-004 e RN-PRO-005.** A página **Configurações → Padrões da proposta** em `/settings/proposal-defaults` fica logo após **Empresa**. A [página](../../../app/Filament/Pages/ProposalDefaults.php) e a [gravação](../../../app/Actions/Company/UpdateProposalDefaults.php) reutilizam `company.manage` em Configurações da empresa. Os valores continuam em `tenant_settings.document_defaults`. As duas telas preservam os campos da outra ao salvar. A auditoria registra `company.proposal_defaults_updated`. Sem novas permissões ou migrations.
+
+**Escopo e condições** permanece no editor. O atalho abre a página específica em nova aba para quem a administra. **Restaurar padrão** é a única ação em cada campo e usa o acesso de elaboração da proposta, `proposals.manage` em Propostas comerciais. Substituir exige confirmação. A equipe ainda precisa salvar a proposta. As capturas anteriores com inserção no cursor ou edição na página Empresa registram a etapa anterior.
+
+**Chrome com dados fictícios.** Conferidos preenchimento, Tab, gravação e reabertura em [1366 px](padroes-proposta/padroes-1366.png) e [390 px](padroes-proposta/padroes-390.png). Em [1366 px](padroes-proposta/proposta-padroes-1366.png), [820 px](padroes-proposta/proposta-padroes-820.png) e [390 px](padroes-proposta/proposta-padroes-390.png), o [teste da proposta](../../../tests/Browser/service-cases.cjs) confirmou restauração independente, cancelamento por Escape e ausência de inserção no cursor. O recorte com `CASE_CONDITIONS_SCREENSHOTS=1` passou com 57 asserções. O [menu aberto](padroes-proposta/menu-padroes.png) mostra a nova entrada entre Empresa e Integrações.
+
+**Verificação local em PHP 8.5.1 e MySQL 8.4.** A seleção de PHPUnit passou com 23 testes e 613 asserções. Incluiu autorização e isolamento por empresa, persistência independente, restauração, emissão, PDF e [proteção contra descarte durante navegação lenta](../../../tests/Browser/discard-changes.cjs). Também passaram Composer, Pint nos arquivos PHP alterados, `node --check` nos dois testes de navegador, `npm run build` e `git diff --check`.
+
+## Nome na proposta
+
+**23/12/2026 · RF-05, RN-PRO-001/005.** Em **Proposta → Informações → Dados da proposta**, “Analisado criticamente por” começa com o nome de quem iniciou a proposta. Pode ser alterado ou apagado, inclusive antes da primeira emissão. Uma nova revisão criada diretamente sugere o nome de quem a iniciou. Ao preparar uma revisão a partir de alterações comerciais já salvas, vale o texto salvo na ficha. A [folha v7](../../../resources/views/pdf/proposal-page-v7.blade.php) usa o valor da revisão. O nome não cria aprovação nem altera a OS.
+
+**Acesso.** A edição utiliza `proposals.manage` em Propostas comerciais. A conversão mantém `customer_requests.convert` em Solicitações e o envio mantém `proposals.share`. O texto impresso é independente dos registros de autoria.
+
+**Dados locais.** A [migration 000111](../../../database/migrations/2026_12_23_000111_add_reviewer_name_to_proposal_revisions.php) foi aplicada em `send_dev` no lote 60 e em `send_test` no lote 69. A consulta após a migração local encontrou os três rascunhos com o nome do criador e as dez revisões emitidas sem preenchimento retroativo.
+
+**Verificação em PHP 8.5.1 e MySQL 8.4.** Passaram 47 testes com 1.300 asserções na seleção de [conversão](../../../tests/Feature/CustomerRequests/SaveAndGenerateProposalTest.php), [propostas](../../../tests/Feature/Proposals) e [permissões](../../../tests/Unit/PermissionGroupsTest.php). Os cenários incluem pessoas diferentes na solicitação, início e edição, exclusão do texto, conflito de edição, isolamento, emissão, nova revisão, PDF e compartilhamento. Pint e build passaram. Foi usado o Chrome local, com a execução de navegador separada da regressão para evitar interferência nas fixtures.
+
+**Chrome local e Livewire.** Três testes e 105 asserções com dados fictícios. A edição por teclado foi preservada ao fechar a confirmação com Escape. A folha aceitou 255 caracteres sem espaços ao lado do total. O teste também percorreu a edição após a emissão e a preparação da revisão com outro nome.
+
+| Tela | Desktop | Tablet | Celular |
+|---|---|---|---|
+| Dados da proposta | [1366 px](nome-proposta/proposta-informacoes-1366.png) | [820 px](nome-proposta/proposta-informacoes-820.png) | [390 px](nome-proposta/proposta-informacoes-390.png) |
+| Visualizar | [1366 px](nome-proposta/proposta-1366.png) · [1920 px](nome-proposta/proposta-1920.png) | [820 px](nome-proposta/proposta-820.png) | [390 px](nome-proposta/proposta-390.png) |
+
+## Condições e validade da proposta
+
+**Atualização de 23/12/2026 · RF-05, RN-PRO-004 e RN-PRO-005.** As condições técnicas e gerais são obrigatórias para gerar o documento. Os padrões da empresa continuam opcionais. **Escopo e condições** permite inserir o texto atual no cursor ou substituí-lo após confirmação. Sem padrão, as ações preservam o conteúdo. O atalho para [Padrões da proposta](condicoes-proposta/padroes-vazios.png) usa `company.manage` na categoria Configurações da empresa e abre a seção em outra aba. Importar, salvar e emitir continuam com `proposals.manage` em Propostas comerciais, respeitando o acesso à proposta. Sem nova permissão ou migration nesta etapa.
+
+- PHP 8.5.1 e MySQL 8.4. O recorte de PHPUnit passou em 29 testes e 701 asserções. Cobriu empresa, proposta direta e por solicitação, edição, permissões, confirmação, falta de modelo, rascunho incompleto, bloqueio antes da reserva, revisão, emissão, PDF e compartilhamento.
+- Chrome com dados fictícios. O teste de `CASE_CONDITIONS_SCREENSHOTS=1` passou com 56 asserções em [1366 px](condicoes-proposta/proposta-padroes-1366.png), [820 px](condicoes-proposta/proposta-padroes-820.png) e [390 px](condicoes-proposta/proposta-padroes-390.png). Verificou inserção no meio de um texto sem remover a seleção, posição do cursor, cancelamento por Escape, substituição isolada e visibilidade do título. A abertura da seção vazia por `#padroes-proposta`, a gravação e a reabertura dos valores foram verificadas no navegador em teste separado.
+- Passaram `composer validate`, `composer check-platform-reqs --lock`, Pint nos PHP alterados, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check`. São verificações locais com dados de teste.
+
+### Primeira entrega dos padrões
+
+
+**23/12/2026 · RF-01, RF-05, RN-PRO-004 e RN-PRO-005.** Em **Configurações → Empresa → Padrões da proposta**, os textos opcionais são **Condições técnicas para realização dos serviços** e **Condições gerais**. Esses títulos também aparecem em **Proposta → Informações → Escopo e condições** e na visualização. O padrão é copiado na criação. A edição individual, inclusive a limpeza do texto, fica restrita à proposta. As condições comerciais permanecem independentes.
+
+A [migration 000110](../../../database/migrations/2026_12_23_000110_add_general_conditions_to_proposal_revisions.php) foi aplicada em desenvolvimento no lote 59 e na base dedicada de testes. Ela preserva no rascunho as condições gerais exibidas anteriormente. Os documentos emitidos mantêm os dados congelados e o PDF original. O teste de compatibilidade usa uma cópia em memória do formato anterior.
+
+**Acesso.** Configurações da empresa usa `company.manage`. Propostas comerciais usa `proposals.manage`. A conversão continua sujeita a `customer_requests.convert` em Solicitações e aos demais requisitos de consulta e elaboração. Nenhuma chave ou categoria nova.
+
+**Validação local.** PHP 8.5.1, MySQL 8.4 e dados fictícios. O teste de validade confirmou que é possível salvar e visualizar sem data. **Gerar proposta** fica desabilitado e a emissão no servidor recusa a tentativa antes de reservar número. Após preencher **Válida até** com uma data vigente, foi possível emitir.
+
+- PHPUnit passou em dois recortes com 39 testes e 977 asserções. O primeiro reuniu 21 testes de configurações, isolamento, conversão, rascunho e emissão com PDF. O segundo reuniu 18 testes de Atendimento, permissões, revisões, leitura de dados anteriores e validade. Os testes foram selecionados em `FeedbackTest`, `PlatformAdministrationTest`, `ProposalDraftTest`, `ProposalIssuanceTest`, `SaveAndGenerateProposalTest` e `CommercialIntegrationTest`.
+- Chrome e Livewire com configuração de teste. A seção abriu, aceitou os dois textos com navegação por Tab, salvou e reabriu com os valores persistidos em [1366 px](condicoes-proposta/padroes-1366.png) e [390 px](condicoes-proposta/padroes-390.png). A visualização da proposta passou em 390, 820, 1366 e 1920 px com `PROPOSAL_SHEET_SCREENSHOTS=1`. Após uma falha na verificação da logo durante execuções simultâneas, a repetição com armazenamento de teste isolado passou.
+- `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos PHP da alteração, `npm run build` e `git diff --check` passaram. A redação real dos textos fica a cargo da empresa. Falta conferir a paginação com os textos da SEND.
+
+## Erro de validação ao salvar um item
+
+**23/12/2026 · UX-11 e UX-16.** Ao falhar a validação no [painel de item](../../../resources/views/filament/service-cases/item-drawer.blade.php), [SavesCaseItems](../../../app/Filament/Support/SavesCaseItems.php) envia uma notificação vermelha persistente do Filament com o primeiro erro. A mensagem junto ao campo e os valores digitados permanecem no painel. Outra tentativa atualiza a mesma notificação. O usuário pode fechá-la, e o fechamento do painel ao salvar ou descartar também a dispensa. O ajuste preserva as validações e permissões da solicitação, da proposta e da OS.
+
+No [teste do Chrome](../../../tests/Browser/service-cases.cjs), o operador rolou o painel até o fim e tentou salvar duas vezes sem confirmar um preço negociado. O teste verificou a presença de um único alerta visível, a mensagem no campo, a preservação do preço, o fechamento manual no celular e o descarte. Os cinco cenários de [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) passaram com 169 asserções. Pint, verificação de sintaxe do Node e conferência de espaços do Git passaram.
+
+[Desktop](erro-item/erro-item-1366.png) · [Tablet](erro-item/erro-item-820.png) · [Celular](erro-item/erro-item-390.png)
+
+## Rodapé do item na proposta
+
+**23/12/2026 · RF-05.** No [painel de item](../../../resources/views/filament/service-cases/item-drawer.blade.php) aberto pela proposta, **Cancelar** fica à esquerda e as duas ações de salvar ficam juntas à direita. Até 32 rem, **Salvar e voltar à proposta** ocupa toda a segunda linha. A variante de layout é exclusiva do retorno à proposta. Permanecem as mesmas ações, permissões e regras de gravação.
+
+O [teste no Chrome](../../../tests/Browser/service-cases.cjs) conferiu os rótulos, o agrupamento, os limites dos botões e o retorno à proposta com o total atualizado após editar o preço. A execução local de quatro testes em CommercialIntegrationTest passou com 124 asserções. O build do Vite e a verificação de sintaxe do Node passaram.
+
+[Desktop](rodape-item/editar-item-rodape-1366.png) · [Tablet](rodape-item/editar-item-rodape-820.png) · [Celular](rodape-item/editar-item-rodape-390.png)
+
+## Aviso de serviço único
+
+**23/12/2026 · RN-SRV-002.** O [painel compartilhado](../../../app/Filament/Support/CaseItemFields.php) da solicitação e da proposta orienta a alterar o equipamento quando o campo **Serviço** oferece uma única opção. O aviso desaparece quando a seleção está incompleta, não há serviço disponível ou há mais de uma opção. As regras de compatibilidade, seleção, preço e autorização permanecem iguais.
+
+O [teste de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) reproduziu o fluxo com dados fictícios. A conversão preservou o tipo informado na solicitação. Ao escolher **Sem equipamento** e salvar, o rascunho ficou sem tipo e com o único serviço que dispensava equipamento, pelo preço sugerido. A descrição e a solicitação de origem foram preservadas. Com a regra atual, ao voltar para **Por tipo** e informar o tipo original, o formulário retira o serviço sem equipamento e oferece as duas opções compatíveis do teste. Trocar apenas o serviço manteve o tipo.
+
+O aviso usa o componente nativo `Callout` do Filament com ícone de atenção, fundo e borda em âmbar e `role="status"`. A primeira frase aparece em destaque e a segunda explica como consultar outros serviços. Veja as capturas no [celular em tema claro](inclusao-progressiva/aviso-servico-unico-390.png) e no [desktop em tema escuro](inclusao-progressiva/aviso-servico-unico-1366.png).
+
+O PHPUnit local passou com 8 testes e 329 asserções em CommercialIntegrationTest e CustomerRequestTest. A [verificação no Chrome](../../../tests/Browser/service-cases.cjs) conferiu o ícone e os textos no painel da solicitação em 1366, 820 e 390 px. A repetição em tema escuro passou com 43 asserções. Pint passou nos dois arquivos PHP alterados e o Node validou a sintaxe do teste de navegador.
+
+## Aviso de modalidade fixa
+
+**23/12/2026 · RN-SRV-001.** Na aba **Itens**, o [campo Modalidade](../../../app/Filament/Support/ItemModes.php) mostra um cadeado e explica se o serviço é exclusivo de campo ou laboratório. Preservadas as regras de edição e as permissões existentes.
+
+O PHPUnit local passou com 4 testes e 130 asserções em [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) e [CustomerRequestTest](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php). Os cenários cobrem a troca entre serviços de laboratório e campo na proposta, a remoção do aviso com ambas as modalidades permitidas na solicitação, o cadastro rápido e o painel da OS. Pint passou nos três arquivos PHP alterados.
+
+## Resumo financeiro abaixo dos itens
+
+**23/12/2026 · RF-05 e RF-16.** Em Proposta → Informações, o resumo financeiro fica entre a tabela de equipamentos e serviços e a seção Escopo e condições. O teste de navegador verifica a posição dos três blocos e confere o total após editar o preço e retornar. As capturas desta seção mostram a ordem atual.
+
+[Desktop](resumo-financeiro/proposta-atualizada-1366.png) · [Tablet](resumo-financeiro/proposta-retorno-820.png) · [Celular](resumo-financeiro/proposta-retorno-390.png)
+
+No PHP 8.5.1 com MySQL 8.4 e Chrome local, passaram 3 testes com 138 asserções em `CommercialIntegrationTest` e `ProposalDraftTest`, com `CASE_RETURN_SCREENSHOTS=1` e filtro `case_proposal_(has_links|shows_read_only)|test_filament_create_view_edit_and_navigation`. Passaram também Pint nos dois arquivos PHP alterados, build, verificação de sintaxe do roteiro de navegador e `git diff --check`.
+
+## Edição comercial por aba
+
+**23/12/2026 · RF-05 e RF-16 · RN-PRO-001/003/005 · ATD-03/04 · UX-16.** Verificação local com dados fictícios. A [divisão de campos](../../ux/Mapa_Telas_Navegacao_MVP.md#proposta-e-ordem-de-serviço) substitui o uso anterior de **Aplicar** na tabela de **Proposta → Informações**. Os registros mais antigos desta página descrevem a interface da época.
+
+| Percurso | Critério |
+|---|---|
+| Proposta → Atendimento | O cartão mostra o cliente, solicitante, local e modalidade padrão. O editor mantém o cliente vinculado e preserva datas, condições e itens. |
+| Proposta → Equipamentos e serviços | O cartão apresenta a tabela para consulta. O painel permite salvar e voltar à proposta. A gravação de uma linha preserva alterações pendentes em outras linhas. |
+| Edição comercial | A alteração de validade sobrevive à saída com gravação. Ao voltar da tabela, o valor total reflete o preço salvo. Escape e Continuar editando preservam a digitação. |
+| Solicitação concluída | É possível completar um item por vez. A emissão e a prévia PDF continuam bloqueadas se houver pendências impeditivas. |
+| Proposta emitida | A primeira alteração exige confirmação de impacto. Preço e condições da revisão original permanecem preservados. |
+
+A [suíte de integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) e o [roteiro do Chrome](../../../tests/Browser/service-cases.cjs) usam o MySQL de testes. Em `proposta-retorno`, a navegação passa pelas rotas Laravel da mesma empresa e os formulários usam as requisições Livewire. Em `proposta-informacoes`, a navegação após descartar alterações usa uma resposta simulada com 1,2 segundo de atraso para verificar a ausência de um segundo aviso.
+
+**Regressão.** Em PHP 8.5.1, MySQL 8.4 e Chrome local, passaram 43 testes com 1.269 asserções. A seleção inclui o descarte com navegação lenta, a criação direta, os perfis com e sem gestão comercial, o isolamento entre empresas, a preservação das linhas ainda em edição e a confirmação de impacto. A verificação de `PermissionGroupsTest` está incluída. O catálogo e as categorias de permissões permaneceram iguais. Também passaram `composer validate`, `composer check-platform-reqs --lock`, `npm run build`, `vendor/bin/pint --test --dirty`, `node --check tests/Browser/service-cases.cjs` e `git diff --check`.
+
+```sh
+export PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export PUPPETEER_EXECUTABLE_PATH="$PDF_CHROME_PATH"
+php -d memory_limit=768M vendor/bin/phpunit --colors=never \
+  tests/Feature/Proposals/CommercialIntegrationTest.php tests/Feature/Proposals/ProposalDraftTest.php \
+  tests/Feature/CustomerRequests/CustomerRequestTest.php tests/Feature/Filament/FeedbackTest.php \
+  tests/Unit/PermissionGroupsTest.php \
+  --filter 'PermissionGroupsTest|ProposalDraftTest|test_new_case_saves|test_discard_confirmation|test_pricing_drawer|test_case_(revision_confirmation|contact_editor|proposal_read_only|item_type_registration|items_quick_changes|items_reject|items_draft_order|direct_proposal_receipt|editor_inherits|shared_number|item_preserves|imported_rows|changes_confirm|start_proposal|sidebar|item_proposal|items_accept|items_draft_proposal|proposal_)'
+```
+
+**Chrome com dados fictícios.** Para repetir as verificações de 1366, 820 e 390 px, mantenha as variáveis de Chrome acima. O roteiro usa uma pasta temporária para preservar as capturas anteriores.
+
+```sh
+CASE_CAPTURE_DIR="$(mktemp -d)" CASE_RETURN_SCREENSHOTS=1 PROPOSAL_SHEET_SCREENSHOTS=1 \
+  php -d memory_limit=768M vendor/bin/phpunit --colors=never \
+  tests/Feature/Proposals/CommercialIntegrationTest.php \
+  --filter 'case_proposal_(has_links|form_completes|shows_read_only)'
+```
+
+Os três cenários passaram nas três larguras em execuções com sobreposição. A primeira rodada detectou a classificação ainda visível ao trocar a identificação do equipamento. Após a correção, passaram os cenários de troca e de descarte. O processo de captura do retorno foi interrompido após a janela do Chrome fechar. A repetição apontou tempo excedido na espera do navegador. O roteiro passou a aguardar a conclusão das animações para capturar a tela. Na repetição isolada com `CASE_RETURN_SCREENSHOTS=1` e `--filter case_proposal_has_links`, o percurso de edição e retorno passou com 70 asserções. Em 1366 px, o preço de 20 unidades passou de R$ 165,50 para R$ 180,00. O desconto de R$ 100,00 foi preservado e o total passou de R$ 3.210,00 para R$ 3.500,00.
+
+| Largura | Capturas da ficha |
+|---|---|
+| 1366 px | [Dados da proposta](edicao-comercial/proposta-retorno-1366.png) · [Preço e total após o retorno](edicao-comercial/proposta-atualizada-1366.png) · [Edição no Atendimento](edicao-comercial/solicitante-1366.png) |
+| 820 px | [Ficha completa](edicao-comercial/proposta-retorno-820.png) |
+| 390 px | [Proposta](edicao-comercial/proposta-retorno-390.png) · [Solicitante e local](edicao-comercial/solicitante-390.png) |
+
+[Item importado com pendência](edicao-comercial/proposta-informacoes-390.png) · [Confirmação de saída](edicao-comercial/proposta-informacoes-confirmacao-390.png) · [Troca de identificação do equipamento](edicao-comercial/equipamentos-asset-390.png)
+
 ## 00 · Mapa de impacto
 
 | Ponto | Estado de partida e transição |
@@ -187,6 +568,20 @@ Também passaram `composer validate`, `composer check-platform-reqs --lock`, `np
 O [teste no navegador](../../../tests/Browser/service-cases.cjs) compara a largura da prévia com a área útil da ficha e a de cada folha com o espaço interno da prévia. A tolerância é de 1 px para arredondamento. A OS permite **Ampliar** também em monitor amplo. **Ajustar à largura** volta a exibir a folha sem rolagem horizontal. A apresentação usa as mesmas permissões de consulta, sem alterações na emissão, nas revisões ou nos arquivos.
 
 **Verificação local.** O build Vite passou. No PHP 8.5.1, com Chrome e as capturas de proposta e OS habilitadas, passaram cinco dos seis testes de `test_case_(proposal|order)_sheet_` em `CommercialIntegrationTest` na primeira execução. Uma disputa por bloqueios no MySQL de testes interrompeu a criação do rascunho de textos longos. O teste passou isoladamente com 10 asserções. Os dois cenários de `ProposalSheetTest` passaram com 90 asserções, incluindo a conferência dos PDFs A4 de uma e duas páginas.
+
+## Revisão comercial na faixa da proposta
+
+**23/12/2026 · RN-PRO-005 e CA-ATD-17.** A [prévia e o PDF v6](../../../resources/views/pdf/proposal-page-v6.blade.php) mostram a revisão comercial na faixa FM-COM-001, sem repetir o número ao lado do título. A OS conserva seu próprio modelo. O código FM-COM-001 aguarda confirmação com o cliente.
+
+A execução final de `ProposalSheetTest`, do cenário de nova revisão de `ProposalIssuanceTest` e da prévia paginada de `CommercialIntegrationTest` passou com quatro testes e 205 asserções. A extração com `pdftotext` confirmou **Rev. 00** e **Rev. 01** em dois PDFs do mesmo número de proposta. O primeiro arquivo foi preservado. O Chrome verificou o indicador de revisão e a sequência de folhas em 1366, 820 e 390 px. Também passaram Pint, `node --check tests/Browser/service-cases.cjs`, `npm run build` e `git diff --check`.
+
+[Proposta em duas folhas no desktop](revisao-comercial/proposta-longa-1366.png) · [Celular](revisao-comercial/proposta-longa-390.png)
+
+## Paginação da proposta
+
+**23/12/2026 · CA-ATD-17.** A [verificação no Chrome](../../../tests/Browser/service-cases.cjs) confere o indicador de todas as folhas, inclusive quando o texto de um item ou do escopo ocupa mais de uma página. O [teste da proposta emitida](../../../tests/Feature/Proposals/ProposalSheetTest.php) extrai o texto do PDF por página com `pdftotext` e verifica a posição e o total em cada uma. Uma folha recebe **Folha 1/1**. Duas recebem **Folha 1/2** e **Folha 2/2**.
+
+Com `PROPOSAL_SHEET_SCREENSHOTS=1`, passaram os dois casos de `ProposalSheetTest` e os cenários de 13 itens e de texto extenso de `CommercialIntegrationTest` em 1366, 820 e 390 px. Foram quatro testes e 141 asserções nas duas execuções locais, com PHP 8.5.1, MySQL de testes e Chrome.
 
 ## Folha da proposta no atendimento
 
@@ -674,6 +1069,8 @@ php -d memory_limit=768M vendor/bin/phpunit --colors=never tests/Feature/Custome
 
 ## Serviço no item
 
+**23/12/2026 · RN-SRV-002/003.** O [cadastro rápido](../DEV-012/README.md#compatibilidade-do-serviço) da solicitação e da proposta respeita a seleção de equipamento da linha. Quando um rascunho anterior combina um serviço sem equipamento e um tipo ou equipamento individual, o painel da proposta identifica o conflito. O usuário pode corrigir uma linha por vez. A emissão valida todas as linhas.
+
 **22/12/2026 · RF-04/05 e RN-SRV-001 a 006.** Em **Adicionar item** e **Editar item**, o painel **Cadastrar novo serviço** reutiliza o formulário do catálogo. A sugestão de compatibilidade vem do tipo ativo do equipamento ou do tipo indicado no item. O operador pode mudar a lista ou aceitar todos os tipos. O serviço e a categoria salvos permanecem no catálogo mesmo se a linha for descartada.
 
 **Acesso.** A ação exige **Cadastros → Gerenciar o catálogo de serviços** (`services.manage`) e acesso à seleção de serviço na solicitação. O servidor verifica de novo a empresa, a situação do pedido e as permissões de origem e destino. A precificação de pedido encaminhado mantém o relato e a quantidade protegidos. Sem acesso comercial, os valores dos itens continuam ocultos. Nenhuma permissão ou tabela nova.
@@ -727,6 +1124,8 @@ A [migração 000068](../../../database/migrations/2026_12_22_000068_use_documen
 Passaram `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos arquivos PHP da alteração, `npm run build`, `git diff --check` e `node --check` nos roteiros de Atendimento e Perfis. A geração de PDF de teste usou o renderizador local. A homologação com a SEND permanece pendente.
 
 ## Consulta do cliente no Atendimento
+
+O painel abaixo registra a apresentação anterior. A [aba Cliente](#cadastro-do-cliente-na-ficha) passou a reunir consulta e edição em 23/12/2026.
 
 **22/12/2026 · ATD-02, CA-ATD-03, RN-CLI-001 e UX-16.** A consulta na aba **Atendimento** reúne **Dados do cliente**, **Editar** e o menu de três pontos no cabeçalho de **Cliente e solicitante**. O menu mantém **Cancelar solicitação** para rascunhos permitidos. No celular, os botões têm ícones com nomes acessíveis.
 

@@ -68,7 +68,12 @@ final readonly class CreateWorkOrderFromProposal
             if (! $changed && $previousApplication && $previousApplication->revision->status !== 'abandoned') {
                 $target = $previousApplication->revision->status === 'draft' ? $previousApplication->revision : $order->releasedRevision;
                 $this->application->recordApplication($actor, $order, $acceptance, $target);
-            } elseif ($order->operational_status === WorkOrderStatus::Draft
+            } elseif ($order->operational_status === WorkOrderStatus::Planning && $previous
+                && (! $previousApplication || ! ProposalOperationalPlan::matches($order->initialRevision, $previous->proposalRevision))) {
+                // Keep manual changes until the planner explicitly applies the new terms.
+                $this->audit->current($actor, 'work_order.commercial_planning_pending', 'work_order', $order->id,
+                    after: ['acceptance_id' => $acceptance->id, 'reason' => 'O planejamento diverge do aceite anterior.'], customerId: $order->customer_id);
+            } elseif ($order->operational_status->isBeforeRelease()
                 || (Gate::forUser($actor)->allows('revise', $order) && ! $order->draftRevision()->exists())) {
                 try {
                     // A commercial acceptance remains recorded even if current operational

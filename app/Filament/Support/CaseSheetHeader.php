@@ -17,7 +17,6 @@ final class CaseSheetHeader
 
         return [
             'issuer' => $issuer, 'address' => self::address($issuer->address), 'logo' => self::logo($settings),
-            'conditions' => $settings?->document_defaults['conditions'] ?? '',
         ];
     }
 

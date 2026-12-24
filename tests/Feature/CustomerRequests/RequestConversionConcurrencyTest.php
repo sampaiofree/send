@@ -21,7 +21,6 @@ use App\Models\RolePermission;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
-use App\Models\TenantSetting;
 use App\Models\TenantUserRole;
 use App\Models\WorkOrder;
 use App\Services\Documents\PdfRenderer;
@@ -44,7 +43,7 @@ class RequestConversionConcurrencyTest extends TestCase
         $context = app(TenantContext::class);
         $context->activate($member->user, $tenant);
         $role = Role::factory()->create();
-        foreach ([PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsRecordDecision, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CustodyRecord] as $key) {
+        foreach ([PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CustodyRecord] as $key) {
             RolePermission::query()->create(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->sole()->id]);
         }
         TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $member->id]);
@@ -57,7 +56,6 @@ class RequestConversionConcurrencyTest extends TestCase
         $request = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [['service_id' => $service->id, 'quantity' => 2]]]);
         $requests->submit($member->user, $request, 1);
         try {
-            TenantSetting::query()->create(['requires_approved_proposal' => true]);
             $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Instrumento fictício', 'active' => true, 'fields' => []]);
             $asset = app(SaveAsset::class)->execute($member->user, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
             $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'receipt', (string) $asset->id));
@@ -81,6 +79,10 @@ class RequestConversionConcurrencyTest extends TestCase
             $this->assertSame(['approved', 'approved'], $this->race($tenant, $member, $request->id, 'approve', $time));
             $order = WorkOrder::sole();
             $this->assertSame(1, $order->commercialAcceptances()->count());
+            $this->assertSame('awaiting_opening', $order->operational_status->value);
+            $this->assertEqualsCanonicalizing(['opened', 'rejected'], $this->race($tenant, $member, $request->id, 'open'));
+            $this->assertSame($member->id, $order->refresh()->planning_started_by_membership_id);
+            $this->assertSame(1, DB::table('activity_logs')->where('tenant_id', $tenant->id)->where('action', 'work_order.planning_started')->count());
             $this->assertSame(AssetCustodyEvent::sole()->id, $order->custodyEvents()->sole()->id);
 
             $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'generate', (string) Str::uuid()));

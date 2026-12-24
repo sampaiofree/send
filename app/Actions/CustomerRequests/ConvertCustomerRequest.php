@@ -9,6 +9,7 @@ use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
 use App\Models\Service;
 use App\Models\ServiceCase;
+use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\PlannedMode;
@@ -36,7 +37,7 @@ final readonly class ConvertCustomerRequest
         $missing = $request->items->whereNull('suggested_price')->whereNotNull('classification_hint')->pluck('service_id');
         $services->only($missing->all())->load('classificationPrices');
 
-        return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + [
+        return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + TenantSetting::proposalDefaults() + [
             'source_version' => $request->version,
             'delivery_terms' => $request->desired_date ? 'Prazo desejado pelo cliente: '.$request->desired_date->format('d/m/Y') : null,
             'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $request) {

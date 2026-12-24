@@ -6,23 +6,19 @@ use App\Enums\IntegrationError;
 
 class ChaitTest extends ChaitWebhook
 {
-    public const SAMPLE = [
-        'event' => 'integration.test',
-        'event_id' => 'send-test-jqptwazbmdfc',
-        'whatsapp' => 'telefone-ficticio',
-        'name' => 'Contato de teste',
-        'email' => 'teste@example.com',
-    ];
+    public static function sample(string $eventId = 'send-test-jqptwazbmdfc'): array
+    {
+        return self::payload($eventId, 'telefone-ficticio', 'Contato de teste', 'Olá! Esta é uma mensagem de teste do SEND.');
+    }
 
     public function send(#[\SensitiveParameter] string $url, string $ip, float $deadline): ?IntegrationError
     {
-        $payload = self::SAMPLE;
-        $payload['event_id'] = 'send-test-';
+        $eventId = 'send-test-';
         for ($i = 0; $i < 12; $i++) {
-            $payload['event_id'] .= chr(random_int(97, 122));
+            $eventId .= chr(random_int(97, 122));
         }
 
-        [$status,$errno,$body] = $this->request($url, $ip, $payload, $deadline);
+        [$status,$errno,$body] = $this->request($url, $ip, self::sample($eventId), $deadline);
         if ($errno !== 0) {
             return $errno === CURLE_OPERATION_TIMEDOUT ? IntegrationError::Timeout : IntegrationError::Connection;
         }

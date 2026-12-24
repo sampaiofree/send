@@ -5,9 +5,9 @@ namespace App\Filament\Resources\ServiceCaseResource\Pages;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Enums\CaseAdvance;
-use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\IssueProposalAction;
 use App\Models\Proposal;
 use App\Models\WorkOrder;
 use App\Services\WorkOrders\CommercialReleaseGuard;
@@ -63,15 +63,25 @@ trait ShowsCaseAdvance
 
     private function releaseBlocker(WorkOrder $order): ?string
     {
-        if (! $order->coordinator_membership_id || blank($order->initialRevision->scope)) {
-            return 'Complete o responsável e o escopo em Ordem de serviço.';
+        if ($order->source_proposal_id && blank($order->initialRevision->scope)) {
+            return 'Confira as condições técnicas da proposta e aplique o aceite ao planejamento da OS.';
+        }
+        $missing = array_keys(array_filter([
+            'o coordenador' => ! $order->coordinator_membership_id,
+            'o escopo' => blank($order->initialRevision->scope),
+        ]));
+        if ($missing) {
+            return 'Informe '.implode(' e ', $missing).' em Ordem de serviço → Informações.';
+        }
+        if ($order->initialRevision->items->isEmpty()) {
+            return 'Inclua ao menos um item em Equipamentos e serviços.';
         }
 
-        return app(CommercialReleaseGuard::class)->initialBlocker($order);
+        return once(fn () => app(CommercialReleaseGuard::class)->initialBlocker($order));
     }
 
     /** Resolve the visible task against the current profile and the document being reviewed. */
-    private function caseAdvance(array $flow, string $active, bool $showProposalForm): ?Action
+    private function caseAdvance(array $flow, string $active, bool $showProposalForm, bool $onOrderSheet): ?Action
     {
         $next = $flow['current']['advance'];
         [, $proposal, $order] = $this->records();
@@ -82,12 +92,14 @@ trait ShowsCaseAdvance
             CaseAdvance::SubmitRequest => $this->submitRequestAction,
             CaseAdvance::StartProposal => $this->startProposalAction,
             CaseAdvance::IssueProposal => $this->proposalAdvance($proposal, $active === 'proposta' && ! $showProposalForm),
+            CaseAdvance::SendProposal => Gate::allows('share', $proposal)
+                ? $link('Enviar ao cliente', $area('proposta', ['subaba' => 'enviar'])) : null,
             CaseAdvance::RecordDecision => Gate::allows('recordDecision', $proposal)
-                ? $link('Registrar resposta', $this->proposalActionUrl($proposal, 'decision')) : null,
+                ? $link('Registrar resposta', $area('proposta', ['subaba' => 'resposta'])) : null,
             CaseAdvance::ReviseProposal => Gate::allows('revise', $proposal)
-                ? ($this->record->commercial_changes ? $this->prepareProposalAction
-                    : $link('Preparar revisão', $this->proposalActionUrl($proposal, 'newRevision'))) : null,
-            CaseAdvance::ReleaseOrder => $this->orderAdvance($order, $active === 'os'),
+                ? ($this->record->commercial_changes ? $this->prepareProposalAction : $this->newRevisionAction) : null,
+            CaseAdvance::OpenOrder => $this->startPlanningAction,
+            CaseAdvance::ReleaseOrder => $this->orderAdvance($order, $onOrderSheet),
             CaseAdvance::StartExecution => Gate::allows('recordExecution', $order)
                 ? $link('Iniciar execução', WorkOrderResource::getUrl('execution-item', ['record' => $order])) : null,
             CaseAdvance::ContinueExecution => Gate::allows('recordExecution', $order)
@@ -116,11 +128,13 @@ trait ShowsCaseAdvance
             CaseAdvance::IssueProposal => $button->getName() === 'issue'
                 ? 'Confira os dados abaixo. Ao confirmar, você emite esta versão da proposta.'
                 : 'A proposta está em rascunho. Abra a prévia para conferir os dados antes de confirmar a emissão.',
+            CaseAdvance::SendProposal => 'A proposta foi emitida. Confira os destinatários e a mensagem antes de confirmar o envio.',
             CaseAdvance::RecordDecision => 'A proposta foi emitida. Quando o cliente responder, registre o aceite ou a recusa desta versão.',
             CaseAdvance::ReviseProposal => 'A proposta foi recusada ou venceu. Justifique a revisão para preparar uma nova versão.',
+            CaseAdvance::OpenOrder => 'O cliente aprovou a proposta. Abra a OS para assumir a coordenação e iniciar o planejamento.',
             CaseAdvance::ReleaseOrder => $button->getName() === 'release'
                 ? 'Confira o plano abaixo e confirme a liberação da OS para execução.'
-                : 'A OS está em rascunho. Abra o plano para conferir os serviços e confirmar a liberação.',
+                : 'A OS está em planejamento. Abra o plano para conferir os serviços e confirmar a liberação.',
             CaseAdvance::StartExecution => 'A OS está liberada. Abra o formulário para registrar o primeiro serviço.',
             CaseAdvance::ContinueExecution => 'A execução está em andamento. Abra os registros da OS para continuar os serviços.',
             CaseAdvance::Certificates => 'Há serviços sem documento publicado. Consulte os certificados e laudos pendentes.',
@@ -128,13 +142,6 @@ trait ShowsCaseAdvance
             CaseAdvance::CheckClosure => 'Abra a conferência da OS para identificar o que impede a conclusão.',
             CaseAdvance::CloseOrder => 'A OS está pronta para conclusão. Abra a conferência final para confirmar o encerramento.',
         };
-    }
-
-    private function proposalActionUrl(Proposal $proposal, string $action): string
-    {
-        return ProposalResource::getUrl('view', [
-            'record' => $proposal, 'revision' => $proposal->current_revision_id, 'action' => $action,
-        ]);
     }
 
     private function proposalAdvance(Proposal $proposal, bool $onSheet): ?Action
@@ -145,7 +152,11 @@ trait ShowsCaseAdvance
         if ($this->record->commercial_changes) {
             return Gate::allows('revise', $proposal) ? $this->prepareProposalAction : null;
         }
-        if ($warning = $proposal->draftRevision->reviewWarning()) {
+        $warning = $proposal->draftRevision->reviewWarning();
+        if (! $onSheet) {
+            $warning ??= IssueProposalAction::requiredFieldsWarning($proposal->draftRevision, inCase: true);
+        }
+        if ($warning) {
             return Action::make('advance')->label('Gerar proposta')->disabled()->tooltip($warning);
         }
 
@@ -165,6 +176,6 @@ trait ShowsCaseAdvance
         $blocker = $this->releaseBlocker($order);
 
         return Action::make('advance')->label('Liberar OS')->disabled(filled($blocker))->tooltip($blocker)
-            ->url($blocker ? null : ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => 'os']));
+            ->url($blocker ? null : ServiceCaseResource::orderUrl($this->record, 'visualizar'));
     }
 }

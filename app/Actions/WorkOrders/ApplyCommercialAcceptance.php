@@ -25,7 +25,7 @@ final readonly class ApplyCommercialAcceptance
     {
         return $this->transaction->run(function () use ($actor, $record, $acceptanceId) {
             $order = WorkOrder::query()->lockForUpdate()->findOrFail($record->id);
-            Gate::forUser($actor)->authorize($order->operational_status === WorkOrderStatus::Draft ? 'update' : 'revise', $order);
+            Gate::forUser($actor)->authorize($order->operational_status === WorkOrderStatus::Planning ? 'update' : 'revise', $order);
             $acceptance = $order->latestCommercialAcceptance()->lockForUpdate()->firstOrFail();
             if ($acceptance->id !== $acceptanceId) {
                 throw ValidationException::withMessages(['acceptance' => 'O aceite comercial mudou. Consulte a situação atual da OS.']);
@@ -44,7 +44,7 @@ final readonly class ApplyCommercialAcceptance
     {
         $commercial = $acceptance->proposalRevision;
         $plan = ProposalOperationalPlan::from($commercial);
-        if ($order->operational_status === WorkOrderStatus::Draft) {
+        if ($order->operational_status->isBeforeRelease()) {
             $revision = $order->initialRevision()->lockForUpdate()->firstOrFail();
         } else {
             Gate::forUser($actor)->authorize('revise', $order);

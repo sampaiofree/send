@@ -42,6 +42,7 @@ final class WorkOrderRevisionDiff
         return ['Cliente' => $this->identity($snapshot['customer'] ?? null, 'legal_name', 'internal_code'), 'Responsável' => isset($snapshot['coordinator']) ? $snapshot['coordinator'].' (#'.$snapshot['coordinator_membership_id'].')' : null,
             'Contato' => $this->identity($snapshot['contact'] ?? null, 'name', 'email', 'phones'), 'Endereço ou instalação' => $this->location($snapshot['location'] ?? null),
             'Início previsto' => $snapshot['expected_start_date'] ?? null, 'Entrega prevista' => $snapshot['expected_delivery_date'] ?? null,
+            'Análise crítica por' => $snapshot['reviewer_name'] ?? null,
             'Responsabilidades da empresa' => $snapshot['responsibilities']['supplier_responsibilities'] ?? null,
             'Responsabilidades do cliente' => $snapshot['responsibilities']['customer_responsibilities'] ?? null,
             'Pedido do cliente' => $snapshot['purchase_order_reference'] ?? null, 'Escopo' => $snapshot['scope'] ?? null, 'Observações' => $snapshot['notes'] ?? null];

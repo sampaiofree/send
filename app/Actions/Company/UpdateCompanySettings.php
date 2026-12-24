@@ -36,31 +36,48 @@ final class UpdateCompanySettings
                 'accreditation_profile.approved_text' => ['nullable', 'string', 'max:3000'],
                 'accreditation_profile.responsible_name' => ['nullable', 'string', 'max:160'],
                 'accreditation_profile.responsible_registration' => ['nullable', 'string', 'max:100'],
-                'document_defaults' => ['nullable', 'array:footer,conditions'],
+                'document_defaults' => ['sometimes', 'array:footer'],
                 'allow_message_customization' => ['sometimes', 'boolean'],
-                'requires_approved_proposal' => ['sometimes', 'boolean'],
                 'document_defaults.footer' => ['nullable', 'string', 'max:3000'],
-                'document_defaults.conditions' => ['nullable', 'string', 'max:3000'],
             ])->validate();
 
             $tenant->fill($profile);
             $changed = array_keys($tenant->getDirty());
             $tenant->save();
 
-            $configuration = TenantSetting::query()->firstOrNew([]);
-            $allowedBefore = (bool) $configuration->allow_message_customization;
-            $configuration->fill($settings);
-            $changed = [...$changed, ...array_keys($configuration->getDirty())];
-            $configuration->save();
-
-            if ($allowedBefore !== (bool) $configuration->allow_message_customization) {
-                $this->audit->current($actor, 'company.message_customization_changed', 'tenant_settings', $configuration->id,
-                    ['enabled' => $allowedBefore], ['enabled' => (bool) $configuration->allow_message_customization]);
-            }
+            [$configuration, $changedSettings] = $this->saveSettings($actor, $settings);
+            $changed = [...$changed, ...$changedSettings];
             $this->audit->internal($actor, $tenant, $this->context->membership(), 'company.settings_updated',
                 'tenant_settings', $configuration->id, context: ['changed_fields' => $changed]);
 
             return $configuration;
         });
+    }
+
+    public function setMessageCustomization(User $actor, bool $enabled): void
+    {
+        $this->transaction->run(function () use ($actor, $enabled) {
+            Gate::forUser($actor)->authorize(PermissionKey::CompanyManage->value);
+            $this->saveSettings($actor, ['allow_message_customization' => $enabled]);
+        });
+    }
+
+    private function saveSettings(User $actor, array $settings): array
+    {
+        $configuration = TenantSetting::query()->firstOrNew([]);
+        $allowedBefore = (bool) $configuration->allow_message_customization;
+        if (isset($settings['document_defaults'])) {
+            $settings['document_defaults'] = array_replace($configuration->document_defaults ?? [], $settings['document_defaults']);
+        }
+        $configuration->fill($settings);
+        $changed = array_keys($configuration->getDirty());
+        $configuration->save();
+
+        if ($allowedBefore !== (bool) $configuration->allow_message_customization) {
+            $this->audit->current($actor, 'company.message_customization_changed', 'tenant_settings', $configuration->id,
+                ['enabled' => $allowedBefore], ['enabled' => (bool) $configuration->allow_message_customization]);
+        }
+
+        return [$configuration, $changed];
     }
 }

@@ -88,6 +88,9 @@ final readonly class RecordExecutionItem
             if (filled($data['asset_id'] ?? null) && ! $asset) {
                 $this->invalid('asset_id', 'Selecione um equipamento deste cliente.');
             }
+            if (! $service->requires_asset && $asset) {
+                $this->invalid('asset_id', 'Este serviço não se aplica a equipamentos.');
+            }
             if ($service->requires_asset && ! $asset && $state['status'] !== ExecutionItemStatus::NotPerformed) {
                 $this->invalid('asset_id', 'Identifique o equipamento para registrar este serviço.');
             }

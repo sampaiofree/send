@@ -6,15 +6,10 @@ use App\Enums\DeliveryStatus as Status;
 
 class CommercialChait extends ChaitWebhook
 {
-    public const SAMPLE = [
-        'event_id' => '1b439a9c-2d8a-4a25-b28e-8807c0842ae7', 'evento' => 'proposta_enviada', 'nome' => 'Ana', 'whatsapp' => 'telefone-ficticio',
-        'mensagem' => "Olá, Ana! Consulte a proposta 00235/26, revisão 01, até 31/12/2026.\nhttps://send.example.com/p/token-de-exemplo",
-    ];
-
     public function send(#[\SensitiveParameter] string $url, string $ip, string $event, #[\SensitiveParameter] array $message, float $deadline): array
     {
-        [$http,$errno,$body] = $this->request($url, $ip, ['event_id' => $event, 'evento' => 'proposta_enviada', 'nome' => $message['name'],
-            'whatsapp' => $message['address'], 'mensagem' => $message['body']], $deadline);
+        $payload = self::payload($event, $message['address'], $message['name'], $message['body']);
+        [$http,$errno,$body] = $this->request($url, $ip, $payload, $deadline);
         $result = json_decode($body, true);
         if ($errno) {
             return [Status::Unknown, 'network'];

@@ -104,9 +104,18 @@ final class ManageIntegrations
             context: ['channel' => $record->channel->value, 'version' => $record->version] + $metadata);
     }
 
-    public function test(IntegrationChannel $channel, int $version): ?IntegrationError
+    public function test(IntegrationChannel $channel, int $version, ?string $recipient = null): ?IntegrationError
     {
         $this->authorize();
+        if ($channel === IntegrationChannel::Smtp) {
+            $recipient = trim($recipient ?? '', " \t");
+            if (! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+                throw ValidationException::withMessages(['recipient' => 'Informe um único e-mail válido para receber o teste.']);
+            }
+        } elseif ($recipient !== null) {
+            throw ValidationException::withMessages(['recipient' => 'O teste do Chait não aceita destinatário.']);
+        }
+
         $member = $this->context->membership()->id;
         $key = 'integration:'.$this->context->tenantId().':'.$channel->value;
         $lock = Cache::lock($key.':lock', 30);
@@ -116,7 +125,7 @@ final class ManageIntegrations
         $deadline = hrtime(true) / 1e9 + 20;
         try {
             $attempt = ['attempt_id' => (string) Str::uuid()];
-            [$id, $settings, $email, $company] = $this->transaction->run(function () use ($channel, $version, $attempt, $key, $lock, $deadline) {
+            [$id, $settings, $company] = $this->transaction->run(function () use ($channel, $version, $attempt, $key, $lock, $deadline) {
                 $record = $this->current($channel, $version);
                 if (hrtime(true) / 1e9 >= $deadline || ! $lock->isOwnedByCurrentProcess()) {
                     throw ValidationException::withMessages(['test' => 'O tempo de espera terminou. Confira a configuração e tente novamente.']);
@@ -124,23 +133,17 @@ final class ManageIntegrations
                 if (! $record->enabled) {
                     throw ValidationException::withMessages(['test' => 'Habilite a integração antes de testar.']);
                 }
-                $email = null;
-                if ($channel === IntegrationChannel::Smtp) {
-                    $email = $this->context->actor()->fresh()?->email;
-                    if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                        throw ValidationException::withMessages(['test' => 'Corrija o e-mail da sua conta antes de testar.']);
-                    }
-                } elseif (! IntegrationConfiguration::allowedHosts()) {
+                if ($channel === IntegrationChannel::Chait && ! IntegrationConfiguration::allowedHosts()) {
                     throw ValidationException::withMessages(['test' => 'Solicite a configuração do domínio do Chait na aplicação.']);
                 }
 
                 $this->countAttempt($key.':attempts');
                 $this->audit($record, 'test_started', $attempt);
 
-                return [$record->id, $record->settings(), $email, $this->context->tenant()->getFilamentName()];
+                return [$record->id, $record->settings(), $this->context->tenant()->getFilamentName()];
             });
 
-            $error = $this->connect($channel, $settings, $email, $company, $deadline);
+            $error = $this->connect($channel, $settings, $recipient, $company, $deadline);
 
             try {
                 $saved = $this->transaction->run(function () use ($channel, $version, $member, $id, $attempt, $error, $lock) {

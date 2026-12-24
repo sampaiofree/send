@@ -1,0 +1,96 @@
+@php
+    use App\Enums\CustomerPersonType;
+    use App\Services\Customers\TaxIdentifier;
+    $issuer = $sheet['issuer'];
+    $customer = $sheet['customer'];
+    $terms = $sheet['terms'];
+@endphp
+<article class="proposal-paper">
+    <header>
+        <div class="pp-edition">
+            <h1>{{ $sheet['title'] }}</h1>
+            @if($sheet['legacy_sheet'] ?? false)
+                <strong>{{ $sheet['draft'] ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO' }}</strong>
+            @elseif($sheet['draft'])
+                <strong>RASCUNHO</strong>
+            @endif
+        </div>
+        @include('filament.service-cases.sheet-brand-v2')
+        <div class="pp-banner">
+            <b>PROPOSTA Nº {{ $sheet['number'] }}</b>
+            <span>FM-COM-001  |  Rev. {{ str_pad((string) $sheet['revision'], 2, '0', STR_PAD_LEFT) }}  |  Folha <span data-folio>1/1</span></span>
+        </div>
+        <div class="pp-client">
+            <span>Cliente:</span><b>{{ $customer->legal_name }}</b><span>Data:</span><b>{{ $sheet['date'] }}</b>
+            <span>{{ ($customer->person_type->value ?? $customer->person_type) === CustomerPersonType::Individual->value ? 'CPF' : 'CNPJ' }}:</span><b>{{ TaxIdentifier::format($customer->tax_id) }}</b><span>Ordem de compra:</span><b>{{ $terms['purchase_order_reference'] ?? '' }}</b>
+            <span>Contato:</span><b>{{ $sheet['contact'] }}</b><span>Solicitante:</span><b>{{ $customer->legal_name }}</b>
+            <span>Telefone:</span><b>{{ $sheet['phone'] }}</b><span></span><span></span>
+            <span>E-mail:</span><b>{{ $sheet['email'] }}</b>
+        </div>
+    </header>
+    <table aria-label="Itens da proposta">
+        <colgroup>
+            <col style="width:25.8pt"><col style="width:25.824pt"><col style="width:266.926pt">
+            <col style="width:94.71pt"><col style="width:55.92pt"><col style="width:60.24pt">
+        </colgroup>
+        <thead><tr><th>Item</th><th>Qtd</th><th>Descrição</th><th>Tipo de serviço</th><th>Unitário (R$)</th><th>Total (R$)</th></tr></thead>
+        <tbody>
+            @foreach($sheet['rows'] as $row)
+                <tr>
+                    <td>{{ $row['item'] }}</td><td>{{ $row['quantity'] }}</td><td>{{ $row['description'] }}</td>
+                    <td @class(['pp-pending' => ! $row['type']])>{{ $row['type'] ?? 'A confirmar' }}</td>
+                    <td>{{ $row['price'] }}</td><td>{{ $row['total'] }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+    <div class="pp-total"><span>Analisado criticamente por:</span><b>VALOR TOTAL</b><strong>{{ $sheet['total'] }}</strong></div>
+    <div class="pp-terms">
+        <section>
+            <h3>Condições técnicas para realização dos serviços</h3>
+            <div class="pp-text pp-technical">{{ $terms['technical_scope'] ?? '' }}</div>
+        </section>
+        @if($terms['model_type'] === 'technical')
+            <section>
+                <h3>Responsabilidades das partes</h3>
+                @foreach(['supplier_responsibilities' => 'Empresa prestadora', 'customer_responsibilities' => 'Cliente'] as $field => $title)
+                    @if(filled($terms[$field] ?? null))
+                        <p class="term-title">{{ $title }}</p>
+                        <div class="pp-text">{{ $terms[$field] }}</div>
+                    @endif
+                @endforeach
+            </section>
+        @endif
+        <section>
+            <h3>Condições gerais</h3>
+            <div class="pp-text pp-general">{{ $sheet['conditions'] }}</div>
+        </section>
+        <section>
+            <h3>Condições comerciais</h3>
+            <div class="pp-commercial">
+                <span>Prazo de entrega:</span><b>{{ $terms['delivery_terms'] ?? '' }}</b><span>Transporte/frete:</span><b>{{ $terms['freight_terms'] ?? '' }}</b>
+                <span>Condições de pagamento:</span><b>{{ $terms['payment_terms'] ?? '' }}</b><span>Validade da proposta:</span><b>{{ $sheet['validity'] }}</b>
+            </div>
+            <div class="pp-billing">{{ $terms['billing_instructions'] ?? '' }}</div>
+            @if(filled($terms['commercial_conditions'] ?? null))<div class="pp-text">{{ $terms['commercial_conditions'] }}</div>@endif
+        </section>
+        <section>
+            <h3>Análise dos equipamentos no recebimento</h3>
+            @foreach(['Quantidade de itens em relação à proposta', 'Integridade física dos itens'] as $check)
+                <div class="pp-check"><span>{{ $check }}</span><span>☐ Conforme</span><span>☐ Não conforme</span></div>
+            @endforeach
+        </section>
+        <section>
+            <h3>Observações</h3>
+            <div class="pp-notes">{{ $terms['notes'] ?? '' }}</div>
+        </section>
+        <section class="pp-sign">
+            <h3>Autorização do cliente para execução do serviço</h3>
+            <div>☐ Autorizo　　 Nome: ______________________________　　 Assinatura: ______________________________</div>
+            <div>☐ Não autorizo</div>
+            <div>☐ Autorizado por e-mail ou ordem de compra (anexo)</div>
+            <div>☐ Autorizado por telefone em ____/____/______　 Por: _________________________</div>
+            <div>Retirado por: ______________________________　 em ____/____/______</div>
+        </section>
+    </div>
+</article>

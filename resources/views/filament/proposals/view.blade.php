@@ -6,10 +6,16 @@
         $money = fn ($amount) => \App\Services\Proposals\ProposalTotals::format($amount);
         $quantity = fn ($value) => str_replace('.', ',', rtrim(rtrim($value, '0'), '.'));
         $date = fn ($value) => $value ? \Carbon\CarbonImmutable::parse($value)->format('d/m/Y') : 'A definir';
-        $terms = $snapshot['terms'];
+        $terms = \App\Models\ProposalRevision::snapshotTerms($snapshot);
         $draft = $revision->status === 'draft';
-        $fields = ['technical_scope' => 'Escopo dos serviços', 'payment_terms' => 'Condições de pagamento', 'delivery_terms' => 'Prazo de execução ou entrega', 'freight_terms' => 'Logística e frete', 'billing_instructions' => 'Instruções de faturamento', 'purchase_order_reference' => 'Referência do pedido ou solicitação', 'commercial_conditions' => 'Outras condições comerciais', 'notes' => 'Observações'] + ($terms['model_type'] === 'technical' ? ['supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente'] : []);
-        $visibleTerms = array_filter($fields, fn ($key) => filled($terms[$key] ?? null), ARRAY_FILTER_USE_KEY);
+        $fields = ['reviewer_name' => 'Analisado criticamente por', 'purchase_order_reference' => 'Ordem de compra do cliente']
+            + \App\Filament\Support\ProposalCondition::LABELS
+            + ($terms['model_type'] === 'technical' ? ['supplier_responsibilities' => 'Responsabilidades da empresa', 'customer_responsibilities' => 'Responsabilidades do cliente'] : [])
+            + ['notes' => 'Observações'];
+        $sections = [
+            'Escopo e condições' => ['heroicon-o-clipboard-document-list', $fields],
+            'Condições comerciais' => ['heroicon-o-banknotes', \App\Filament\Support\ProposalCondition::COMMERCIAL_LABELS],
+        ];
     @endphp
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-gray-900">
         <strong class="wrap-anywhere">{{ $snapshot['customer']['legal_name'] }}</strong>
@@ -26,6 +32,8 @@
         <div role="alert" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
             {{ $warning }}
         </div>
+    @elseif($draft && $this->issueAction->isVisible() && $this->issueAction->isDisabled())
+        <x-filament::callout color="warning" heading="Dados obrigatórios pendentes" :description="$this->issueAction->getTooltip()" />
     @endif
     @if($draft && $proposal->current_revision_id)
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
@@ -38,10 +46,10 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <p class="text-sm text-gray-500 dark:text-gray-400">Ordem de serviço vinculada</p>
-                    <p class="mt-1 font-semibold">{{ $linkedOrder->number?->display_number ?? 'Rascunho em preparação' }} · {{ $linkedOrder->operational_status->getLabel() }}</p>
+                    <p class="mt-1 font-semibold">{{ $linkedOrder->number?->display_number ?? 'OS sem número' }} · {{ $linkedOrder->operational_status->getLabel() }}</p>
                 </div>
                 @can('view', $linkedOrder)
-                    <x-filament::button tag="a" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $linkedOrder])">Abrir OS</x-filament::button>
+                    <x-filament::button tag="a" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('view', ['record' => $linkedOrder])">Consultar OS</x-filament::button>
                 @endcan
             </div>
         </x-filament::section>
@@ -67,9 +75,8 @@
                 @if($snapshot['contact'])<p class="mt-1 text-sm">{{ $snapshot['contact']['name'] }}</p>@endif
                 @if($snapshot['location'])<p class="text-sm text-gray-500 dark:text-gray-400">{{ $snapshot['location']['name'] }}</p>@endif
             </div>
-            <div class="grid grid-cols-2 gap-3 md:text-right">
+            <div class="md:text-right">
                 <div><p class="text-sm text-gray-500 dark:text-gray-400">Data</p><p class="mt-1 font-medium">{{ $date($terms['issue_date']) }}</p></div>
-                <div><p class="text-sm text-gray-500 dark:text-gray-400">Validade</p><p class="mt-1 font-medium">{{ $date($terms['valid_until']) }}</p></div>
             </div>
         </div>
     </x-filament::section>
@@ -95,15 +102,20 @@
             <div class="sm:text-right"><p class="text-sm text-gray-500 dark:text-gray-400">Valor total</p><p class="text-xl font-semibold text-primary-600 dark:text-primary-300">{{ $money($snapshot['totals']['grand_total']) }}</p></div>
         </div>
     </x-filament::section>
-    <x-filament::section heading="Escopo e condições" icon="heroicon-o-clipboard-document-list">
-        <div class="grid gap-5 sm:grid-cols-2">
-            @forelse($visibleTerms as $key => $label)
-                <div class="min-w-0 {{ $key === 'technical_scope' ? 'sm:col-span-2' : '' }}"><p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $label }}</p><p class="mt-1 whitespace-pre-line break-words">{{ $terms[$key] }}</p></div>
-            @empty
-                <p class="text-sm text-gray-500 dark:text-gray-400">Condições ainda não preenchidas.</p>
-            @endforelse
-        </div>
-    </x-filament::section>
+    @foreach($sections as $heading => [$icon, $labels])
+        <x-filament::section :heading="$heading" :icon="$icon">
+            <div class="grid gap-5 sm:grid-cols-2">
+                @forelse(array_filter($labels, fn ($key) => filled($terms[$key] ?? null) || $key === 'valid_until', ARRAY_FILTER_USE_KEY) as $key => $label)
+                    <div class="min-w-0 {{ in_array($key, ['technical_scope', 'general_conditions', 'notes'], true) ? 'sm:col-span-2' : '' }}">
+                        <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ $label }}</p>
+                        <p class="mt-1 whitespace-pre-line break-words">{{ $key === 'valid_until' ? $date($terms[$key] ?? null) : $terms[$key] }}</p>
+                    </div>
+                @empty
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Condições ainda não preenchidas.</p>
+                @endforelse
+            </div>
+        </x-filament::section>
+    @endforeach
     <x-filament::section heading="Histórico de revisões" icon="heroicon-o-clock" collapsible collapsed>
         <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach($revisions as $version)

@@ -6,6 +6,7 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Authorization\SwitchActingMode;
 use App\Actions\Company\UpdateCompanySettings;
+use App\Actions\Company\UpdateProposalDefaults;
 use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
@@ -14,7 +15,6 @@ use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Platform\DefineTenantOwner;
 use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
-use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Actions\ServiceCases\EditCase;
@@ -28,11 +28,13 @@ use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
+use App\Actions\WorkOrders\StartWorkOrderPlanning;
+use App\Actions\WorkOrders\UpdateWorkOrderDraft;
 use App\Enums\AssetCustodyEventType;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
+use App\Filament\Pages\CompanySettings;
 use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvents;
 use App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest;
 use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
@@ -43,13 +45,14 @@ use App\Filament\Resources\ProposalResource\Pages\ViewProposal;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\ServiceCaseResource\Pages\ListServiceCases;
 use App\Filament\Resources\ServiceCaseResource\Pages\ViewServiceCase;
-use App\Filament\Resources\WorkOrderResource\Pages\CreateWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\EditWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Filament\Resources\WorkOrderResource\Pages\WorkOrderRevisionPage;
+use App\Filament\Support\CaseWorkOrderSheet;
 use App\Livewire\ServiceCases\CaseCustody;
+use App\Livewire\ServiceCases\CaseProposalDecision;
 use App\Models\Asset;
 use App\Models\AssetCustodyEvent;
 use App\Models\AssetType;
@@ -62,6 +65,7 @@ use App\Models\ProposalRevision;
 use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Documents\PdfRenderer;
@@ -73,7 +77,7 @@ use App\Services\Numbering\NumberingDefaults;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\ServiceCases\RevisionConfirmation;
 use App\Services\Tenancy\TenantContext;
-use App\Services\WorkOrders\CommercialPolicy;
+use App\Services\WorkOrders\CommercialReleaseGuard;
 use App\Services\WorkOrders\ProposalOperationalPlan;
 use Dom\HTMLDocument;
 use Filament\Actions\Testing\TestAction;
@@ -92,6 +96,7 @@ use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 use Tests\Feature\Integrations\GuardsBusinessFlows;
+use Tests\Fixtures\WorkOrderFixture;
 
 class CommercialIntegrationTest extends AuthorizationTestCase
 {
@@ -119,7 +124,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'commercial',
             'issue_date' => now($member->tenant->timezone)->toDateString(), 'valid_until' => now($member->tenant->timezone)->addDays(30)->toDateString(),
-            'technical_scope' => 'Calibração de manômetros', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
+            'technical_scope' => 'Calibração de manômetros', 'general_conditions' => 'Agendar a entrega.', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
             'items' => [['service_id' => $service->id, 'asset_type_id' => $type->id, 'quantity' => '20', 'unit_price' => '165.50', 'discount' => '100.00', 'planned_mode' => 'laboratory']],
         ];
         $pdf = new \FPDF;
@@ -133,41 +138,58 @@ class CommercialIntegrationTest extends AuthorizationTestCase
     private function captureCase(ServiceCase $case, string $stage): void
     {
         $flag = match (true) {
-            in_array($stage, ['itens-precos', 'proposta-precos'], true) => 'CASE_PRICING_SCREENSHOTS',
+            in_array($stage, ['itens-precos', 'itens-classificacao'], true) => 'CASE_PRICING_SCREENSHOTS',
+            $stage === 'resumo-execucao' => 'CASE_SUMMARY_SCREENSHOTS',
+            in_array($stage, ['solicitacao', 'execucoes'], true) => 'CASE_NAVIGATION_SCREENSHOTS',
+            $stage === 'anexos' => 'CASE_ATTACHMENTS_SCREENSHOTS',
+            $stage === 'cliente' => 'CASE_CUSTOMER_SCREENSHOTS',
             $stage === 'iniciar-proposta' => 'CASE_START_SCREENSHOTS',
+            $stage === 'resposta' => 'CASE_RESPONSE_SCREENSHOTS',
+            $stage === 'proposta-retorno' => 'CASE_RETURN_SCREENSHOTS',
+            $stage === 'proposta-padroes' => 'CASE_CONDITIONS_SCREENSHOTS',
             $stage === 'itens-inclusao' => 'CASE_ADD_SCREENSHOTS',
             $stage === 'itens-avanco' => 'CASE_ADVANCE_SCREENSHOTS',
             in_array($stage, ['recebimento', 'certificados'], true) => 'CASE_OPERATIONS_SCREENSHOTS',
             str_starts_with($stage, 'fluxo') => 'CASE_FLOW_SCREENSHOTS',
-            str_starts_with($stage, 'proposta') => 'PROPOSAL_SHEET_SCREENSHOTS',
+            $stage === 'itens-equipamentos', str_starts_with($stage, 'proposta') => 'PROPOSAL_SHEET_SCREENSHOTS',
             str_starts_with($stage, 'os-') => 'ORDER_SHEET_SCREENSHOTS',
             default => 'CASE_SCREENSHOTS',
         };
+        $summaryCapture = env('CASE_SUMMARY_SCREENSHOTS') && in_array($stage, ['pedido', 'liberada', 'concluido'], true);
         $statusCapture = env('CASE_STATUS_SCREENSHOTS') && in_array($stage, ['lista', 'pedido', 'liberada', 'concluido', 'os-cancelar'], true);
-        if (! $statusCapture && ! env($flag) && ! (in_array($stage, ['itens', 'itens-pedido'], true) && env('CASE_ITEM_SCREENSHOTS'))) {
+        if (! $summaryCapture && ! $statusCapture && ! env($flag) && ! (in_array($stage, ['itens', 'itens-pedido'], true) && env('CASE_ITEM_SCREENSHOTS'))) {
             return;
         }
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         $this->member->user->update(['name' => 'Operador de teste']);
         $this->member->tenant->update(['trade_name' => 'Laboratório de demonstração']);
         $path = match ($stage) {
+            'resposta' => 'atendimentos/'.$case->id.'?aba=proposta&subaba=resposta',
+            'solicitacao' => 'atendimentos/'.$case->id.'?aba=documentos&subaba=solicitacao',
+            'execucoes' => 'work-orders/'.$case->work_order_id.'?tab=executions',
+            'anexos' => 'atendimentos/'.$case->id.'?aba=documentos',
+            'cliente' => 'atendimentos/'.$case->id.'?aba=cliente',
             'lista' => 'atendimentos',
             'recebimento', 'certificados' => 'atendimentos/'.$case->id.'?aba='.$stage,
             'fluxo-proposta', 'fluxo-aprovacao', 'fluxo-execucao' => 'atendimentos/'.$case->id.'?aba=fluxo',
-            'itens', 'itens-pedido', 'itens-avanco', 'itens-inclusao', 'itens-precos' => 'atendimentos/'.$case->id.'?aba=itens',
-            'os-cancelar', 'os-pendente', 'os-rascunho', 'os-liberada', 'os-longa' => 'atendimentos/'.$case->id.'?aba=os',
+            'itens', 'itens-pedido', 'itens-avanco', 'itens-inclusao', 'itens-precos', 'itens-classificacao', 'itens-equipamentos' => 'atendimentos/'.$case->id.'?aba=itens',
+            'os-cancelar', 'os-pendente', 'os-abertura', 'os-rascunho', 'os-liberada', 'os-longa' => 'atendimentos/'.$case->id.'?aba=os&subaba=visualizar',
+            'os-locais-itens' => 'atendimentos/'.$case->id.'?aba=itens',
+            'os-informacoes' => 'atendimentos/'.$case->id.'?aba=os&subaba=informacoes',
+            'os-locais' => 'atendimentos/'.$case->id.'?aba=os&subaba=informacoes',
             'iniciar-proposta' => 'atendimentos/'.$case->id.'?aba=proposta&subaba=informacoes',
-            'proposta-informacoes', 'proposta-equipamentos', 'proposta-precos' => 'atendimentos/'.$case->id.'?aba=proposta',
-            'proposta', 'proposta-longa', 'proposta-textos' => 'atendimentos/'.$case->id.'?aba=proposta&subaba=visualizar',
+            'proposta-informacoes', 'proposta-retorno', 'proposta-padroes' => 'atendimentos/'.$case->id.'?aba=proposta',
+            'proposta', 'proposta-compacta', 'proposta-longa', 'proposta-textos' => 'atendimentos/'.$case->id.'?aba=proposta&subaba=visualizar',
             default => 'atendimentos/'.$case->id.'?aba=atendimento',
         };
-        $html = $this->get('https://localhost/app/'.$this->member->tenant->slug.'/'.$path)->assertOk()->getContent();
+        $route = '/app/'.$this->member->tenant->slug.'/'.$path;
+        $html = $stage === 'proposta-retorno' ? $route : $this->get('https://localhost'.$route)->assertOk()->getContent();
         $input = new InputStream;
         $input->write(json_encode($html, JSON_THROW_ON_ERROR)."\n");
         $process = new Process(['node', base_path('tests/Browser/service-cases.cjs'), $stage], base_path(), input: $input);
         $process->setTimeout(100);
         $buffer = '';
-        $process->run(function ($type, $chunk) use (&$buffer, $input) {
+        $process->run(function ($type, $chunk) use (&$buffer, $input, $stage) {
             if ($type !== Process::OUT) {
                 return;
             }
@@ -177,7 +199,15 @@ class CommercialIntegrationTest extends AuthorizationTestCase
                 $buffer = substr($buffer, $end + 1);
                 Livewire::flushState();
                 $this->activate($this->member);
-                $result = $this->postJson('https://localhost'.app('livewire')->getUpdateUri(), json_decode($line, true), ['X-Livewire' => 'true'])->assertOk();
+                $payload = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+                if ($stage === 'proposta-retorno' && isset($payload['navigate'])) {
+                    $this->assertStringStartsWith('/app/'.$this->member->tenant->slug.'/', $payload['navigate']);
+                    $result = $this->get('https://localhost'.$payload['navigate'])->assertOk();
+                    $input->write(json_encode($result->getContent(), JSON_THROW_ON_ERROR)."\n");
+
+                    continue;
+                }
+                $result = $this->postJson('https://localhost'.app('livewire')->getUpdateUri(), $payload, ['X-Livewire' => 'true'])->assertOk();
                 $input->write($result->getContent()."\n");
             }
         });
@@ -213,7 +243,8 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
         $bars = $dom->querySelectorAll('.case-advance');
         $this->assertCount(1, $bars);
-        $this->assertNull($dom->querySelector('h1.fi-header-heading .fi-badge'));
+        $this->assertCount($dom->querySelector('[data-case-summary]') ? 0 : 1, $dom->querySelectorAll('h1.fi-header-heading .fi-badge'));
+        $this->assertSame('Cliente: Cliente fictício CT-03', trim($dom->querySelector('.fi-header-subheading')->textContent));
         $this->assertSame($stage, trim($bars[0]->querySelector('h2')->textContent));
         $this->assertSame(['info' => 'current', 'success' => 'done'][$color] ?? $color, $bars[0]->getAttribute('data-tone'));
         $this->assertLessThanOrEqual(1, $bars[0]->querySelectorAll('.fi-btn')->length);
@@ -245,6 +276,14 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             $html = $page->assertActionEnabled('submitRequest')->html();
             $this->assertCaseStage($html, 'Solicitação em rascunho');
             $dom = HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
+            if ($area === 'atendimento') {
+                $this->assertSame(1, substr_count($dom->body->textContent, 'Solicitação em rascunho'));
+                $page->assertSeeInOrder(['Quantidade solicitada', '3'])->assertDontSee('Anexos da solicitação');
+                $page->assertSeeInOrder(['Aberto em', $case->created_at->timezone($this->member->tenant->timezone)->format('d/m/Y H:i'), 'Aberto por', $this->member->user->name]);
+            } else {
+                $this->assertSame('Solicitação em rascunho', trim($dom->querySelector('h1 .fi-badge')->textContent));
+                $page->assertDontSee('Aberto por')->assertDontSee('Aberto em');
+            }
             $this->assertSame('Encaminhar ao comercial', trim($dom->querySelector('.case-advance .fi-btn')->textContent));
             $this->assertSame(1, substr_count($dom->body->textContent, 'Encaminhar ao comercial'));
         }
@@ -276,10 +315,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
         $profile = $this->roleWith([PermissionKey::CustomerRequestsView]);
         $flow = fn () => Livewire::test(ViewServiceCase::class, ['record' => $case->id])->assertSet('tab', 'fluxo');
-        $this->assertCaseStage($flow()->assertSee('Proposta aprovada')->assertSee('OS gerada')->html(), 'Aguardando liberação da OS');
+        $this->assertCaseStage($flow()->assertSee('Proposta aprovada')->assertSee('OS gerada')->html(), 'Aguardando abertura da OS');
         app(SwitchActingMode::class)->execute($member->user, $profile->id, app(TenantContext::class)->modeStamp());
         $restricted = $flow()->assertDontSee('Liberar OS')->assertDontSee('Proposta aprovada')->assertDontSee('OS gerada')
-            ->assertDontSee('Aguardando liberação da OS')->assertDontSee('Equipamentos recebidos');
+            ->assertDontSee('OS em rascunho')->assertDontSee('Aguardando abertura da OS')->assertDontSee('Equipamentos recebidos');
+        $restrictedDom = HTMLDocument::createFromString($restricted->html(), LIBXML_NOERROR, 'UTF-8');
+        $this->assertSame('Solicitação concluída', trim($restrictedDom->querySelector('h1 .fi-badge.fi-color-success')->textContent));
         $this->assertCaseStage($restricted->assertDontSee('data-advance-description')->html(), 'Solicitação concluída', 'success');
         $this->assertSame(1, substr_count($restricted->html(), '<h3>Solicitação concluída</h3>'));
         $this->assertCaseStage($restricted->set('tab', 'itens')->assertDontSee('Adicionar item')->html(), 'Solicitação concluída', 'success');
@@ -297,7 +338,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $asset = $this->equipment('ENTRADA-LOCAL');
         Livewire::test(ListAssetCustodyEvents::class)->assertForbidden();
         Livewire::test(ListServiceCases::class)->assertDontSee('equipment-receipts');
-        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionDoesNotExist('receive');
+        Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertRedirect(ServiceCaseResource::requestUrl($case));
         $table = fn () => Livewire::test(CaseCustody::class, ['caseId' => $case->id]);
         $page = $table()->assertCountTableRecords(0)->assertDontSee('OUTRO-ATENDIMENTO');
         $this->assertNull($page->instance()->getTableRecord((string) $otherEvent->id));
@@ -374,12 +415,10 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ->assertSee('Abra a prévia')->assertSee('subaba=visualizar')->assertDontSee('Proposta emitida');
         $this->issue($proposal);
         $flow()->assertSee('Aguardando aprovação do cliente')->assertSee('Proposta emitida')
-            ->assertSee('Registrar resposta')->assertSee('action=decision')->assertSee('revision='.$proposal->refresh()->current_revision_id);
-        Livewire::withQueryParams(['revision' => $proposal->current_revision_id, 'action' => 'decision'])
-            ->test(ViewProposal::class, ['record' => $proposal->id])->call('mountDefaultActions')
-            ->assertSet('mountedActions.0.name', 'decision')->assertSet('mountedActions.0.context.mountedFromUrl', true);
+            ->assertSee('Registrar resposta')->assertSee('subaba=resposta')->assertDontSee('action=decision');
+        $proposal->refresh();
         $this->approve($proposal, $this->decisionData('rejected'));
-        $this->assertCaseStage($flow()->assertSee('Proposta recusada')->assertSee('Preparar revisão')->assertSee('action=newRevision')->html(), 'Avaliar nova proposta', 'warning');
+        $this->assertCaseStage($flow()->assertSee('Proposta recusada')->assertSee('Preparar nova revisão')->assertDontSee('action=newRevision')->html(), 'Avaliar nova proposta', 'warning');
         $this->revise($proposal, ['unit_price' => '156.00']);
         $this->assertMatchesRegularExpression('/Atendimento iniciado.*Proposta recusada.*Revisão da proposta.*Rev. 01.*Aguardando aprovação do cliente/s', $flow()->html());
         $this->travel(2)->hours();
@@ -388,15 +427,15 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(0, WorkOrder::count());
         $this->assertSame(2, ProposalRevision::count());
         $this->travel(32)->days();
-        $flow()->assertSee('Proposta vencida')->assertSee('Preparar revisão')->assertDontSee('action=decision')->assertDontSee('Aguardando aprovação do cliente');
+        $flow()->assertSee('Proposta vencida')->assertSee('Preparar nova revisão')->assertDontSee('action=decision')->assertDontSee('Aguardando aprovação do cliente');
         $this->travelBack();
         $this->approve($proposal->refresh());
-        $flow()->assertSee('Proposta aprovada')->assertSee('OS gerada')->assertSee('Aguardando liberação da OS')->assertDontSee('Aguardando execução');
+        $flow()->assertSee('Proposta aprovada')->assertSee('OS gerada')->assertSee('Aguardando abertura da OS')->assertDontSee('Aguardando execução');
         $this->assertSame(1, WorkOrder::count());
         $this->revise($proposal->refresh(), ['unit_price' => '167.00']);
         $this->revise($proposal->refresh(), ['unit_price' => '172.00']);
         $flow()->assertSee('etapas anteriores')->assertSee('Proposta recusada')->assertSee('Aguardar decisão do cliente sobre a revisão 03')
-            ->assertSee('Aguardando liberação da OS');
+            ->assertSee('Aguardando abertura da OS');
     }
 
     public function test_case_lifecycle_requires_cancellation_permission_and_last_return(): void
@@ -465,7 +504,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $case = ServiceCase::sole();
         $actor = $this->member->user;
         $page = fn () => Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id]);
-        $page()->assertDontSee('Cancelar atendimento')->assertActionHidden('cancelRequest')->assertSee('Proposta ·');
+        $page()->assertDontSee('Cancelar atendimento')->assertActionHidden('cancelRequest')->assertSee('Proposta comercial')->assertSee('Rascunho · Rev. 00');
         $this->assertNull($case->legacy_status);
         DB::table('service_cases')->where('id', $case->id)->update(['legacy_status' => 'cancelled', 'closed_at' => now(), 'closure_reason' => 'Pedido duplicado']);
         $page()->assertSee('Encerramento anterior');
@@ -519,11 +558,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant->refresh());
         $actor = $this->member->user;
         $this->approve($this->issue($this->proposalFromRequest()));
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $case = ServiceCase::sole();
         $revision = $order->releasedRevision;
         $this->roleFor($this->member, PermissionKey::WorkOrdersCancel);
@@ -553,11 +592,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $actor = $this->member->user;
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $case = ServiceCase::sole();
         $page = fn () => Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id]);
         $this->roleFor($this->member);
@@ -570,7 +609,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $page()->assertSee('Concluir OS')->assertSee('tab=closure')->assertDontSee('Concluir atendimento');
         app(CompleteWorkOrder::class)->execute($actor, $order, $revision, 'Serviços encerrados');
         $this->assertTrue($case->refresh()->allowsChanges());
-        $page()->assertSee('OS · Concluída')->assertDontSee('Concluir atendimento')->assertDontSee('Cancelar atendimento');
+        $page()->assertSee('OS concluída')->assertDontSee('Concluir atendimento')->assertDontSee('Cancelar atendimento');
         $page()->set('tab', 'fluxo')->assertSee('OS concluída')->assertSee('Saldo com destinação registrada')
             ->assertDontSee('Serviços concluídos')->assertDontSee('Conclusão do atendimento');
         $this->assertCaseStage($page()->html(), 'OS concluída', 'success');
@@ -602,6 +641,36 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertFalse($actor->can('convert', $request));
     }
 
+    public function test_case_rechecks_coordinator_at_confirmation_and_keeps_internal_assignment_separate(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        $this->roleFor($this->member, PermissionKey::WorkOrdersAssign);
+        $actor = $this->member->user;
+        $this->approve($this->issue($this->proposalFromRequest()));
+        $order = app(StartWorkOrderPlanning::class)->execute($actor, WorkOrder::sole());
+        app(PdfRenderer::class)->shouldReceive('renderOrder')->andReturn($this->bytes);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
+        $case = ServiceCase::sole();
+        $other = TenantMembership::factory()->for($this->member->tenant)->create();
+        $edit = app(EditCase::class);
+        $edit->followUp($actor, $case->id, $case->version, ['internal_assignee_id' => $other->id]);
+        $this->assertSame($other->id, $case->refresh()->internal_assignee_id);
+        $save = fn (?string $token) => $edit->planning($actor, $case->id, $case->version, $order->current_released_revision_id,
+            ['coordinator_membership_id' => $other->id], $token);
+        $this->invalid(fn () => $save(null), 'coordinator_membership_id');
+        $role = $this->roleFor($other, PermissionKey::WorkOrdersManage);
+        try {
+            $save(null);
+            $this->fail('A mudança de coordenador exige confirmação.');
+        } catch (RevisionConfirmation $notice) {
+            $role->update(['active' => false]);
+            $this->invalid(fn () => $save($notice->signature), 'coordinator_membership_id');
+        }
+        $this->assertNull($case->refresh()->planning_changes);
+        $this->assertSame($this->member->id, $order->refresh()->coordinator_membership_id);
+    }
+
     public function test_case_shared_number_and_independent_revisions(): void
     {
         $this->requireAcceptance();
@@ -620,13 +689,13 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(0, DocumentNumber::count() + WorkOrder::count());
         $proposal = $this->issue($proposal);
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $this->assertSame($order->id, $case->refresh()->work_order_id);
         $this->assertNull($order->document_number_id);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $this->assertSame(['14757', '14757'], DocumentNumber::pluck('display_number')->all());
         $this->assertNotSame($order->document_number_id, $proposal->document_number_id);
         $this->assertSame('14757', $order->releasedRevision->snapshot['number']);
@@ -635,7 +704,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         app(GenerateOrderPdf::class)->execute($actor, $document->id);
         app(GenerateOrderPdf::class)->execute($actor, $document->id);
         $this->assertSame('accredited', $order->releasedRevision->items->sole()->classification_hint);
-        $this->assertStringNotContainsString('R$', view('pdf.work-order-v1', ['snapshot' => $order->releasedRevision->snapshot])->render());
+        $this->assertStringNotContainsString('R$', view(PdfRenderer::ORDER_TEMPLATE, ['snapshot' => $order->releasedRevision->snapshot])->render());
         [$pdf,$bytes] = app(PrivateFiles::class)->read($actor, $document->refresh()->file->identifier);
         $this->assertSame(hash('sha256', $bytes), $pdf->sha256);
         if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
@@ -654,11 +723,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->captureCase($case, 'liberada');
         $this->captureCase($case, 'itens');
         $page = fn () => Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id]);
-        $page()->assertSee('Atendimento #14757')->assertSee('Cliente e solicitante')->assertSee('Condições comerciais')->assertSee('#case-contact')->assertSee('#case-terms')
-            ->assertDontSee('Equipamentos e serviços')->assertDontSee('Ensaio de válvula · RBLE');
+        $page()->assertSee('Atendimento #14757')->assertSee('Informações do atendimento')->assertSee('Proposta comercial')->assertSee('#case-contact')->assertSee('subaba=visualizar')
+            ->assertSee('Serviços executados')->assertSee('Responsável pela OS')->assertDontSee('Condições comerciais')->assertDontSee('Análise crítica')->assertDontSee('Aprovação do cliente')
+            ->assertDontSee('case-items-table')->assertDontSee('Ensaio de válvula · RBLE');
         $page()->set('tab', 'itens')->assertSee('Equipamentos e serviços')->assertSee('Ensaio de válvula · RBLE')->assertSee('case-items-table')->assertDontSee('Editar itens')
             ->assertSee('Conferir a identificação da válvula na entrada.')->assertSee('Valor unitário')->assertSee('R$ 120,00')
-            ->assertDontSee('Cliente e solicitante')->assertDontSee('Condições comerciais');
+            ->assertDontSee('Solicitante e local')->assertDontSee('Condições comerciais');
         foreach (['proposta', 'recebimento', 'execucao', 'documentos', 'historico'] as $tab) {
             $page()->set('tab', $tab)->assertStatus(200);
         }
@@ -696,9 +766,9 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $case = $this->confirmCommercial($case, $data);
         $this->captureCase($case, 'preco');
         $page()->set('tab', 'itens')->assertSee('Total')->assertSee('R$ 150,00');
-        $page()->set('tab', 'proposta')->assertSee('Salvar alterações')->assertSee('case-items-table')->assertDontSee('send-items-table')
-            ->set('proposalTab', 'visualizar')->assertSee('R$ 150,00')->assertSee('FM-COM-001');
-        $page()->assertSee('A proposta precisa de revisão')->assertSee('Total em elaboração · R$ 150,00')->assertSee('Aceite rev. 00 · R$ 120,00');
+        $page()->set('tab', 'proposta')->assertSee('Salvar alterações')->assertSee('data-proposal-items')->assertDontSee('case-items-table')
+            ->set('subTab', 'visualizar')->assertSee('R$ 150,00')->assertSee('FM-COM-001');
+        $page()->assertSee('A proposta precisa de revisão')->assertSeeInOrder(['Total em elaboração', 'R$ 150,00', 'Último aceite · Rev. 00', 'R$ 120,00']);
         $this->invalid(fn () => $edit->commercial($actor, $case->id, $version, $base->id, $data), 'revision');
         $this->invalid(fn () => app(CreateProposalRevision::class)->execute($actor, $proposal, $base->id, 'Obsoleta'), 'reason');
         $this->assertNull($proposal->refresh()->draftRevision);
@@ -710,6 +780,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $case->refresh();
         $data = ['customer_id' => $case->customer_id] + $proposal->currentRevision->formData();
         $service = Service::factory()->create(['name' => 'Manutenção fictícia', 'requires_asset' => false, 'active' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'laboratory', 'default_classification' => null, 'requires_document' => false]);
+        $data['reviewer_name'] = 'Revisora da ampliação';
         $data['items'][] = ['classification_hint' => 'not_applicable', 'service_id' => $service->id, 'description' => 'Manutenção da válvula', 'quantity' => 1, 'unit_price' => '80.00', 'discount' => '0.00', 'planned_mode' => 'laboratory'];
         $case = $this->confirmCommercial($case, $data, true);
         $this->captureCase($case, 'escopo');
@@ -722,6 +793,8 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $released = app(ReleaseWorkOrderRevision::class)->execute($actor, $order, $draft->id, $draft->fingerprint(), []);
         $this->assertSame(1, $released->revision_no);
         $this->assertCount(2, $released->items);
+        $this->assertSame('Revisora da ampliação', $released->snapshot['reviewer_name']);
+        $this->assertNotSame('Revisora da ampliação', $order->initialRevision->snapshot['reviewer_name'] ?? null);
         $this->assertSame('accredited', $released->items->first()->classification_hint);
         $this->assertSame('not_applicable', $released->items->last()->classification_hint);
         $this->assertSame(2, $proposal->currentRevision->revision_no);
@@ -733,12 +806,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->roleFor($this->member, PermissionKey::WorkOrdersAssign);
         $foreign = TenantMembership::factory()->create();
         $this->invalid(fn () => $edit->followUp($actor, $case->id, $case->version, ['internal_assignee_id' => $foreign->id]), 'internal_assignee_id');
-        $page()->callAction('followUp', data: ['internal_assignee_id' => $this->member->id, 'internal_delivery_date' => '2027-02-03'])->assertHasNoErrors();
+        $page()->set('tab', 'os')->set('subTab', 'informacoes')->assertSee('Acompanhamento interno')->callAction('followUp', data: ['internal_assignee_id' => $this->member->id, 'internal_delivery_date' => '2027-02-03'])->assertHasNoErrors();
         $this->assertSame($this->member->id, $case->fresh()->internal_assignee_id);
         $case->refresh();
         $this->assertSame('2027-02-03', $case->internal_delivery_date);
         $this->assertNull($case->planning_changes);
-        $planner = $page()->mountAction('planning')->fillForm(['notes' => 'Conferir bancada'])->callMountedAction()
+        $planner = $page()->set('tab', 'os')->set('subTab', 'informacoes')->assertSee('Revisar planejamento')->mountAction('planning')->fillForm(['notes' => 'Conferir bancada'])->callMountedAction()
             ->assertHasNoErrors()->assertMountedActionModalSee('A OS precisará de revisão');
         $this->assertNull($case->fresh()->planning_changes);
         $planner->callMountedAction()->assertHasNoErrors();
@@ -773,7 +846,9 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->data['items'][] = $this->data['items'][0];
         $proposal = $this->issue($this->proposalFromRequest());
         $case = ServiceCase::sole();
-        $header = fn () => Livewire::test(EditCaseProposal::class, ['record' => $proposal->id]);
+        Livewire::test(EditCaseProposal::class, ['record' => $proposal->id])
+            ->assertRedirect(ServiceCaseResource::proposalUrl($case, 'informacoes'));
+        $header = fn () => Livewire::test(EditCaseProposal::class, ['record' => $proposal->id, 'proposalCaseId' => $case->id]);
         $header()->set('data.payment_terms', 'À vista')->call('save')
             ->assertActionMounted('confirmRevision')->assertMountedActionModalSee('Pagamento')
             ->call('unmountAction')->assertSet('data.payment_terms', 'À vista');
@@ -842,6 +917,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
 
         Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])
             ->assertSee('Solicitante de teste')->assertSee('Local fictício');
+        $snapshot = $proposal->currentRevision->snapshot;
+        Livewire::withQueryParams(['aba' => 'cliente'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Solicitante deste atendimento')->assertSee('Local deste atendimento')
+            ->callAction('manageContact', ['name' => 'Contato atualizado'], ['id' => $contact->id])->assertHasNoActionErrors();
+        $this->assertSame($snapshot, $proposal->currentRevision->refresh()->snapshot);
         $this->assertNull($proposal->currentRevision->refresh()->customer_contact_id);
         $this->assertNull($proposal->currentRevision->customer_location_id);
     }
@@ -887,7 +967,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $return = ServiceCaseResource::getUrl('index', $state);
         $this->withSession([ServiceCaseResource::listKey() => $state])->withCookie(config('session.cookie'), session()->getId());
 
-        foreach (['' => 'Fluxo', 'fluxo' => 'Fluxo', 'atendimento' => 'Atendimento', 'itens' => 'Itens', 'documentos' => 'Documentos', 'execucao' => 'Fluxo', 'invalida' => 'Fluxo'] as $tab => $label) {
+        foreach (['' => 'Fluxo', 'fluxo' => 'Fluxo', 'atendimento' => 'Resumo', 'cliente' => 'Cliente', 'itens' => 'Equipamentos e serviços', 'documentos' => 'Documentos', 'execucao' => 'Fluxo', 'invalida' => 'Fluxo'] as $tab => $label) {
             $html = $this->get($tab === '' ? $url : $url.'?aba='.$tab)->assertOk()
                 ->assertSee('Voltar aos atendimentos')->assertDontSee('case-actions')
                 ->assertDontSee('Ver OS')->assertDontSee('case-tabs')->assertDontSee('Cadastros')->getContent();
@@ -896,15 +976,22 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             $sidebar = $dom->querySelector('#fi-main-sidebar');
             $this->assertSame($return, $sidebar->querySelector('nav a')->getAttribute('href'));
             $links = $sidebar->querySelectorAll('.case-areas a');
-            $this->assertSame(['Fluxo', 'Atendimento', 'Itens'], array_map(fn ($i) => trim($links[$i]->textContent), [0, 1, 2]));
+            $expanded = in_array($tab, ['atendimento', 'cliente'], true);
+            $expected = ['Fluxo', 'Atendimento', ...($expanded ? ['Resumo', 'Cliente'] : []), 'Equipamentos e serviços'];
+            $this->assertSame($expected, array_map(fn ($i) => trim($links[$i]->textContent), array_keys($expected)));
+            $this->assertStringEndsWith('?aba=atendimento', $links[1]->getAttribute('href'));
+            if ($expanded) {
+                $this->assertSame($links[1]->getAttribute('href'), $links[2]->getAttribute('href'));
+                $this->assertCount(2, $sidebar->querySelectorAll('.case-areas .fi-sidebar-sub-group-items a'));
+            }
             $this->assertSame($label, trim($sidebar->querySelector('.case-areas a[aria-current]')->textContent));
             $this->assertSame($label === 'Fluxo', $dom->querySelector('.case-flow') !== null);
             $this->assertNull($sidebar->querySelector('a[href*="aba=execucao"]'));
             $this->assertStringNotContainsString('Iniciar proposta', $sidebar->textContent);
             $this->assertSame(1, substr_count($dom->body->textContent, 'Iniciar proposta'));
         }
-        $this->get($url.'?aba=atendimento')->assertOk()->assertSee('aba=itens')->assertSee('Cliente e solicitante')->assertDontSee('Solicitação de teste')->assertDontSee('data-request-editor')->assertDontSee('#case-contact');
-        $this->get($url.'?aba=itens')->assertOk()->assertSee('Solicitação de teste')->assertDontSee('Cliente e solicitante')->assertDontSee('Valor unitário');
+        $this->get($url.'?aba=atendimento')->assertOk()->assertSee('aba=itens')->assertSee('Informações do atendimento')->assertSee('Pedido do cliente')->assertSee('Solicitação de teste')->assertDontSee('case-items-table')->assertDontSee('data-request-editor')->assertDontSee('#case-contact');
+        $this->get($url.'?aba=itens')->assertOk()->assertSee('Solicitação de teste')->assertDontSee('Solicitante e local')->assertDontSee('Valor unitário');
         $this->get($url.'?aba=os')->assertOk()->assertSee('Ordem de serviço ainda não criada')
             ->assertDontSee('FM-COM-002')->assertDontSee('data-sheet-zoom')->assertDontSee('Gerar OS')->assertDontSee('R$');
         $this->get($url)->assertOk()->assertDontSee('proposals/create?source_request');
@@ -915,6 +1002,29 @@ class CommercialIntegrationTest extends AuthorizationTestCase
                 ->assertDontSee('data-proposal-preview')->assertDontSee('Ver proposta');
         }
         $this->get($base.'/atendimentos')->assertOk()->assertSee('Cadastros')->assertDontSee('Voltar aos atendimentos');
+    }
+
+    public function test_case_legacy_pages_open_the_original_request_and_draft_in_the_authorized_case(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $base = '/app/'.$this->member->tenant->slug;
+        $old = $base.'/proposals/'.$proposal->id;
+        $documents = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'documentos']);
+        $origin = ServiceCaseResource::requestUrl($case);
+        $preview = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'visualizar']);
+        $edit = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes']);
+        $this->get($documents)->assertOk()->assertSee($origin)->assertSee($preview);
+        $this->get($base.'/customer-requests/'.$case->customer_request_id)->assertRedirect($origin);
+        $this->get($origin)->assertOk()->assertSee('Voltar aos documentos')->assertSee('Solicitação de teste')
+            ->assertSee('Itens solicitados (1)')->assertSee('case-areas')->assertDontSee('Adicionar item');
+        $this->get($old)->assertRedirect($preview);
+        $this->get($old.'?revision='.$proposal->draftRevision->id)->assertRedirect($preview);
+        $this->get($old.'/edit')->assertRedirect($edit);
+        $this->get($old.'?revision=999999999')->assertNotFound();
     }
 
     public function test_case_sidebar_only_replaces_the_company_menu_for_linked_editors(): void
@@ -933,12 +1043,8 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->get($base.'?aba=historico')->assertOk()->assertDontSee('Editar itens')->assertDontSee('Editar atendimento');
         $url = '/app/'.$this->member->tenant->slug.'/customer-requests/'.$request->id.'/edit';
         $this->get($url.'?aba=itens')->assertRedirect($base.'?aba=itens');
-        $editor = $this->get($url)->assertOk()->assertDontSee('send-items-table')->assertSee('id="case-contact"', false);
-        $dom = HTMLDocument::createFromString($editor->getContent(), LIBXML_NOERROR, 'UTF-8');
-        $this->assertSame('Solicitação em rascunho', trim($dom->querySelector('h1.fi-header-heading .fi-badge')->textContent));
-        $this->assertNull($dom->querySelector('.case-advance'));
-        $this->get($url)->assertOk()->assertSee('case-areas')->assertSee('Voltar aos atendimentos')
-            ->assertDontSee('case-actions')->assertDontSee('Cadastros');
+        $this->get($url)->assertRedirect($base.'?aba=atendimento');
+        $this->get(dirname($url))->assertRedirect($base.'?aba=atendimento');
 
         config(['ui.service_cases' => false]);
         $this->get($url)->assertOk()->assertDontSee('case-areas')->assertSee('Cadastros')
@@ -960,7 +1066,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $path = "data.items.$key";
         $page->assertSet("$path.kind", null)->assertFormFieldIsHidden("items.$key.service_id")
             ->assertDontSee('Classificação prevista')
+            ->assertDontSee('Apenas um serviço compatível')
             ->set("$path.kind", 'none')->assertSet("$path.service_id", $service->id)
+            ->assertSee('Apenas um serviço compatível com a seleção atual.')
+            ->assertSee('Para consultar outros serviços, altere o equipamento.')
+            ->assertSee('Opcional se você informar a descrição.')
             ->assertSee('Classificação prevista · Não aplicável')
             ->assertFormFieldExists("items.$key.service_id", fn ($field) => array_keys($field->getOptions()) === [$service->id])
             ->assertSee('O que o cliente pediu?')->assertSee('Pontos de calibração')->assertDontSee('TAG do equipamento')
@@ -976,6 +1086,127 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('1.000', $item->quantity);
     }
 
+    public function test_imported_type_and_single_service_hint_follow_the_equipment_choice_in_a_draft(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $actor = $this->member->user;
+        $customer = Customer::findOrFail($this->data['customer_id']);
+        $type = $this->data['items'][0]['asset_type_id'];
+        $other = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Balança', 'active' => true, 'fields' => []]);
+        $consulting = Service::factory()->create([
+            'name' => 'Consultoria', 'active' => true, 'requires_asset' => false, 'compatibility_mode' => 'all',
+            'execution_modes' => 'field', 'default_classification' => 'not_applicable',
+        ]);
+        $inspection = Service::factory()->create(['name' => 'Inspeção de pressão', 'active' => true, 'requires_asset' => true, 'compatibility_mode' => 'specific']);
+        $inspection->assetTypeLinks()->create(['asset_type_id' => $type]);
+        $consulting->classificationPrices()->create(['classification' => 'not_applicable', 'suggested_price' => '350.00']);
+        $requests = app(ManageCustomerRequests::class);
+        $draft = $requests->save($actor, [
+            'customer_id' => $customer->id, 'customer_contact_id' => $customer->contacts()->create(['name' => 'Ana'])->id,
+            'default_mode' => 'field',
+            'items' => [['asset_type_id' => $type, 'description' => 'Calibrar três manômetros', 'quantity' => '3']],
+        ]);
+        $request = $requests->submit($actor, $draft, $draft->version);
+        $proposal = app(ConvertCustomerRequest::class)->start($actor, ServiceCase::sole());
+        $line = $proposal->draftRevision->items->sole();
+        $this->assertSame($type, $line->asset_type_id);
+        $this->assertNull($line->service_id);
+
+        $editor = Livewire::withQueryParams(['aba' => 'itens', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($editor->get('data.items'));
+        $path = "data.items.$key";
+        $editor->call('openItemDetails', $key)
+            ->assertSet("$path.kind", 'type')->assertSet("$path.asset_type_id", $type)
+            ->assertDontSee('Apenas um serviço compatível')
+            ->assertSet("$path.service_id", null)
+            ->set("$path.kind", 'none')->assertSet("$path.asset_type_id", null)
+            ->assertSet("$path.service_id", $consulting->id)->assertSet("$path.unit_price", '350.00')
+            ->assertSee('Apenas um serviço compatível com a seleção atual.')
+            ->assertSee('Para consultar outros serviços, altere o equipamento.')
+            ->call('saveCaseItem', $key)->assertHasNoErrors();
+        $this->assertNull($line->refresh()->asset_type_id);
+        $this->assertSame($consulting->id, $line->service_id);
+        $this->assertSame('Calibrar três manômetros', $line->description);
+        $this->assertSame($type, $request->refresh()->items->sole()->asset_type_id);
+
+        $key = array_key_first($editor->get('data.items'));
+        $path = "data.items.$key";
+        $editor->call('openItemDetails', $key)->assertSee('Apenas um serviço compatível')
+            ->set("$path.kind", 'type')->assertDontSee('Apenas um serviço compatível')
+            ->set("$path.asset_type_id", $type)->assertDontSee('Apenas um serviço compatível')
+            ->assertFormFieldExists("items.$key.service_id", fn ($field) => count($field->getOptions()) === 2)
+            ->assertSet("$path.service_id", null)
+            ->assertFormFieldExists("items.$key.service_id", fn ($field) => ! isset($field->getOptions()[$consulting->id]))
+            ->set("$path.service_id", $this->data['items'][0]['service_id'])->assertSet("$path.asset_type_id", $type)
+            ->set("$path.service_id", $inspection->id)->assertSet("$path.asset_type_id", $type)
+            ->set("$path.asset_type_id", $other->id)->assertSee('Nenhum serviço compatível com esta escolha.')
+            ->assertDontSee('Apenas um serviço compatível');
+    }
+
+    public function test_incompatible_draft_lines_can_be_corrected_one_at_a_time_before_issuance(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $this->data['items'][] = $this->data['items'][0];
+        $proposal = $this->proposalFromRequest();
+        $original = Service::findOrFail($this->data['items'][0]['service_id']);
+        $original->update(['name' => 'Consultoria', 'requires_asset' => false, 'compatibility_mode' => 'all']);
+        $replacement = Service::factory()->create([
+            'name' => 'Calibração', 'active' => true, 'requires_asset' => true, 'compatibility_mode' => 'all',
+            'execution_modes' => 'laboratory', 'default_classification' => 'non_accredited',
+        ]);
+        $replacement->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '165.50']);
+        $editor = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        foreach ([0, 1] as $index) {
+            $key = array_keys($editor->get('data.items'))[$index];
+            $editor->call('openItemDetails', $key)->assertSee('Consultoria não se aplica a equipamentos.')
+                ->set("data.items.$key.service_id", $replacement->id)
+                ->assertDontSee('Consultoria não se aplica a equipamentos.')
+                ->assertSet("data.items.$key.service_id", $replacement->id)
+                ->call('saveCaseItem', $key)->assertHasNoErrors()->assertNotified('Item salvo');
+            $revision = $proposal->refresh()->draftRevision;
+            $this->assertSame($replacement->id, $revision->items[$index]->service_id);
+            if ($index === 0) {
+                $this->assertSame($original->id, $revision->items[1]->service_id);
+                $this->invalid(fn () => app(IssueProposalRevision::class)->execute($this->member->user, $proposal, $revision->id, $revision->fingerprint()), 'items.1.service_id');
+            }
+        }
+        $this->assertFalse($revision->items[1]->needs_completion);
+    }
+
+    public function test_quick_service_registration_in_a_proposal_uses_the_equipment_selection(): void
+    {
+        $this->requireAcceptance();
+        $this->roleFor($this->member, PermissionKey::ServicesManage);
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->proposalFromRequest();
+        $type = $this->data['items'][0]['asset_type_id'];
+        $category = Service::findOrFail($this->data['items'][0]['service_id'])->service_category_id;
+        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true])
+            ->callAction(TestAction::make('add')->schemaComponent('items'));
+        $path = 'items.'.$page->get('originalItem.key');
+        $action = TestAction::make('registerService')->schemaComponent("$path.service_id");
+        $page->set("data.$path.kind", 'type')->set("data.$path.asset_type_id", $type)
+            ->mountAction($action)->assertActionMounted($action)
+            ->assertSet('mountedActions.0.data.compatibility_mode', 'specific')
+            ->assertSet('mountedActions.0.data.asset_type_ids', [$type])
+            ->fillForm(['name' => 'Verificação especial', 'service_category_id' => $category])
+            ->callMountedAction()->assertHasNoActionErrors()
+            ->assertSet("data.$path.service_id", Service::whereName('Verificação especial')->sole()->id)
+            ->set("data.$path.kind", 'none')->assertSet("data.$path.service_id", null)
+            ->mountAction($action)->assertSet('mountedActions.0.data.compatibility_mode', 'none')
+            ->fillForm(['name' => 'Assessoria', 'service_category_id' => $category])
+            ->callMountedAction()->assertHasNoActionErrors();
+        $service = Service::whereName('Assessoria')->sole();
+        $page->assertSet("data.$path.service_id", $service->id);
+        $this->assertFalse($service->requires_asset);
+    }
+
     public function test_case_item_proposal_can_register_equipment_first_for_the_proposal_customer_only(): void
     {
         $this->requireAcceptance();
@@ -984,7 +1215,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $proposal = $this->proposalFromRequest();
         $other = app(ManageCustomers::class)->save($this->member->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente de teste']);
         $line = $this->data['items'][0];
-        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => ServiceCase::sole()->id])
+        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true])
             ->callAction(TestAction::make('add')->schemaComponent('items'));
         $key = $page->get('originalItem.key');
         $path = "data.items.$key";
@@ -1014,10 +1245,10 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         Service::findOrFail($line['service_id'])->classificationPrices()->create(['classification' => 'accredited', 'suggested_price' => '27.50']);
         $proposal = $this->proposalFromRequest();
         $other = app(SaveAssetType::class)->execute($this->member->user, null, ['name' => 'Válvula', 'active' => true, 'fields' => []]);
-        $inspection = Service::factory()->create(['name' => 'Inspeção', 'active' => true, 'requires_asset' => false, 'compatibility_mode' => 'specific', 'execution_modes' => 'field', 'default_classification' => 'non_accredited']);
+        $inspection = Service::factory()->create(['name' => 'Inspeção', 'active' => true, 'requires_asset' => true, 'compatibility_mode' => 'specific', 'execution_modes' => 'field', 'default_classification' => 'non_accredited']);
         $inspection->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '45.00']);
         $inspection->assetTypeLinks()->create(['asset_type_id' => $other->id]);
-        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => ServiceCase::sole()->id])
+        $page = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true])
             ->callAction(TestAction::make('add')->schemaComponent('items'));
         $key = $page->get('originalItem.key');
         $path = "data.items.$key";
@@ -1026,15 +1257,20 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ->assertFormFieldIsHidden("items.$key.service_id")->assertDontSee('Desconto do item')
             ->set("$path.asset_type_id", $line['asset_type_id'])->assertSet("$path.service_id", $line['service_id'])
             ->assertSet("$path.planned_mode", 'laboratory')->assertSet("$path.unit_price", '27.50')
+            ->assertFormFieldIsDisabled("items.$key.mode_override")
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em laboratório.')
             ->assertSet("$path.classification_hint", 'accredited')
             ->assertSee('Desconto do item')->set("$path.description", 'Texto digitado')
             ->set("$path.asset_type_id", $other->id)->assertSet("$path.service_id", $inspection->id)
             ->assertSet("$path.classification_hint", 'non_accredited')
             ->assertSet("$path.description", 'Texto digitado')->assertSet("$path.unit_price", '45.00')
             ->assertSet("$path.planned_mode", 'field')
+            ->assertFormFieldIsDisabled("items.$key.mode_override")
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em campo.')
+            ->assertDontSee('execução exclusiva em laboratório')
             ->set("$path.kind", 'none')->assertSet("$path.asset_type_id", null)
-            ->assertSet("$path.service_id", $inspection->id)->assertSee('Descrição comercial')
-            ->set("$path.service_id", null)->call('applyItemDetails')->call('save')
+            ->assertSet("$path.service_id", null)->assertSee('Nenhum serviço compatível com esta escolha.')
+            ->set("$path.service_id", null)->call('saveCaseItem', $key)
             ->assertHasErrors(["$path.service_id"]);
         $this->assertCount(1, $proposal->refresh()->draftRevision->items);
     }
@@ -1053,7 +1289,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $items = Livewire::withQueryParams(['aba' => 'itens'])->test(ViewServiceCase::class, ['record' => $case->id])
             ->assertStatus(200)->assertSee('Ainda não há itens identificados.')->assertSee('Adicionar item');
         $this->assertCaseStage($items->html(), 'Solicitação em rascunho');
-        $items->assertActionDisabled('submitRequest')->assertSee('Inclua pelo menos um item em Itens');
+        $items->assertActionDisabled('submitRequest')->assertSee('Inclua pelo menos um item em Equipamentos e serviços');
         $page = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])
             ->callAction(TestAction::make('add')->schemaComponent('items'))
             ->assertDispatched('open-modal', id: 'case-item-drawer')->assertSet('originalItem.new', true)
@@ -1139,7 +1375,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->requireAcceptance();
         $this->enableCases();
         Filament::setTenant($this->member->tenant->refresh());
-        $both = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'requires_asset' => false, 'execution_modes' => 'both', 'compatibility_mode' => 'all']);
+        $both = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'requires_asset' => true, 'execution_modes' => 'both', 'compatibility_mode' => 'all']);
         $request = app(ManageCustomerRequests::class)->save($this->member->user, [
             'customer_id' => $this->data['customer_id'], 'default_mode' => 'field', 'items' => [],
         ]);
@@ -1150,8 +1386,9 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ->set("data.items.$key.asset_type_id", $this->data['items'][0]['asset_type_id'])
             ->assertSet("data.items.$key.service_id", null)->assertDontSee('Pontos de calibração')
             ->set("data.items.$key.service_id", $this->data['items'][0]['service_id'])
-            ->assertSee('Modalidade definida pelo serviço.')->assertFormFieldIsDisabled("items.$key.planned_mode")
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em laboratório.')->assertFormFieldIsDisabled("items.$key.planned_mode")
             ->set("data.items.$key.service_id", $both->id)->assertFormFieldIsEnabled("items.$key.planned_mode")
+            ->assertDontSee('execução exclusiva')
             ->assertSee('Campo (padrão)')->set("data.items.$key.planned_mode", 'laboratory')
             ->call('saveCaseItem', $key)->assertHasNoErrors();
         $this->assertSame('laboratory', $request->items()->sole()->planned_mode);
@@ -1168,7 +1405,10 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->roleFor($this->member, PermissionKey::ServicesManage);
         $this->enableCases();
         Filament::setTenant($this->member->tenant->refresh());
-        $service = Service::factory()->create(['default_classification' => 'non_accredited', 'name' => 'Inspeção de teste', 'execution_modes' => 'both', 'active' => true])->id;
+        $service = Service::factory()->create([
+            'default_classification' => 'non_accredited', 'name' => 'Inspeção de teste', 'execution_modes' => 'both',
+            'active' => true, 'requires_asset' => false, 'compatibility_mode' => 'all',
+        ])->id;
         $request = app(ManageCustomerRequests::class)->save($this->member->user, [
             'customer_id' => $this->data['customer_id'], 'notes' => 'Dados da solicitação',
             'default_mode' => 'field', 'customer_location_id' => Customer::findOrFail($this->data['customer_id'])->locations()->sole()->id,
@@ -1205,8 +1445,9 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('3.000', $request->refresh()->items[0]->quantity);
         $form->callAction(TestAction::make('add')->schemaComponent('items'))->assertDispatched('open-modal');
         $new = $form->get('originalItem.key');
-        $form->set("data.items.$new.kind", 'none')->assertSee('O que o cliente pediu?')
+        $form->set("data.items.$new.kind", 'none')->set("data.items.$new.service_id", null)->assertSee('O que o cliente pediu?')
             ->call('saveCaseItem', $new)->assertHasErrors(["data.items.$new.description"])
+            ->assertNotified('Não foi possível salvar o item')->assertSet('originalItem.key', $new)
             ->set("data.items.$new.description", 'Terceiro')->call('saveCaseItem', $new)->assertHasNoErrors();
         $this->assertSame('Terceiro', $request->refresh()->items[2]->description);
         $form->callAction('removeCaseItem', arguments: ['key' => array_key_last($form->get('data.items'))])->assertHasNoErrors();
@@ -1245,7 +1486,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ->set("data.items.$key.unit_price", '123,45')->call('saveCaseItem', $key)
             ->assertHasNoErrors()->assertNotified('Item salvo');
         $this->assertSame('30 dias', $proposal->refresh()->draftRevision->payment_terms);
-        Livewire::test(EditProposal::class, ['record' => $proposal->id])
+        Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => ServiceCase::sole()->id])
             ->assertDontSee('Adicionar item')->assertDontSee('case-items-table')
             ->set('data.payment_terms', '15 dias')->call('save')->assertHasNoErrors();
         $this->assertSame('15 dias', $proposal->refresh()->draftRevision->payment_terms);
@@ -1265,7 +1506,6 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->data['items'][0]['unit_price'] = '140.00';
         $proposal = $this->proposalFromRequest();
         $this->captureCase(ServiceCase::sole(), 'itens-precos');
-        $this->captureCase(ServiceCase::sole(), 'proposta-precos');
         $form = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
         $key = array_key_first($form->get('data.items'));
         $path = "data.items.$key";
@@ -1278,8 +1518,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             ->assertSet("$path.classification_hint", 'non_accredited')->assertSet("$path.suggested_price", '150.00')
             ->assertSet("$path.unit_price", '140,00')->assertSet("$path.price_source", 'manual')
             ->call('openItemDetails', $key)->set("$path.classification_hint", 'accredited')
-            ->call('saveCaseItem', $key)->assertHasErrors(["$path.unit_price"])
-            ->set("$path.price_resolution", 'keep')->call('saveCaseItem', $key)->assertHasNoErrors();
+            ->call('saveCaseItem', $key, true)->assertHasErrors(["$path.unit_price"])->assertNoRedirect()
+            ->assertNotified('Não foi possível salvar o item')->assertSet('originalItem.key', $key)
+            ->assertSet("$path.unit_price", '140,00')->assertSet("$path.classification_hint", 'accredited')
+            ->set("$path.price_resolution", 'keep')->call('saveCaseItem', $key)->assertHasNoErrors()
+            ->assertDispatched('close-notification', id: 'item-validation-'.$form->instance()->getId())
+            ->assertNotified('Item salvo');
         $line = $proposal->refresh()->draftRevision->items->sole();
         $this->assertSame(['accredited', '140.00', '250.00', 'manual'], [$line->classification_hint, $line->unit_price, $line->suggested_price, $line->price_source]);
         $key = array_key_first($form->get('data.items'));
@@ -1296,18 +1540,96 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('manual', $proposal->refresh()->draftRevision->items->sole()->price_source);
     }
 
-    public function test_pricing_unclassified_line_blocks_the_bar_sheet_and_direct_issue(): void
+    public function test_pricing_new_item_requires_a_choice_when_service_has_no_default(): void
+    {
+        Service::findOrFail($this->data['items'][0]['service_id'])->update(['default_classification' => null]);
+        $this->invalid(fn () => $this->proposalFromRequest(), 'items.0.classification_hint');
+        $this->assertSame(0, Proposal::count());
+
+        $this->data['items'][0]['classification_hint'] = 'non_accredited';
+        $proposal = $this->proposalFromRequest();
+        $this->assertSame('non_accredited', $proposal->draftRevision->items->sole()->classification_hint);
+    }
+
+    public function test_pricing_direct_proposal_requires_classification_to_apply_but_allows_discard(): void
     {
         $this->requireAcceptance();
         $this->enableCases();
         Filament::setTenant($this->member->tenant->refresh());
-        $this->data['items'][] = ['classification_hint' => null] + $this->data['items'][0];
-        $proposal = $this->proposalFromRequest();
+        $service = Service::findOrFail($this->data['items'][0]['service_id']);
+        $service->update(['default_classification' => null]);
+        $form = Livewire::test(CreateProposal::class)->set('data.customer_id', $this->data['customer_id']);
+        $key = (string) array_key_first($form->get('data.items'));
+        $path = "data.items.$key";
+        $form->set("$path.service_id", $service->id)->call('openItemDetails', $key)
+            ->call('applyItemDetails')->assertHasErrors(["$path.classification_hint" => 'required'])
+            ->assertSet('originalItem.key', $key)
+            ->call('cancelItemDetails')->assertSet('originalItem', null)
+            ->call('openItemDetails', $key)->set("$path.classification_hint", 'non_accredited')
+            ->call('applyItemDetails')->assertHasNoErrors()->assertSet('originalItem', null);
+    }
+
+    private function importUnclassifiedItems(): Proposal
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $line = $this->data['items'][0];
+        Service::findOrFail($line['service_id'])->update(['default_classification' => null]);
+        $item = [
+            'service_id' => $line['service_id'], 'asset_type_id' => $line['asset_type_id'],
+            'quantity' => 1, 'negotiated_price' => '165.50',
+        ];
+        $actor = $this->member->user;
+        $requests = app(ManageCustomerRequests::class);
+        $customer = Customer::findOrFail($this->data['customer_id']);
+        $request = $requests->save($actor, [
+            'customer_id' => $customer->id,
+            'customer_contact_id' => $customer->contacts()->create(['name' => 'Solicitante de teste'])->id,
+            'items' => [$item, $item],
+        ]);
+        $requests->submit($actor, $request, $request->version);
+
+        return app(ConvertCustomerRequest::class)->start($actor, ServiceCase::sole());
+    }
+
+    public function test_pricing_requires_classification_on_quick_and_drawer_saves_only_for_the_edited_item(): void
+    {
+        $proposal = $this->importUnclassifiedItems();
+        $this->captureCase(ServiceCase::sole(), 'itens-classificacao');
+        $data = $proposal->draftData();
+        $data['items'][0]['quantity'] = '2';
+        $this->invalid(fn () => app(SaveProposalDraft::class)->execute(
+            $this->member->user, $data, $proposal, $proposal->fingerprint(), preserveImports: true,
+        ), 'items.0.classification_hint');
+
+        $form = Livewire::withQueryParams(['aba' => 'itens', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($form->get('data.items'));
+        $path = "data.items.$key";
+        $form->set("$path.quantity", '2')->call('saveCaseItem', $key)
+            ->assertHasErrors(["$path.classification_hint" => 'required'])->assertSet('originalItem.key', $key)
+            ->assertSee('Selecione a classificação prevista para salvar o item.')
+            ->assertNotified('Não foi possível salvar o item')
+            ->call('saveCaseItem', $key, true)->assertHasErrors(["$path.classification_hint"])->assertNoRedirect()
+            ->assertSet("$path.quantity", '2');
+        $this->assertSame('1.000', $proposal->refresh()->draftRevision->items->first()->quantity);
+        $form->set("$path.classification_hint", 'accredited')->set("$path.price_resolution", 'keep')
+            ->call('saveCaseItem', $key)->assertHasNoErrors()->assertNotified('Item salvo');
+        $items = $proposal->refresh()->draftRevision->items;
+        $this->assertSame('2.000', $items->first()->quantity);
+        $this->assertSame(['accredited', null], $items->pluck('classification_hint')->all());
+        $this->assertStringContainsString('Itens a confirmar: 2', $proposal->draftRevision->reviewWarning());
+    }
+
+    public function test_pricing_unclassified_line_blocks_the_bar_sheet_and_direct_issue(): void
+    {
+        $proposal = $this->importUnclassifiedItems();
         $case = ServiceCase::sole();
         foreach (['itens', 'proposta'] as $tab) {
             Livewire::withQueryParams(['aba' => $tab, 'subaba' => 'visualizar'])
                 ->test(ViewServiceCase::class, ['record' => $case->id])
-                ->assertSee('Itens a confirmar: 2')->assertActionHidden('issue');
+                ->assertSee('Itens a confirmar: 1, 2')->assertActionHidden('issue');
         }
         $this->invalid(fn () => $this->issue($proposal), 'revision');
         $this->assertNull($proposal->refresh()->document_number_id);
@@ -1320,13 +1642,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $service = Service::findOrFail($this->data['items'][0]['service_id']);
         $service->update(['requires_document' => true]);
         $service->classificationPrices()->create(['classification' => 'accredited', 'suggested_price' => '250.00']);
-        $this->data['items'][0]['classification_hint'] = null;
         $proposal = $this->proposalFromRequest();
         $original = $proposal->fingerprint();
         $data = $proposal->draftData();
         $save = fn (array $changes) => app(SaveProposalDraft::class)->execute($this->member->user, array_replace_recursive($data, ['items' => [$changes]]), $proposal, $original);
-        $this->assertStringContainsString('Itens a confirmar: 1', $proposal->draftRevision->reviewWarning());
-        $this->invalid(fn () => $this->issue($proposal), 'revision');
+        $this->invalid(fn () => $save(['classification_hint' => null, 'price_choice' => 'keep']), 'items.0.classification_hint');
         $this->invalid(fn () => $save(['classification_hint' => 'invalid']), 'items.0.classification_hint');
         $this->invalid(fn () => $save(['classification_hint' => 'accredited']), 'items.0.unit_price');
         $this->invalid(fn () => $save(['classification_hint' => 'accredited', 'price_choice' => 'automatic', 'suggested_price' => '165.50']), 'items.0.unit_price');
@@ -1403,11 +1723,11 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $actor = $this->member->user;
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $base = $proposal->refresh()->currentRevision;
         $data = ['customer_id' => $proposal->customer_id] + $base->formData();
         $data['items'][0]['classification_hint'] = 'accredited';
@@ -1437,7 +1757,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $service->update(['default_classification' => 'accredited']);
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $service->update(['default_classification' => 'non_accredited']);
 
         $commercial = Livewire::test(EditCaseProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true])->assertOk();
@@ -1461,7 +1781,8 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->enableCases();
         $this->actingAs($this->member->user);
         Filament::setTenant($this->member->tenant->refresh());
-        $order = app(SaveDirectWorkOrder::class)->execute($this->member->user, [
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        $order = WorkOrderFixture::legacy($this->member->user, [
             'customer_id' => $this->data['customer_id'], 'registration_key' => (string) Str::uuid(),
             'direct_reason' => 'Atendimento local autorizado', 'items' => [],
         ]);
@@ -1470,6 +1791,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $key = $form->get('originalItem.key');
         $form->set("data.items.$key.service_id", $this->data['items'][0]['service_id'])
             ->assertSee('Classificação prevista · Não acreditado')
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em laboratório.')
             ->set("data.items.$key.asset_type_id", $this->data['items'][0]['asset_type_id'])
             ->set("data.items.$key.location_kind", 'own_laboratory')
             ->call('saveCaseItem', $key)->assertHasNoErrors()->assertNotified('Item salvo')
@@ -1502,6 +1824,70 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         ]);
     }
 
+    public function test_case_customer_tab_edits_the_linked_registry_without_changing_the_request(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $request = $this->draftRequestWithDeadline();
+        $case = ServiceCase::sole();
+        $customer = $request->customer;
+        $location = $customer->locations()->sole();
+        $before = $request->getAttributes();
+        $page = Livewire::withQueryParams(['aba' => 'cliente'])->test(ViewServiceCase::class, ['record' => $case->id]);
+        $page->assertSee('Solicitante deste atendimento')->assertDontSee('Conferir o pedido de compra')
+            ->callAction('editCustomer', ['legal_name' => 'Oficina Naval', 'email' => 'naval@example.test', 'primary_address.street' => 'Rua da Praia'])
+            ->assertHasNoActionErrors()->assertSee('Oficina Naval')->assertSee('Rua da Praia')
+            ->callAction('manageContact', ['name' => 'Novo contato'])->assertHasNoActionErrors()->assertSee('Novo contato')
+            ->callAction('manageContact', ['name' => 'Ana Silva'], ['id' => $request->customer_contact_id])->assertHasNoActionErrors()
+            ->assertSee('Ana Silva')->assertSee('Solicitante deste atendimento')
+            ->callAction('manageLocation', ['name' => 'Unidade Norte', 'customer_location_type_id' => $location->customer_location_type_id])
+            ->assertHasNoActionErrors()->assertSee('Unidade Norte')
+            ->callAction('manageLocation', ['name' => 'Unidade Sul'], ['id' => $location->id])->assertHasNoActionErrors()
+            ->assertSee('Unidade Sul')->assertSet('tab', 'cliente');
+        $this->assertSame('Oficina Naval', $customer->refresh()->legal_name);
+        $this->assertSame('Rua da Praia', $customer->primaryLocation->address['street']);
+        $this->assertSame('Ana Silva', $request->contact->name);
+        $this->assertSame('Unidade Sul', $location->refresh()->name);
+        $this->assertSame($before, $request->refresh()->getAttributes());
+        $page->set('tab', 'atendimento')->assertSee('Ana Silva')->assertDontSee('Novo contato')->assertDontSee('naval@example.test');
+    }
+
+    public function test_case_customer_tab_refuses_foreign_records_and_unauthorized_access(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $request = $this->draftRequestWithDeadline();
+        $case = ServiceCase::sole();
+        $other = app(ManageCustomers::class)->save($this->member->user, null, [
+            'person_type' => 'company', 'legal_name' => 'Outro cliente',
+            'new_contacts' => [['name' => 'Contato alheio']], 'new_locations' => [['name' => 'Unidade alheia', 'type' => 'site']],
+        ]);
+        $page = fn () => Livewire::withQueryParams(['aba' => 'cliente'])->test(ViewServiceCase::class, ['record' => $case->id]);
+        $page()->assertDontSee('Contato alheio')->mountAction('manageContact', ['id' => $other->contacts()->sole()->id])->assertNotFound();
+        $page()->assertDontSee('Unidade alheia')->mountAction('manageLocation', ['id' => $other->locations()->sole()->id])->assertNotFound();
+        $page()->callAction('editCustomer', ['legal_name' => 'Teste', 'tax_id' => '00000000000000'])->assertHasActionErrors(['tax_id'])
+            ->assertActionMounted('editCustomer');
+        $this->assertNotSame('Teste', $request->customer->fresh()->legal_name);
+        $viewer = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($viewer);
+        $this->roleFor($viewer, PermissionKey::CustomerRequestsView);
+        $this->actingAs($viewer->user);
+        Filament::setTenant($viewer->tenant);
+        $url = ServiceCaseResource::getUrl('view', ['record' => $case]);
+        $this->get($url.'?aba=atendimento')->assertOk()->assertDontSee('aba=cliente');
+        $this->get($url.'?aba=cliente')->assertForbidden();
+
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::CustomersManage, PermissionKey::CustomerRequestsView);
+        $this->actingAs($foreign->user);
+        Filament::setTenant($foreign->tenant);
+        $this->get('/app/'.$foreign->tenant->slug.'/atendimentos/'.$case->id.'?aba=cliente')
+            ->assertNotFound()->assertDontSee('Solicitante de teste');
+    }
+
     public function test_case_request_details_respect_the_owners_active_profile(): void
     {
         $this->requireAcceptance();
@@ -1518,13 +1904,13 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $other = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente']);
         $other->contacts()->create(['name' => 'Contato externo', 'email' => 'externo@example.test']);
         $request->customer->contacts()->create(['name' => 'Financeiro', 'email' => 'contato@example.test', 'phones' => [['country' => 'BR', 'number' => '5511999998888']]]);
-        $page()->assertDontSee('data-request-editor')->assertSee('Solicitante de teste')->assertSee('Ver dados do cliente')
-            ->mountAction('customerDetails')->assertMountedActionModalSee(['Telefones', '+55 11 99999-8888', 'contato@example.test'])
-            ->assertMountedActionModalDontSee('externo@example.test')->unmountAction()
-            ->callAction('editRequest')->assertSee('data-request-editor')->assertDontSee('Ver dados do cliente');
+        $page()->assertDontSee('data-request-editor')->assertSee('Solicitante de teste')->assertDontSee('contato@example.test')
+            ->callAction('editRequest')->assertSee('data-request-editor');
+        $page()->set('tab', 'cliente')->assertSee(['Telefones', '+55 11 99999-8888', 'contato@example.test'])
+            ->assertDontSee('externo@example.test')->assertActionVisible('editCustomer');
         $editor = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseDetailsOnly' => true]);
         app(SwitchActingMode::class)->execute($member->user, $profile->id, app(TenantContext::class)->modeStamp());
-        $page()->assertActionHidden('customerDetails')->assertActionHidden('editRequest')->assertDontSee('data-request-editor')->assertDontSee('Data desejada pelo cliente')->assertDontSee('15/01/2027');
+        $page()->assertActionHidden('editCustomer')->assertActionHidden('manageContact')->assertActionHidden('manageLocation')->assertActionHidden('editRequest')->assertDontSee('data-request-editor')->assertDontSee('Data desejada pelo cliente')->assertDontSee('15/01/2027');
         $editor->call('save')->assertStatus(409);
         Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseDetailsOnly' => true])->assertForbidden();
         $this->assertSame($request->version, $request->fresh()->version);
@@ -1614,18 +2000,18 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant->refresh());
         $request = $this->draftRequestWithDeadline();
         $case = ServiceCase::sole();
-        $page = fn () => Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id]);
+        $page = fn () => Livewire::withQueryParams(['aba' => 'documentos'])->test(ViewServiceCase::class, ['record' => $case->id]);
         $page()->assertSee('Nenhum arquivo anexado.')->assertDontSee('Data desejada pelo cliente')->assertDontSee('2027-01-15')
             ->assertDontSee('Pedido e anexos')->assertActionVisible('attach')->assertActionVisible('submitRequest')
-            ->assertActionVisible('cancelRequest')->set('tab', 'documentos')
-            ->assertSee('Nenhum documento disponível.')->assertDontSee('Consultar pedido e anexos privados')->assertDontSee('/customer-requests/'.$request->id);
+            ->assertActionVisible('cancelRequest')
+            ->assertSee('Anexos da solicitação')->assertDontSee('Nenhum documento disponível.')->assertDontSee('Consultar pedido e anexos privados')->assertDontSee('/customer-requests/'.$request->id);
         $page()->callAction('attach', ['evidence' => UploadedFile::fake()->createWithContent('invalido.pdf', 'texto')])
             ->assertHasActionErrors(['evidence']);
         $this->assertCount(0, $request->files);
         $stale = $page();
         $upload = UploadedFile::fake()->createWithContent('Pedido de compra.pdf', $this->bytes);
         $current = $page()->callAction('attach', ['evidence' => $upload])->assertHasNoActionErrors()
-            ->assertNoRedirect()->assertSet('tab', 'atendimento')->assertSee('Pedido de compra.pdf')
+            ->assertNoRedirect()->assertSet('tab', 'documentos')->assertSee('Pedido de compra.pdf')
             ->assertDontSee('Nenhum arquivo anexado.')->assertSet('requestVersion', $request->refresh()->version);
         $file = $request->files()->sole();
         $download = route('private-files.download', ['tenant' => $this->member->tenant->slug, 'identifier' => $file->identifier]);
@@ -1633,7 +2019,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $stale->callAction('submitRequest')->assertNotified('Confira a solicitação');
         $this->assertSame('draft', $request->refresh()->status->value);
         $this->assertCaseStage($current->html(), 'Solicitação em rascunho');
-        $current->callAction('submitRequest')->assertNoRedirect()->assertSet('tab', 'atendimento')
+        $current->callAction('submitRequest')->assertNoRedirect()->assertSet('tab', 'documentos')
             ->assertSee('Aguardando proposta')->assertSee('Iniciar proposta')->assertSee('Pedido de compra.pdf')
             ->assertDontSee('Anexar arquivo')->assertDontSee('Encaminhar ao comercial');
         $this->assertCaseStage($current->html(), 'Aguardando proposta');
@@ -1670,10 +2056,13 @@ class CommercialIntegrationTest extends AuthorizationTestCase
             'email' => 'porto@example.test', 'notes' => 'Acesso pela portaria 2.',
         ]);
         $this->captureCase($case, 'pedido');
+        $this->captureCase($case, 'anexos');
+        $this->captureCase($case, 'solicitacao');
+        $this->captureCase($case, 'cliente');
         Filament::setTenant($this->member->tenant->refresh());
         Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertDontSee('compras@example.test')->mountAction('customerDetails')
-            ->assertMountedActionModalSee(['Brisa Naval', 'Pessoa jurídica', '12.345.678/0001-95', 'compras@example.test',
+            ->assertDontSee('compras@example.test')->set('tab', 'cliente')
+            ->assertSee(['Solicitante deste atendimento', 'Brisa Naval', 'Pessoa jurídica', '12.345.678/0001-95', 'compras@example.test',
                 'Rua das Marés, 120', 'Enviar as propostas ao setor de compras.', 'Disponível pela manhã.', 'ana@example.test',
                 'Unidade Portuária', 'UN-02', 'Rafael Lopes', 'porto@example.test', 'Acesso pela portaria 2.']);
         $viewer = TenantMembership::factory()->for($this->member->tenant->refresh())->create();
@@ -1681,11 +2070,15 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->roleFor($viewer, PermissionKey::CustomerRequestsView);
         $this->actingAs($viewer->user);
         Filament::setTenant($viewer->tenant);
-        Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])->assertSee('Pedido de compra.pdf')->assertDontSee('data-request-editor')
-            ->assertActionHidden('customerDetails')->assertDontSee('compras@example.test')
+        Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])->assertDontSee('Pedido de compra.pdf')->assertDontSee('data-request-editor')
+            ->set('tab', 'documentos')->assertSee('Pedido de compra.pdf')
+            ->assertActionHidden('editCustomer')->assertActionHidden('manageContact')->assertActionHidden('manageLocation')->assertDontSee('compras@example.test')
             ->assertActionHidden('attach')->assertActionHidden('submitRequest')->assertActionHidden('cancelRequest')
             ->set('tab', 'itens')->assertSee('Inspeção de teste')->assertDontSee('Editar item 01')
             ->assertDontSee('Valor negociado')->assertDontSee('Adicionar item')->assertDontSee('Encaminhar ao comercial');
+        Livewire::withQueryParams(['aba' => 'documentos', 'subaba' => 'solicitacao'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Pedido de compra.pdf')->assertSee('Inspeção de teste')->assertDontSee('Valor negociado')
+            ->assertDontSee('Preço sugerido')->assertDontSee('compras@example.test')->assertDontSee('Adicionar item');
         Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])->assertForbidden();
         Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseDetailsOnly' => true])->assertForbidden();
         $foreign = TenantMembership::factory()->create();
@@ -1693,6 +2086,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->roleFor($foreign, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
         $this->actingAs($foreign->user);
         Filament::setTenant($foreign->tenant);
+        Livewire::withQueryParams(['aba' => 'documentos', 'subaba' => 'solicitacao'])->test(ViewServiceCase::class, ['record' => $case->id])->assertNotFound();
         Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseDetailsOnly' => true])->assertNotFound();
         $this->get(route('private-files.download', ['tenant' => $foreign->tenant->slug, 'identifier' => $file->identifier]))->assertNotFound();
     }
@@ -1703,7 +2097,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->enableCases();
         $actor = $this->member->user;
         app(UpdateCompanySettings::class)->execute($actor, [
-            'legal_name' => 'LABORATÓRIO DE METROLOGIA E ENSAIOS LTDA', 'timezone' => $this->member->tenant->timezone,
+            'legal_name' => 'LABORATÓRIO DE METROLOGIA E ENSAIOS LTDA', 'state_registration' => '001.234.567', 'timezone' => $this->member->tenant->timezone,
             'phone' => '(27) 0000-0000', 'tax_id' => '00000000000000', 'email' => 'contato@example.test',
             'address' => ['street' => 'Rua de Demonstração', 'number' => '100', 'city' => 'Vitória', 'state' => 'ES', 'postal_code' => '29000-000'],
         ]);
@@ -1723,6 +2117,8 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         ])->id;
         $this->data['purchase_order_reference'] = 'OC-14757';
         $this->data['notes'] = 'Informação apenas comercial';
+        $this->data['reviewer_name'] = 'Ana Farias';
+        $this->data['supplier_responsibilities'] = 'Levar bancada de referência';
         $proposal = $this->issue($this->proposalFromRequest());
         $case = ServiceCase::sole();
         $page = fn () => Livewire::withQueryParams(['aba' => 'os'])->test(ViewServiceCase::class, ['record' => $case->id]);
@@ -1735,33 +2131,135 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(1, DocumentNumber::count());
         $this->approve($proposal);
         $order = WorkOrder::sole();
-        $page()->assertSee('Completar planejamento')->assertDontSee('Imprimir OS')->assertSee('Complete o responsável e o escopo')->assertActionDisabled('release')
+        $this->captureCase($case, 'os-abertura');
+        $page()->assertSee('Aguardando abertura da OS')->assertActionEnabled('startPlanning')
+            ->assertActionHidden('release')->assertDontSee('Salvar planejamento');
+        $this->assertNull($order->refresh()->planning_started_at);
+        $this->assertNull($order->coordinator_membership_id);
+        $this->assertDenied(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint()));
+        $this->assertDenied(fn () => app(UpdateWorkOrderDraft::class)->execute($actor, $order->planningData(), $order, $order->fingerprint()));
+        Livewire::test(ViewServiceCase::class, ['record' => $case->id])->assertSee('Abrir OS')
+            ->callAction('startPlanning')->assertHasNoActionErrors()->assertRedirect(ServiceCaseResource::orderUrl($case, 'informacoes'));
+        $this->assertSame('draft', $order->refresh()->operational_status->value);
+        $this->assertSame($this->member->id, $order->planning_started_by_membership_id);
+        $this->assertSame($this->member->id, $order->coordinator_membership_id);
+        $this->assertSame($this->member->id, $order->initialRevision->coordinator_membership_id);
+        $this->assertNotNull($order->planning_started_at);
+        $this->assertNull($order->opened_at);
+        $this->assertNull($order->document_number_id);
+        $this->invalid(fn () => app(StartWorkOrderPlanning::class)->execute($actor, $order), 'order');
+        Livewire::withQueryParams(['aba' => 'fluxo'])->test(ViewServiceCase::class, ['record' => $case->id])->assertSee('OS em planejamento')->assertSee('OS aberta')->assertActionHidden('startPlanning');
+        $this->captureCase($case, 'os-informacoes');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])->assertSee('Planejamento operacional')->assertDontSee('Local de execução')->assertSee('Salvar planejamento')
+            ->assertDontSee('Solicitante')->assertDontSee('Escopo do serviço')->assertDontSee('Responsabilidades das partes')
+            ->assertDontSee('Levar bancada de referência')->assertDontSee('Calibração de manômetros')
+            ->assertDontSee('Informe o coordenador')->assertDontSee('FM-COM-002')->assertActionHidden('release')
+            ->assertDontSee('R$')->assertDontSee('Informação apenas comercial');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Insc. Estadual: 001.234.567')->assertDontSee('Completar planejamento')->assertDontSee('Imprimir OS')->assertDontSee('Informe o coordenador')->assertActionEnabled('release')
             ->assertSee('FM-COM-002')->assertSee('Rua do Cliente')->assertSee('operacional@example.test')
-            ->assertSee('ORDEM DE SERVIÇO Nº 14757')->assertSee('MAN-01, MAN-02')->assertSee('Não acreditado')
+            ->assertSee('ORDEM DE SERVIÇO Nº 14757')->assertSee('Ana Farias')->assertSee('MAN-01, MAN-02')->assertSee('Não acreditado')
             ->assertDontSee('Ordem de serviço ainda não criada');
         $this->assertNull($order->document_number_id);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
         $plan['expected_delivery_date'] = now()->addDays(14)->toDateString();
         $plan['notes'] = 'Conferir a identificação dos instrumentos no recebimento.';
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $stale = $page();
         $plan['notes'] = 'Conferir a identificação dos instrumentos e as condições de recebimento.';
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $stale->callAction('release')->assertNotified('Não foi possível liberar');
         $this->assertNull($order->refresh()->document_number_id);
         $this->captureCase($case, 'os-rascunho');
         app(PdfRenderer::class)->shouldReceive('renderOrder')->once()->andReturnUsing(fn ($snapshot) => (new PdfRenderer)->renderOrder($snapshot));
-        $page()->assertSee('Editar planejamento')->assertSee('aba=os')->assertSee('OC-14757')->assertSee('Cliente fictício')->assertDontSee('Aguardando aprovação da proposta')
+        $page()->assertDontSee('Editar planejamento')->assertDontSee('Detalhes da OS')->assertSee('data-order-view="visualizar"', false)->assertSee('OC-14757')->assertSee('Cliente fictício')->assertDontSee('Aguardando aprovação da proposta')
             ->assertActionEnabled('release')->callAction('release')->assertHasNoActionErrors()->assertRedirect();
         $this->assertSame('open', $order->refresh()->operational_status->value);
         $document = $order->releasedRevision->document;
         $this->assertNotNull($document->refresh()->stored_file_id);
+        $this->assertSame('pdf.work-order-v3', $document->template);
+        Livewire::withQueryParams(['tab' => 'executions'])->test(ViewWorkOrder::class, ['record' => $order->id])
+            ->assertSee('Resumo do atendimento')->assertSee('Planejamento da OS')->assertSee('Quantidades planejadas')
+            ->assertDontSee('Consultar execuções')->set('tab', 'planning')->assertSee('Itens planejados');
+        $this->assertSame('Ana Farias', $order->releasedRevision->snapshot['reviewer_name']);
+        $this->assertSame('Levar bancada de referência', $order->releasedRevision->snapshot['responsibilities']['supplier_responsibilities']);
+        $legacy = clone $order->releasedRevision;
+        $legacy->snapshot = array_diff_key($legacy->snapshot, ['reviewer_name' => true]);
+        $this->assertNull(CaseWorkOrderSheet::data($case, $order, $legacy, 'Ana Farias')['reviewer']);
+        $this->assertContains('pdf.work-order-v2', PdfRenderer::ORDER_TEMPLATES);
+        $this->view('pdf.work-order-v2', ['snapshot' => $order->releasedRevision->snapshot])->assertDontSee('Ana Farias');
+        $this->view($document->template, ['snapshot' => $order->releasedRevision->snapshot])
+            ->assertSee('Análise crítica por: Ana Farias')->assertSee('Levar bancada de referência')->assertSee('Calibração de manômetros');
+        if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
+            [, $bytes] = app(PrivateFiles::class)->read($actor, $document->file->identifier);
+            $text = (new Process([$extractor, '-', '-'], input: $bytes))->mustRun()->getOutput();
+            $this->assertStringContainsString('Análise crítica por: Ana Farias', $text);
+        }
+        $this->assertSame('001.234.567', $order->releasedRevision->snapshot['tenant']['state_registration']);
+        $this->member->tenant->update(['state_registration' => '987654321']);
+        $this->view($document->template, ['snapshot' => $order->releasedRevision->snapshot])->assertSee('Insc. Estadual: 001.234.567');
+        $page()->assertSee('Insc. Estadual: 001.234.567')->assertDontSee('987654321');
+        Livewire::withQueryParams(['aba' => 'documentos'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Baixar PDF da OS')->assertSee($document->file->identifier)->assertDontSee('Prévia PDF');
+        $this->captureCase($case->refresh(), 'execucoes');
         $this->captureCase($case, 'os-liberada');
         $page()->assertSee('Revisão 00 · Liberada')->assertSee('Imprimir OS')->assertDontSee('Editar planejamento')->assertSee('Calibração anual')->assertDontSee('Gerar OS')
             ->assertDontSee('Informação apenas comercial')->assertActionHidden('release');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Planejamento operacional')->assertDontSee('Local de execução')->assertSee('OC-14757')->assertDontSee('Salvar planejamento')->assertActionHidden('release')
+            ->assertDontSee('Solicitante')->assertDontSee('Escopo do serviço')->assertDontSee('Responsabilidades das partes')
+            ->assertDontSee('Levar bancada de referência')->assertDontSee('Calibração de manômetros');
         $this->assertSame(1, WorkOrder::count());
         $this->assertSame(2, DocumentNumber::count());
+    }
+
+    public function test_case_order_editor_preserves_planned_items_and_returns_to_the_sheet(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $this->data['customer_contact_id'] = Customer::findOrFail($this->data['customer_id'])->contacts()->create(['name' => 'Contato da proposta'])->id;
+        $this->approve($this->issue($this->proposalFromRequest()));
+        $case = ServiceCase::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
+        $contact = $order->initialRevision->customer_contact_id;
+        $this->assertSame($this->data['customer_contact_id'], $contact);
+        $editor = fn () => Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'orderCaseId' => $case->id]);
+        $sheet = ServiceCaseResource::orderUrl($case, 'visualizar');
+        $info = ServiceCaseResource::orderUrl($case, 'informacoes');
+        $items = $order->planningData()['items'];
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'orderCaseId' => $case->id + 1])->assertForbidden();
+        $stale = $editor();
+        $editor()->assertFormFieldDoesNotExist('customer_contact_id')->assertFormFieldDoesNotExist('scope')
+            ->assertDontSee('Cadastrar novo contato')->assertSee('Cancelar')->assertSee($sheet)->assertDontSee('Homologação com dados fictícios')
+            ->set('data.expected_start_date', '2027-01-10')->set('data.expected_delivery_date', '2027-01-05')
+            ->call('save')->assertHasErrors('data.expected_delivery_date')->assertNoRedirect()
+            ->set('data.expected_delivery_date', '2027-01-15')->set('data.coordinator_membership_id', $this->member->id)
+            ->set('data.notes', 'Planejamento conferido')->set('data.items', [])
+            ->set('data.scope', 'Escopo forjado')->set('data.customer_contact_id', null)->set('data.reviewer_name', 'Nome forjado')
+            ->call('save')->assertHasNoErrors()->assertRedirect($sheet);
+        $this->assertSame($items, $order->refresh()->planningData()['items']);
+        $this->assertSame('Planejamento conferido', $order->initialRevision->notes);
+        $stale->set('data.notes', 'Conflito')->call('save')->assertNotified('Planejamento desatualizado')->assertNoRedirect();
+        $this->assertNull($order->refresh()->document_number_id);
+        $this->assertSame($contact, $order->initialRevision->customer_contact_id);
+        $this->assertSame($this->data['technical_scope'], $order->initialRevision->scope);
+        $this->assertNull(app(CommercialReleaseGuard::class)->initialBlocker($order));
+        // Simulate a divergence already saved by the legacy editor.
+        $plan = $order->planningData();
+        $plan['scope'] = 'Escopo diferente do aprovado';
+        app(UpdateWorkOrderDraft::class)->execute($this->member->user, $plan, $order, $order->fingerprint());
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertActionDisabled('release')->assertActionEnabled('applyCommercial')
+            ->callAction('applyCommercial', ['acceptance_id' => $order->latestCommercialAcceptance->id])->assertHasNoActionErrors()->assertRedirect();
+        $this->assertSame($order->sourceProposal->currentRevision->technical_scope, $order->refresh()->initialRevision->scope);
+        $base = '/app/'.$this->member->tenant->slug.'/work-orders/'.$order->id;
+        $this->get($base)->assertRedirect($sheet);
+        $this->get($base.'/edit?aba=os')->assertRedirect($info);
+        $this->get($base.'/edit')->assertRedirect($info);
+        $this->get($info)->assertOk()->assertSee('case-areas')->assertSee('subaba=informacoes')->assertSee('subaba=visualizar')
+            ->assertSee('Planejamento operacional')->assertDontSee('Detalhes da OS');
     }
 
     public function test_case_order_sheet_prints_for_a_technician_even_when_the_pdf_fails(): void
@@ -1771,18 +2269,19 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $actor = $this->member->user;
         $tenant = $this->member->tenant->refresh();
         $line = $this->data['items'][0];
+        $this->data['reviewer_name'] = 'Clara <Teste>';
         $this->data['items'] = array_map(fn ($i) => ['description' => 'Manômetro '.$i] + $line, range(1, 21));
         $this->approve($this->issue(app(SaveProposalDraft::class)->execute($actor, $this->data)));
         $case = ServiceCase::sole();
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $url = route('work-orders.print', ['tenant' => $tenant->slug, 'case' => $case, 'revision' => $order->draftRevision]);
         $this->get($url)->assertConflict();
         $this->activate($this->member);
         app(PdfRenderer::class)->shouldReceive('renderOrder')->once()->andThrow(new \RuntimeException('Falha simulada'));
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $document = $order->releasedRevision->document;
         $this->assertNull($document->refresh()->stored_file_id);
         $technician = TenantMembership::factory()->for($tenant)->create();
@@ -1793,8 +2292,12 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertTrue($technician->user->can('recordExecution', $order));
         Livewire::withQueryParams(['aba' => 'os'])->test(ViewServiceCase::class, ['record' => $case->id])
             ->assertSee('Imprimir OS')->assertSee($url)->assertSee('Manômetro 21')->assertDontSee('R$');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Planejamento operacional')->assertDontSee('data-order-editor')->assertDontSee('R$')->assertActionHidden('release');
+        $this->get('/app/'.$tenant->slug.'/work-orders/'.$order->id.'?tab=executions')
+            ->assertOk()->assertSee('case-areas')->assertSee('aba=execucao')->assertSee('Voltar ao atendimento');
         $response = $this->get($url)->assertOk()->assertSee('Via operacional · Revisão 00')
-            ->assertSee('FM-COM-002')->assertSee('Manômetro 21')->assertDontSee('R$')->assertDontSee('165.50');
+            ->assertSee('FM-COM-002')->assertSee('Clara <Teste>')->assertDontSee('Clara <Teste>', false)->assertSee('Manômetro 21')->assertDontSee('R$')->assertDontSee('165.50');
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $browser = new Process(['node', base_path('tests/Browser/work-order-print.cjs')], base_path(),
             config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null,
@@ -1838,12 +2341,31 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         $this->approve($proposal);
         $planner = TenantMembership::factory()->for($this->member->tenant)->create();
+        $reviewer = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($reviewer);
+        $this->roleFor($reviewer, PermissionKey::WorkOrdersRelease);
+        $this->actingAs($reviewer->user);
+        Filament::setTenant($reviewer->tenant);
+        $page()->assertActionHidden('startPlanning')->assertActionHidden('release');
+        $this->assertDenied(fn () => app(StartWorkOrderPlanning::class)->execute($reviewer->user, WorkOrder::sole()));
         $this->activate($planner);
         $this->roleFor($planner, PermissionKey::WorkOrdersManage);
         $this->actingAs($planner->user);
         Filament::setTenant($planner->tenant);
-        $page()->assertSee('FM-COM-002')->assertDontSee('Gerar OS')->assertDontSee('R$')->assertActionHidden('release');
-        $this->assertNull(WorkOrder::sole()->document_number_id);
+        $page()->assertActionEnabled('startPlanning')->assertActionHidden('release')->callAction('startPlanning')->assertRedirect();
+        $this->assertSame($planner->id, WorkOrder::sole()->coordinator_membership_id);
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Planejamento operacional')->assertSee('Salvar planejamento')->assertDontSee('R$')->assertActionHidden('release');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('FM-COM-002')->assertDontSee('Gerar OS')->assertDontSee('R$')->assertActionHidden('release');
+        $order = WorkOrder::sole();
+        $this->assertNull($order->document_number_id);
+        $this->activate($reviewer);
+        $this->actingAs($reviewer->user);
+        Filament::setTenant($reviewer->tenant);
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Planejamento operacional')->assertDontSee('Salvar planejamento')->assertActionHidden('release');
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'orderCaseId' => $case->id])->assertForbidden();
     }
 
     public function test_case_order_sheet_paginates_an_existing_order_without_creating_another(): void
@@ -1859,10 +2381,138 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->approve($this->issue($proposal));
         $case = ServiceCase::sole();
         $this->captureCase($case, 'os-longa');
-        Livewire::withQueryParams(['aba' => 'os'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertSee('Instrumento de teste 21')->assertDontSee('R$')->assertActionDisabled('release');
+        Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Instrumento de teste 21')->assertDontSee('R$')->assertActionHidden('release')->assertActionEnabled('startPlanning');
         $this->assertSame(1, WorkOrder::count());
         $this->assertSame(1, DocumentNumber::count());
+    }
+
+    public function test_case_response_registers_the_issued_revision_and_returns_to_read_only_details(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        Filament::bootCurrentPanel();
+        $proposal = $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $page = fn () => Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'resposta'])
+            ->test(ViewServiceCase::class, ['record' => $case->id]);
+        $page()->assertDontSee('data-proposal-response')->assertDontSee('data-decision-editor');
+        $this->issue($proposal);
+        $revision = $proposal->currentRevision;
+        $url = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'resposta']);
+        Livewire::withQueryParams(['revision' => $revision->id])->test(ViewProposal::class, ['record' => $proposal->id])
+            ->assertActionHasUrl('caseDecision', $url)->assertActionHasUrl('openRequest', ServiceCaseResource::requestUrl($case));
+        $this->get('/app/'.$this->member->tenant->slug.'/proposals/'.$proposal->id.'?revision='.$revision->id)
+            ->assertOk()->assertSee('case-areas')->assertSee('Baixar PDF');
+        $this->get($url)->assertOk()->assertSee('data-proposal-response')->assertSee('data-decision-editor')
+            ->assertSee('Proposta enviada')->assertSee('R$ 3.210,00')->assertSee('Baixar PDF')
+            ->assertSee('Visualizar proposta')->assertDontSee('data-proposal-editor')->assertDontSee('case-advance-bar');
+        $this->activate($this->member);
+        Filament::setTenant($this->member->tenant);
+        Livewire::flushState();
+        $this->captureCase($case, 'resposta');
+        $url = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'resposta']);
+        $this->travel(1)->minutes();
+        $form = Livewire::test(CaseProposalDecision::class, ['caseId' => $case->id, 'revisionId' => $revision->id]);
+        $form->fillForm([...$this->decisionData(), 'reference' => null])->call('save')->assertHasErrors(['data.reference'])
+            ->assertSet('data.authorized_by_name', 'Cliente fictício')->assertNoRedirect();
+        $this->assertSame(0, WorkOrder::count());
+        $form->set('data.reference', 'ACEITE-123')->set('data.notes', 'Autorização de teste')
+            ->call('save')->assertHasNoErrors()->assertRedirect($url);
+        $this->assertSame(1, WorkOrder::count());
+        $this->assertSame($revision->id, WorkOrder::sole()->source_proposal_revision_id);
+        $page()->assertSee('ACEITE-123')->assertSee('Autorização de teste')->assertSee('Ir para ordem de serviço')
+            ->assertDontSee('data-decision-editor');
+    }
+
+    public function test_case_response_rejects_expired_acceptance_and_can_prepare_a_revision_after_refusal(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->issue($this->proposalFromRequest());
+        $case = ServiceCase::sole();
+        $this->travel(32)->days();
+        $form = Livewire::test(CaseProposalDecision::class, ['caseId' => $case->id, 'revisionId' => $proposal->current_revision_id]);
+        $form->assertSee('Recusada')->assertDontSee('Aprovada')->fillForm($this->decisionData())->call('save')
+            ->assertHasErrors(['data.decision'])->assertNoRedirect();
+        $form->set('data.decision', 'rejected')->call('save')->assertHasNoErrors()->assertRedirect();
+        Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'resposta'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Recusada')->assertSee('Preparar nova revisão')->assertDontSee('data-decision-editor')
+            ->callAction('newRevision', ['reason' => 'Atualizar o prazo'])->assertHasNoActionErrors()->assertRedirect();
+        $this->assertSame('rejected', $proposal->refresh()->currentRevision->status);
+        $this->assertNotNull($proposal->draftRevision);
+        $this->assertSame(0, WorkOrder::count());
+    }
+
+    public function test_case_response_uses_the_issued_pdf_and_refuses_a_stale_form(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->issue($this->proposalFromRequest());
+        $case = ServiceCase::sole();
+        $issued = $proposal->currentRevision;
+        $form = Livewire::test(CaseProposalDecision::class, ['caseId' => $case->id, 'revisionId' => $issued->id]);
+        app(CreateProposalRevision::class)->execute($this->member->user, $proposal, $issued->id, 'Alterar preço');
+        $input = $proposal->refresh()->draftData();
+        $input['items'][0]['unit_price'] = '200.00';
+        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $input, $proposal, $proposal->fingerprint());
+        Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'resposta'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Há alterações em elaboração')->assertSee('R$ 3.210,00')->assertDontSee('R$ 3.900,00')
+            ->assertSee($issued->pdfFile->identifier)->assertSee('data-decision-editor');
+        Livewire::withQueryParams(['revision' => $issued->id])->test(ViewProposal::class, ['record' => $proposal->id])
+            ->assertNoRedirect()->assertSet('viewRevisionId', $issued->id)->assertSee($issued->pdfFile->identifier);
+        Livewire::withQueryParams(['revision' => $proposal->draftRevision->id])->test(ViewProposal::class, ['record' => $proposal->id])
+            ->assertRedirect(ServiceCaseResource::proposalUrl($case, 'visualizar'));
+        $this->issue($proposal);
+        $this->travel(1)->minutes();
+        $form->fillForm($this->decisionData())->call('save')->assertHasErrors(['data.decision'])->assertNoRedirect();
+        $this->assertSame(0, ProposalDecision::count());
+        $this->assertSame(0, WorkOrder::count());
+    }
+
+    public function test_case_response_limits_registration_and_consultation_by_profile_and_company(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        $proposal = $this->issue($this->proposalFromRequest());
+        $case = ServiceCase::sole();
+        $params = ['caseId' => $case->id, 'revisionId' => $proposal->current_revision_id];
+        $page = fn () => Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'resposta'])
+            ->test(ViewServiceCase::class, ['record' => $case->id]);
+        $as = function ($tenant, PermissionKey $permission) {
+            $member = TenantMembership::factory()->for($tenant)->create();
+            $this->activate($member);
+            $this->roleFor($member, $permission);
+            $this->actingAs($member->user);
+            Filament::setTenant($member->tenant);
+
+            return $member;
+        };
+        $as($this->member->tenant, PermissionKey::CustomerRequestsView);
+        $page()->assertDontSee('data-proposal-response')->assertDontSee('Proposta enviada')->assertDontSee('R$ 3.210,00');
+        Livewire::test(CaseProposalDecision::class, $params)->assertForbidden();
+        $as($this->member->tenant, PermissionKey::ProposalsManage);
+        $page()->assertSee('Proposta enviada')->assertDontSee('data-decision-editor');
+        Livewire::test(CaseProposalDecision::class, $params)->assertForbidden();
+        $as($this->member->tenant, PermissionKey::ProposalsRecordDecision);
+        $page()->assertSee('data-decision-editor')->assertDontSee('data-proposal-information');
+        $this->travel(1)->minutes();
+        Livewire::test(CaseProposalDecision::class, $params)
+            ->fillForm([...$this->decisionData(), 'reference' => null, 'evidence' => UploadedFile::fake()->createWithContent('pedido.pdf', $this->bytes)])
+            ->call('save')->assertHasNoErrors()->assertRedirect();
+        $page()->assertSee('Baixar comprovante')->assertDontSee('Ir para ordem de serviço')->assertDontSee('data-decision-editor');
+        $this->assertNotNull(ProposalDecision::sole()->evidence_file_id);
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::ProposalsRecordDecision, PermissionKey::NumberingManage);
+        app(TransitionCases::class)->execute($foreign->user, ['initial_counter' => 14757, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $this->activate($foreign->refresh());
+        $this->actingAs($foreign->user);
+        Filament::setTenant($foreign->tenant);
+        Livewire::test(CaseProposalDecision::class, $params)->assertNotFound();
     }
 
     public function test_case_proposal_read_only_access_cannot_open_the_form_even_by_url(): void
@@ -1877,54 +2527,230 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->roleFor($reader, PermissionKey::ProposalsRecordDecision);
         $this->actingAs($reader->user);
         Filament::setTenant($reader->tenant);
+        $this->get(ServiceCaseResource::requestUrl($case))->assertNotFound();
         $this->get('/app/'.$reader->tenant->slug.'/atendimentos/'.$case->id.'?aba=proposta&subaba=informacoes')
             ->assertOk()->assertSee('FM-COM-001')->assertDontSee('data-proposal-editor')
+            ->assertSee('data-proposal-preview')->assertDontSee('data-proposal-information')
             ->assertDontSee('Salvar rascunho')->assertDontSee('Gerar proposta');
+        $this->activate($reader);
+        Filament::setTenant($reader->tenant);
+        Livewire::withQueryParams(['aba' => 'atendimento', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $case->proposal_id])->assertForbidden();
+        Livewire::test(EditProposal::class, ['record' => $case->proposal_id, 'caseItemsOnly' => true])->assertForbidden();
     }
 
-    public function test_case_proposal_card_applies_changes_locally_until_the_form_is_saved(): void
+    public function test_case_revision_confirmation_keeps_the_return_destination_and_the_issued_price(): void
     {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->issue($this->proposalFromRequest());
+        $case = ServiceCase::sole();
+        $table = Livewire::withQueryParams(['aba' => 'itens', 'retorno' => 'proposta'])
+            ->test(EditCaseProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($table->get('data.items'));
+        $table->set("data.items.$key.unit_price", '200,00')->call('saveCaseItem', $key, true)
+            ->assertActionMounted('confirmRevision')->assertNoRedirect();
+        $this->assertNull($case->refresh()->commercial_changes);
+        $table->callMountedAction()->assertHasNoErrors()->assertRedirect(ServiceCaseResource::getUrl('view', [
+            'record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes',
+        ]));
+        $this->assertSame('200.00', $case->refresh()->commercial_changes['data']['items'][0]['unit_price']);
+        $this->assertSame('165.50', $proposal->refresh()->currentRevision->items->sole()->unit_price);
+        $this->assertNull($proposal->draftRevision);
+    }
+
+    public function test_case_contact_editor_cannot_change_other_blocks_or_reopen_the_request(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $request = CustomerRequest::sole();
+        $originalContact = $request->customer_contact_id;
+        $customer = $case->customer;
+        $contact = $customer->contacts()->create(['name' => 'Novo contato comercial']);
+        $return = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes']);
+        $editor = Livewire::withQueryParams(['aba' => 'atendimento', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $proposal->id])
+            ->assertSee('Salvar e voltar à proposta')->assertDontSee('Válida até')->assertDontSee('Condições de pagamento');
+        $editor->set('data.customer_contact_id', $contact->id)
+            ->set('data.customer_location_id', $customer->locations()->sole()->id)
+            ->set('data.payment_terms', 'Inválido')->set('data.items', [])
+            ->call('save')->assertHasNoErrors()->assertRedirect($return);
+        $draft = $proposal->refresh()->draftRevision;
+        $this->assertSame($contact->id, $draft->customer_contact_id);
+        $this->assertSame('30 dias', $draft->payment_terms);
+        $this->assertCount(1, $draft->items);
+        $this->assertSame($originalContact, $request->refresh()->customer_contact_id);
+        Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => $case->id])
+            ->set('data.customer_contact_id', null)->set('data.items', [])->set('data.payment_terms', '10 dias')
+            ->call('save')->assertHasNoErrors();
+        $draft = $proposal->refresh()->draftRevision;
+        $this->assertSame($contact->id, $draft->customer_contact_id);
+        $this->assertSame('10 dias', $draft->payment_terms);
+        $this->assertCount(1, $draft->items);
+        $this->get($return)->assertOk()->assertDontSee('Novo contato comercial')->assertDontSee('Local fictício');
+        $this->get(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento']))
+            ->assertOk()->assertSee('Novo contato comercial')->assertSee('Local fictício');
+    }
+
+    public function test_case_imported_rows_can_be_completed_individually_and_only_the_last_save_returns(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $actor = $this->member->user;
+        $requests = app(ManageCustomerRequests::class);
+        $customer = Customer::findOrFail($this->data['customer_id']);
+        $request = $requests->save($actor, [
+            'customer_id' => $customer->id,
+            'customer_contact_id' => $customer->contacts()->create(['name' => 'Solicitante de teste'])->id,
+            'items' => [['description' => 'Primeiro', 'quantity' => 1], ['description' => 'Segundo', 'quantity' => 1]],
+        ]);
+        $requests->submit($actor, $request, $request->version);
+        $case = ServiceCase::sole();
+        $proposal = app(ConvertCustomerRequest::class)->start($actor, $case);
+        $table = Livewire::withQueryParams(['aba' => 'itens', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        [$first, $second] = array_keys($table->get('data.items'));
+        $complete = function ($key) use ($table) {
+            return $table->call('openItemDetails', $key)
+                ->set("data.items.$key.kind", 'type')
+                ->set("data.items.$key.asset_type_id", $this->data['items'][0]['asset_type_id'])
+                ->set("data.items.$key.unit_price", '50.00')->call('saveCaseItem', $key, true)
+                ->assertHasNoErrors();
+        };
+        $table->set("data.items.$second.quantity", '3');
+        $complete($first)->assertNoRedirect();
+        $draft = $proposal->refresh()->draftRevision;
+        $this->assertFalse($draft->items->first()->needs_completion);
+        $this->assertTrue($draft->items->last()->needs_completion);
+        $this->assertSame('1.000', $draft->items->last()->quantity);
+        $this->invalid(fn () => $this->issue($proposal), 'revision');
+        $second = array_key_last($table->get('data.items'));
+        $table->assertSet("data.items.$second.quantity", '3');
+        $complete($second)->assertRedirect(ServiceCaseResource::getUrl('view', [
+            'record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes',
+        ]));
+        $draft = $proposal->refresh()->draftRevision;
+        $this->assertFalse($draft->hasIncompleteItems());
+        $this->assertSame('200.00', $draft->grand_total);
+        $this->assertSame('1.000', $request->refresh()->items->last()->quantity);
+        $this->assertSame(0, DocumentNumber::count());
+    }
+
+    public function test_case_proposal_has_links_to_each_authorized_editor(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $this->data['customer_contact_id'] = Customer::findOrFail($this->data['customer_id'])->contacts()->create(['name' => 'Ricardo de teste'])->id;
+        $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $response = $this->get(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta']))
+            ->assertOk()->assertSee('data-proposal-information')->assertSee('data-proposal-preview')->assertSee('data-proposal-view="informacoes"', false)
+            ->assertSee('aba=itens&amp;retorno=proposta', false)
+            ->assertSee('aba=atendimento&amp;retorno=proposta', false)
+            ->assertDontSee('Editar atendimento')->assertDontSee('Dados do atendimento')->assertDontSee('Ricardo de teste');
+        $dom = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR, 'UTF-8');
+        $this->assertSame('Proposta em rascunho', trim($dom->querySelector('h1 .fi-badge.fi-color-warning')->textContent));
+        $this->assertSame('Cliente: Cliente fictício CT-03', trim($dom->querySelector('.fi-header-subheading')->textContent));
+        $this->assertNotNull($dom->querySelector('.case-areas [data-proposal-destination="atendimento"] a'));
+        $this->assertNull($dom->querySelector('[data-proposal-editor] [data-proposal-destination="atendimento"]'));
+        $this->get(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento', 'retorno' => 'proposta']))
+            ->assertOk()->assertSee('Informações do atendimento')->assertSee('Ricardo de teste')->assertSee('aba=atendimento&amp;retorno=proposta#case-contact', false);
+        $this->captureCase($case, 'proposta-retorno');
+    }
+
+    public function test_case_proposal_shows_read_only_details_and_saves_terms_before_leaving(): void
+    {
+        unset($this->data['general_conditions']);
         $this->requireAcceptance();
         $this->enableCases();
         Filament::setTenant($this->member->tenant->refresh());
         Service::findOrFail($this->data['items'][0]['service_id'])->update(['default_classification' => 'accredited']);
         $this->data['items'][] = $this->data['items'][0];
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['conditions' => 'Texto geral inicial']]);
         $proposal = $this->proposalFromRequest();
         $case = ServiceCase::sole();
-        $this->captureCase($case, 'proposta-equipamentos');
+        $reviewer = $this->member->user->name;
+        $this->captureCase($case, 'itens-equipamentos');
         $params = ['record' => $proposal->id, 'proposalCaseId' => $case->id];
-        $form = Livewire::test(EditProposal::class, $params)->assertSee('case-items-table')
-            ->assertDontSee('send-items-table')->assertDontSee('saveCaseItem(')->assertSee('Valor unitário');
-        [$one, $two] = array_keys($form->get('data.items'));
-        $form->set('data.payment_terms', 'À vista')
-            ->set("data.items.$one.quantity", '2')->set("data.items.$one.unit_price", '125,50')
-            ->call('openItemDetails', $one)->assertDispatched('open-modal', id: 'case-item-drawer')
+        $form = Livewire::test(EditProposal::class, $params)
+            ->assertDontSee('Dados do atendimento')->assertDontSeeHtml('>Cliente fictício CT-03<')
+            ->assertSee('Dados da proposta')->assertSee('Data da proposta')->assertSee('Válida até')
+            ->assertDontSee('Editar dados do atendimento')->assertSee('Editar equipamentos e serviços')
+            ->assertDontSee('Referência do pedido ou solicitação')
+            ->assertSee('Como preencher as instruções de faturamento')
+            ->assertSee('Como preencher outras condições comerciais')
+            ->assertSeeInOrder(['id="case-proposal-data"', 'id="case-terms"', 'Condições comerciais', 'Prazo de entrega', 'Condições de pagamento', 'Válida até', 'data-proposal-items', 'send-proposal-totals', 'id="case-scope"', 'id="case-general"', 'Responsabilidades das partes', 'Condições comerciais adicionais', 'Ordem de compra do cliente', 'Transporte/frete', 'Instruções de faturamento', 'Outras condições comerciais', 'id="case-notes"'], false)
+            ->assertSee('data-proposal-readiness')->assertDontSee('case-items-table')
+            ->assertDontSee('Condições adicionais')
+            ->assertSeeInOrder(['Condições técnicas para realização dos serviços', 'Condições gerais'])
+            ->assertSee('Analisado criticamente por')->assertSet('data.reviewer_name', $reviewer)
+            ->assertSet('data.general_conditions', 'Texto geral inicial')
+            ->assertSee('R$ 6.420,00')
+            ->assertDontSee('Adicionar item')->assertDontSee('Editar item 01')->assertDontSee('saveCaseItem(')
+            ->assertDontSee('id="case-item-drawer"', false);
+        $items = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'itens', 'retorno' => 'proposta']);
+        $form->set('data.reviewer_name', 'Lúcia <Exemplo>')
+            ->set('data.purchase_order_reference', 'OC-2026-15')
+            ->set('data.delivery_terms', 'Até quatro dias úteis')
+            ->set('data.freight_terms', 'Retirada agendada')
+            ->set('data.billing_instructions', 'Emitir nota por unidade')
+            ->set('data.commercial_conditions', 'Desconto no pagamento antecipado')
+            ->set('data.general_conditions', 'Somente neste atendimento')
+            ->set('data.payment_terms', 'À vista')->call('saveAndContinue', 'itens')
+            ->assertHasNoErrors()->assertRedirect($items);
+        $this->assertSame('À vista', $proposal->refresh()->draftRevision->payment_terms);
+        $this->assertSame('Somente neste atendimento', $proposal->draftRevision->general_conditions);
+        $this->assertSame('Texto geral inicial', TenantSetting::proposalDefaults()['general_conditions']);
+        Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Somente neste atendimento')->assertDontSee('Texto geral inicial')
+            ->assertDontSee('Este texto será exibido na proposta enviada ao cliente.')
+            ->assertSeeInOrder(['OC-2026-15', 'Condições comerciais', 'Até quatro dias úteis', 'Retirada agendada', 'À vista', 'Emitir nota por unidade', 'Desconto no pagamento antecipado'])
+            ->assertSee('Lúcia <Exemplo>')->assertDontSee('Lúcia <Exemplo>', false);
+        Livewire::test(EditProposal::class, $params)->assertSet('data.reviewer_name', 'Lúcia <Exemplo>')
+            ->set('data.reviewer_name', '')->call('save')->assertHasNoErrors();
+        Livewire::test(EditProposal::class, $params)->assertSet('data.reviewer_name', null);
+        $this->assertCount(2, $proposal->draftRevision->items);
+        $this->assertSame('6420.00', $proposal->draftRevision->grand_total);
+        Livewire::test(EditProposal::class, $params)->call('saveAndContinue', 'https://example.test')->assertForbidden();
+        Livewire::test(EditProposal::class, $params)->set('data.payment_terms', str_repeat('x', 10001))
+            ->call('saveAndContinue', 'atendimento')->assertHasErrors(['data.payment_terms'])->assertNoRedirect();
+        $this->assertSame('À vista', $proposal->refresh()->draftRevision->payment_terms);
+        Livewire::test(EditProposal::class, $params)->set('data.payment_terms', '15 dias')
+            ->call('saveAndContinue', 'atendimento')->assertHasNoErrors()
+            ->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento', 'retorno' => 'proposta']));
+    }
+
+    public function test_case_proposal_item_changes_are_saved_in_the_equipment_tab_only(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $this->data['items'][] = $this->data['items'][0];
+        $proposal = $this->proposalFromRequest();
+        $form = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        $one = array_key_first($form->get('data.items'));
+        $form->call('openItemDetails', $one)->assertDispatched('open-modal', id: 'case-item-drawer')
             ->assertSeeInOrder(['Por tipo', 'Equipamento do cliente', 'Tipo de equipamento'])
-            ->assertSee('Aplicar')->assertSee('Desconto do item')->assertDontSee('Salvar item')
-            ->set("data.items.$one.technical_instructions", 'Conferir a escala')
-            ->set("data.items.$one.notes", 'Entrega combinada')
-            ->set("data.items.$one.discount", '1,50')->call('applyItemDetails')
-            ->assertSet('originalItem', null)->assertSee('R$ 249,50')->assertSee('R$ 3.459,50')
-            ->call('openItemDetails', $one)->set("data.items.$one.kind", 'asset')
-            ->assertSeeInOrder(['Por tipo', 'Sem equipamento', 'Equipamento do cliente'])
-            ->set("data.items.$one.discount", '3,00')
+            ->assertSee('Salvar item')->assertSee('Desconto do item')
             ->set("data.items.$one.notes", 'Descartar alteração')
             ->call('cancelItemDetails')->assertActionMounted('discardItemDetails')->callMountedAction()
-            ->assertSet("data.items.$one.kind", 'type')
-            ->assertSet("data.items.$one.discount", '1,50')->assertSet("data.items.$one.notes", 'Entrega combinada')
-            ->callAction(TestAction::make('add')->schemaComponent('items'))->assertSet('originalItem.new', true)
-            ->assertSee('Aplicar')->assertDontSee('Desconto do item')
-            ->assertDontSee('Instruções técnicas')->assertDontSee('Observações comerciais')
-            ->call('cancelItemDetails')->assertCount('data.items', 2)
-            ->callAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $two]))
-            ->assertCount('data.items', 1)->assertSet('data.payment_terms', 'À vista')->assertHasNoErrors();
-        $this->assertCount(2, $proposal->refresh()->draftRevision->items);
-        $this->assertSame('30 dias', $proposal->draftRevision->payment_terms);
-        $this->assertSame('165.50', $proposal->draftRevision->items->first()->unit_price);
-
-        $form->call('save')->assertHasNoErrors()->assertRedirect();
+            ->call('openItemDetails', $one)->assertSet("data.items.$one.notes", null)
+            ->set("data.items.$one.quantity", '2')->set("data.items.$one.unit_price", '125,50')
+            ->set("data.items.$one.technical_instructions", 'Conferir a escala')
+            ->set("data.items.$one.notes", 'Entrega combinada')
+            ->set("data.items.$one.discount", '1,50')->call('saveCaseItem', $one)
+            ->assertHasNoErrors()->assertSet('originalItem', null)->assertSee('R$ 249,50');
+        $this->assertSame('3459.50', $proposal->refresh()->draftRevision->grand_total);
+        $two = array_key_last($form->get('data.items'));
+        $form->callAction('removeCaseItem', arguments: ['key' => $two])->assertHasNoErrors();
         $draft = $proposal->refresh()->draftRevision;
-        $this->assertSame('À vista', $draft->payment_terms);
+        $this->assertSame('30 dias', $draft->payment_terms);
         $this->assertSame('249.50', $draft->grand_total);
         $this->assertSame('Conferir a escala', $draft->items->sole()->technical_instructions);
         $this->assertSame('Entrega combinada', $draft->items->sole()->notes);
@@ -1938,6 +2764,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->requireAcceptance();
         $this->enableCases();
         Filament::setTenant($this->member->tenant->refresh());
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['technical_scope' => 'Preparar a bancada', 'conditions' => 'Agendar o serviço']]);
         $actor = $this->member->user;
         $customer = Customer::findOrFail($this->data['customer_id']);
         $line = $this->data['items'][0];
@@ -1971,6 +2798,9 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame($request->customer_contact_id, $revision->customer_contact_id);
         $this->assertSame($request->customer_location_id, $revision->customer_location_id);
         $this->assertSame('Conferir prazo', $revision->notes);
+        $this->assertSame('Preparar a bancada', $revision->technical_scope);
+        $this->assertSame('Agendar o serviço', $revision->general_conditions);
+        $this->assertSame($actor->name, $revision->reviewer_name);
         $this->assertSame($line['service_id'], $item->service_id);
         $this->assertSame($line['asset_type_id'], $item->asset_type_id);
         $this->assertSame('laboratory', $item->planned_mode);
@@ -1983,6 +2813,19 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(0, DocumentNumber::count());
         Livewire::test(ViewServiceCase::class, ['record' => $case->id])->assertActionHidden('startProposal')
             ->assertSee('Proposta em elaboração')->assertDontSee('Aguardando proposta');
+    }
+
+    public function test_case_start_proposal_uses_the_salespersons_name_even_when_another_user_took_the_request(): void
+    {
+        $this->enableCases();
+        $request = $this->submittedRequest();
+        $sales = TenantMembership::factory()->for($this->member->tenant->refresh())->create();
+        $this->activate($sales);
+        $this->roleFor($sales, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage);
+        $proposal = app(ConvertCustomerRequest::class)->start($sales->user, ServiceCase::sole());
+        $this->assertSame($this->member->id, $request->created_by_membership_id);
+        $this->assertSame($sales->user->name, $proposal->draftRevision->reviewer_name);
+        $this->assertSame($sales->id, $proposal->draftRevision->created_by_membership_id);
     }
 
     public function test_case_start_proposal_requires_conversion_and_cannot_cross_companies(): void
@@ -2030,12 +2873,13 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->invalid(fn () => $this->issue($proposal), 'revision');
         $this->invalid(fn () => app(IssueProposalRevision::class)->preview($this->member->user, $proposal, $draft->id), 'revision');
         $this->assertSame(0, DocumentNumber::count());
-        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertSee('Complete os itens importados')
-            ->assertActionHidden('preview')->assertActionHidden('issue');
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertRedirect($preview);
         Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertSee('Total a definir')->assertDontSee('Total em elaboração · R$ 0,00');
+            ->assertSee('Total em elaboração</dt><dd>A definir', false)->assertDontSee('Total em elaboração</dt><dd>R$ 0,00', false);
         $this->get($editor)->assertOk()->assertSee('Proposta em elaboração')->assertSee('data-proposal-editor')->assertSee('Salvar rascunho');
-        $this->get($preview)->assertOk()->assertSee('Solicitação de teste')->assertSee('Complete os itens importados');
+        $this->get($preview)->assertOk()->assertSee('Solicitação de teste')->assertSee('Complete os itens importados')->assertDontSee('Prévia PDF');
+        $this->get(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'documentos']))
+            ->assertOk()->assertDontSee('Prévia PDF');
     }
 
     public function test_case_proposal_form_completes_imported_items_before_emission(): void
@@ -2049,23 +2893,30 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->captureCase($case, 'proposta-informacoes');
         $preview = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'visualizar']);
         $form = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => $case->id]);
-        $key = array_key_first($form->get('data.items'));
-        $form->assertSet('data.items.'.$key.'.description', 'Solicitação de teste')->set('data.payment_terms', 'Pagamento na entrega')->call('saveAndPreview')
-            ->assertHasErrors()->assertNoRedirect()->assertSet('data.payment_terms', 'Pagamento na entrega');
+        $form->assertSee('Solicitação de teste')->set('data.payment_terms', 'Pagamento na entrega')
+            ->call('saveAndContinue', 'itens')->assertHasNoErrors()->assertRedirect();
         $this->assertTrue($proposal->refresh()->draftRevision->items->sole()->needs_completion);
-        $form->call('openItemDetails', $key)->assertSee('Aplicar')
+        $this->assertSame('Pagamento na entrega', $proposal->draftRevision->payment_terms);
+        $this->invalid(fn () => $this->issue($proposal), 'revision');
+        $table = Livewire::withQueryParams(['aba' => 'itens', 'retorno' => 'proposta'])
+            ->test(EditProposal::class, ['record' => $proposal->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($table->get('data.items'));
+        $table->call('openItemDetails', $key)->assertSee('Salvar e voltar à proposta')
             ->assertDontSee('Consultar item da solicitação')
             ->assertSet("data.items.$key.source_request_item_id", $request->items->sole()->id)
-            ->assertSet('data.items.'.$key.'.kind', 'none')
-            ->set('data.items.'.$key.'.kind', 'type')
-            ->set('data.items.'.$key.'.asset_type_id', $this->data['items'][0]['asset_type_id'])
-            ->assertSet('data.items.'.$key.'.service_id', $this->data['items'][0]['service_id'])
-            ->set('data.items.'.$key.'.unit_price', '50.00')->call('applyItemDetails')
-            ->assertSee('R$ 50,00')->assertSet('originalItem', null);
-        $this->assertTrue($proposal->refresh()->draftRevision->items->sole()->needs_completion);
+            ->assertSet("data.items.$key.kind", 'none')
+            ->set("data.items.$key.kind", 'type')
+            ->set("data.items.$key.asset_type_id", $this->data['items'][0]['asset_type_id'])
+            ->assertSet("data.items.$key.service_id", $this->data['items'][0]['service_id'])
+            ->set("data.items.$key.unit_price", '50.00')->call('saveCaseItem', $key, true)
+            ->assertHasNoErrors()->assertRedirect(ServiceCaseResource::getUrl('view', [
+                'record' => $case, 'aba' => 'proposta', 'subaba' => 'informacoes',
+            ]));
+        $form = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => $case->id])
+            ->assertSee('R$ 50,00')->assertSet('data.payment_terms', 'Pagamento na entrega');
         $form->set('data.valid_until', $this->data['valid_until'])
             ->set('data.delivery_terms', 'Cinco dias')
-            ->set('data.technical_scope', 'Calibração')
+            ->set('data.technical_scope', 'Calibração')->set('data.general_conditions', 'Agendar a entrega.')
             ->call('saveAndPreview')->assertHasNoErrors()->assertRedirect($preview);
         $proposal = $case->refresh()->proposal;
         $this->assertSame($request->id, $case->customer_request_id);
@@ -2079,24 +2930,142 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame(0, DocumentNumber::count());
         $this->issue($proposal);
         $revision = $proposal->refresh()->currentRevision;
-        Livewire::test(EditCaseProposal::class, $params)->set('data.payment_terms', '45 dias')
+        Livewire::test(EditCaseProposal::class, $params)->set('data.reviewer_name', 'Ana Martins')->set('data.payment_terms', '45 dias')
             ->call('saveAndPreview')->assertActionMounted('confirmRevision')->callMountedAction()
             ->assertHasNoErrors()->assertRedirect($preview);
         $this->assertSame('30 dias', $revision->refresh()->payment_terms);
         $this->assertSame('45 dias', $case->refresh()->commercial_changes['data']['payment_terms']);
+        $this->assertSame('Ana Martins', $case->commercial_changes['data']['reviewer_name']);
+        app(EditCase::class)->prepare($this->member->user, $case->id, $case->version, true, 'Ajuste comercial');
+        $this->assertSame('Ana Martins', $proposal->refresh()->draftRevision->reviewer_name);
+        $this->assertNotSame('Ana Martins', $revision->refresh()->snapshot['terms']['reviewer_name']);
+    }
+
+    public function test_case_conditions_are_required_for_issue_and_restored_from_the_active_company_without_saving(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $params = ['record' => $proposal->id, 'proposalCaseId' => $case->id];
+        $preview = ['aba' => 'proposta', 'subaba' => 'visualizar'];
+        Livewire::test(EditProposal::class, $params)
+            ->assertSee('/settings/proposal-defaults')->assertDontSee('Inserir padrão no cursor')->assertSee('Restaurar padrão')
+            ->set('data.technical_scope', " \n ")->set('data.general_conditions', '')
+            ->call('saveAndPreview')->assertHasNoErrors()->assertRedirect();
+        $proposal->refresh();
+        $this->invalid(fn () => $this->issue($proposal), 'technical_scope');
+        $this->invalid(fn () => $this->issue($proposal), 'general_conditions');
+        $this->assertSame(0, DocumentNumber::count());
+        Livewire::withQueryParams($preview)->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('FM-COM-001')->assertSee('“Condições técnicas para realização dos serviços” e “Condições gerais”')
+            ->assertActionDisabled('issue');
+
+        $technical = TestAction::make('restore_technical_scope')->schemaComponent('technical_scope');
+        $restore = TestAction::make('restore_general_conditions')->schemaComponent('general_conditions');
+        Livewire::test(EditProposal::class, $params)
+            ->set('data.technical_scope', 'Texto em edição')
+            ->set('data.general_conditions', 'Manter este texto')
+            ->mountAction($restore)->assertNotified('Texto padrão não cadastrado')
+            ->assertSet('data.general_conditions', 'Manter este texto')
+            ->mountAction($technical)->assertNotified('Texto padrão não cadastrado')
+            ->assertSet('data.technical_scope', 'Texto em edição');
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['technical_scope' => 'Técnica atual', 'conditions' => 'Geral atual']]);
+        $this->captureCase($case, 'proposta-padroes');
+        $form = Livewire::test(EditProposal::class, $params)
+            ->set('data.technical_scope', 'Texto em edição')->set('data.general_conditions', 'Condição individual')
+            ->callAction($technical)->assertSet('data.technical_scope', 'Técnica atual')
+            ->mountAction($restore)->assertMountedActionModalSee(['substituirá todo o conteúdo', 'Substituir texto'])
+            ->assertSet('data.general_conditions', 'Condição individual')->callMountedAction()
+            ->assertSet('data.general_conditions', 'Geral atual')->assertSet('data.technical_scope', 'Técnica atual');
+        $this->assertNull($proposal->refresh()->draftRevision->general_conditions);
+        $form->call('saveAndPreview')->assertHasNoErrors()->assertRedirect();
+        $this->assertSame('Geral atual', $proposal->refresh()->draftRevision->general_conditions);
+        Livewire::withQueryParams($preview)->test(ViewServiceCase::class, ['record' => $case->id])->assertActionEnabled('issue');
+    }
+
+    public function test_case_proposal_summary_limits_visible_rows_and_points_to_invalid_terms(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $today = now($this->member->tenant->timezone);
+        $this->data['items'] = array_fill(0, 5, $this->data['items'][0]);
+        $this->data['payment_terms'] = null;
+        $this->data['delivery_terms'] = null;
+        $this->data['issue_date'] = $today->copy()->subDays(2)->toDateString();
+        $this->data['valid_until'] = $today->copy()->subDay()->toDateString();
+        $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $case = ServiceCase::sole();
+        $editor = Livewire::test(EditProposal::class, ['record' => $proposal->id, 'proposalCaseId' => $case->id])
+            ->assertSee('Ver todos os 5 itens')->assertSee('R$ 16.050,00');
+        $dom = HTMLDocument::createFromString($editor->html(), LIBXML_NOERROR, 'UTF-8');
+        $this->assertCount(3, $dom->querySelectorAll('[data-proposal-items] li'));
+        $preview = fn () => Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'visualizar'])
+            ->test(ViewServiceCase::class, ['record' => $case->id]);
+        $preview()->assertActionDisabled('issue')->assertSee('#form.payment_terms')->assertSee('#form.delivery_terms')
+            ->assertSee('#form.valid_until')->assertDontSee('#form.issue_date');
+        $editor->set('data.issue_date', $today->copy()->addDay()->toDateString())
+            ->set('data.valid_until', $today->copy()->addDays(2)->toDateString())
+            ->set('data.payment_terms', 'À vista')->set('data.delivery_terms', 'Imediata')
+            ->call('saveAndPreview')->assertHasNoErrors();
+        $preview()->assertActionDisabled('issue')->assertSee('#form.issue_date')
+            ->assertDontSee('#form.valid_until')->assertDontSee('#form.payment_terms')->assertDontSee('#form.delivery_terms');
+        $this->assertSame(0, DocumentNumber::count());
+    }
+
+    public function test_case_proposal_requires_valid_until_only_for_issuance(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $proposal = $this->proposalFromRequest();
+        $case = ServiceCase::sole();
+        $params = ['record' => $proposal->id, 'proposalCaseId' => $case->id];
+        $preview = ['aba' => 'proposta', 'subaba' => 'visualizar'];
+        $warning = 'preencha “Válida até” em Proposta → Informações';
+
+        Livewire::test(EditProposal::class, $params)->assertSee('Obrigatória para gerar a proposta.')
+            ->set('data.valid_until', null)->call('saveAndPreview')->assertHasNoErrors()
+            ->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case] + $preview));
+        $draft = $proposal->refresh()->draftRevision;
+        $this->assertNull($draft->valid_until);
+        Livewire::withQueryParams(['aba' => 'fluxo'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee($warning)->assertDontSee('data-proposal-preview');
+        Livewire::withQueryParams($preview)->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('FM-COM-001')->assertSee($warning)->assertActionDisabled('issue');
+        Livewire::withQueryParams(['aba' => 'documentos'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee('Prévia PDF')->assertSee(route('proposals.document', [
+                'tenant' => $this->member->tenant->slug, 'proposal' => $proposal->id, 'revision' => $draft->id,
+            ]));
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])
+            ->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case] + $preview));
+        $this->assertSame($this->bytes, app(IssueProposalRevision::class)->preview($this->member->user, $proposal, $draft->id));
+        $this->invalid(fn () => $this->issue($proposal), 'valid_until');
+        $this->assertSame(0, DocumentNumber::count());
+
+        Livewire::test(EditProposal::class, $params)->set('data.valid_until', $this->data['valid_until'])
+            ->call('saveAndPreview')->assertHasNoErrors();
+        Livewire::withQueryParams($preview)->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertDontSee($warning)->assertActionEnabled('issue')->callAction('issue')->assertHasNoActionErrors()->assertRedirect();
+        $this->assertSame('awaiting_approval', $proposal->refresh()->currentRevision->status);
     }
 
     public function test_case_proposal_sheet_shows_saved_terms_and_issues_the_existing_draft(): void
     {
+        unset($this->data['general_conditions']);
         $this->requireAcceptance();
         $this->enableCases();
         $actor = $this->member->user;
         app(UpdateCompanySettings::class)->execute($actor, [
-            'legal_name' => 'LABORATÓRIO DE METROLOGIA E ENSAIOS LTDA', 'timezone' => $this->member->tenant->timezone,
+            'legal_name' => 'LABORATÓRIO DE METROLOGIA E ENSAIOS LTDA', 'state_registration' => '001.234.567', 'timezone' => $this->member->tenant->timezone,
             'phone' => '(27) 0000-0000', 'tax_id' => '00000000000000', 'email' => 'contato@example.test',
             'address' => ['street' => 'Rua de Demonstração', 'number' => '100', 'city' => 'Vitória', 'state' => 'ES', 'postal_code' => '29000-000'],
-            'document_defaults' => ['conditions' => '1) A necessidade de manutenção será comunicada ao cliente antes da execução.
-2) Os pontos de calibração devem ser informados na aprovação.'],
+        ]);
+        app(UpdateProposalDefaults::class)->execute($actor, [
+            'technical_scope' => null, 'general_conditions' => '1) A necessidade de manutenção será comunicada ao cliente antes da execução.
+2) Os pontos de calibração devem ser informados na aprovação.',
         ]);
         app(PrivateFiles::class)->upload($actor, FilePurpose::CompanyLogo, UploadedFile::fake()->createWithContent('logo.png', file_get_contents(resource_path('pdf/demo-logo.png'))));
         $this->member->tenant->refresh();
@@ -2128,11 +3097,11 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $case = ServiceCase::sole();
         $this->captureCase($case, 'proposta');
         Livewire::withQueryParams(['aba' => 'proposta'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertSee('Salvar rascunho')->assertSee('case-items-table')->assertDontSee('send-items-table')->assertDontSee('FM-COM-001')
+            ->assertSee('Salvar rascunho')->assertSee('data-proposal-items')->assertDontSee('case-items-table')->assertDontSee('FM-COM-001')
             ->assertSee('Gerar proposta')->assertSee('subaba=visualizar')->assertActionHidden('issue');
         $page = Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'visualizar'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertSee('PROPOSTA Nº 14757')->assertSee('Informações')->assertDontSee('Ampliar')->assertSee('Gerar proposta')->assertSee('R$ 120,00')
-            ->assertSee('Contato de demonstração')->assertSee('comercial@example.test')
+            ->assertSee('PROPOSTA Nº 14757')->assertSee('data-proposal-view="visualizar"', false)->assertDontSee('Ampliar')->assertSee('Gerar proposta')->assertSee('R$ 120,00')
+            ->assertSee('Insc. Estadual: 001.234.567')->assertSee('Contato de demonstração')->assertSee('comercial@example.test')
             ->assertSee('Não acreditado')->assertSee('OC-123')->assertSee('Frete FOB')
             ->assertSee('data:image/png;base64,', false)->assertSee('A necessidade de manutenção')
             ->assertDontSee('Prévia PDF')->assertDontSee('Visualizar PDF');
@@ -2141,9 +3110,25 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame('awaiting_approval', $proposal->refresh()->currentRevision->status);
         $this->assertSame(1, DocumentNumber::count());
         Livewire::withQueryParams(['aba' => 'proposta'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertDontSee('Gerar proposta')->assertSee('Informações')->assertSee('R$ 120,00')->assertSee('FM-COM-001');
+            ->assertDontSee('Gerar proposta')->assertSee('data-proposal-view="visualizar"', false)->assertSee('R$ 120,00')->assertSee('FM-COM-001');
         Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'informacoes'])->test(ViewServiceCase::class, ['record' => $case->id])
-            ->assertSee('Salvar alterações')->assertSee('case-items-table')->assertDontSee('send-items-table')->assertDontSee('FM-COM-001');
+            ->assertSee('Salvar alterações')->assertSee('data-proposal-items')->assertDontSee('case-items-table')->assertDontSee('FM-COM-001');
+    }
+
+    public function test_case_proposal_sheet_removes_spare_rows_before_moving_authorization(): void
+    {
+        $this->requireAcceptance();
+        $this->enableCases();
+        Filament::setTenant($this->member->tenant->refresh());
+        $this->data['items'][] = $this->data['items'][0];
+        $this->data['technical_scope'] = str_repeat("Condição técnica.\n", 16).'Fim do escopo';
+        app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $case = ServiceCase::sole();
+        $this->captureCase($case, 'proposta-compacta');
+        $this->get('/app/'.$this->member->tenant->slug.'/atendimentos/'.$case->id.'?aba=proposta&subaba=visualizar')
+            ->assertOk()->assertSee('Fim do escopo')->assertSee('Autorização do cliente para execução do serviço');
+        $this->activate($this->member);
+        $this->assertSame(0, DocumentNumber::count());
     }
 
     public function test_case_proposal_sheet_paginates_without_generating_a_document(): void
@@ -2153,12 +3138,12 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->member->tenant->refresh();
         Filament::setTenant($this->member->tenant);
         $line = $this->data['items'][0];
-        $this->data['items'] = array_map(fn ($i) => ['description' => 'Calibração do item '.$i] + $line, range(1, 13));
+        $this->data['items'] = array_map(fn ($i) => ['description' => 'Calibração do item '.$i] + $line, range(1, 30));
         app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
         $case = ServiceCase::sole();
         $this->captureCase($case, 'proposta-longa');
         $this->get('/app/'.$this->member->tenant->slug.'/atendimentos/'.$case->id.'?aba=proposta&subaba=visualizar')
-            ->assertOk()->assertSee('Calibração do item 13')->assertSee('Desconto: R$ 100,00')->assertSee('R$ 41.730,00');
+            ->assertOk()->assertDontSee('Insc. Estadual')->assertSee('Calibração do item 30')->assertSee('Desconto: R$ 100,00')->assertSee('R$ 96.300,00');
         $this->activate($this->member);
         $this->assertSame(0, DocumentNumber::count());
     }
@@ -2171,6 +3156,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         Filament::setTenant($this->member->tenant);
         $this->data['items'][0]['description'] = str_repeat('Item para conferência da descrição. ', 170).'Fim do item';
         $this->data['technical_scope'] = str_repeat("Verificar cada instrumento.\n", 100).'Fim do escopo';
+        $this->data['reviewer_name'] = str_repeat('A', 255);
         $this->data['notes'] = '<b>Texto do cliente</b>';
         app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
         $case = ServiceCase::sole();
@@ -2182,12 +3168,18 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
 
     public function test_case_direct_proposal_receipt_and_ui(): void
     {
+        unset($this->data['general_conditions']);
         $this->requireAcceptance();
         $this->enableCases();
         $this->member->tenant->refresh();
         Filament::setTenant($this->member->tenant);
-        Livewire::test(CreateProposal::class)->assertStatus(200);
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['technical_scope' => 'Bancada', 'conditions' => 'Agendamento']]);
+        Livewire::test(CreateProposal::class)->assertStatus(200)
+            ->assertSet('data.reviewer_name', $this->member->user->name)
+            ->assertSet('data.technical_scope', 'Bancada')->assertSet('data.general_conditions', 'Agendamento');
         $proposal = app(SaveProposalDraft::class)->execute($this->member->user, $this->data);
+        $this->assertSame($this->data['technical_scope'], $proposal->draftRevision->technical_scope);
+        $this->assertSame('Agendamento', $proposal->draftRevision->general_conditions);
         $case = ServiceCase::sole();
         Livewire::test(ViewServiceCase::class, ['record' => $case->id])->set('tab', 'recebimento')->assertSee('Iniciar recebimento');
         app(StartCaseReceipt::class)->execute($this->member->user, $case->id);
@@ -2232,26 +3224,27 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->data['items'][0] = ['quantity' => 1, 'asset_id' => $asset->id, 'description' => 'Calibração RBC', 'technical_instructions' => 'Conferir escala'] + $this->data['items'][0];
         $proposal = $this->issue($this->proposalFromRequest());
         $case = ServiceCase::sole();
-        $this->assertDenied(fn () => app(SaveDirectWorkOrder::class)->execute($actor, []));
+        $this->assertFalse($actor->can('create', WorkOrder::class));
         $input = ['customer_id' => $case->customer_id] + $proposal->currentRevision->formData();
         $input['items'][0]['unit_price'] = '231.99';
         $this->confirmCommercial($case, $input);
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $this->assertSame('231.99', $case->refresh()->commercial_changes['data']['items'][0]['unit_price']);
         $this->assertSame('165.50', $order->latestCommercialAcceptance->proposalRevision->items->sole()->unit_price);
         $this->get('/app/'.$this->member->tenant->slug.'/atendimentos/'.$case->id)
             ->assertOk()->assertSee('aba=os')->assertDontSee('Ver OS em rascunho')->assertSee('aba=proposta')->assertDontSee('Ver proposta');
         $this->get('/app/'.$this->member->tenant->slug.'/work-orders/'.$order->id.'/edit')
-            ->assertOk()->assertSee('Editar atendimento #14756')->assertSee('case-areas')->assertSee('Documentos');
+            ->assertRedirect(ServiceCaseResource::orderUrl($case, 'informacoes'));
         $this->activate($this->member);
         Filament::setTenant($this->member->tenant);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         app(PdfRenderer::class)->shouldReceive('renderOrder')->andReturn($this->bytes);
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
-        $html = view('pdf.work-order-v1', ['snapshot' => $order->releasedRevision->snapshot])->render();
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
+        $html = view(PdfRenderer::ORDER_TEMPLATE, ['snapshot' => $order->releasedRevision->snapshot])->render();
+        $this->assertStringNotContainsString('Insc. Estadual', $html);
         foreach (['14756', 'Calibração RBC', 'Acreditado', 'RBC-TESTE', 'Conferir escala'] as $expected) {
             $this->assertStringContainsString($expected, $html);
         }
@@ -2285,14 +3278,14 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame(0, WorkOrder::count());
         $this->travel(10)->minutes();
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $this->assertSame(2, $order->custodyEvents()->count());
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         app(PdfRenderer::class)->shouldReceive('renderOrder')->andReturn($this->bytes);
         $this->travel(5)->minutes();
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $line = $order->releasedRevision->items->sole();
         $this->assertSame('non_accredited', $line->classification_hint);
         $case = ServiceCase::sole();
@@ -2311,6 +3304,10 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
                 $flow()->assertSee('Em execução')->assertSee('Continuar execução')->assertSee('tab=executions')->assertSee('Não iniciado')->assertSee('Certificados publicados')->assertDontSee('Serviços concluídos');
                 $this->travel(20)->minutes();
                 $this->captureCase($case, 'fluxo-execucao');
+                Livewire::withQueryParams(['aba' => 'atendimento'])->test(ViewServiceCase::class, ['record' => $case->id])
+                    ->assertSeeInOrder(['Serviços solicitados', '2', 'Serviços executados', '1 de 2', 'Certificados publicados', '0 de 1', 'Equipamentos a devolver', '2'])
+                    ->assertDontSee('Movimentações (2)')->assertDontSee('Anexos da solicitação');
+                $this->captureCase($case, 'resumo-execucao');
             }
         }
         $this->assertSame(2, $line->executionItems()->count());
@@ -2330,7 +3327,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->enableCases();
         $this->member->tenant->refresh();
         $actor = $this->member->user;
-        $direct = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $direct = WorkOrderFixture::legacy($actor, [
             'customer_id' => $this->data['customer_id'], 'registration_key' => (string) Str::uuid(),
             'direct_reason' => 'OS direta de demonstração', 'items' => [],
         ]);
@@ -2356,29 +3353,36 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertTrue(ServiceCaseResource::getEloquentQuery()->whereKey($legacy)->exists());
     }
 
-    public function test_case_direct_order_replay_and_legacy_menu_return_keep_the_identity(): void
+    public function test_legacy_direct_order_keeps_its_identity_across_menus(): void
     {
         $this->enableCases();
         $actor = $this->member->user;
-        $save = app(SaveDirectWorkOrder::class);
+        $this->assertFalse($actor->can('create', WorkOrder::class));
         $input = ['customer_id' => $this->data['customer_id'], 'registration_key' => (string) Str::uuid(), 'items' => []];
-        $this->invalid(fn () => $save->execute($actor, $input), 'direct_reason');
         $this->assertSame(0, ServiceCase::count());
         $input['direct_reason'] = 'Atendimento local autorizado';
-        $order = $save->execute($actor, $input);
-        $this->assertSame($order->id, $save->execute($actor, $input)->id);
+        $order = WorkOrderFixture::legacy($actor, $input);
         $this->assertSame('14757', ServiceCase::sole()->display_number);
         $this->assertSame(0, CustomerRequest::count() + Proposal::count() + DocumentNumber::count());
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant->refresh());
         Livewire::test(ViewServiceCase::class, ['record' => ServiceCase::sole()->id])->set('tab', 'fluxo')
-            ->assertSee('OS gerada')->assertDontSee('Emissão da proposta')->assertDontSee('Encaminhado ao comercial')->assertDontSee('Solicitação concluída');
+            ->assertSee('OS gerada')->assertDontSee('Emissão da proposta')->assertDontSee('Encaminhado ao comercial')->assertDontSee('Solicitação concluída')
+            ->set('tab', 'atendimento')->assertSee('Responsável pela OS')->assertDontSee('Proposta comercial')
+            ->assertDontSee('Quantidade solicitada')->assertDontSee('Anexos da solicitação');
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'orderCaseId' => ServiceCase::sole()->id])
+            ->assertFormFieldDoesNotExist('customer_contact_id')->assertFormFieldExists('scope')
+            ->assertFormFieldDoesNotExist('default_location_kind')->assertFormFieldDoesNotExist('default_mode')
+            ->set('data.scope', 'Escopo da OS direta')->call('save')->assertHasNoErrors();
+        $this->assertSame('Escopo da OS direta', $order->refresh()->initialRevision->scope);
         config(['ui.service_cases' => false]);
         $this->assertFalse($actor->can('viewAny', ServiceCase::class));
         $this->assertTrue($actor->can('view', $order));
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])->assertNoRedirect()->assertSee('OS em planejamento');
+        Livewire::test(EditWorkOrder::class, ['record' => $order->id])->assertNoRedirect()->assertSee('Dados do atendimento');
         $input['registration_key'] = (string) Str::uuid();
-        $second = $save->execute($actor, $input);
+        $second = WorkOrderFixture::legacy($actor, $input);
         $this->assertSame('14758', ServiceCase::whereWorkOrderId($second->id)->sole()->display_number);
     }
 
@@ -2424,7 +3428,6 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
     private function requireAcceptance(): void
     {
         $this->roleFor($this->member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert, PermissionKey::WorkOrdersClose);
-        app(UpdateCompanySettings::class)->execute($this->member->user, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
@@ -2467,24 +3470,64 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame('Rever os prazos', $proposal->draftRevision()->sole()->change_reason);
     }
 
+    private function legacyReceipt(WorkOrder $order, Asset $asset): void
+    {
+        AssetCustodyEvent::create([
+            'work_order_id' => $order->id, 'customer_id' => $order->customer_id, 'asset_id' => $asset->id,
+            'event_type' => AssetCustodyEventType::Received, 'occurred_at' => '2025-01-03 09:00:00',
+            'recorded_by_membership_id' => $this->member->id, 'registration_key' => (string) Str::uuid(),
+            'asset_snapshot' => $asset->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model'),
+        ]);
+    }
+
+    public function test_approval_cannot_be_disabled_even_by_the_owner_or_by_a_legacy_setting(): void
+    {
+        $member = $this->member;
+        $this->requireAcceptance();
+        $this->enableCases();
+        app(TenantContext::class)->clear();
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $member->tenant, $member->id, 'Empresa de teste', 'password');
+        $this->activate($member->refresh());
+        Filament::setTenant($member->tenant);
+        Livewire::test(CompanySettings::class)->assertDontSee('Política comercial')->assertFormFieldDoesNotExist('requires_approved_proposal');
+        $data = $member->tenant->only('legal_name', 'timezone');
+        $settings = app(UpdateCompanySettings::class)->execute($member->user, $data);
+        DB::table('tenant_settings')->where('tenant_id', $member->tenant_id)->update(['requires_approved_proposal' => true]);
+        app(UpdateCompanySettings::class)->execute($member->user, $data + ['requires_approved_proposal' => false]);
+        $this->assertSame(1, $settings->refresh()->requires_approved_proposal);
+        DB::table('tenant_settings')->where('tenant_id', $member->tenant_id)->update(['requires_approved_proposal' => false]);
+        $this->assertFalse($member->user->can('create', WorkOrder::class));
+        Livewire::test(ListServiceCases::class)->assertActionDoesNotExist('order')->assertDontSee('OS direta');
+        $this->assertDenied(fn () => WorkOrder::create(['customer_id' => $this->data['customer_id'], 'direct_reason' => 'Tentativa', 'created_by_membership_id' => $member->id]));
+        $proposal = $this->issue($this->proposalFromRequest());
+        $forged = new WorkOrder(['customer_id' => $proposal->customer_id, 'direct_reason' => 'Tentativa', 'created_by_membership_id' => $member->id]);
+        $forged->origin = 'proposal';
+        $forged->source_proposal_id = $proposal->id;
+        $forged->source_proposal_revision_id = $proposal->current_revision_id;
+        $this->assertDenied(fn () => $forged->save());
+        $this->assertSame(0, WorkOrder::count());
+        $this->approve($proposal);
+        $this->assertSame($proposal->current_revision_id, WorkOrder::sole()->source_proposal_revision_id);
+    }
+
     public function test_receipt_policy_blocks_direct_routes_and_linking_but_keeps_legacy_returns(): void
     {
         $actor = $this->member->user;
         $input = ['customer_id' => $this->data['customer_id'], 'direct_reason' => 'Legado', 'items' => []];
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $input);
+        $order = WorkOrderFixture::legacy($actor, $input);
         $asset = $this->equipment('ANTIGO');
-        $this->movement($order, $asset);
+        $this->legacyReceipt($order, $asset);
+        $this->invalid(fn () => $this->movement($order, $asset), 'asset_ids');
         $this->requireAcceptance();
         $proposal = $this->proposalFromRequest();
-        $this->assertDenied(fn () => app(SaveDirectWorkOrder::class)->execute($actor, $input));
+        $this->assertFalse($actor->can('create', WorkOrder::class));
         $this->assertDenied(fn () => WorkOrder::create($input + ['created_by_membership_id' => $this->member->id]));
-        $this->assertDenied(fn () => app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id));
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
+        $this->assertDenied(fn () => WorkOrder::whereKey($order)->update(['source_proposal_id' => $proposal->id]));
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint()), 'revision');
         Livewire::test(ListWorkOrders::class)->assertDontSee('Nova OS');
-        Livewire::test(ListAssetCustodyEvents::class)->assertActionHidden('newOrder')->assertSee('ANTIGO');
-        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertActionHidden('linkDraft')->call('mountAction', 'linkDraft')->assertSet('mountedActions', []);
-        Livewire::test(CreateWorkOrder::class)->assertForbidden();
-        $this->get("/app/{$this->member->tenant->slug}/work-orders/create")->assertForbidden();
+        Livewire::test(ListAssetCustodyEvents::class)->assertActionDoesNotExist('newOrder')->assertSee('ANTIGO');
+        Livewire::test(ViewProposal::class, ['record' => $proposal->id])->assertActionDoesNotExist('linkDraft')->call('mountAction', 'linkDraft')->assertSet('mountedActions', []);
+        $this->get("/app/{$this->member->tenant->slug}/work-orders/create")->assertNotFound();
         $this->activate($this->member);
         $this->movement($order, $asset, AssetCustodyEventType::Returned);
         $this->assertNull($order->refresh()->source_proposal_id);
@@ -2512,7 +3555,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $answer = $this->decisionData();
         $this->assertSame($this->approve($proposal, $answer)->id, $this->approve($proposal, $answer)->id);
         $order = WorkOrder::sole();
-        $this->assertSame('draft', $order->operational_status->value);
+        $this->assertSame('awaiting_opening', $order->operational_status->value);
         $this->assertNull($order->document_number_id);
         $this->assertEqualsCanonicalizing($events->pluck('id')->all(), $order->custodyEvents()->pluck('id')->all());
         $this->assertSame([$file->id], $order->custodyEvents()->pluck('evidence_file_id')->unique()->all());
@@ -2520,9 +3563,10 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame($file->id, app(PrivateFiles::class)->read($actor, $file->identifier)[0]->id);
         $this->invalid(fn () => $this->movement($order, $a), 'asset_ids');
         $plan = $order->planningData();
+        $order = app(StartWorkOrderPlanning::class)->execute($actor, $order);
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $revision = $order->current_released_revision_id;
         app(RecordFinalDisposition::class)->execute($actor, $order, $revision, 'planning', $order->releasedRevision->items()->sole()->id, [
             'disposition' => 'waived', 'expected_remaining' => '2', 'quantity' => '2', 'reason' => 'Dispensa fictícia',
@@ -2632,20 +3676,18 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
     public function test_policy_receipt_before_approval_draft_reuse_price_only_and_operational_revision(): void
     {
         $actor = $this->member->user;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::legacy($actor, [
             'customer_id' => $this->data['customer_id'], 'direct_reason' => 'Recebimento antes da autorização', 'customer_request' => 'Solicitação fictícia para calibração',
             'scope' => 'Recebimento preliminar', 'coordinator_membership_id' => $this->member->id, 'items' => [],
         ]);
         $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $order->customer_id, 'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active']);
-        app(RecordAssetCustody::class)->execute($actor, $order, (string) Str::uuid(), AssetCustodyEventType::Received, ['asset_ids' => [$asset->id], 'occurred_at' => '2025-01-03 09:00:00']);
+        $this->legacyReceipt($order, $asset);
         $this->assertSame(1, $order->custodyEvents()->count());
 
         $proposal = $this->issue($this->proposalFromRequest());
-        app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id);
-        app(UpdateCompanySettings::class)->execute($actor, ['legal_name' => $this->member->tenant->legal_name, 'timezone' => $this->member->tenant->timezone, 'requires_approved_proposal' => true]);
-        $this->assertTrue(app(CommercialPolicy::class)->requiresApprovedProposal());
+        DB::table('work_orders')->where('tenant_id', $order->tenant_id)->where('id', $order->id)->update(['source_proposal_id' => $proposal->id]);
 
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order->refresh(), $order->fingerprint(), []), 'revision');
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order->refresh(), $order->fingerprint()), 'revision');
         $data = $this->decisionData();
         $first = $this->approve($proposal, $data);
         $this->assertSame($first->id, $this->approve($proposal, $data)->id);
@@ -2660,7 +3702,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame('20.000', $order->initialRevision->items()->sole()->quantity);
         $this->assertNotNull($order->initialRevision->items()->sole()->source_proposal_item_id);
         $this->assertStringNotContainsString('165.50', json_encode($order->planningData()));
-        $open = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $open = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $this->assertSame('open', $open->operational_status->value);
         $this->assertSame('proposal_acceptance', $open->releasedRevision->authorizations()->sole()->kind);
         $this->assertNotSame($proposal->number->id, $open->number->id);
@@ -2694,7 +3736,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame(1, WorkOrder::count());
     }
 
-    public function test_acceptance_creates_one_draft_with_evidence_rejection_has_no_order_and_operators_cannot_read_price(): void
+    public function test_acceptance_queues_one_order_with_evidence_rejection_has_no_order_and_operators_cannot_read_price(): void
     {
         $proposal = $this->issue($this->proposalFromRequest());
         $data = $this->decisionData();
@@ -2705,7 +3747,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertNotNull($decision->evidence_file_id);
         $this->assertSame($decision->id, $this->approve($proposal, $data, $evidence)->id);
         $order = $proposal->refresh()->workOrder;
-        $this->assertSame('draft', $order->operational_status->value);
+        $this->assertSame('awaiting_opening', $order->operational_status->value);
         $this->assertNull($order->document_number_id);
         $this->assertNull($order->coordinator_membership_id);
         $this->assertSame(1, WorkOrder::count());
@@ -2725,6 +3767,15 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertFalse($operator->user->can('download', $decision->evidence));
         $this->assertDenied(fn () => app(RecordProposalDecision::class)->execute($operator->user, $rejected, $rejected->current_revision_id, $rejected->currentRevision->content_hash, $this->decisionData()));
 
+        $this->actingAs($operator->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($operator->tenant);
+        Livewire::test(ViewWorkOrder::class, ['record' => $order->id])
+            ->assertSee('Aguardando abertura')->assertActionHidden('edit')->assertActionHidden('release')
+            ->assertActionEnabled('startPlanning')->callAction('startPlanning')->assertHasNoActionErrors()->assertRedirect();
+        $this->assertSame($operator->id, $order->refresh()->planning_started_by_membership_id);
+        $this->assertDenied(fn () => WorkOrder::whereKey($order->id)->update(['planning_started_at' => null]));
+        $this->assertDenied(fn () => WorkOrder::whereKey($order->id)->update(['planning_started_by_membership_id' => null]));
         $acceptanceId = $order->latestCommercialAcceptance->id;
         $foreign = TenantMembership::factory()->create();
         $this->activate($foreign);
@@ -2732,7 +3783,8 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertFalse($foreign->user->can('view', $proposal));
         $this->assertFalse($foreign->user->can('download', $decision->evidence));
         $this->assertDenied(fn () => app(RecordProposalDecision::class)->execute($foreign->user, $proposal, $decision->proposal_revision_id, $decision->content_hash, $data));
-        $this->assertDenied(fn () => app(LinkProposalDraft::class)->execute($foreign->user, $proposal, $order->id));
+        $this->assertDenied(fn () => app(StartWorkOrderPlanning::class)->execute($foreign->user, $order));
+        $this->assertFalse($foreign->user->can('linkDraft', $proposal));
         $this->assertDenied(fn () => app(ApplyCommercialAcceptance::class)->execute($foreign->user, $order, $acceptanceId));
     }
 
@@ -2740,11 +3792,11 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
     {
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($this->member->user, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($this->member->user, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($this->member->user, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($this->member->user, $order, $order->fingerprint());
         $proposal = $this->revise($proposal, ['quantity' => '22']);
         $commercial = TenantMembership::factory()->for($this->member->tenant)->create();
         $this->activate($commercial);
@@ -2808,11 +3860,11 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame($source->id, $proposal->currentRevision->items->sole()->source_request_item_id);
         $this->assertStringNotContainsString('0 a 100 bar', json_encode($proposal->currentRevision->snapshot));
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $planned = $order->releasedRevision->items->sole();
         $this->assertSame($proposal->currentRevision->items->sole()->id, $planned->source_proposal_item_id);
         $this->assertSame('Pontos de calibração: Calibrar de 0 a 50 bar em 0, 25 e 50 bar.', $planned->technical_instructions);
@@ -2854,12 +3906,12 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame('MAN-002', $request->refresh()->items[1]->tag);
         $this->assertSame($instructions, $proposal->currentRevision->snapshot['items'][0]['technical_instructions']);
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
         $plan['items'][0]['technical_instructions'] = 'instrução forjada';
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         [$first, $second] = $order->releasedRevision->items;
         $this->assertSame($instructions, $first->planning_snapshot['technical_instructions']);
         $this->assertNull($first->notes);
@@ -2892,6 +3944,39 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         Livewire::test(ServiceExecutionItemPage::class, ['record' => $order->id, 'planned' => $first->id])->assertNotFound();
     }
 
+    public function test_updated_acceptance_keeps_the_queue_and_preserves_conflicting_manual_planning(): void
+    {
+        $actor = $this->member->user;
+        $proposal = $this->issue($this->proposalFromRequest());
+        $first = $this->approve($proposal);
+        $order = WorkOrder::sole();
+        $proposal = $this->revise($proposal, ['technical_instructions' => 'Faixa de 0 a 200 bar']);
+        $this->approve($proposal);
+        $this->assertSame($order->id, WorkOrder::sole()->id);
+        $this->assertSame('awaiting_opening', $order->refresh()->operational_status->value);
+        $this->assertNull($order->planning_started_at);
+        $this->assertSame('Faixa de 0 a 200 bar', $order->initialRevision->items->sole()->technical_instructions);
+        $this->assertSame($first->id, $order->commercialAcceptances()->oldest('id')->first()->proposal_decision_id);
+        $order = app(StartWorkOrderPlanning::class)->execute($actor, $order);
+        $opened = $order->planning_started_at;
+        $plan = $order->planningData();
+        $plan['scope'] = 'Escopo conferido pelo laboratório';
+        $plan['notes'] = 'Reservar bancada';
+        app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $proposal = $this->revise($proposal, ['technical_instructions' => 'Faixa de 0 a 300 bar']);
+        $this->approve($proposal);
+        $acceptance = $order->refresh()->latestCommercialAcceptance;
+        $this->assertNull($acceptance->latestApplication);
+        $this->assertSame($plan['scope'], $order->initialRevision->scope);
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint()), 'revision');
+        app(ApplyCommercialAcceptance::class)->execute($actor, $order, $acceptance->id);
+        $this->assertSame('Reservar bancada', $order->refresh()->initialRevision->notes);
+        $this->assertSame('Faixa de 0 a 300 bar', $order->initialRevision->items->sole()->technical_instructions);
+        $this->assertTrue($opened->equalTo($order->planning_started_at));
+        $this->assertSame(3, $order->commercialAcceptances()->count());
+        $this->assertSame(1, $order->revisions()->count());
+    }
+
     public function test_proposal_revisions_separate_manual_notes_and_require_release_for_new_instructions(): void
     {
         $actor = $this->member->user;
@@ -2899,16 +3984,16 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->data['items'][] = array_replace($this->data['items'][0], ['technical_instructions' => 'Pontos 1 e 2']);
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
         $plan['items'][0]['notes'] = 'Reservar bancada A';
         $plan['items'][1]['notes'] = 'Reservar bancada B';
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $proposal = $this->revise($proposal, ['technical_instructions' => 'Faixa de 0 a 200 bar']);
         $this->approve($proposal);
         $this->assertSame(['Reservar bancada A', 'Reservar bancada B'], $order->refresh()->initialRevision->items->pluck('notes')->all());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $released = $order->releasedRevision;
         $original = $released->snapshot;
         $this->assertSame('Faixa de 0 a 200 bar', $original['items'][0]['technical_instructions']);
@@ -2939,7 +4024,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
     {
         $actor = $this->member->user;
         $line = $this->data['items'][0];
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, [
+        $order = WorkOrderFixture::legacy($actor, [
             'customer_id' => $this->data['customer_id'], 'direct_reason' => 'Recebimento antecipado',
             'coordinator_membership_id' => $this->member->id, 'scope' => 'Calibração',
             'items' => [$line + ['notes' => 'Bancada reservada', 'technical_instructions' => 'Não autorizada']],
@@ -2947,17 +4032,17 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertNull($order->initialRevision->items->sole()->technical_instructions);
         $this->data['items'] = [$line + ['technical_instructions' => 'TAG A'], $line + ['technical_instructions' => 'TAG B']];
         $proposal = $this->issue($this->proposalFromRequest());
-        app(LinkProposalDraft::class)->execute($actor, $proposal, $order->id);
+        DB::table('work_orders')->where('tenant_id', $order->tenant_id)->where('id', $order->id)->update(['source_proposal_id' => $proposal->id]);
         $this->approve($proposal);
         $acceptance = $order->refresh()->latestCommercialAcceptance;
         $this->assertNull($acceptance->latestApplication);
         $this->assertSame('Bancada reservada', $order->initialRevision->items->sole()->notes);
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint()), 'revision');
         $this->invalid(fn () => app(ApplyCommercialAcceptance::class)->execute($actor, $order, $acceptance->id), 'acceptance');
         $plan = $order->planningData();
         $plan['notes'] = $plan['items'][0]['notes'];
         $plan['items'][0]['notes'] = null;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $applied = app(ApplyCommercialAcceptance::class)->execute($actor, $order, $acceptance->id);
         $this->assertSame('Bancada reservada', $applied->notes);
         $this->assertSame(['TAG A', 'TAG B'], $applied->items->pluck('technical_instructions')->all());
@@ -2968,18 +4053,19 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $actor = $this->member->user;
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
         $stale = $order->fingerprint();
         $terms = ['supplier_responsibilities' => 'Levar 2 cabos'];
         $proposal = $this->revise($proposal, [], $terms);
         $this->approve($proposal);
         $order->refresh();
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $stale, []), 'revision');
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $stale), 'revision');
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $copy = app(ManageWorkOrderRevisions::class)->create($actor, $order, (string) Str::uuid(), 'Rever o prazo interno');
+        $this->assertSame($proposal->currentRevision->snapshot['terms']['reviewer_name'], $copy->preview_snapshot['reviewer_name']);
         $this->assertSame($terms, $copy->preview_snapshot['responsibilities']);
         $this->assertSame($terms, ProposalOperationalPlan::appliedResponsibilities($copy));
     }
@@ -2996,12 +4082,12 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->data['items'][0]['unit_price'] = '98456.78';
         $proposal = $this->issue($this->proposalFromRequest());
         $this->approve($proposal);
-        $order = $proposal->refresh()->workOrder;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, $proposal->refresh()->workOrder);
         $plan = $order->planningData();
         $plan['coordinator_membership_id'] = $this->member->id;
         $plan['responsibilities'] = ['customer_responsibilities' => 'Texto forjado'];
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $plan, $order, $order->fingerprint());
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $plan, $order, $order->fingerprint());
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $first = $order->releasedRevision;
         $original = $first->snapshot;
         $this->assertSame('Liberar portão 21', $original['responsibilities']['customer_responsibilities']);
@@ -3147,7 +4233,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $two = $customers->saveLocation($actor, $customer, null, ['name' => 'Navio II', 'type' => 'site']);
         $asset = app(SaveAsset::class)->execute($actor, null, [
             'customer_id' => $customer->id, 'customer_location_id' => $permanent->id,
-            'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active', 'tag' => 'MAN-1013',
+            'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active', 'tag' => 'MAN-1013', 'serial_number' => 'SÉRIE-1013',
         ]);
         $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'both', 'compatibility_mode' => 'all']);
         $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '120.00']);
@@ -3167,21 +4253,68 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $convert = app(ConvertCustomerRequest::class);
         $draft = $convert->prepare($actor, $request->id) + $this->data;
         $draft['delivery_terms'] = '5 dias úteis';
+        $draft['technical_scope'] = $this->data['technical_scope'];
+        $draft['general_conditions'] = $this->data['general_conditions'];
         $proposal = $convert->execute($actor, $request->id, $draft);
         $this->assertSame([null, 'Convés', null], $proposal->draftRevision->items->pluck('technical_instructions')->all());
         $case = ServiceCase::sole();
         $sheet = fn (string $tab) => Livewire::withQueryParams(['aba' => $tab, 'subaba' => 'visualizar'])
             ->test(ViewServiceCase::class, ['record' => $case->id]);
+        $sheet('atendimento')->assertSee('Navio I')->assertDontSee('Convés')
+            ->assertSeeInOrder(['Equipamentos identificados</dt><dd>1</dd>', 'Serviços solicitados</dt><dd>3</dd>'], false);
         $sheet('proposta')->assertSee('Campo · Navio I')->assertSee('Campo · Navio II')->assertDontSee('Campo · Local fictício');
         $proposal = $this->issue($proposal);
         $sheet('os')->assertSee('Ordem de serviço ainda não criada');
         $this->approve($proposal);
         $sheet('os')->assertSee('Navio I')->assertSee('Navio II')->assertSee('Instalações permanentes')->assertDontSee('Local fictício');
-        $plan = WorkOrder::sole()->initialRevision->items;
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
+        $this->captureCase($case, 'os-locais');
+        $this->captureCase($case, 'os-locais-itens');
+        $info = fn () => Livewire::withQueryParams(['aba' => 'os', 'subaba' => 'informacoes'])
+            ->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertDontSee('Local de execução')->assertDontSee('Modalidade padrão')->assertDontSee('Local previsto para os serviços')
+            ->assertSeeInOrder(['Campo · Navio I', 'Campo · Navio II', 'Laboratório'])->assertDontSee('Campo · Local fictício');
+        $info()->assertSee('Salvar planejamento')->assertSee('MAN-1013')->assertSee('Ver detalhes do item 02')
+            ->assertSee('SÉRIE-1013')->assertSee('Convés')->assertDontSee('Valor unitário');
+        $sheet('itens')->assertSeeInOrder(['Campo · Navio I', 'Campo · Navio II', 'Laboratório'])
+            ->assertSee('Ver detalhes do item 02')->assertSee('Convés')->assertDontSee('Campo · Local fictício');
+        $before = $order->planningData();
+        $modes = $order->initialRevision->modeSettings();
+        $editor = Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'orderCaseId' => $case->id]);
+        foreach (['default_mode', 'default_location_id', 'default_location_kind', 'default_location_name'] as $field) {
+            $editor->assertFormFieldDoesNotExist($field);
+            $this->assertArrayNotHasKey($field, $editor->get('data'));
+        }
+        $editor->set('data.coordinator_membership_id', $this->member->id)
+            ->set('data.default_mode', 'laboratory')->set('data.default_location_kind', 'other')
+            ->set('data.default_location_id', $permanent->id)->set('data.default_location_name', 'Local indevido')
+            ->set('data.items', [array_merge($before['items'][0], ['customer_location_id' => $permanent->id])])
+            ->call('save')->assertHasNoErrors()->assertRedirect();
+        $order->refresh();
+        $this->assertSame($before['items'], $order->planningData()['items']);
+        $this->assertSame($modes, $order->initialRevision->modeSettings());
+        $this->assertSame($one->id, $order->initialRevision->default_location_id);
+        $this->assertTrue(ProposalOperationalPlan::matches($order->initialRevision, $proposal->currentRevision));
+        app(PdfRenderer::class)->shouldReceive('renderOrder')->once()->andReturn($this->bytes);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
+        $info()->assertDontSee('Salvar rascunho');
+        $plan = $order->releasedRevision->items;
         $this->assertSame([$one->id, $two->id, null], $plan->pluck('customer_location_id')->all());
         $this->assertSame('own_laboratory', $plan[2]->location_kind);
         $this->assertSame($permanent->id, $asset->refresh()->customer_location_id);
         $this->assertSame(0, $asset->locationMovements()->count());
+
+        $customers->saveLocation($actor, $customer, $two, ['name' => 'Nova identificação', 'type' => 'site']);
+        $technician = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($technician);
+        $this->roleFor($technician, PermissionKey::ExecutionsRecord);
+        $this->actingAs($technician->user);
+        Filament::setTenant($this->member->tenant);
+        $info()->assertSee('Ver detalhes do item 02')->assertSee('SÉRIE-1013')
+            ->assertDontSee('Nova identificação')->assertDontSee('Salvar rascunho');
+        $sheet('itens')->assertSeeInOrder(['Campo · Navio I', 'Campo · Navio II', 'Laboratório'])
+            ->assertSee('Ver detalhes do item 02')->assertSee('SÉRIE-1013')
+            ->assertDontSee('Nova identificação')->assertDontSee('Valor unitário')->assertDontSee('Adicionar item');
     }
 
     public function test_planned_locations_in_preview_pdf_acceptance_and_released_revisions(): void
@@ -3198,14 +4331,15 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $assetData = ['customer_id' => $customer->id, 'asset_type_id' => $this->data['items'][0]['asset_type_id'], 'status' => 'active'];
         $located = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'EQ-B', 'customer_location_id' => $b->id]);
         $blank = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'EQ-X', 'location_detail' => 'Piso 2']);
-        $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'both', 'requires_asset' => false, 'compatibility_mode' => 'all']);
+        $service = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'both', 'requires_asset' => true, 'compatibility_mode' => 'all']);
+        $consulting = Service::factory()->create(['default_classification' => 'non_accredited', 'active' => true, 'execution_modes' => 'both', 'requires_asset' => false, 'compatibility_mode' => 'all']);
         $line = ['service_id' => $service->id, 'quantity' => '1', 'unit_price' => '109.92', 'planned_mode' => 'field'];
         $this->data['customer_location_id'] = $a->id;
         $this->data['items'] = [
             ['asset_id' => $located->id, 'customer_location_id' => $c->id, 'description' => 'Identificado'] + $line,
             ['asset_id' => $blank->id, 'description' => 'Sem unidade'] + $line,
             ['asset_type_id' => $assetData['asset_type_id'], 'quantity' => '5', 'description' => 'Lote'] + $line,
-            ['customer_location_id' => $c->id, 'description' => 'Consultoria'] + $line,
+            ['service_id' => $consulting->id, 'customer_location_id' => $c->id, 'description' => 'Consultoria'] + $line,
             ['asset_id' => $located->id, 'customer_location_id' => $b->id, 'planned_mode' => 'laboratory', 'description' => 'Bancada'] + $line,
         ];
         $proposal = $this->proposalFromRequest();
@@ -3246,7 +4380,7 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         app(SaveAsset::class)->move($actor, [$located->id], ['customer_location_id' => $a->id]);
         app(ManageCustomers::class)->changeStatus($actor, $customer, false, $b);
         $this->approve($proposal);
-        $order = WorkOrder::sole();
+        $order = app(StartWorkOrderPlanning::class)->execute($this->member->user, WorkOrder::sole());
         $this->assertSame($expected, $order->initialRevision->items->pluck('customer_location_id')->all());
         $this->assertSame('customer_location', $order->initialRevision->items[1]->location_kind);
         $this->assertSame('own_laboratory', $order->initialRevision->items[4]->location_kind);
@@ -3258,12 +4392,12 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertTrue(ProposalOperationalPlan::matches($order->initialRevision, $issued));
         $data = $order->planningData();
         $data['items'][1]['location_kind'] = 'inherit';
-        $order = app(SaveDirectWorkOrder::class)->execute($actor, $data, $order, $order->fingerprint());
+        $order = app(UpdateWorkOrderDraft::class)->execute($actor, $data, $order, $order->fingerprint());
         $this->assertFalse(ProposalOperationalPlan::matches($order->initialRevision, $issued));
-        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []), 'revision');
+        $this->invalid(fn () => app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint()), 'revision');
         app(ApplyCommercialAcceptance::class)->execute($actor, $order, $order->latestCommercialAcceptance->id);
         $order->refresh();
-        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint(), []);
+        $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $original = $order->releasedRevision;
         $this->assertSame($a->id, $original->snapshot['location']['id']);
         $this->assertSame($expected, collect($original->snapshot['items'])->pluck('location.id')->all());

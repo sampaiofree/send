@@ -128,27 +128,35 @@ final readonly class IssueProposalRevision
             $this->invalid('revision', 'Esta revisão já foi emitida ou não pertence mais ao planejamento comercial vigente.');
         }
         $this->assertReviewed($revision);
-        $today = now($this->context->tenant()->timezone)->toDateString();
         $data = $revision->formData();
-        Validator::make($data, [
-            'issue_date' => 'required|date_format:Y-m-d|before_or_equal:'.$today,
-            'valid_until' => 'required|date_format:Y-m-d|after_or_equal:'.$today,
-            'technical_scope' => 'required|string',
-            'payment_terms' => 'required|string',
-            'delivery_terms' => 'required|string',
-        ], [
-            'issue_date.required' => 'Informe a data da proposta.', 'issue_date.before_or_equal' => 'A data da proposta não pode ser futura.',
-            'valid_until.required' => 'Informe a validade da proposta.', 'valid_until.after_or_equal' => 'A validade precisa estar vigente na emissão.',
-            'technical_scope.required' => 'Informe o escopo dos serviços.',
-            'payment_terms.required' => 'Informe as condições de pagamento.',
-            'delivery_terms.required' => 'Informe o prazo de execução ou entrega.',
-        ])->validate();
+        self::termsValidator($data)->validate();
         $plan = $this->resolver->execute(['customer_id' => $proposal->customer_id] + $data, confirmedItems: $data['items']);
         foreach (['subtotal', 'discount_total', 'grand_total'] as $field) {
             if ($plan['revision'][$field] !== $revision->$field) {
                 $this->invalid('revision', 'Confira e salve novamente os valores da proposta.');
             }
         }
+    }
+
+    public static function termsValidator(array $data): \Illuminate\Contracts\Validation\Validator
+    {
+        $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
+
+        return Validator::make($data, [
+            'issue_date' => 'required|date_format:Y-m-d|before_or_equal:'.$today,
+            'valid_until' => 'required|date_format:Y-m-d|after_or_equal:'.$today,
+            'technical_scope' => 'required|string',
+            'general_conditions' => 'required|string',
+            'payment_terms' => 'required|string',
+            'delivery_terms' => 'required|string',
+        ], [
+            'issue_date.required' => 'Informe a data da proposta.', 'issue_date.before_or_equal' => 'A data da proposta não pode ser futura.',
+            'valid_until.required' => 'Preencha “Válida até” para gerar a proposta.', 'valid_until.after_or_equal' => 'A validade precisa estar vigente na emissão.',
+            'technical_scope.required' => 'Informe as condições técnicas para realização dos serviços.',
+            'general_conditions.required' => 'Informe as condições gerais.',
+            'payment_terms.required' => 'Informe as condições de pagamento.',
+            'delivery_terms.required' => 'Informe o prazo de execução ou entrega.',
+        ]);
     }
 
     private function invalid(string $field, string $message): never

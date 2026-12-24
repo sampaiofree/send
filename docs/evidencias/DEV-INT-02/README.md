@@ -4,8 +4,8 @@ Implementação local de 20/12/2026. [PRD e critérios](../../modulos/integracoe
 
 ## Roteiro de uso
 
-1. Em **Configurações → Empresa → Comunicação**, confira a permissão de personalização. Por padrão só o modelo vigente é usado. Em **Modelos de mensagens**, edite o assunto e o corpo, confira a prévia fictícia e salve. Restaurar o padrão preserva as versões anteriores.
-2. Abra **Comercial → Propostas** e consulte uma revisão emitida, vigente, válida e aguardando resposta. Em **Enviar ao cliente**, abra o PDF interno. Para compartilhar por conta própria, use **Copiar link público**. A URL dá acesso a qualquer pessoa que a receba. A cópia independe de SMTP e Chait e não cria lote.
+1. Em **Configurações → Comunicações → Modelos de mensagens**, confira **Edição antes do envio**. A preferência fica em **Integrações** para quem tem apenas `company.manage`. Por padrão só o modelo vigente é usado. Em **Modelos de mensagens**, edite o assunto e o corpo, confira a prévia fictícia e salve. Restaurar o padrão preserva as versões anteriores.
+2. Abra [**Atendimentos → Proposta → Enviar ao cliente**](../DEV-ATD/README.md#envio-da-proposta-na-ficha) ou, na navegação anterior, **Comercial → Propostas**. Consulte uma revisão emitida, vigente, válida e aguardando resposta. Em **Enviar ao cliente**, abra o PDF interno. Para compartilhar por conta própria, use **Copiar link público**. A URL dá acesso a qualquer pessoa que a receba. A cópia independe de SMTP e Chait e não cria lote.
 3. Escolha os canais e os destinos. Valide números de WhatsApp, dados alterados e inclusões manuais. Dois e-mails principais são independentes. Para cópias visíveis, selecione apenas um principal. Confira o texto de cada pessoa em **Conferir envio**. Só **Enviar ao cliente** confirma o lote.
 4. Em **Histórico de envios**, filtre por revisão, canal e situação. Consulte os detalhes. O aceite SMTP e o processamento pelo Chait não provam chegada ou leitura. Confira resultados incertos diretamente no provedor. **Reenviar** prepara um novo envio individual e exige confirmação.
 5. No menu do link, revogue com motivo. Todos os destinatários perdem acesso e as pendências são canceladas. Uma chamada já iniciada pode terminar. O aceite ou a recusa bloqueia novos envios e mantém a consulta anterior até o fim da validade local. Um novo rascunho preserva o link. Emitir a próxima revisão invalida a anterior.
@@ -35,17 +35,19 @@ php artisan queue:work redis --queue=communications --tries=1 --timeout=45
 php artisan send:recover-proposals SLUG
 ```
 
-O primeiro comando é o worker. O segundo é a recuperação operacional sob demanda. DNS e transporte compartilham prazo de 12 s. O WhatsApp usa uma trava por empresa e número com espera máxima de 15 s e duração de 60 s. Monitorar `proposal.queue_unavailable`, `proposal.destination_busy`, `proposal.delivery_result` e pendências com mais de dois minutos. Depois de normalizar a fila, o comando de recuperação reenfileira apenas as pendências antigas. Se o processamento já começou, marca o registro antigo como **Sem confirmação** e encerra a tentativa. Conferir o provedor antes de qualquer reenvio manual. Não repetir chamadas externas por conta própria.
+A aba **Integrações** mostra o sinal recente do processador da fila `communications`. Um processo que só atende a fila padrão não atende essa fila. O primeiro comando é o worker. O segundo é a recuperação operacional sob demanda. DNS e transporte compartilham prazo de 12 s. O WhatsApp usa uma trava por empresa e número com espera máxima de 15 s e duração de 60 s. Monitorar `proposal.queue_unavailable`, `proposal.destination_busy`, `proposal.delivery_result` e pendências com mais de dois minutos. Depois de normalizar a fila, o comando de recuperação reenfileira apenas as pendências antigas. Se o processamento já começou, marca o registro antigo como **Sem confirmação** e encerra a tentativa. Conferir o provedor antes de qualquer reenvio manual. Não repetir chamadas externas por conta própria.
 
 ## Integrações e homologação externa
 
-O SMTP usa a conta da empresa verificada, texto simples e um envelope por endereço. O SMTP administrativo permanece separado. O teste de integração continua restrito ao próprio operador. Ver [DEV-INT-01](../DEV-INT-01/README.md).
+O SMTP usa a conta da empresa verificada, texto simples e um envelope por endereço. O SMTP administrativo permanece separado. O teste de integração usa um único e-mail informado pelo operador para aquela tentativa. Ver [DEV-INT-01](../DEV-INT-01/README.md).
 
-No Chait, cadastrar em `CHAIT_ALLOWED_HOSTS` apenas domínios exatos. O teste usa `event`, `event_id`, `name`, `whatsapp` e `email` fictícios e espera captura em modo Teste. A referência comercial copiável em **Integrações → Ver exemplo de teste** usa exatamente `event_id`, `evento`, `nome`, `whatsapp` e `mensagem`. Direcionar `proposta_enviada` para um fluxo imediato em modo Ativo. Mapear o telefone internacional em dígitos. Encaminhar a mensagem intacta e evitar sobrescrever nomes no CRM.
+No Chait, cadastrar em `CHAIT_ALLOWED_HOSTS` apenas domínios exatos. Em modo Teste, capture novamente a amostra de **Integrações**. Confira os quatro campos em **Ver exemplo de teste**. Mapeie `whatsapp` para o telefone e `nome` para o contato, preservando nomes existentes no CRM. Encaminhe `mensagem` intacta pelo fluxo publicado, imediato e sem condição do webhook dedicado. Remova filtros antigos por `evento` antes de voltar ao modo Ativo. O Chait usa `event_id` para reconhecer repetições.
 
 Manter `CHAIT_COMMERCIAL_ENABLED=false` por padrão. Somente em homologação externa autorizada, usar caixa SMTP controlada, workspace dedicado e telefone de teste. Habilitar temporariamente o canal comercial nesse ambiente e confirmar duas propostas distintas para o mesmo número. Verificar as duas mensagens recebidas e comparar os dois PDFs com os originais. A trava local não controla a execução assíncrona do Chait. Em caso de perda ou troca do texto, desativar o canal e solicitar ao Chait que preserve a mensagem por execução. A cópia e o SMTP permanecem independentes.
 
 ## Verificações locais
+
+Veja a [verificação conjunta do webhook](../DEV-INT-01/README.md#webhook-do-chait--23122026) para o formato usado a partir de 23/12/2026.
 
 As verificações usam MySQL 8.4 em `send_test`, armazenamento privado de teste, propostas fictícias e relógio controlado. `ProposalSharingTest` simula DNS, SMTP, resposta HTTP do Chait e despacho dos jobs. O teste do worker executa o middleware e a rotina de processamento. A regressão geral também executa jobs Redis de documentos. `RequestConversionConcurrencyTest` usa dois processos e conexões MySQL independentes. O teste de Chrome encaminha o HTML e as atualizações Livewire ao PHPUnit, sem acessar serviços externos.
 
@@ -67,7 +69,7 @@ As verificações usam MySQL 8.4 em `send_test`, armazenamento privado de teste,
 | CA-COM-14 | Revogação apaga o token recuperável e cancela as pendências. Nova cópia gera URL diferente. |
 | CA-COM-15 | HTTP, token inválido, empresa inativa, arquivo corrompido, HEAD, Range, cabeçalhos de proteção e limite por IP. Conferir logs do proxy e APM na implantação autorizada. |
 | CA-COM-16 | Teste e envio comercial em duas empresas no mesmo processo. Conferência de credenciais, remetente e ausência de anexo por adaptador simulado. |
-| CA-COM-17 | Verificação das cinco chaves e dos retornos de processamento, teste, conflito, aviso, duplicação, rejeição e resposta ilegível. |
+| CA-COM-17 | Verificação das quatro chaves comuns ao teste e ao envio, da mensagem completa no reenvio e dos retornos de processamento, teste, conflito, aviso, duplicação, rejeição e resposta ilegível. |
 | CA-COM-18 | Confirmação repetida, chave divergente, rollback, job duplicado e recuperação de pendências. Interrupção simulada por tentativa em andamento com prazo ultrapassado. |
 | CA-COM-19 | Troca de versão da integração, revogação de acesso e operador inativo. Limpeza do contexto entre jobs. |
 | CA-COM-20 | Falha isolada no WhatsApp e novo evento vinculado sem repetir e-mails. |

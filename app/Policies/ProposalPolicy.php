@@ -5,7 +5,6 @@ namespace App\Policies;
 use App\Enums\PermissionKey;
 use App\Models\Proposal;
 use App\Models\User;
-use App\Models\WorkOrder;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Proposals\SharedProposalPdf;
 use App\Services\Tenancy\TenantContext;
@@ -64,11 +63,6 @@ final readonly class ProposalPolicy
     public function recordDecision(User $actor, Proposal $proposal): bool
     {
         return $this->view($actor, $proposal) && $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision) && $this->active($proposal);
-    }
-
-    public function linkDraft(User $actor, Proposal $proposal): bool
-    {
-        return $this->create($actor) && $this->view($actor, $proposal) && $actor->can('create', WorkOrder::class) && $this->active($proposal);
     }
 
     public function delete(User $actor, Proposal $proposal): bool

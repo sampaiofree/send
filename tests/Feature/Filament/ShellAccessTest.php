@@ -44,6 +44,8 @@ class ShellAccessTest extends TestCase
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         if ($panel === 'app') {
             $member = $this->membership('tema', User::factory()->create(['name' => 'Operadora de teste']));
+            $member->tenant->update(['trade_name' => 'Laboratório de Metrologia e Engenharia de Demonstração Ltda.']);
+            $this->membership('segunda', $member->user);
             $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomersManage, PermissionKey::AssetsManage);
             $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug);
         } else {
@@ -86,9 +88,13 @@ class ShellAccessTest extends TestCase
         $this->grant($first, PermissionKey::CompanyManage, PermissionKey::UsersManage);
         $this->grant($second, PermissionKey::CompanyManage);
 
-        $this->actingAs($first->user)
-            ->get('/app/'.$first->tenant->slug.'/preview/listagem')
-            ->assertOk()->assertSee('Listagem de exemplo')->assertSee('Formulário completo')
+        $this->actingAs($first->user)->get('/app/'.$first->tenant->slug)
+            ->assertOk()->assertSee('Configurações')->assertDontSee('Homologação visual')
+            ->assertDontSee('Listagem de exemplo')->assertDontSee('Formulário completo')
+            ->assertDontSee('Estados da interface')->assertDontSee('/preview/');
+
+        $this->get('/app/'.$first->tenant->slug.'/preview/listagem')
+            ->assertOk()->assertSee('Listagem de exemplo')->assertDontSee('Formulário completo')
             ->assertSee($first->tenant->legal_name)->assertSee($second->tenant->legal_name)
             ->assertDontSee('Ordens de serviço');
 
@@ -105,7 +111,7 @@ class ShellAccessTest extends TestCase
         $this->grant($member, PermissionKey::CustomersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CompanyManage);
         $url = '/app/'.$member->tenant->slug;
         $this->actingAs($member->user)->get($url)->assertOk()
-            ->assertSeeInOrder(['Cadastros', 'Clientes', 'Equipamentos e Instrumentos', 'Configurações'])
+            ->assertSeeInOrder(['Cadastros', 'Clientes', 'Equipamentos e Instrumentos', 'Configurações', 'Empresa', 'Padrões da proposta', 'Comunicações'])
             ->assertDontSee('Recebimento de equipamentos')->assertDontSee('Ordens de serviço')
             ->assertDontSee('Propostas')->assertDontSee('Certificados');
 
@@ -113,6 +119,28 @@ class ShellAccessTest extends TestCase
         $this->grant($limited, PermissionKey::CompanyManage);
         $this->get('/app/'.$limited->tenant->slug)->assertOk()
             ->assertDontSee('Cadastros')->assertDontSee('Equipamentos e Instrumentos')->assertSee('Configurações');
+    }
+
+    public function test_communications_has_one_menu_entry_and_opens_the_first_permitted_tab(): void
+    {
+        $both = $this->membership('completo');
+        $editor = $this->membership('modelos', $both->user);
+        $neither = $this->membership('sem-acesso', $both->user);
+        $this->grant($both, PermissionKey::CompanyManage, PermissionKey::MessageTemplatesManage);
+        $this->grant($editor, PermissionKey::MessageTemplatesManage);
+        $this->actingAs($both->user);
+        $this->get('/app/'.$both->tenant->slug)->assertOk()->assertSee('Comunicações')
+            ->assertSee('/settings/integrations')->assertDontSee('/settings/message-templates');
+        $url = '/app/'.$editor->tenant->slug;
+        $this->get($url)->assertOk()->assertSee('Comunicações')
+            ->assertSee('/settings/message-templates')->assertDontSee('/settings/integrations');
+        $this->get($url.'/settings/message-templates')->assertOk()->assertSee('Envio de proposta')
+            ->assertDontSee('Canais da empresa')->assertDontSee('Fila de envios');
+        $this->get($url.'/settings/integrations')->assertForbidden();
+        $url = '/app/'.$neither->tenant->slug;
+        $this->get($url)->assertOk()->assertDontSee('Comunicações');
+        $this->get($url.'/settings/integrations')->assertForbidden();
+        $this->get($url.'/settings/message-templates')->assertForbidden();
     }
 
     public function test_operational_shell_denies_foreign_tenants_and_preview_is_not_available_on_real_tenants(): void

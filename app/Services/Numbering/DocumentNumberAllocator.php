@@ -212,8 +212,8 @@ final readonly class DocumentNumberAllocator
         throw_unless(DB::transactionLevel() > 0, AuthorizationException::class);
         $order = WorkOrder::query()->lockForUpdate()->findOrFail($order->id);
         Gate::forUser($actor)->authorize('release', $order);
-        throw_unless($order->operational_status === WorkOrderStatus::Draft &&
-            OperationalAuthorization::query()->where('work_order_id', $order->id)->where('kind', $order->origin === 'proposal' ? 'proposal_acceptance' : 'direct_order')
+        throw_unless($order->operational_status === WorkOrderStatus::Planning && $order->origin === 'proposal' &&
+            OperationalAuthorization::query()->where('work_order_id', $order->id)->where('kind', 'proposal_acceptance')
                 ->where('decision', 'authorized')->where('recorded_by_membership_id', $this->context->membership()->id)->exists(), AuthorizationException::class);
         $key = "work-order.{$order->id}.release.0";
         if (DocumentNumber::query()->where('request_key', $key)->lockForUpdate()->first()) {

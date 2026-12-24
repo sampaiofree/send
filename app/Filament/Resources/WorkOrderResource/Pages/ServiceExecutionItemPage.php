@@ -177,6 +177,7 @@ class ServiceExecutionItemPage extends Page
         $sections = [];
         if (! $this->itemId) {
             $registrations = new RegistrationActions(new ExecutionRegistration($this->record));
+            $services = Service::query()->orderBy('name')->get(['id', 'name', 'requires_asset'])->keyBy('id');
             $sections[] = Section::make('Equipamento e serviço')->icon('heroicon-o-wrench-screwdriver')->compact()->columns(2)->schema([
                 Hidden::make('customer_id')->dehydrated(false),
                 Hidden::make('repeated_from_item_id'),
@@ -194,9 +195,15 @@ class ServiceExecutionItemPage extends Page
                             $set('location_kind', $local['kind'] ?? null);
                         }
                     })->afterStateUpdated($this->refreshIntervention(...))->columnSpanFull(),
-                Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço desta execução')->options(fn () => Service::query()->orderBy('name')->pluck('name', 'id'))->required()->live()
+                Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço desta execução')->options($services->pluck('name', 'id'))->required()->live()
+                    ->afterStateUpdated(function (Set $set, $state) use ($services) {
+                        if ($services->get($state)?->requires_asset === false) {
+                            $set('asset_id', null);
+                        }
+                    })
                     ->afterStateUpdated($this->refreshIntervention(...)),
                 Select::make('asset_id')->tap(CatalogFields::searchable(...))->tap($contextSelected)->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
+                    ->visible(fn (Get $get) => $services->get($get('service_id'))?->requires_asset !== false)
                     ->live()->belowContent($registrations->asset())->afterStateUpdated(fn (Set $set, $state) => filled($state) ? $set('quantity', 1) : null)
                     ->afterStateUpdated($this->refreshIntervention(...)),
                 TextInput::make('quantity')->tap($contextSelected)->label('Quantidade')->required()->default(1)->inputMode('decimal')->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state))

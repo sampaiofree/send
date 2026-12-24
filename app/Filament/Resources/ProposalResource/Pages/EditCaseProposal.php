@@ -3,10 +3,10 @@
 namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\ServiceCases\EditCase;
-use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\FormErrors;
 use App\Models\ServiceCase;
+use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseImpact;
 use App\Services\ServiceCases\RevisionConfirmation;
 use Filament\Actions\Action;
@@ -50,9 +50,9 @@ class EditCaseProposal extends EditProposal
                 $this->confirmedEdit = $notice['signature'];
                 try {
                     if ($this->caseItemsOnly) {
-                        $this->persistCaseItem($notice['key'], $notice['delete']);
+                        $this->persistCaseItem($notice['key'], $notice['delete'], $notice['return']);
                     } else {
-                        $this->previewAfterSave = $notice['preview'];
+                        $this->afterProposalSave = $notice['destination'];
                         $this->save();
                     }
                 } finally {
@@ -90,7 +90,10 @@ class EditCaseProposal extends EditProposal
         $this->baseId = $base->id;
         $this->version = $case->version;
         abort_if($this->record->draftRevision, 409);
-        $data = ['customer_id' => $case->customer_id] + ($case->commercial_changes['data'] ?? CaseImpact::commercial($base));
+        $data = ['customer_id' => $case->customer_id] + CaseImpact::commercial($base, $case->commercial_changes['data'] ?? null);
+        if (($fields = $this->caseFields($data)) !== null) {
+            return $fields;
+        }
         foreach ($data['items'] as &$item) {
             $item['kind'] = $item['asset_id'] ? 'asset' : ($item['asset_type_id'] ? 'type' : 'none');
             $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
@@ -101,7 +104,7 @@ class EditCaseProposal extends EditProposal
 
     protected function getSaveFormAction(): Action
     {
-        return parent::getSaveFormAction()->label('Salvar alterações');
+        return parent::getSaveFormAction()->label($this->returnToProposal ? 'Salvar e voltar à proposta' : 'Salvar alterações');
     }
 
     protected function getSavedNotificationTitle(): string
@@ -112,7 +115,7 @@ class EditCaseProposal extends EditProposal
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            app(EditCase::class)->commercial(auth()->user(), $this->serviceCase()->id, $this->version, $this->baseId, ProposalResource::normalize($data), $this->confirmedEdit, $this->deletingItem);
+            app(EditCase::class)->commercial(auth()->user(), $this->serviceCase()->id, $this->version, $this->baseId, PlannedMode::changeDefault($this->proposalInput($data), $this->proposalBaseline['default_mode'] ?? null), $this->confirmedEdit, $this->deletingItem);
 
             return $record;
         } catch (RevisionConfirmation $notice) {
@@ -122,7 +125,7 @@ class EditCaseProposal extends EditProposal
             $this->revisionNotice = [
                 'key' => $this->savingItemKey, 'delete' => $this->deletingItem,
                 'signature' => $notice->signature, 'order' => $notice->order, 'proposal' => $notice->proposal,
-                'changes' => $notice->changes, 'preview' => $this->previewAfterSave,
+                'changes' => $notice->changes, 'destination' => $this->afterProposalSave, 'return' => $this->returnAfterItemSave,
             ];
             if ($this->deletingItem) {
                 $this->replaceMountedAction('confirmRevision');
@@ -141,8 +144,8 @@ class EditCaseProposal extends EditProposal
 
     protected function getRedirectUrl(): string
     {
-        if ($this->proposalCaseId) {
-            return $this->proposalTabUrl();
+        if ($this->proposalCaseId || $this->returnToProposal) {
+            return $this->proposalTabUrl($this->afterProposalSave);
         }
 
         return ServiceCaseResource::forSource($this->record, $this->caseTab);

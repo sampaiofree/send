@@ -6,7 +6,6 @@ use App\Actions\Customers\ManageCustomers;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Executions\RecordServiceExecution;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
-use App\Actions\WorkOrders\SaveDirectWorkOrder;
 use App\Enums\ExecutionItemStatus;
 use App\Enums\PermissionKey;
 use App\Enums\ServiceExecutionStatus;
@@ -26,6 +25,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\WorkOrderFixture;
 
 class ServiceExecutionTest extends AuthorizationTestCase
 {
@@ -53,9 +53,9 @@ class ServiceExecutionTest extends AuthorizationTestCase
         $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'requires_asset' => false]);
         $plan = ['customer_id' => $customer->id, 'direct_reason' => 'Contrato demo', 'scope' => 'Inspeção fictícia', 'coordinator_membership_id' => $this->manager->id, 'default_location_id' => $customer->locations()->sole()->id,
             'items' => [['service_id' => $service->id, 'quantity' => '2', 'planned_mode' => 'field']]];
-        $this->draft = app(SaveDirectWorkOrder::class)->execute($this->manager->user, $plan);
-        $order = app(SaveDirectWorkOrder::class)->execute($this->manager->user, $plan);
-        $this->order = app(ReleaseWorkOrder::class)->execute($this->manager->user, $order, $order->fingerprint(), ['authorized_by_name' => 'Lia Demo', 'method' => 'email', 'reference' => 'REF-DEMO', 'occurred_at' => '2025-01-02 10:30:00']);
+        $this->draft = WorkOrderFixture::accepted($this->manager->user, $plan);
+        $order = WorkOrderFixture::accepted($this->manager->user, $plan);
+        $this->order = app(ReleaseWorkOrder::class)->execute($this->manager->user, $order, $order->fingerprint());
         $this->activate($this->technician);
         $this->input = ['mode' => 'field', 'responsible_membership_id' => $this->technician->id, 'customer_location_id' => $customer->locations()->sole()->id];
     }

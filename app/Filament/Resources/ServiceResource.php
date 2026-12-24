@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Actions\Registrations\CatalogRegistration;
 use App\Actions\Registrations\RegistrationContext;
 use App\Actions\Services\SaveService;
+use App\Enums\ServiceBillingUnit;
 use App\Enums\ServiceClassification;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
@@ -65,7 +66,7 @@ class ServiceResource extends Resource
         return self::serviceForm($schema);
     }
 
-    public static function serviceForm(Schema $schema, ?RegistrationContext $origin = null): Schema
+    public static function serviceForm(Schema $schema, ?RegistrationContext $origin = null, ?int $itemTypeId = null, bool $itemWithoutEquipment = false): Schema
     {
         $record = $schema->getRecord();
         $registrations = new RegistrationActions(new CatalogRegistration(Service::class, $record instanceof Service ? $record->id : null, $origin));
@@ -81,47 +82,68 @@ class ServiceResource extends Resource
         }
 
         $named = Progressive::after('name');
+        $initialCompatibility = match (true) {
+            $itemWithoutEquipment => ServiceCompatibility::NotApplicable,
+            $itemTypeId !== null => ServiceCompatibility::Specific,
+            default => ServiceCompatibility::All,
+        };
+        $withoutEquipment = fn (Get $get) => $get->enum('compatibility_mode', ServiceCompatibility::class, isNullable: true) === ServiceCompatibility::NotApplicable;
 
         return $schema->components([
             Section::make('Identificação e atendimento')->icon('heroicon-o-wrench-screwdriver')->compact()->schema([
                 TextInput::make('code')->label('Código interno')->disabled()->dehydrated(false)->visibleOn('edit')->columnSpanFull(),
                 TextInput::make('name')->tap(CatalogFields::watch(...))->label('Nome')->required()->maxLength(200)->columnSpanFull(),
-                ...CatalogFields::review(Service::class, $origin !== null),
+                ...CatalogFields::review(Service::class, $origin !== null, canReuse: fn (Service $service) => match (true) {
+                    $itemWithoutEquipment => ! $service->requires_asset,
+                    $itemTypeId !== null => $service->acceptsAssetType($itemTypeId),
+                    default => true,
+                }),
                 Select::make('service_category_id')->tap(CatalogFields::searchable(...))->tap($named)->label('Categoria')->required()->live()
                     ->belowContent($registrations->serviceCategory())
                     ->options(fn (?Service $record) => ServiceCategory::query()
                         ->where(fn ($query) => $query->where('active', true)->orWhereKey($record?->service_category_id))
                         ->orderBy('name')->get()->mapWithKeys(fn (ServiceCategory $category) => [$category->id => $category->name.($category->active ? '' : ' (inativa)')])->all()),
-                Select::make('execution_modes')->tap($named)->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false)->live(),
+                Select::make('execution_modes')->tap($named)->label('Modalidade')->options(ServiceExecutionMode::class)->required()->default('both')->selectablePlaceholder(false)->live()
+                    ->helperText('Se escolher apenas Campo ou Laboratório, a modalidade ficará fixa nos itens.'),
                 OptionalSection::make('Descrição comercial do serviço', 'heroicon-o-document-text', ['commercial_description'])->tap($named)->schema([
                     Textarea::make('commercial_description')->label('Descrição comercial do serviço')->hiddenLabel()->rows(3)->maxLength(10000)->columnSpanFull(),
                 ]),
-                Toggle::make('active')->tap($named)->label('Ativo')->default(true)->visibleOn('create'),
+                Toggle::make('active')->tap($named)->label('Ativo')->default(true)->visibleOn('create')->hidden($origin !== null),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Preços sugeridos por classificação')->tap($named)->icon('heroicon-o-banknotes')->compact()
-                ->description(fn (?Service $record) => $record?->legacy_price_pending
-                    ? 'Preço anterior de '.ProposalTotals::format($record->suggested_price).' sem classificação. Informe o valor na classificação correspondente para concluir a revisão.'
-                    : 'Valores opcionais para negociação. Deixe em branco quando não houver sugestão.')
-                ->schema([
-                    Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
-                        ->placeholder('A confirmar')->helperText('Sugestão inicial para novos itens. A classificação efetiva exige confirmação técnica.'),
-                    TextInput::make('billing_unit')->label('Unidade de cobrança')->default('unidade')->required()->maxLength(32)
-                        ->helperText('A mesma unidade se aplica a todos os preços.'),
-                    Grid::make(3)->schema($priceFields)->columnSpanFull(),
-                ])->columns(2)->columnSpanFull(),
             Section::make('Equipamentos compatíveis')->tap($named)->icon('heroicon-o-cube')->compact()->schema([
-                Toggle::make('requires_asset')->label('Exige equipamento')->default(true),
                 Select::make('compatibility_mode')->label('Compatibilidade')->options(ServiceCompatibility::class)->required()
-                    ->default('all')->selectablePlaceholder(false)->live()
-                    ->afterStateUpdated(fn (Set $set, $state) => in_array($state, ['all', ServiceCompatibility::All], true) ? $set('asset_type_ids', []) : null),
-                Select::make('asset_type_ids')->tap(CatalogFields::searchable(...))->label('Tipos de equipamentos')->multiple()->default([])->live()
+                    ->default($initialCompatibility->value)->selectablePlaceholder(false)->live()->columnSpanFull()
+                    ->disableOptionWhen(fn ($value) => match (true) {
+                        $itemWithoutEquipment => $value !== ServiceCompatibility::NotApplicable->value,
+                        $itemTypeId !== null => $value === ServiceCompatibility::NotApplicable->value,
+                        default => false,
+                    })
+                    ->helperText(fn (Get $get) => $get->enum('compatibility_mode', ServiceCompatibility::class, isNullable: true)?->guidance())
+                    ->afterStateUpdated(fn (Set $set, $state) => in_array($state, ['specific', ServiceCompatibility::Specific], true) ? null : $set('asset_type_ids', [])),
+                Select::make('asset_type_ids')->tap(CatalogFields::searchable(...))->label('Tipos de equipamentos')->multiple()->default($itemTypeId ? [$itemTypeId] : [])->live()
+                    ->rule(fn () => $itemTypeId ? 'contains:'.$itemTypeId : null)
+                    ->validationMessages(['contains' => 'Inclua o tipo de equipamento selecionado no item.'])
                     ->belowContent($registrations->assetType())
                     ->options(fn (?Service $record) => AssetType::query()
                         ->where(fn ($query) => $query->where('active', true)->orWhereIn('id', $record?->assetTypeLinks()->pluck('asset_type_id') ?? []))
                         ->orderBy('name')->get()->mapWithKeys(fn (AssetType $type) => [$type->id => $type->name.($type->active ? '' : ' (inativo)')])->all())
                     ->visible(fn (Get $get) => in_array($get('compatibility_mode'), ['specific', ServiceCompatibility::Specific], true))->required()->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Periodicidade e próxima intervenção')->tap($named)->icon('heroicon-o-calendar-days')->compact()
+            Section::make('Preços sugeridos por classificação')->tap($named)->icon('heroicon-o-banknotes')->compact()
+                ->description(fn (?Service $record) => $record?->legacy_price_pending
+                    ? 'Preço anterior de '.ProposalTotals::format($record->suggested_price).' sem classificação. Informe o valor na classificação correspondente para concluir a revisão.'
+                    : 'Deixe em branco se não houver preço sugerido. Informe R$ 0,00 para sugerir um serviço gratuito.')
+                ->schema([
+                    Select::make('default_classification')->label('Classificação padrão')->options(ServiceClassification::class)
+                        ->placeholder('A confirmar')->helperText('Se o serviço ficar sem padrão, o comercial deverá escolher a classificação ao salvar o item da proposta.'),
+                    Select::make('billing_unit')->label('Unidade de cobrança')->enum(ServiceBillingUnit::class)->options(fn (Get $get) => $withoutEquipment($get)
+                        ? [ServiceBillingUnit::Unit->value => 'Unidade (por serviço)'] + collect(ServiceBillingUnit::cases())->mapWithKeys(fn ($unit) => [$unit->value => $unit->getLabel()])->all()
+                        : ServiceBillingUnit::class)
+                        ->default(ServiceBillingUnit::Unit->value)->required()->selectablePlaceholder(false)
+                        ->helperText('A mesma unidade vale para todos os preços.'),
+                    Grid::make(3)->schema($priceFields)->columnSpanFull(),
+                ])->columns(2)->columnSpanFull(),
+            Section::make('Periodicidade e próxima intervenção')->tap($named)->hidden($withoutEquipment)->icon('heroicon-o-calendar-days')->compact()
                 ->description('O prazo é contado a partir da realização do serviço em cada equipamento, com ou sem certificado. O técnico pode ajustar a data na execução.')
                 ->schema([
                     Toggle::make('has_recurrence')->label('Possui periodicidade')->default(false)->live(),
@@ -133,8 +155,10 @@ class ServiceResource extends Resource
                 ])->columnSpanFull(),
             Section::make('Documentação técnica')->tap($named)->icon('heroicon-o-document-check')->compact()->schema([
                 Toggle::make('requires_document')->label('Exige certificado ou laudo')->default(true)->live(),
-                Toggle::make('requires_technical_approval')->label('Exige aprovação técnica')->default(true),
+                Toggle::make('requires_technical_approval')->label('Exige aprovação técnica')->default(true)
+                    ->helperText(fn (Get $get) => $get('requires_document') ? 'Obrigatória quando alguma classificação exige certificado.' : null),
                 Section::make('Documento esperado por classificação')
+                    ->description('Para usar um modelo nativo, selecione apenas um tipo de equipamento compatível.')
                     ->schema([
                         ...$documentFields,
                         Select::make('native_template')->label('Modelo nativo para certificado não acreditado')
@@ -172,7 +196,7 @@ class ServiceResource extends Resource
                 TextColumn::make('name')->weight('semibold')->label('Serviço')->searchable()->sortable()->wrap()
                     ->description(fn (Service $record) => view('filament.services.mobile-description', ['record' => $record])),
                 TextColumn::make('code')->label('Código interno')->searchable()->toggleable(isToggledHiddenByDefault: true)->copyable(),
-                TextColumn::make('compatibility_mode')->label('Compatibilidade')->formatStateUsing(fn (Service $record) => $record->compatibility_mode === ServiceCompatibility::All ? 'Sem restrição' : ($record->asset_type_links_count === 1 ? '1 tipo' : $record->asset_type_links_count.' tipos'))->visibleFrom('lg'),
+                TextColumn::make('compatibility_mode')->label('Compatibilidade')->formatStateUsing(fn (Service $record) => $record->equipmentCompatibility() !== ServiceCompatibility::Specific ? $record->equipmentCompatibility()->getLabel() : ($record->asset_type_links_count === 1 ? '1 tipo' : $record->asset_type_links_count.' tipos'))->visibleFrom('lg'),
                 TextColumn::make('default_price')->label('Preço do padrão')->formatStateUsing(fn (string $state) => ProposalTotals::format($state))
                     ->description(fn (Service $record) => $record->default_classification?->getLabel() ?? 'A confirmar')
                     ->placeholder('—')->visibleFrom('md')->sortable(),

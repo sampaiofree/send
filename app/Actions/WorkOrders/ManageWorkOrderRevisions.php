@@ -2,6 +2,7 @@
 
 namespace App\Actions\WorkOrders;
 
+use App\Enums\PermissionKey;
 use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -74,8 +75,12 @@ final readonly class ManageWorkOrderRevisions
             $plan = $this->planning->execute($input, false, $revision);
             $coordinator = $plan['coordinator_membership_id'];
             $member = $this->context->membership()->id;
-            if ($coordinator !== $revision->coordinator_membership_id && $coordinator !== $member && ! ($coordinator === null && $revision->coordinator_membership_id === $member)) {
-                Gate::forUser($actor)->authorize('assign', WorkOrder::class);
+            if ($coordinator !== $revision->coordinator_membership_id) {
+                if ($coordinator === $member) {
+                    Gate::forUser($actor)->authorize(PermissionKey::WorkOrdersManage->value);
+                } elseif ($coordinator !== null || $revision->coordinator_membership_id !== $member) {
+                    Gate::forUser($actor)->authorize('assign', WorkOrder::class);
+                }
             }
             $revision->fill(Arr::only($plan, WorkOrderRevision::FIELDS) + Arr::only($input, ['default_mode']) + ['coordinator_membership_id' => $coordinator, 'change_reason' => $input['change_reason']])->save();
             $this->items->execute($revision, $plan['items'], array_values($input['items'] ?? []));
@@ -124,9 +129,7 @@ final readonly class ManageWorkOrderRevisions
 
     public function snapshot(WorkOrderRevision $revision, array $plan): array
     {
-        if ($responsibilities = ProposalOperationalPlan::appliedResponsibilities($revision)) {
-            $plan['responsibilities'] = $responsibilities;
-        }
+        $plan += ProposalOperationalPlan::documentFields($revision);
         foreach ($revision->items as $index => $item) {
             $plan['items'][$index] = array_replace($plan['items'][$index], $item->planningData(), $item->only('classification_hint', 'line_no', 'lineage_key', 'previous_item_id', 'source_proposal_item_id'));
         }

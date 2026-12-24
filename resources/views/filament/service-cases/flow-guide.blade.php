@@ -38,7 +38,7 @@
             'statuses' => [
                 ['draft', 'Complete os itens e as condições comerciais. Confira a prévia e confirme a emissão.', 'Rascunho'],
                 ['awaiting_approval', 'A revisão foi emitida. O compartilhamento com o cliente é uma ação separada. Registre a resposta na revisão correspondente.', 'Aguardando aprovação'],
-                ['approved', 'O cliente aceitou esta revisão. No padrão SEND, o primeiro aceite válido cria a OS em rascunho.', 'Aprovada'],
+                ['approved', 'O cliente aceitou esta revisão. O primeiro aceite válido coloca a OS na fila de abertura.', 'Aprovada'],
                 ['rejected', 'O cliente recusou esta revisão. Para apresentar novas condições, prepare outra revisão com justificativa.', 'Recusada'],
                 ['expired', 'A validade terminou sem aceite. Para renovar a oferta, prepare outra revisão. O vencimento não desfaz um aceite anterior.', 'Vencida'],
             ],
@@ -55,7 +55,8 @@
             'icon' => 'heroicon-o-briefcase',
             'intro' => 'Depois dos serviços, o fluxo indica os documentos pendentes, as devoluções e os demais impedimentos, nessa ordem. Quando tudo estiver resolvido, a equipe pode confirmar a conclusão da OS.',
             'statuses' => [
-                [WorkOrderStatus::Draft, 'A execução ainda não está autorizada. Confira o responsável, o escopo, os itens e a autorização aplicável antes de liberar o plano.'],
+                [WorkOrderStatus::AwaitingOpening, 'O cliente já autorizou o serviço. Selecione Abrir OS para assumir a coordenação e iniciar o planejamento. Consultar a ficha não altera a situação.'],
+                [WorkOrderStatus::Planning, 'A execução ainda não está autorizada. Confira o responsável, o escopo, os itens e a autorização aplicável antes de liberar o plano.'],
                 [WorkOrderStatus::Open, 'A equipe pode iniciar os serviços do plano liberado. Abrir a tela de execução não registra o início.'],
                 [WorkOrderStatus::InProgress, 'A equipe já iniciou a execução. Registre o trabalho realizado e trate as divergências em relação ao plano.'],
                 [WorkOrderStatus::Completed, 'A equipe encerrou a OS após verificar as pendências. A ficha reflete essa conclusão automaticamente.'],

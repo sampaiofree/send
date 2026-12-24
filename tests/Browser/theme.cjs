@@ -97,6 +97,25 @@ async function check(browser, html, width) {
 
     await page.goto('http://localhost/fixture', { waitUntil: 'networkidle2' });
     await dark(false);
+    if (process.argv[2] === 'app') {
+        if (width < 1024) {
+            await page.focus('.fi-topbar-open-sidebar-btn');
+            await page.keyboard.press('Enter');
+        }
+        await page.waitForSelector('#fi-main-sidebar.fi-sidebar-open .fi-tenant-menu-trigger', { visible: true });
+        await page.evaluate(() => document.fonts.ready);
+        const compact = await page.$eval('.fi-tenant-menu-trigger', button => {
+            const name = button.querySelector('.fi-tenant-menu-trigger-tenant-name');
+            const style = getComputedStyle(name);
+            return name.scrollWidth > name.clientWidth && style.textOverflow === 'ellipsis'
+                && name.clientHeight === parseFloat(style.lineHeight) && button.scrollWidth <= button.clientWidth;
+        });
+        assert(compact, 'The full company name must fit on one line with ellipsis at ' + width);
+        if (width < 1024) {
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('.fi-sidebar-close-overlay', { hidden: true });
+        }
+    }
     await open(0);
     await page.waitForSelector('[role^="menuitem"]:focus');
     // The company panel places the profile link before the theme choices.

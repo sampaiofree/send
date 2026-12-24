@@ -13,25 +13,31 @@ use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveMessageTemplate;
 use App\Actions\Proposals\SendProposal;
 use App\Actions\Proposals\ShareProposal;
+use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\DeliveryStatus;
 use App\Enums\IntegrationChannel as Channel;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Filament\Pages\MessageTemplates;
 use App\Filament\Resources\ProposalResource\Pages\ViewProposal;
+use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Resources\ServiceCaseResource\Pages\ViewServiceCase;
 use App\Jobs\DeliverProposal;
+use App\Livewire\ServiceCases\CaseProposalDelivery;
 use App\Models\CommunicationDelivery;
 use App\Models\Proposal;
 use App\Models\ProposalDecision;
 use App\Models\ProposalRevision;
 use App\Models\ProposalShareLink;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\TenantIntegration;
 use App\Models\TenantMembership;
 use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Integrations\CommercialChait;
+use App\Services\Integrations\CommunicationQueue;
 use App\Services\Integrations\ProbeProcess;
 use App\Services\Integrations\SmtpTest;
 use App\Services\Proposals\ProposalMessage;
@@ -90,7 +96,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->data = [
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id, 'model_type' => 'commercial',
             'issue_date' => now($member->tenant->timezone)->toDateString(), 'valid_until' => now($member->tenant->timezone)->addDays(30)->toDateString(),
-            'technical_scope' => 'Calibração de manômetros', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
+            'technical_scope' => 'Calibração de manômetros', 'general_conditions' => 'Agendar a entrega.', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
             'items' => [['service_id' => $service->id, 'asset_type_id' => $type->id, 'quantity' => '20', 'unit_price' => '165.50', 'discount' => '100.00', 'planned_mode' => 'laboratory']],
         ];
         $this->roleFor($member, PermissionKey::MessageTemplatesManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsDeliveryHistory);
@@ -145,6 +151,109 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->actingAs($member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
+    }
+
+    private function enableCase(): ServiceCase
+    {
+        $this->roleFor($this->member, PermissionKey::NumberingManage);
+        app(TransitionCases::class)->execute($this->member->user, ['initial_counter' => 14757, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $this->activate($this->member->refresh());
+        Filament::setTenant($this->member->tenant);
+        Filament::bootCurrentPanel();
+
+        return ServiceCase::whereProposalId($this->proposal->id)->sole();
+    }
+
+    public function test_case_delivery_reviews_before_queuing_and_offers_response_afterwards(): void
+    {
+        $this->channels();
+        $case = $this->enableCase();
+        $url = ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'enviar']);
+        $flow = fn () => Livewire::test(ViewServiceCase::class, ['record' => $case->id]);
+        $flow()->assertSee('Enviar ao cliente')->assertSee('subaba=enviar');
+        Livewire::test(ViewProposal::class, ['record' => $this->proposal->id])->assertActionHasUrl('caseDelivery', $url);
+        $this->get($url)->assertOk()->assertSee('data-proposal-delivery')->assertSee('Proposta emitida')
+            ->assertSee('data-case-delivery')->assertSee('Canais e destinatários')->assertSee('Histórico de envios')
+            ->assertSeeInOrder(['data-proposal-preview', 'data-proposal-delivery', 'data-proposal-response'], false);
+        $this->activate($this->member);
+        Filament::setTenant($this->member->tenant);
+        $params = ['caseId' => $case->id, 'revisionId' => $this->revision->id];
+        $page = Livewire::test(CaseProposalDelivery::class, $params)
+            ->assertSee('Copiar link público')->assertSee('Conferir envio')->assertSee('WhatsApp')
+            ->call('review')->assertSee('Selecione pelo menos um canal.')
+            ->set('data.smtp', true)->call('review')->assertHasNoErrors()
+            ->assertActionMounted('confirmDelivery')->assertMountedActionModalSee('ana@example.com')->assertMountedActionModalSee('Olá, Ana!');
+        Queue::assertNothingPushed();
+        $this->assertSame(0, ProposalShareLink::count());
+        $page->callMountedAction()->assertHasNoErrors()->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'proposta', 'subaba' => 'enviar']));
+        Queue::assertPushed(DeliverProposal::class, 1);
+        $delivery = CommunicationDelivery::sole();
+        $flow()->assertSee('Registrar resposta')->assertSee('subaba=resposta');
+        Livewire::test(CaseProposalDelivery::class, $params)->assertSee('Pendente')->assertDontSee('Reenviar')
+            ->assertDontSee(ProposalShareLink::sole()->token);
+        $this->runDelivery($delivery);
+        Livewire::test(CaseProposalDelivery::class, $params)->assertSee('Aceito pelo SMTP')->assertSee('reenviar='.$delivery->id)
+            ->mountAction('deliveryDetails', ['id' => $delivery->id])->assertActionMounted('deliveryDetails');
+        Livewire::withQueryParams(['reenviar' => $delivery->id])->test(CaseProposalDelivery::class, $params)
+            ->assertSee('Reenvio individual')->assertSet('data.smtp', true)->call('review')->assertActionMounted('confirmDelivery');
+        Queue::assertPushed(DeliverProposal::class, 1);
+    }
+
+    public function test_case_delivery_requires_separate_grants_and_the_current_revision(): void
+    {
+        $case = $this->enableCase();
+        $params = ['caseId' => $case->id, 'revisionId' => $this->revision->id];
+        Livewire::test(CaseProposalDelivery::class, ['caseId' => $case->id, 'revisionId' => $this->revision->id + 1])->assertNotFound();
+        $as = function (PermissionKey ...$keys) {
+            $member = TenantMembership::factory()->for($this->member->tenant)->create();
+            $this->activate($member);
+            $this->roleFor($member, PermissionKey::ProposalsManage, ...$keys);
+            $this->actingAs($member->user);
+            Filament::setTenant($member->tenant);
+        };
+        $as(PermissionKey::ProposalsDeliveryHistory);
+        Livewire::test(CaseProposalDelivery::class, $params)->assertSee('Histórico de envios')
+            ->assertDontSee('Conferir envio')->assertDontSee('Copiar link público')->call('review')->assertForbidden();
+        $as(PermissionKey::ProposalsShare);
+        Livewire::test(CaseProposalDelivery::class, $params)->assertDontSee('Histórico de envios')
+            ->assertSee('Configure a integração')->assertSee('Copiar link público')->call('copyProposalLink');
+        $this->assertSame(1, ProposalShareLink::count());
+        Livewire::withQueryParams(['reenviar' => 1])->test(CaseProposalDelivery::class, $params)->assertForbidden();
+        $as();
+        Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'enviar'])
+            ->test(ViewServiceCase::class, ['record' => $case->id])->assertDontSee('data-proposal-delivery')->assertDontSee('data-case-delivery');
+        Livewire::test(CaseProposalDelivery::class, $params)->assertForbidden();
+
+        $foreign = TenantMembership::factory()->create();
+        $this->activate($foreign);
+        $this->roleFor($foreign, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsDeliveryHistory, PermissionKey::NumberingManage);
+        app(TransitionCases::class)->execute($foreign->user, ['initial_counter' => 14757, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $this->activate($foreign->refresh());
+        $this->actingAs($foreign->user);
+        Filament::setTenant($foreign->tenant);
+        Livewire::test(CaseProposalDelivery::class, $params)->assertNotFound();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_case_delivery_checks_both_channels_and_custom_text_before_confirmation(): void
+    {
+        $this->channels();
+        $member = $this->member;
+        app(UpdateCompanySettings::class)->execute($member->user, [
+            'legal_name' => $member->tenant->legal_name, 'timezone' => $member->tenant->timezone,
+            'allow_message_customization' => true,
+        ]);
+        $case = $this->enableCase();
+        $params = ['caseId' => $case->id, 'revisionId' => $this->revision->id];
+        $page = Livewire::test(CaseProposalDelivery::class, $params)
+            ->set('data.smtp', true)->set('data.smtp_body', 'Saudações, {nome}! {link_proposta}')
+            ->set('data.chait', true)->set('data.chait_to', $this->input['chait_to'])
+            ->set('data.chait_confirm', true)->call('review')->assertHasNoErrors()
+            ->assertMountedActionModalSee('Saudações, Ana!')->assertMountedActionModalSee('WhatsApp');
+        Queue::assertNothingPushed();
+        $page->callMountedAction()->assertHasNoErrors()->assertRedirect();
+        Queue::assertPushed(DeliverProposal::class, 2);
+        Livewire::test(CaseProposalDelivery::class, $params)->assertSet('data.smtp_body', ProposalMessage::defaults(Channel::Smtp)['body']);
     }
 
     private function channels(): void
@@ -259,10 +368,16 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->assertNotSame($wa->event_id, $again->event_id);
         $this->chait->response = [200, 0, '{"status":"processed"}'];
         $this->assertSame(DeliveryStatus::Processed, $this->runDelivery($again));
-        $data = $this->chait->payloads[1];
-        $this->assertSame(array_keys(CommercialChait::SAMPLE), array_keys($data));
-        $this->assertSame('5511912345678', $data['whatsapp']);
-        $this->assertStringContainsString($this->copyLink(), $data['mensagem']);
+        $link = $this->copyLink();
+        foreach ([$wa, $again] as $index => $delivery) {
+            $this->assertSame([
+                'event_id' => $delivery->event_id,
+                'whatsapp' => '5511912345678',
+                'nome' => 'Ana',
+                'mensagem' => str_replace(ProposalMessage::LINK, $link, $delivery->payload['body']),
+            ], $this->chait->payloads[$index]);
+            $this->assertStringContainsString($link, $this->chait->payloads[$index]['mensagem']);
+        }
         $this->assertCount(2, $this->process->sent);
     }
 
@@ -281,6 +396,29 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->runDelivery($row);
         $page->mountAction('deliveryDetails', ['id' => $row->id])->assertActionMounted('deliveryDetails')->assertDontSee(ProposalShareLink::sole()->token);
         $page->unmountAction()->mountAction('sendProposal', ['previous' => $row->id])->assertActionMounted('sendProposal');
+    }
+
+    public function test_queue_counts_only_open_deliveries_in_the_active_company_without_sending(): void
+    {
+        $this->channels();
+        [$first, $second] = $this->batch(['smtp' => true, 'smtp_to' => $this->input['smtp_to']]);
+        $first->update(['status' => DeliveryStatus::Processing]);
+        $status = CommunicationQueue::summary();
+        $this->assertSame(1, $status['pending']);
+        $this->assertSame(1, $status['processing']);
+        $this->assertFalse($status['delayed']);
+        $this->travel(121)->seconds();
+        $this->assertTrue(CommunicationQueue::summary()['delayed']);
+        $second->update(['status' => DeliveryStatus::Cancelled]);
+        $this->assertSame(0, CommunicationQueue::summary()['pending']);
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::CompanyManage);
+        $this->actingAs($other->user);
+        $this->assertSame(0, CommunicationQueue::summary()['processing']);
+        $this->assertFalse(CommunicationQueue::summary()['delayed']);
+        $this->assertSame([], $this->process->sent);
+        Queue::assertPushed(DeliverProposal::class, 2);
     }
 
     public function test_template_page_and_validation(): void
@@ -302,15 +440,25 @@ class ProposalSharingTest extends AuthorizationTestCase
 
     public function test_browser_drawer_desktop_mobile_keyboard_and_slow_navigation(): void
     {
+        $this->checkBrowser();
+    }
+
+    public function test_browser_case_delivery_with_keyboard_and_discard(): void
+    {
+        $this->checkBrowser($this->enableCase());
+    }
+
+    private function checkBrowser(?ServiceCase $case = null): void
+    {
         $this->channels();
         $this->member->tenant->update(['trade_name' => 'Laboratório de demonstração']);
         $this->member->user->update(['name' => 'Administrador de teste']);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         $input = new InputStream;
-        $browser = new Process(['node', base_path('tests/Browser/proposal-sharing.cjs')], base_path(),
+        $browser = new Process(['node', base_path('tests/Browser/proposal-sharing.cjs'), $case ? 'case' : 'drawer'], base_path(),
             config('documents.chrome_path') ? ['PUPPETEER_EXECUTABLE_PATH' => config('documents.chrome_path')] : null, $input, 60);
         $buffer = '';
-        $browser->run(function ($type, $chunk) use (&$buffer, $input) {
+        $browser->run(function ($type, $chunk) use (&$buffer, $input, $case) {
             if ($type !== Process::OUT) {
                 return;
             }
@@ -320,7 +468,8 @@ class ProposalSharingTest extends AuthorizationTestCase
                 $buffer = substr($buffer, $end + 1);
                 Livewire::flushState();
                 if ($line === 'fixture') {
-                    $html = $this->get('https://localhost/app/'.$this->member->tenant->slug.'/proposals/'.$this->proposal->id)->assertOk()->getContent();
+                    $path = $case ? 'atendimentos/'.$case->id.'?aba=proposta&subaba=enviar' : 'proposals/'.$this->proposal->id;
+                    $html = $this->get('https://localhost/app/'.$this->member->tenant->slug.'/'.$path)->assertOk()->getContent();
                     $input->write(json_encode($html, JSON_THROW_ON_ERROR)."\n");
                 } else {
                     $result = $this->postJson('https://localhost'.app('livewire')->getUpdateUri(), json_decode($line, true), ['X-Livewire' => 'true'])->assertOk();
@@ -632,7 +781,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $member = $this->member;
         $settings = app(UpdateCompanySettings::class)->execute($member->user, [
             'legal_name' => $member->tenant->legal_name, 'timezone' => $member->tenant->timezone,
-            'requires_approved_proposal' => true, 'allow_message_customization' => true,
+            'allow_message_customization' => true,
         ]);
         $this->assertTrue($settings->allow_message_customization);
         $page = Livewire::test(ViewProposal::class, ['record' => $this->proposal->id])->mountAction('sendProposal')

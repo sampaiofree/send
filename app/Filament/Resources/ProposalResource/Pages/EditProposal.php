@@ -22,6 +22,7 @@ class EditProposal extends EditRecord
     use EditsItemDetails;
     use EditsServiceCase {
         getView as private caseEditorView;
+        getCancelFormAction as private caseCancelAction;
     }
     use EmbedsProposalForm;
 
@@ -46,7 +47,7 @@ class EditProposal extends EditRecord
     public function getTitle(): string
     {
         if ($case = $this->editingCase()) {
-            return 'Editar atendimento #'.$case->display_number.' · Proposta';
+            return 'Editar atendimento #'.$case->display_number.($this->caseContactOnly ? ' · Solicitante e local' : ' · Proposta');
         }
 
         $revision = $this->record->draftRevision;
@@ -67,6 +68,9 @@ class EditProposal extends EditRecord
         $this->originRequestId = $draft['originRequestId'];
         $data = $draft['data'];
         unset($data['model_type']);
+        if (($fields = $this->caseFields($data)) !== null) {
+            return $fields;
+        }
         $lines = $this->record->draftRevision->items;
         $origins = $lines->pluck('source_request_item_id', 'id');
         $pending = $lines->where('needs_completion', true)->whereNull('asset_type_id')->loadMissing('service');
@@ -82,7 +86,12 @@ class EditProposal extends EditRecord
 
     protected function getSaveFormAction(): Action
     {
-        return parent::getSaveFormAction()->label('Salvar rascunho');
+        return parent::getSaveFormAction()->label($this->returnToProposal ? 'Salvar e voltar à proposta' : ($this->caseContactOnly ? 'Salvar alterações' : 'Salvar rascunho'));
+    }
+
+    protected function getCancelFormAction(): Action
+    {
+        return $this->returnToProposal ? $this->caseCancelAction()->url($this->proposalTabUrl()) : $this->caseCancelAction();
     }
 
     protected function getSavedNotificationTitle(): string
@@ -93,7 +102,8 @@ class EditProposal extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), ProposalResource::normalize($data), $record, $this->fingerprint);
+            return app(SaveProposalDraft::class)->execute(Filament::auth()->user(), $this->proposalInput($data), $record, $this->fingerprint,
+                preserveImports: (bool) $this->linkedCaseId);
         } catch (ValidationException $failure) {
             if (isset($failure->errors()['revision'])) {
                 Notification::make()->danger()->persistent()->title('Rascunho desatualizado')->body($failure->getMessage())->send();
@@ -105,8 +115,8 @@ class EditProposal extends EditRecord
 
     protected function getRedirectUrl(): string
     {
-        if ($this->proposalCaseId) {
-            return $this->proposalTabUrl();
+        if ($this->proposalCaseId || $this->returnToProposal) {
+            return $this->proposalTabUrl($this->afterProposalSave);
         }
 
         if ($url = ServiceCaseResource::forSource($this->record, $this->caseTab)) {

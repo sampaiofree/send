@@ -1,12 +1,54 @@
 # Evidências por área
 
-[Atendimento](DEV-ATD/README.md) · [Cadastros e duplicidade](Cadastros/README.md) · [Preços, proposta e OS](Precos-por-classificacao/README.md) · [Revisão por perfil](UX-por-perfil/README.md)
+[Coordenador da OS](DEV-014/coordenador.md) · [Abertura da OS pelo laboratório](DEV-031/abertura-os.md) · [Aceite obrigatório para OS](DEV-031/aceite-obrigatorio.md) · [Atendimento](DEV-ATD/README.md) · [Cadastros e duplicidade](Cadastros/README.md) · [Preços, proposta e OS](Precos-por-classificacao/README.md) · [Revisão por perfil](UX-por-perfil/README.md)
 
 [Índice](../README.md) · [Estado atual](../planejamento/estado-atual.md) · [Pendências](../planejamento/pendencias.md)
 
 Os relatórios registram os testes, imagens e limitações de cada entrega. Os resultados têm a data e o ambiente da execução original. As pastas mantêm seus identificadores para preservar referências em testes e documentação. Para validar o piloto, consultar o [roteiro DEV-043](DEV-043/README.md).
 
-[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Iniciar proposta](DEV-ATD/README.md#iniciar-proposta) · [Consulta do cliente](DEV-ATD/README.md#consulta-do-cliente-no-atendimento) · [Status por etapa](DEV-ATD/README.md#status-por-etapa) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
+[Ordem de serviço na ficha · 23/12/2026](DEV-ATD/README.md#ordem-de-serviço-na-ficha) · [Planejamento e análise crítica da OS](DEV-ATD/README.md#planejamento-e-análise-crítica-da-os) · [Local previsto por item](DEV-ATD/README.md#local-previsto-por-item-na-os) · [Detalhes do item](DEV-ATD/README.md#detalhes-do-item)
+
+[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Iniciar proposta](DEV-ATD/README.md#iniciar-proposta) · [Analisado criticamente por](DEV-ATD/README.md#nome-na-proposta) · [Edição comercial por aba](DEV-ATD/README.md#edição-comercial-por-aba) · [Consulta do cliente](DEV-ATD/README.md#consulta-do-cliente-no-atendimento) · [Status por etapa](DEV-ATD/README.md#status-por-etapa) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
+
+## Inscrição estadual e site da empresa
+
+**23/12/2026 · RF-01, CFG-03, RN-TEN-005.** Os dois campos são opcionais em **Identidade e contato** e no cadastro da plataforma. A edição empresarial continua protegida por `company.manage` em **Configurações da empresa**. Na plataforma, permanecem as autorizações de criação e edição da empresa. As migrations 000107 a 000109 foram aplicadas em `send_dev` e na base de testes.
+
+No Chrome local, um teste temporário com dados fictícios verificou a navegação com Tab, o salvamento e a reabertura do formulário em [desktop](Empresa/inscricao-estadual.png) e [celular](Empresa/inscricao-estadual-celular.png). A inscrição preservou os zeros e a pontuação. O site recebeu HTTPS quando digitado sem protocolo e ficou restrito ao cadastro.
+
+A [folha comercial e o PDF](../../tests/Feature/Proposals/ProposalSheetTest.php), a [OS](../../tests/Feature/Proposals/CommercialIntegrationTest.php) e os [certificados nativos de manômetro](../../tests/Feature/Certificates/CertificateDraftTest.php) usam a inscrição registrada na revisão. Sem valor, os modelos novos omitem também o rótulo. As versões anteriores continuam disponíveis. A validação é local e o aceite dos modelos pela SEND continua pendente.
+
+No PHP 8.5.1 e MySQL 8.4 de testes, `vendor/bin/phpunit` concluiu **40 testes e 1.085 asserções**. A execução conjunta atingiu o limite de 128 MB e a conferência foi repetida em três grupos, mantendo esse limite.
+
+| Escopo | Testes | Asserções |
+|---|---:|---:|
+| Campos de Empresa em `FeedbackTest`, `PlatformAdministrationTest`, `PermissionGroupsTest`, `ProposalSheetTest` e `ProposalIssuanceTest` | 27 | 573 |
+| Folhas de proposta e OS, numeração compartilhada e manômetro identificado em `CommercialIntegrationTest` | 9 | 386 |
+| Versões, classificação, local de execução e preservação da publicação em `CertificateDraftTest` | 4 | 126 |
+
+Também passaram `vendor/bin/pint --test` nos arquivos PHP alterados, `npm run build` e `git diff --check`. A consulta `php artisan migrate:status --pending` confirmou que não há migrations pendentes na base local de desenvolvimento.
+
+## Logotipo da empresa
+
+**23/12/2026 · RF-01, RF-16, CFG-03 e RN-TEN-005.** Em **Configurações → Empresa**, a seção **Identidade e contato** concentra a prévia, a troca e o download. A permissão `company.manage` permanece na categoria **Configurações da empresa**. O vínculo ativo permite ver a miniatura na navegação.
+
+No Chrome local, um teste temporário com empresa fictícia abriu o painel pelo teclado, enviou a imagem de demonstração e confirmou a atualização da prévia e das miniaturas com o nome fantasia ainda em edição. Foram verificadas larguras de 1366, 390 e 320 px, sem rolagem horizontal. A imagem de demonstração foi usada apenas no armazenamento de testes.
+
+[Sem logotipo](Empresa/sem-logotipo.png) · [Prévia no envio](Empresa/envio.png) · [Barra superior](Empresa/barra-superior.png) · [Seletor lateral](Empresa/seletor-lateral.png) · [Celular](Empresa/celular.png) · [Tema escuro](Empresa/tema-escuro.png)
+
+No PHP 8.5.1 com MySQL de testes, o PHPUnit passou com 26 testes e 283 asserções em `PrivateFilesTest`, `FeedbackTest`, `ShellAccessTest`, `PermissionGroupsTest` e no caso `test_multi_page_pdf_embeds_logo_and_protects_original_bytes_after_brand_change` de `ProposalIssuanceTest`. A cobertura inclui isolamento, envio e download negados, imagem inválida ou corrompida, troca do logotipo, descarte em navegação lenta e preservação do PDF emitido. Também passaram `composer validate`, `composer check-platform-reqs --lock`, Pint nos quatro arquivos PHP da mudança, `npm run build` e `git diff --check`.
+
+## Nome da empresa na lateral
+
+**23/12/2026 · RF-16.** O seletor limita o nome da empresa ativa ao espaço entre a miniatura e a seta. O texto completo permanece no botão. O ajuste é visual e preserva a identificação nos documentos e no cadastro.
+
+No Chrome local, um cenário com dois vínculos e logotipo fictício verificou a altura de uma linha, o alinhamento da imagem e da seta e a abertura do seletor pelo teclado. Capturas de [nome longo no desktop](Empresa/nome-longo.png), [nome longo no celular](Empresa/nome-longo-celular.png) e [nome curto no celular](Empresa/nome-curto-celular.png).
+
+O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O comando `vendor/bin/phpunit tests/Feature/Filament/ShellAccessTest.php tests/Unit/PermissionGroupsTest.php` concluiu 10 testes com 90 asserções. Também passaram Pint, `node --check tests/Browser/theme.cjs`, `npm run build` e `git diff --check`.
+
+## Menu da empresa
+
+**23/12/2026 · RF-16.** O [teste de navegação](../../tests/Feature/Filament/ShellAccessTest.php) verificou que a visão geral de uma empresa de demonstração autorizada mantém Configurações e omite o grupo Homologação visual e seus três links. O acesso direto às páginas de exemplo continua sujeito ao ambiente, à empresa e às permissões do vínculo ativo. No PHP 8.5.1 com MySQL de testes e Chrome local, `vendor/bin/phpunit tests/Feature/Filament/ShellAccessTest.php tests/Unit/PermissionGroupsTest.php` passou com 10 testes e 90 asserções. Pint, build e `git diff --check` também passaram.
 
 ## Plataforma, acesso e provas técnicas
 
@@ -69,7 +111,7 @@ Os relatórios registram os testes, imagens e limitações de cada entrega. Os r
 
 ## Integrações e comunicação
 
-- [DEV-INT-01 · Configurações → Integrações](DEV-INT-01/README.md)
+- [DEV-INT-01 · Comunicações, integrações e fila de envios](DEV-INT-01/README.md)
 - [DEV-INT-02 · Envio manual de propostas](DEV-INT-02/README.md)
 
 ## Interface e experiência de uso

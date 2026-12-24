@@ -17,6 +17,8 @@ final class PressureGaugeTemplate
 
     public const REFERENCE_RENDERER_V2 = 'pdf.pressure-gauge-reference-v2';
 
+    public const REFERENCE_RENDERER_V3 = 'pdf.pressure-gauge-reference-v3';
+
     public const RENDERER = 'pdf.pressure-gauge-non-accredited-v1';
 
     public const NUMBERED_RENDERER = 'pdf.pressure-gauge-non-accredited-v2';
@@ -100,7 +102,7 @@ final class PressureGaugeTemplate
 
     public static function isReference(CertificateTemplateVersion $version): bool
     {
-        return in_array($version->renderer_key, [self::REFERENCE_RENDERER, self::REFERENCE_RENDERER_V2], true);
+        return in_array($version->renderer_key, [self::REFERENCE_RENDERER, self::REFERENCE_RENDERER_V2, self::REFERENCE_RENDERER_V3], true);
     }
 
     public static function supportsLocation(?CertificateTemplateVersion $version): bool
@@ -123,7 +125,7 @@ final class PressureGaugeTemplate
 
     public static function version(string $classification = 'non_accredited'): CertificateTemplateVersion
     {
-        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 3 : 7)->where('active', true)->firstOrFail();
+        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 5 : 9)->where('active', true)->firstOrFail();
     }
 
     public static function draftVersion(CertificateTemplateVersion $published): CertificateTemplateVersion
@@ -181,6 +183,7 @@ final class PressureGaugeTemplate
             [self::KEY, 4] => self::LOCATION_NUMBERED_RENDERER,
             [self::KEY, 5], [self::KEY, 6], [self::ACCREDITED_KEY, 1], [self::ACCREDITED_KEY, 2] => self::REFERENCE_RENDERER,
             [self::KEY, 7], [self::KEY, 8], [self::ACCREDITED_KEY, 3], [self::ACCREDITED_KEY, 4] => self::REFERENCE_RENDERER_V2,
+            [self::KEY, 9], [self::KEY, 10], [self::ACCREDITED_KEY, 5], [self::ACCREDITED_KEY, 6] => self::REFERENCE_RENDERER_V3,
             default => null,
         };
         if ($version->template_key !== self::keyForClassification($version->classification) || $renderer === null || $version->renderer_key !== $renderer

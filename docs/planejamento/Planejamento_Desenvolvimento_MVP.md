@@ -21,7 +21,7 @@ As etapas DEV-ATD-00 a 05 têm implementação e evidências locais. A DEV-ATD c
 
 ## 1. Objetivo e referências
 
-Entregar o MVP web responsivo multiempresa, com prioridade na jornada cliente → OS → execução → certificado → QR público e download privado. Este plano organiza o trabalho, não altera requisitos aprovados nem autoriza uso oficial antes da homologação.
+Entregar o MVP web responsivo multiempresa, com prioridade na jornada cliente → proposta aprovada → OS → execução → certificado → QR público e download privado. Este plano organiza o trabalho, não altera requisitos aprovados nem autoriza uso oficial antes da homologação.
 
 Fontes normativas do projeto (preservar versões originais): [PRD_1.md](../produto/PRD_1.md) (RF/CA), [BRD_2.md](../produto/BRD_2.md) (RN/CT/PV), [Modelagem_Banco_Dados_MVP.md](../engenharia/Modelagem_Banco_Dados_MVP.md), [Arquitetura_Laravel_MVP.md](../engenharia/Arquitetura_Laravel_MVP.md) (ADR), [Mapa_Telas_Navegacao_MVP.md](../ux/Mapa_Telas_Navegacao_MVP.md) (UX/telas) e `AGENTS.md`. Em conflito, registrar a divergência e solicitar decisão antes de implementar a regra afetada. Não interpretar ordem de implementação como exclusão de requisito.
 
@@ -31,7 +31,7 @@ Fontes normativas do projeto (preservar versões originais): [PRD_1.md](../produ
 
 - Monólito modular; fatias verticais com banco, domínio, interface, autorização e testes na mesma entrega. Usar convenções Laravel e código existente; sem abstrações artificiais.
 - Um ticket ativo por vez. Cada ticket deve ser pequeno, testável, revisável e referenciar regras/documentos. Subdividir quando necessário, mantendo dependências.
-- Entregar primeiro uma jornada integrada em ambiente de testes, usando OS direta e certificado nativo de manômetro não acreditado com dados fictícios. A escolha do modelo inicial reduz risco de uso indevido de marca de acreditação, não constitui homologação de layout.
+- Entregar primeiro uma jornada integrada em ambiente de testes, usando OS de proposta aprovada e certificado nativo de manômetro não acreditado com dados fictícios. A escolha do modelo inicial reduz risco de uso indevido de marca de acreditação, não constitui homologação de layout.
 - Não criar todas as migrations antecipadamente. Criar o subconjunto necessário por fatia, respeitando a modelagem. Implementar invariantes de segurança e integridade desde a primeira escrita relevante.
 - Fluxos incompletos ficam indisponíveis em produção. Primeiro certificado demonstrável não equivale a MVP homologado. Não liberar publicação real sem validação técnica, autorização, PDF íntegro e critérios de segurança.
 - Nenhuma estimativa de prazo ou custo foi aprovada. Estimar após inventário do ambiente, capacidade de trabalho e teste de PDF. Fases não têm esforço equivalente.
@@ -42,7 +42,7 @@ Fontes normativas do projeto (preservar versões originais): [PRD_1.md](../produ
 |---|---|---|---|
 | F01 | Fundação segura e shell | Inventário e decisões técnicas | Duas empresas fictícias isoladas; acesso por perfil |
 | F02 | Cadastros essenciais | F01 | Cliente, ativo tipado e serviço cadastrados pela interface |
-| F03 | OS direta e execução básica | F02, critérios de autorização | Registrar atendimento em campo e laboratório |
+| F03 | OS e execução básica | F02, critérios de autorização | Registrar atendimento em campo e laboratório |
 | F04 | Primeiro certificado de ponta a ponta | F03, prova PDF, fluxo de aprovação | PDF de demonstração publicado, QR válido e download privado |
 | F05 | Flexibilidade e conciliação | F03/F04 | Planejamento e fatos separados; liberação parcial segura |
 | F06 | Comercial | F02/F03 e, para DEV-029A, homologação até DEV-028 | Atendimento registra necessidade em texto livre sem acesso a preços. Proposta direta ou originada de solicitação pode ser revisada, aprovada e convertida em OS. |
@@ -83,10 +83,10 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-014 | OS direta, revisão inicial e liberação | 009/011/012/013, G03 | OS sem proposta só com política permissiva, permissão, motivo e autorização aplicável; admitir rascunho apto a vínculo de recebimento futuro; itens genéricos permitidos; planejamento formalizado imutável; CT-04 |
+| DEV-014 | Planejamento da OS e liberação inicial | 009/011/012/013, G03 | Primeiro aceite coloca a OS na fila de abertura. Exigir abertura explícita antes do planejamento e da liberação. Verificar a habilitação do coordenador no planejamento e nas revisões (RN-OS-005/006). Bloquear criação direta e vínculo manual. Permitir itens genéricos e preservar o plano liberado (CT-04). |
 | DEV-015 | Central da OS e visita técnica | 014 | OS-02/EXE-01; múltiplas visitas, indicadores de planejamento e execução; atendimento em campo não exige recebimento; CT-08 |
 | DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, selecionar/cadastrar ativo, complementar especificações permanentes por técnico autorizado, guardar resultados metrológicos manuais na execução e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
-| DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar o legado e o modo direto. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
+| DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar a custódia e as devoluções das OS legadas. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
 | DEV-018 | Registro estruturado de próxima intervenção | 016 | Conferir herança opcional do serviço, cálculo pela data real, ajuste manual, retirada e histórico. Testar confirmação no item sem documento e na publicação quando exigida. Preservar CT-20/21 e CA-11. |
 
 ### F04 — Primeira jornada completa (demonstração)
@@ -132,7 +132,7 @@ Na aba **Comparativo**, um usuário com permissão de conciliação avalia cada 
 - Ao encaminhar para revisão, manter a revisão liberada e o histórico intactos. Ao reabrir, exigir motivo, preservar a decisão anterior e voltar a impedir a publicação afetada enquanto a avaliação estiver pendente.
 - Impedir decisão sem permissão, vínculo com item de outra OS e acesso a evidência de outro cliente ou empresa. Revalidar as pendências aplicáveis antes de efetivar a publicação.
 
-**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A proposta direta pode começar sem solicitação nas empresas habilitadas para Atendimento. Na empresa sem conciliação, a criação exige uma solicitação. O atendimento pode registrar o pedido sem acesso a preços. A análise crítica permanece externa. A empresa configura se exige proposta aprovada para criar e liberar a OS. Para a SEND, iniciar com a exigência ativa, sem criação direta ou novo vínculo manual. Registrar a custódia antecipada na solicitação salva. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Nos novos atendimentos das empresas conciliadas, usar o número comum e manter registros tipados distintos na emissão da proposta e na liberação da OS. Preservar números e vínculos históricos e séries próprias de certificados e laudos. Não implementar rateio entre várias OS no MVP.
+**Integração com o comercial (DEV-029A e DEV-029 a DEV-031).** A proposta direta pode começar sem solicitação nas empresas habilitadas para Atendimento. Na empresa sem conciliação, a criação exige uma solicitação. O atendimento pode registrar o pedido sem acesso a preços. Na proposta, “Analisado criticamente por” é uma identificação opcional editável, preenchida inicialmente com o nome de quem iniciou o rascunho. Todas as empresas exigem proposta aprovada para criar e liberar a OS. Bloquear criação direta e novo vínculo manual. Registrar a custódia antecipada na solicitação salva. Ao registrar o primeiro aceite válido, gerar uma única OS com os dados operacionais aprovados ou aproveitar o rascunho já vinculado ao atendimento, respeitando permissões e validações. Repetir o registro não pode duplicar a OS. Confirmar a abertura com `work_orders.manage` e registrar autoria e horário antes da liberação. Permitir várias visitas. Se houver novo aceite para o mesmo atendimento, vincular a revisão comercial exata e revisar a mesma OS apenas se o planejamento mudar. Nos novos atendimentos das empresas conciliadas, usar o número comum e manter registros tipados distintos na emissão da proposta e na liberação da OS. Preservar números e vínculos históricos e séries próprias de certificados e laudos. Não implementar rateio entre várias OS no MVP.
 
 Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, RN-NUM-001 a 008, CT-06, CT-07, CT-10 e CT-11.
 
@@ -143,9 +143,9 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 | DEV-029A | Solicitação do Cliente | Etapas até DEV-028 concluídas e homologadas | **Implementada localmente, em homologação.** Atendimento sem preços, precificação por perfil autorizado, fila comercial e conversão única em proposta. CA-01/03, CT-01/03 e cenários abaixo. |
 | DEV-029A.1 | Instruções técnicas por item | 029A/029/030/031 | **Implementada localmente, em homologação.** [Roteiro e evidências](../evidencias/DEV-029A.1/README.md) do pedido à execução, incluindo revisões e sigilo comercial. |
 | DEV-029A.2 | Campos do equipamento na solicitação | 010/011/029A/029A.1 | **Implementada localmente, em homologação.** [Roteiro e evidências](../evidencias/DEV-029A.2/README.md) da configuração por tipo, histórico por item e conversão. |
-| DEV-029 | Proposta e itens | 009/012/013 | Formulário único, folha de proposta FM-COM-001 Rev. 07 para novas emissões, compatibilidade com versões comercial e técnico-comercial anteriores, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
+| DEV-029 | Proposta e itens | 009/012/013 | Formulário único, folha de proposta FM-COM-001 com revisão comercial dinâmica para novas emissões, compatibilidade com versões comercial e técnico-comercial anteriores, quantidades genéricas, preços decimais, descontos, validade e escopo; CT-03 |
 | DEV-030 | PDFs comerciais e revisões | 029/008 | PDF por modelo, snapshot, preços originais e histórico preservados; CT-05 |
-| DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS no primeiro aceite, reaproveitamento de vínculo legado e continuidade da custódia, histórico de aceites e revisões, configuração por empresa (CA-03, CT-03/05) |
+| DEV-031 | Aprovação e conversão em OS | 030/014, G06 | Aprovação manual com evidência ou referência e revisão exata, uma OS no primeiro aceite, reaproveitamento de vínculo legado e continuidade da custódia, histórico de aceites e revisões, regra única para todas as empresas (CA-03, CT-03/04/05) |
 
 #### Preços por classificação · RF-04 e RF-05
 

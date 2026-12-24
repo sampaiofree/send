@@ -30,6 +30,8 @@ trait SavesCaseItems
 
     protected bool $deletingItem = false;
 
+    protected bool $returnAfterItemSave = false;
+
     protected function authorizeCaseItems(): void
     {
         abort_unless($this->caseItemsOnly && ($case = $this->editingCase()), 403);
@@ -62,12 +64,12 @@ trait SavesCaseItems
     }
 
     #[Exposed]
-    public function saveCaseItem(string $key): void
+    public function saveCaseItem(string $key, bool $return = false): void
     {
-        $this->persistCaseItem($key, false);
+        $this->persistCaseItem($key, false, $return);
     }
 
-    protected function persistCaseItem(string $key, bool $delete): void
+    protected function persistCaseItem(string $key, bool $delete, bool $return = false): void
     {
         $this->authorizeCaseItems();
         $before = $this->itemBaseline['items'] ?? [];
@@ -81,6 +83,9 @@ trait SavesCaseItems
             $row = $pending['items'][$key];
             abort_unless(isset($before[$key]) || ($editing['new'] ?? false), 403);
             abort_unless(($row['id'] ?? null) === ($before[$key]['id'] ?? null), 403);
+            if ($this->record instanceof Proposal) {
+                abort_unless(($row['pending_key'] ?? null) === ($before[$key]['pending_key'] ?? null), 403);
+            }
             if (! $editing) {
                 $quick = ['quantity'];
                 if ($this->record instanceof Proposal) {
@@ -106,7 +111,21 @@ trait SavesCaseItems
         $persisted = false;
         try {
             unset($this->cachedSchemas['form']);
-            $data = $this->form->getState();
+            $this->returnAfterItemSave = $return && ! empty($this->returnToProposal);
+            if ($this->record instanceof Proposal) {
+                // Other imported rows may still lack required fields. Validate
+                // just this edit and let the action check the whole document.
+                $document = $this->data;
+                try {
+                    $this->data['items'] = $delete ? [] : [$key => $row];
+                    $data = $delete ? [] : $this->form->getState();
+                } finally {
+                    $this->data = $document;
+                    unset($this->cachedSchemas['form']);
+                }
+            } else {
+                $data = $this->form->getState();
+            }
             $this->savingItemKey = $key;
             $this->deletingItem = $delete;
             $this->handleRecordUpdate($this->getRecord(), $data);
@@ -118,6 +137,13 @@ trait SavesCaseItems
             if (! $editing && ! $delete && array_diff(array_keys($failure->errors()), $inline)) {
                 $this->data = $pending;
                 $this->openItemDetails($key);
+            }
+            if (! $delete && $this->originalItem) {
+                Notification::make($this->itemValidationNotificationId())
+                    ->danger()->persistent()
+                    ->title('Não foi possível salvar o item')
+                    ->body(e($failure->validator->errors()->first()))
+                    ->send();
             }
             throw $failure;
         } catch (AuthorizationException $failure) {
@@ -146,10 +172,15 @@ trait SavesCaseItems
 
         $this->restorePendingItemValues($key, $delete ? Arr::except($before, $key) : $before, $pending['items'] ?? []);
         if ($editing) {
-            $this->dispatch('close-modal', id: 'case-item-drawer');
+            $this->closeItemDrawer($key);
+        }
+        Notification::make()->success()->title($delete ? 'Item excluído' : 'Item salvo')->send();
+        if ($this->returnAfterItemSave && $this->data === $this->itemBaseline) {
+            $this->redirect($this->proposalTabUrl());
+
+            return;
         }
         $this->dispatch('case-items-saved');
-        Notification::make()->success()->title($delete ? 'Item excluído' : 'Item salvo')->send();
     }
 
     private function restorePendingItemValues(string $key, array $before, array $pending): void

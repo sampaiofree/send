@@ -109,7 +109,7 @@ final readonly class RegisterFormOption
     {
         return $this->transaction->run(function () use ($actor, $context, $customerId, $data, $serviceId) {
             $context->authorize($actor, AssetType::class, $customerId, $serviceId);
-            if ($serviceId !== null && Service::query()->where('active', true)->lockForUpdate()->find($serviceId)?->compatibility_mode !== ServiceCompatibility::All) {
+            if ($serviceId !== null && Service::query()->where('active', true)->lockForUpdate()->find($serviceId)?->equipmentCompatibility() !== ServiceCompatibility::All) {
                 throw ValidationException::withMessages(['name' => 'Escolha um dos tipos compatíveis cadastrados para o serviço.']);
             }
 

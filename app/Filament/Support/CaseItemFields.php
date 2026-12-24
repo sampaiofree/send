@@ -7,6 +7,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -78,16 +79,30 @@ final class CaseItemFields
             ->hint(fn (Get $get, $livewire) => ! $options($get, $livewire)
                 ? ($request ? 'Nenhum serviço compatível. Você pode salvar apenas a descrição.' : 'Nenhum serviço compatível com esta escolha.')
                 : ($request && $get('kind') === 'none' ? 'Opcional se você informar a descrição.' : null));
+        $invalidService = fn (Get $get) => ! $request && $get('kind') !== 'none'
+            && $catalog->services()->get($get('service_id'))?->requires_asset === false;
+        $serviceNotice = Callout::make(fn (Get $get) => $invalidService($get)
+            ? $catalog->services()->get($get('service_id'))->name.' não se aplica a equipamentos.'
+            : 'Apenas um serviço compatível com a seleção atual.')
+            ->description(fn (Get $get) => $invalidService($get)
+                ? 'Escolha outro serviço ou selecione Sem equipamento.'
+                : 'Para consultar outros serviços, altere o equipamento.')
+            ->warning()
+            ->extraAttributes(['role' => 'status'])
+            ->columnSpanFull()
+            ->visible(fn (Get $get, $livewire) => $ready($get) && ($invalidService($get) || count($options($get, $livewire)) === 1));
         $description = $selectors['description']->visible(fn ($component, Get $get, $livewire) => $get('kind') === 'none'
             || $showDetails($component, $get, $livewire));
 
-        $classification = $request ? [] : [$selectors['classification_hint']];
+        $classification = $request ? [] : [
+            $selectors['classification_hint']->hidden(fn (Get $get) => ! $ready($get)),
+        ];
 
         return [
             ...$hidden, $kind, $type, $asset,
             Group::make(fn (Get $get) => $get('kind') === 'none'
-                ? [clone $description, clone $service, ...$classification]
-                : [clone $service, ...$classification, clone $description])->columnSpanFull(),
+                ? [clone $description, clone $service, clone $serviceNotice, ...$classification]
+                : [clone $service, clone $serviceNotice, ...$classification, clone $description])->columnSpanFull(),
             Group::make($details)->columns(2)->columnSpanFull()->visible($showDetails),
         ];
     }

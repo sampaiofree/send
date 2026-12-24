@@ -12,6 +12,10 @@ use Spatie\Browsershot\Browsershot;
 
 class PdfRenderer
 {
+    public const ORDER_TEMPLATE = 'pdf.work-order-v3';
+
+    public const ORDER_TEMPLATES = ['pdf.work-order-v1', 'pdf.work-order-v2', self::ORDER_TEMPLATE];
+
     public function render(string $template, DemoDocument $document): string
     {
         throw_unless($template === 'pdf.demo-v1', InvalidArgumentException::class);
@@ -35,7 +39,7 @@ class PdfRenderer
 
             return $this->renderHtml(view($revision->template->renderer_key, [
                 'revision' => $revision, 'qr' => base64_encode(app(QrCode::class)->encode($revision->verification_url)),
-            ])->render(), $revision->template->renderer_key === PressureGaugeTemplate::REFERENCE_RENDERER_V2
+            ])->render(), in_array($revision->template->renderer_key, [PressureGaugeTemplate::REFERENCE_RENDERER_V2, PressureGaugeTemplate::REFERENCE_RENDERER_V3], true)
                 ? 'SEM VALIDADE TÉCNICA'
                 : 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
         }
@@ -51,17 +55,19 @@ class PdfRenderer
         $logo = ProposalSnapshot::logo($snapshot);
 
         return $this->renderHtml(view($snapshot['template'], ['snapshot' => $snapshot, 'draft' => $draft, 'logo' => $logo])->render(),
-            ProposalSnapshot::usesSharedSheet($snapshot['template']) ? null : ($draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO'));
+            ProposalSnapshot::usesSharedSheet($snapshot['template']) ? null : ($draft ? 'RASCUNHO • DEMONSTRAÇÃO' : 'PROPOSTA • DEMONSTRAÇÃO'),
+            $snapshot['template']);
     }
 
-    public function renderOrder(array $snapshot): string
+    public function renderOrder(array $snapshot, string $template = self::ORDER_TEMPLATE): string
     {
+        throw_unless(in_array($template, self::ORDER_TEMPLATES, true), InvalidArgumentException::class);
         throw_unless(($snapshot['tenant']['id'] ?? null) === app(TenantContext::class)->tenantId() && filled($snapshot['number'] ?? null), InvalidArgumentException::class);
 
-        return $this->renderHtml(view('pdf.work-order-v1', compact('snapshot'))->render(), 'ORDEM DE SERVIÇO');
+        return $this->renderHtml(view($template, compact('snapshot'))->render(), 'ORDEM DE SERVIÇO');
     }
 
-    private function renderHtml(string $html, ?string $header): string
+    private function renderHtml(string $html, ?string $header, ?string $proposalTemplate = null): string
     {
         $this->assertEmbeddedAssets($html);
 
@@ -76,7 +82,7 @@ class PdfRenderer
 
         if ($header === null) {
             // Only the trusted driver runs the shared paginator. JavaScript in the document remains disabled.
-            $paginate = file_get_contents(resource_path('js/proposal-pagination.js'));
+            $paginate = file_get_contents(resource_path(ProposalSnapshot::paginationScript($proposalTemplate)));
             $shot->margins(0, 0, 0, 0)->setOption('preferCSSPageSize', true)
                 ->waitForFunction("($paginate)(document.querySelector('.proposal-sheets'))", timeout: 15000);
         } else {

@@ -10,6 +10,11 @@
         'editable' => true, 'editor' => $this, 'source' => $this->getRecord(), 'customer' => $this->getRecord()->customer,
     ])
 
+    @if(!empty($this->returnToProposal))
+        <div class="mt-4 flex justify-end">
+            <x-filament::button tag="a" :href="$this->proposalTabUrl()" icon="heroicon-o-arrow-left" color="gray">Voltar à proposta</x-filament::button>
+        </div>
+    @endif
     @include('filament.service-cases.item-drawer')
     <x-filament-actions::modals />
     @include('filament.components.discard-changes', ['caseAdvance' => true])

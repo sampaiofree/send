@@ -2,7 +2,7 @@
 
 [Documentação](../README.md) · [Modelo lógico](Modelagem_Banco_Dados_MVP.md) · [Migrations](../../database/migrations)
 
-**Revisão de 23/12/2026.** Os 81 arquivos de migration até `2026_12_23_000106` definem 84 tabelas e uma visão. Com a tabela `migrations` do Laravel, o esquema esperado tem **85 tabelas e uma visão**. A visão [`asset_custody_history`](../../database/migrations/2026_12_19_000054_receive_equipment_on_customer_requests.php) reúne o histórico de custódia por solicitação e OS. Os identificadores saltam de 000069 para 000100.
+**Revisão de 23/12/2026.** Os 86 arquivos de migration até `2026_12_23_000111` definem 84 tabelas e uma visão. Com a tabela `migrations` do Laravel, o esquema esperado tem **85 tabelas e uma visão**. A visão [`asset_custody_history`](../../database/migrations/2026_12_19_000054_receive_equipment_on_customer_requests.php) reúne o histórico de custódia por solicitação e OS. Os identificadores saltam de 000069 para 000100.
 
 A contagem resulta da leitura dos arquivos. Os registros de execução abaixo correspondem a verificações anteriores. Confirmar separadamente a situação de cada ambiente.
 
@@ -50,6 +50,24 @@ Lote 56 aplicado em `send_dev`. As dez confirmações documentais anteriores per
 | [000105](../../database/migrations/2026_12_23_000105_add_service_recurrence.php) | Período, unidade e origem opcionais em `services` com restrição de preenchimento conjunto. |
 | [000106](../../database/migrations/2026_12_23_000106_confirm_service_due_dates_from_execution.php) | `service_due_records` passa a aceitar revisão documental ou versão técnica, com origem exclusiva, unicidade e FK composta para o mesmo item, cliente e empresa. |
 
+## Nome na proposta · 23/12/2026
+
+O lote 60 de `send_dev` aplicou a [000111](../../database/migrations/2026_12_23_000111_add_reviewer_name_to_proposal_revisions.php). A coluna `proposal_revisions.reviewer_name` é `VARCHAR(255) NULL`. Somente rascunhos existentes receberam o nome do criador, pelo vínculo da mesma empresa.
+
+## Condições da proposta · 23/12/2026
+
+O lote 59 de `send_dev` aplicou a [000110](../../database/migrations/2026_12_23_000110_add_general_conditions_to_proposal_revisions.php). A coluna `proposal_revisions.general_conditions` é `TEXT NULL`. Rascunhos anteriores receberam uma cópia de `tenant_settings.document_defaults.conditions` da respectiva empresa. Revisões emitidas mantêm o snapshot original. Quando falta a chave `terms.general_conditions`, ler `issuer.conditions` daquele snapshot. O padrão técnico usa o JSON existente e o campo `technical_scope` da revisão.
+
+## Cadastro da emitente · 23/12/2026
+
+Em `send_dev`, o lote 57 aplicou as migrations 000107 e 000108. O lote 58 aplicou a 000109. Os dados anteriores foram preservados.
+
+| Migration | Efeito |
+|---|---|
+| [000107](../../database/migrations/2026_12_23_000107_add_state_registration_to_tenants.php) | Acrescenta `tenants.state_registration` como `VARCHAR(20) NULL`. |
+| [000108](../../database/migrations/2026_12_23_000108_add_pressure_gauge_reference_v3_templates.php) | Cadastra `pdf.pressure-gauge-reference-v3` para as versões 9 e 10 do modelo não acreditado e 5 e 6 do acreditado. |
+| [000109](../../database/migrations/2026_12_23_000109_add_website_to_tenants.php) | Acrescenta `tenants.website` como `VARCHAR(255) NULL`. |
+
 ## Atendimento centralizado · 22/12/2026
 
 O registro de 22/12 indica a aplicação até 000068 em `send_dev` e `send_test`. Naquele momento, `php artisan migrate:status` indicou 73 migrations em `send_dev`. A contagem anterior de 85 objetos incluía a visão de custódia e antecede a criação de `service_classification_prices`.
@@ -90,7 +108,7 @@ O registro de 22/12 indica a aplicação até 000068 em `send_dev` e `send_test`
 | [000067](../../database/migrations/2026_12_22_000067_add_requested_item_location.php) | `customer_request_items.customer_location_id` opcional com FK por empresa, cliente e unidade. Preserva o texto livre anterior. |
 | [000068](../../database/migrations/2026_12_22_000068_use_document_status_for_service_cases.php) | Inclui `completed` em `customer_requests.status`. Renomeia `service_cases.status` para `legacy_status`, opcional e sem valor inicial. Mantém encerramentos históricos. As duas chaves de encerramento da ficha de 000065 foram aposentadas no código. |
 
-`tenant_settings` inclui `logo_file_id`, `requires_approved_proposal` e `allow_message_customization`. A autorização técnica usa `technical_authorizations.evidence_file_id`. A revisão vigente é apontada por `certificates.current_published_revision_id`. A existência de `password_reset_tokens` por si só não oferece um fluxo de recuperação de senha.
+`tenant_settings` inclui `logo_file_id` e `allow_message_customization`. A coluna legada `requires_approved_proposal` foi preservada sem efeito operacional. Toda nova OS exige proposta aprovada (RN-OS-002). A autorização técnica usa `technical_authorizations.evidence_file_id`. A revisão vigente é apontada por `certificates.current_published_revision_id`. A existência de `password_reset_tokens` por si só não oferece um fluxo de recuperação de senha.
 
 ## Como conferir novamente
 

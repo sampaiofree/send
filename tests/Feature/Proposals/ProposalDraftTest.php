@@ -24,6 +24,7 @@ use App\Models\Proposal;
 use App\Models\ProposalItem;
 use App\Models\Service;
 use App\Models\TenantMembership;
+use App\Models\TenantSetting;
 use App\Models\WorkOrder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -86,6 +87,56 @@ class ProposalDraftTest extends AuthorizationTestCase
         } catch (ValidationException $failure) {
             $this->assertArrayHasKey($field, $failure->errors());
         }
+    }
+
+    public function test_proposal_defaults_are_copied_once_per_company_and_can_be_overridden_or_cleared(): void
+    {
+        $this->activate(TenantMembership::factory()->create());
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['conditions' => 'Outra empresa']]);
+        $this->activate($this->member);
+        $this->assertNull(TenantSetting::proposalDefaults()['general_conditions']);
+
+        $settings = TenantSetting::firstOrCreate([]);
+        $settings->update(['document_defaults' => ['technical_scope' => 'Preparar bancada', 'conditions' => 'Avisar antes']]);
+        unset($this->data['technical_scope']);
+        $actor = $this->member->user;
+        $first = $this->proposalFromRequest();
+        $this->assertSame('Preparar bancada', $first->draftRevision->technical_scope);
+        $this->assertSame('Avisar antes', $first->draftRevision->general_conditions);
+        $this->assertNull($first->draftRevision->commercial_conditions);
+
+        $settings->update(['document_defaults' => ['technical_scope' => 'Nova técnica', 'conditions' => 'Novo padrão']]);
+        $save = app(SaveProposalDraft::class);
+        $first = $save->execute($actor, $this->data, $first, $first->fingerprint());
+        $this->assertSame('Preparar bancada', $first->draftRevision->technical_scope);
+        $this->assertSame('Avisar antes', $first->draftRevision->general_conditions);
+        $first = $save->execute($actor, ['technical_scope' => 'Somente aqui', 'general_conditions' => '  '] + $this->data, $first, $first->fingerprint());
+        $this->assertSame('Somente aqui', $first->draftRevision->technical_scope);
+        $this->assertNull($first->draftRevision->general_conditions);
+        $second = $this->proposalFromRequest();
+        $this->assertSame('Nova técnica', $second->draftRevision->technical_scope);
+        $this->assertSame('Novo padrão', $second->draftRevision->general_conditions);
+        $blank = $this->proposalFromRequest(['technical_scope' => null, 'general_conditions' => ''] + $this->data);
+        $this->assertNull($blank->draftRevision->technical_scope);
+        $this->assertNull($blank->draftRevision->general_conditions);
+    }
+
+    public function test_reviewer_is_free_text_and_does_not_change_the_creator_or_follow_the_editor(): void
+    {
+        $proposal = $this->proposalFromRequest();
+        $this->assertSame($this->member->user->name, $proposal->draftRevision->reviewer_name);
+        $editor = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($editor);
+        $this->roleFor($editor, PermissionKey::ProposalsManage);
+        $save = app(SaveProposalDraft::class);
+        $previous = $proposal->fingerprint();
+        $proposal = $save->execute($editor->user, ['reviewer_name' => 'Ana da Silva'] + $this->data, $proposal, $previous);
+        $this->assertSame($this->member->id, $proposal->draftRevision->created_by_membership_id);
+        $this->invalid(fn () => $save->execute($editor->user, $this->data, $proposal, $previous), 'revision');
+        $proposal = $save->execute($editor->user, $this->data, $proposal, $proposal->fingerprint());
+        $this->assertSame('Ana da Silva', $proposal->draftRevision->reviewer_name);
+        $this->invalid(fn () => $save->execute($editor->user, ['reviewer_name' => str_repeat('x', 256)] + $this->data, $proposal, $proposal->fingerprint()), 'reviewer_name');
+        $this->assertSame('Ana da Silva', $proposal->refresh()->draftRevision->reviewer_name);
     }
 
     public function test_generic_quantities_exact_prices_and_revision_draft_identity(): void
@@ -266,7 +317,14 @@ class ProposalDraftTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant);
         Livewire::test(ListProposals::class)->assertDontSee('Nova proposta')->assertActionDoesNotExist('create');
         Livewire::test(CreateProposal::class)->assertForbidden();
+        TenantSetting::firstOrCreate([])->update(['document_defaults' => ['technical_scope' => 'Texto técnico', 'conditions' => 'Texto geral']]);
         $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)
+            ->assertSee('Condições técnicas para realização dos serviços')->assertSee('Condições gerais')
+            ->assertDontSee('/settings/proposal-defaults')->assertDontSee('Inserir padrão no cursor')->assertSee('Restaurar padrão')
+            ->set('data.general_conditions', 'Alteração pontual')
+            ->callAction(TestAction::make('restore_general_conditions')->schemaComponent('general_conditions'))
+            ->assertSet('data.general_conditions', 'Texto geral')
+            ->assertSet('data.technical_scope', 'Texto técnico')->assertSet('data.general_conditions', 'Texto geral')
             ->assertSee('Nova proposta')->assertDontSee('Modelo da proposta')->assertSee('Proposta comercial')->assertSee('Solicitante')
 
             ->set('data.items.0.service_id', $this->service->id)
@@ -278,6 +336,7 @@ class ProposalDraftTest extends AuthorizationTestCase
             ->set('data.model_type', 'commercial')
             ->assertFormFieldIsVisible('supplier_responsibilities')
             ->assertFormFieldIsVisible('customer_responsibilities')
+            ->set('data.valid_until', now()->addDays(30)->toDateString())
             ->set('data.technical_scope', 'Calibração fictícia')
             ->set('data.customer_responsibilities', 'Disponibilizar equipamentos')->assertSee('Proposta técnico-comercial');
         $page->set('data.supplier_responsibilities', str_repeat('A', 10001))

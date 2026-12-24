@@ -2,6 +2,20 @@
 
 **23/12/2026 · Desenvolvimento local** · [Requisitos e critérios de aceite](../../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) · [Migrações](../../engenharia/schema.md)
 
+## Classificação obrigatória no item da proposta
+
+**23/12/2026 · CA-PRC-07.** O [campo da proposta](../../../app/Filament/Support/ProposalPricingFields.php) aceita **Acreditado**, **Não acreditado** e **Não aplicável**. A escolha vem do serviço quando disponível. O [servidor](../../../app/Actions/Proposals/ResolveProposalDraft.php) exige uma classificação ao salvar uma linha nova ou alterada, mesmo com preço manual. Itens importados da solicitação podem aguardar correção individual. A emissão depende de todas as linhas. A permissão continua sendo `proposals.manage` em **Propostas comerciais**.
+
+O [cenário no Chrome](../../../tests/Browser/service-cases.cjs) confirmou que o seletor começa vazio quando não há padrão, exibe a mensagem junto ao campo e a notificação de erro ao tentar salvar e oferece apenas três opções após a escolha. Capturas com dados fictícios em [1366 px](itens-classificacao-1366.png), [820 px](itens-classificacao-820.png) e [390 px](itens-classificacao-390.png).
+
+A execução isolada em PHP 8.5.1 e MySQL 8.4 passou com 50 testes e 891 asserções. A rodada incluiu os cenários de classificação, edição individual, cancelamento, preços e emissão de [CommercialIntegrationTest](../../../tests/Feature/Proposals/CommercialIntegrationTest.php), além de ProposalDraftTest, SaveAndGenerateProposalTest e ServiceCatalogTest. A rodada simultânea anterior teve conflitos de bloqueio em `send_test`. O cenário de classificação pendente com `CASE_PRICING_SCREENSHOTS=1` passou nas três larguras. Pint, sintaxe JavaScript e `git diff --check` passaram nos arquivos alterados.
+
+## Unidade de cobrança
+
+**23/12/2026 · RF-04 e RN-SRV-004.** Os cadastros completo e rápido usam o [mesmo seletor](../../../app/Filament/Resources/ServiceResource.php) com as opções de [ServiceBillingUnit](../../../app/Enums/ServiceBillingUnit.php). A unidade padrão aparece como **Unidade (por equipamento)** ou, na compatibilidade **Não se aplica**, **Unidade (por serviço)**. As duas opções gravam `unidade`. A consulta local encontrou 28 serviços com `unidade` e 6 com `hora`. Nenhum dado precisou de conversão. A permissão continua sendo `services.manage` em Cadastros.
+
+O PHPUnit local passou com 17 testes e 324 asserções. A rodada reuniu [ServiceCatalogTest](../../../tests/Feature/Services/ServiceCatalogTest.php), os cenários de cadastro rápido e restrição de preços em [CustomerRequestTest](../../../tests/Feature/CustomerRequests/CustomerRequestTest.php) e o cálculo por quantidade em [ProposalDraftTest](../../../tests/Feature/Proposals/ProposalDraftTest.php). Verificamos as quatro opções, a ajuda do campo, a persistência, a manutenção do preço e a rejeição de valor vazio ou fora da lista. Pint e `git diff --check` passaram nos arquivos da entrega.
+
 ## Resultado funcional
 
 Um serviço pode ter preços independentes para Acreditado, Não acreditado e Não aplicável. A solicitação registra a previsão original. No rascunho, cada item pode adotar uma classificação diferente. Uma negociação continua visível até o comercial escolher manter o valor, aceitar a sugestão disponível ou informar outro preço. A condição **A confirmar** impede a emissão antes da reserva de número.

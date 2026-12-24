@@ -169,7 +169,7 @@ final readonly class ManageCustomerRequests
             $errors['customer_contact_id'] = 'Selecione um solicitante ativo em Atendimento antes de encaminhar.';
         }
         if ($request->items->isEmpty()) {
-            $errors['items'] = 'Inclua pelo menos um item em Itens antes de encaminhar.';
+            $errors['items'] = 'Inclua pelo menos um item em Equipamentos e serviços antes de encaminhar.';
         }
 
         return $errors;
@@ -300,7 +300,7 @@ final readonly class ManageCustomerRequests
     {
         $saved = $request?->items->keyBy('id') ?? collect();
         $services = Service::query()->where('active', true)->whereKey(collect($items)->pluck('service_id')->filter()->all())
-            ->lockForUpdate()->get(['id', 'execution_modes', 'default_classification'])->keyBy('id');
+            ->lockForUpdate()->get(['id', 'execution_modes', 'default_classification', 'requires_asset'])->keyBy('id');
         $newServices = [];
         foreach ($items as $row) {
             $previous = $saved->get($row['id'] ?? null);
@@ -316,6 +316,13 @@ final readonly class ManageCustomerRequests
             }
             $item['service_id'] = $serviceId;
             $service = $services->get($serviceId);
+            $previous = $saved->get($item['id'] ?? null);
+            $assetId = array_key_exists('asset_id', $item) ? $item['asset_id'] : $previous?->asset_id;
+            $typeId = array_key_exists('asset_type_id', $item) ? $item['asset_type_id'] : $previous?->asset_type_id;
+            if ($service?->requires_asset === false && ($assetId || $typeId)
+                && ($serviceId !== $previous?->service_id || (int) $assetId !== (int) $previous?->asset_id || (int) $typeId !== (int) $previous?->asset_type_id)) {
+                $this->invalid("items.$index.service_id", 'Este serviço não se aplica a equipamentos. Selecione outro serviço ou remova o equipamento.');
+            }
             $modes = $service?->execution_modes;
             $fixed = PlannedMode::fixed($modes);
             if ($fixed && filled($item['planned_mode'] ?? null) && $item['planned_mode'] !== $fixed) {
@@ -324,7 +331,6 @@ final readonly class ManageCustomerRequests
             if ($fixed) {
                 $item['planned_mode'] = null;
             }
-            $previous = $saved->get($item['id'] ?? null);
             // Only an explicit field override is stored. Pricing can clear an incompatible
             // location through a mode change, but cannot select a different one.
             if (PlannedMode::resolve($modes, $defaultMode, $item['planned_mode'] ?? null) !== 'field') {

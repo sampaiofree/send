@@ -8,6 +8,7 @@ use App\Enums\CustomerRequestStatus;
 use App\Enums\WorkOrderStatus;
 use App\Models\ActivityLog;
 use App\Models\Proposal;
+use App\Models\ProposalCommunication;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use Carbon\CarbonInterface;
@@ -80,7 +81,9 @@ final readonly class CaseFlow
                 $pending['proposta'] = $draft ? 'Finalizar a proposta · Rev. '.$draft->displayNumber() : 'Preparar a revisão da proposta';
             }
             if ($state === 'awaiting_approval') {
-                $current = $this->step('Aguardando aprovação do cliente', $issued->formalized_at, 'proposta', 'Rev. '.$issued->displayNumber().' · Válida até '.$issued->valid_until->format('d/m/Y'), advance: CaseAdvance::RecordDecision);
+                $send = $active && Gate::allows('share', $proposal)
+                    && (! Gate::allows('recordDecision', $proposal) || ! ProposalCommunication::whereProposalId($proposal->id)->whereRevisionId($issued->id)->exists());
+                $current = $this->step('Aguardando aprovação do cliente', $issued->formalized_at, 'proposta', 'Rev. '.$issued->displayNumber().' · Válida até '.$issued->valid_until->format('d/m/Y'), advance: $send ? CaseAdvance::SendProposal : CaseAdvance::RecordDecision);
                 if ($order && $active) {
                     $pending['decisao'] = 'Aguardar decisão do cliente sobre a revisão '.$issued->displayNumber();
                 }
@@ -143,9 +146,12 @@ final readonly class CaseFlow
             }
             if (! $order && $access->drafts) {
                 $future[] = 'Geração da OS';
+                $future[] = 'Abertura da OS';
+            }
+            if ((! $order && $access->drafts) || $status?->isBeforeRelease()) {
                 $future[] = 'Liberação da OS';
             }
-            if ((! $order && $access->orders) || $status === WorkOrderStatus::Draft || ($status === WorkOrderStatus::Open && ! $execution['finished'])) {
+            if ((! $order && $access->orders) || $status?->isBeforeRelease() || ($status === WorkOrderStatus::Open && ! $execution['finished'])) {
                 $future[] = 'Execução dos serviços';
             }
             if ($access->orders && ! ($execution['finished'] ?? false)) {
@@ -201,6 +207,9 @@ final readonly class CaseFlow
         $revisions = $order->revisions()->when(! $planning, fn ($query) => $query->whereIn('status', ['released', 'superseded']))
             ->with('creator.user', 'releaser.user')->orderBy('revision_no')->get();
         $history = [$this->step('OS gerada', $order->created_at, actor: $revisions->first()?->creator?->user?->name)];
+        if ($order->planning_started_at) {
+            $history[] = $this->step('OS aberta', $order->planning_started_at, actor: $order->planningStartedBy?->user?->name);
+        }
         foreach ($revisions as $revision) {
             $detail = 'Rev. '.$revision->displayNumber();
             if ($revision->released_at) {
@@ -228,8 +237,11 @@ final readonly class CaseFlow
             return $returns ? $this->step('Aguardando devolução', null, 'recebimento', advance: CaseAdvance::Returns)
                 : $this->step('OS cancelada', $order->cancelled_at, 'os', tone: 'danger');
         }
-        if ($status === WorkOrderStatus::Draft) {
-            return $this->step('Aguardando liberação da OS', $order->created_at, 'os', advance: CaseAdvance::ReleaseOrder);
+        if ($status === WorkOrderStatus::AwaitingOpening) {
+            return $this->step('Aguardando abertura da OS', $order->created_at, 'os', advance: CaseAdvance::OpenOrder);
+        }
+        if ($status === WorkOrderStatus::Planning) {
+            return $this->step('OS em planejamento', $order->planning_started_at ?? $order->created_at, 'os', advance: CaseAdvance::ReleaseOrder);
         }
         if (! $execution['finished']) {
             return $status === WorkOrderStatus::Open

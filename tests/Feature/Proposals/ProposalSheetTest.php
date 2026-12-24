@@ -27,7 +27,12 @@ class ProposalSheetTest extends AuthorizationTestCase
 
     public static function pageCounts(): array
     {
-        return ['curta' => [1, 1], 'várias folhas' => [13, 2]];
+        return [
+            'curta' => [1, 1],
+            'reduz linhas em branco' => [2, 1],
+            'treze itens curtos' => [13, 1],
+            'várias folhas' => [30, 2],
+        ];
     }
 
     #[DataProvider('pageCounts')]
@@ -36,6 +41,8 @@ class ProposalSheetTest extends AuthorizationTestCase
         Storage::fake('private');
         config(['filesystems.private_disk' => 'private', 'services.proposal_origin' => 'https://localhost']);
         $this->member = $member = TenantMembership::factory()->create();
+        $registration = $items === 1 ? null : '001.234.567';
+        $member->tenant->update(['state_registration' => $registration]);
         $this->activate($member);
         $this->roleFor($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert,
             PermissionKey::CustomersManage, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare);
@@ -46,7 +53,7 @@ class ProposalSheetTest extends AuthorizationTestCase
         $proposal = $this->proposalFromRequest([
             'registration_key' => (string) Str::uuid(), 'customer_id' => $customer->id,
             'issue_date' => now($member->tenant->timezone)->toDateString(), 'valid_until' => now($member->tenant->timezone)->addDays(30)->toDateString(),
-            'technical_scope' => 'Conferência de instrumentos', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
+            'reviewer_name' => 'Ana Nunes', 'technical_scope' => ($items === 2 ? str_repeat("Condição técnica.\n", 16) : '').'Conferência de instrumentos', 'general_conditions' => 'Agendar a entrega.', 'payment_terms' => '30 dias', 'delivery_terms' => '5 dias úteis',
             'items' => array_fill(0, $items, ['service_id' => $service->id, 'quantity' => '2', 'unit_price' => '110.25', 'discount' => '5.00',
                 'planned_mode' => 'laboratory', 'classification_hint' => 'non_accredited']),
         ]);
@@ -54,7 +61,9 @@ class ProposalSheetTest extends AuthorizationTestCase
         $revision = app(IssueProposalRevision::class)->execute($member->user, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
         $reference->update(['suggested_price' => '1234.56']);
         $customer->update(['legal_name' => 'Nome posterior']);
+        $member->tenant->update(['state_registration' => '1111111111']);
         $snapshot = $revision->refresh()->snapshot;
+        $this->assertSame($registration, $snapshot['issuer']['state_registration']);
         $this->assertArrayNotHasKey('suggested_price', $snapshot['items'][0]);
         $this->assertArrayNotHasKey('price_source', $snapshot['items'][0]);
         $sheet = CaseProposalSheet::data(new ServiceCase, $revision, [], []);
@@ -63,13 +72,37 @@ class ProposalSheetTest extends AuthorizationTestCase
             'template' => 'pdf.proposal-v3',
             'template_checksum' => ProposalSnapshot::templateChecksum('pdf.proposal-v3'),
         ]);
-        $this->assertTrue(CaseProposalSheet::fromSnapshot($legacy, false, null)['legacy_sheet']);
+        unset($legacy['issuer']['state_registration']);
+        $legacySheet = CaseProposalSheet::fromSnapshot($legacy, false, null);
+        $this->assertTrue($legacySheet['legacy_sheet']);
+        $this->view('pdf.proposal-page-v7', ['sheet' => $legacySheet])
+            ->assertSee('PROPOSTA • DEMONSTRAÇÃO')->assertDontSee('Insc. Estadual');
+        $this->assertTrue(ProposalSnapshot::usesSharedSheet('pdf.proposal-v4'));
+        $this->assertNotSame(ProposalSnapshot::templateChecksum('pdf.proposal-v4'), $snapshot['template_checksum']);
+        $this->assertTrue(ProposalSnapshot::usesSharedSheet('pdf.proposal-v5'));
+        $this->assertNotSame(ProposalSnapshot::templateChecksum('pdf.proposal-v5'), $snapshot['template_checksum']);
         $this->view('pdf.proposal-v3', ['snapshot' => $legacy, 'logo' => null])->assertSee('PROPOSTA • DEMONSTRAÇÃO');
-        $paper = trim(view('pdf.proposal-page-v4', compact('sheet'))->render());
-        $this->view('pdf.proposal-v4', ['snapshot' => $snapshot, 'logo' => null])->assertSee($paper, false);
-        $total = $items === 1 ? 'R$ 215,50' : 'R$ 2.801,50';
-        $expected = ['FM-COM-001', 'Rev. 07', 'Cliente da emissão', 'Não acreditado', '110,25', 'Desconto: R$ 5,00', '215,50', $total];
+        $this->assertTrue(ProposalSnapshot::usesSharedSheet('pdf.proposal-v6'));
+        $this->assertNotSame(ProposalSnapshot::templateChecksum('pdf.proposal-v6'), $snapshot['template_checksum']);
+        $this->assertSame('pdf.proposal-v8', $sheet['template']);
+        $this->assertTrue(ProposalSnapshot::usesSharedSheet('pdf.proposal-v7'));
+        $this->assertSame('js/proposal-pagination.js', ProposalSnapshot::paginationScript('pdf.proposal-v7'));
+        $this->assertNotSame(ProposalSnapshot::templateChecksum('pdf.proposal-v7'), $snapshot['template_checksum']);
+        unset($legacy['terms']['reviewer_name']);
+        $this->view('pdf.proposal-page-v7', ['sheet' => CaseProposalSheet::fromSnapshot($legacy, false, null)])
+            ->assertDontSee('Ana Nunes');
+        $paper = trim(view('pdf.proposal-page-v7', compact('sheet'))->render());
+        $this->view('pdf.proposal-v8', ['snapshot' => $snapshot, 'logo' => null])->assertSee($paper, false);
+        $total = 'R$ '.number_format(215.50 * $items, 2, ',', '.');
+        $expected = ['FM-COM-001', 'Ana Nunes', 'Rev. 00', 'Cliente da emissão', 'Não acreditado', '110,25', 'Desconto: R$ 5,00', '215,50', $total];
+        $this->assertStringNotContainsString('Revisão 00', $paper);
         $hidden = ['DEMONSTRAÇÃO', 'Demonstração', 'RASCUNHO', 'Nome posterior', '9.876,54', '1.234,56', 'price_source', 'suggested_price'];
+        $hidden[] = '1111111111';
+        if ($registration === null) {
+            $hidden[] = 'Insc. Estadual';
+        } else {
+            $expected[] = 'Insc. Estadual: '.$registration;
+        }
         $bytes = Storage::disk('private')->get($revision->pdfFile->storage_key);
         $reader = app(PdfValidator::class)->inspect($bytes);
         $this->assertSame($pages, $reader->getPageCount());
@@ -82,8 +115,16 @@ class ProposalSheetTest extends AuthorizationTestCase
         $outputs = [$paper];
         if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
             $text = (new Process([$extractor, '-', '-'], input: $bytes))->mustRun()->getOutput();
-            $this->assertStringContainsString("Folha $pages/$pages", $text);
+            $pageTexts = explode("\f", trim($text, "\f\n\r"));
+            $this->assertCount($pages, $pageTexts);
+            foreach ($pageTexts as $index => $pageText) {
+                $this->assertStringContainsString('Rev. 00', $pageText);
+                $this->assertStringNotContainsString('Rev. 07', $pageText);
+                $this->assertStringContainsString('Folha '.($index + 1).'/'.$pages, $pageText);
+            }
             $this->assertSame($items, substr_count($text, 'Não acreditado'));
+            $this->assertSame(1, substr_count($text, 'Autorização do cliente para execução do serviço'));
+            $this->assertSame($items === 2 ? 16 : 0, substr_count($text, 'Condição técnica.'));
             $outputs[] = $text;
         }
         foreach ($outputs as $output) {

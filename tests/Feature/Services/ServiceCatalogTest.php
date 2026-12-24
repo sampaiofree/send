@@ -5,6 +5,7 @@ namespace Tests\Feature\Services;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
 use App\Enums\PermissionKey;
+use App\Enums\ServiceBillingUnit;
 use App\Enums\ServiceCompatibility;
 use App\Enums\TechnicalClassification;
 use App\Filament\Resources\ServiceCategoryResource\Pages\ListServiceCategories;
@@ -214,6 +215,30 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertNull($service->fresh()->recurrence_value);
     }
 
+    public function test_billing_unit_defaults_to_equipment_and_can_be_changed_without_repricing(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $data = $this->data($this->category($member));
+        unset($data['billing_unit']);
+        Livewire::test(ListServices::class)->mountAction('create')->fillForm($data)
+            ->assertFormFieldExists('billing_unit', fn ($field) => $field->getOptions() === [
+                'unidade' => 'Unidade (por equipamento)', 'hora' => 'Hora', 'diária' => 'Diária', 'km' => 'Quilômetro (km)',
+            ] && str_contains($field->toSchemaHtml(), 'A mesma unidade vale para todos os preços.'))
+            ->callMountedAction()->assertHasNoActionErrors();
+        $service = Service::sole();
+        $this->assertSame('unidade', $service->billing_unit);
+        foreach ([ServiceBillingUnit::Hour, ServiceBillingUnit::Day, ServiceBillingUnit::Kilometer] as $unit) {
+            Livewire::test(ListServices::class)->mountAction(TestAction::make('edit')->table($service))
+                ->assertSchemaStateSet(['billing_unit' => ServiceBillingUnit::from($service->billing_unit)])
+                ->fillForm(['billing_unit' => $unit->value])->callMountedAction()->assertHasNoActionErrors();
+            $this->assertSame($unit->value, $service->refresh()->billing_unit);
+            $this->assertSame('999999999999.99', $service->suggestedPriceFor('accredited'));
+        }
+    }
+
     public function test_prices_are_independent_of_documents_and_changing_the_default_preserves_other_prices(): void
     {
         $member = $this->manager();
@@ -305,7 +330,11 @@ class ServiceCatalogTest extends AuthorizationTestCase
 
         foreach ([
             ['service_category_id' => $foreignCategory->id],
+            ['billing_unit' => 'UND'],
+            ['billing_unit' => ''],
             ['compatibility_mode' => 'specific'],
+            ['compatibility_mode' => 'none', 'asset_type_ids' => [$type->id]],
+            ['compatibility_mode' => 'optional'],
             ['asset_type_ids' => [$type->id]],
             ['compatibility_mode' => 'specific', 'asset_type_ids' => [$foreignType->id]],
             ['compatibility_mode' => 'specific', 'asset_type_ids' => [$type->id, $type->id]],
@@ -338,7 +367,7 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $save->execute($member->user, $foreignService, $this->data($category)));
         $this->assertDenied(fn () => app(SaveServiceCategory::class)->execute($member->user, $foreignCategory, ['name' => 'Invasão', 'active' => true]));
         $service = $save->execute($member->user, null, array_replace($this->data($category), [
-            'requires_asset' => false, 'requires_document' => false, 'requires_technical_approval' => false, 'document_kinds' => [],
+            'compatibility_mode' => 'none', 'requires_document' => false, 'requires_technical_approval' => false, 'document_kinds' => [],
         ]));
         $this->assertSame(0, $service->documentDefaults()->count());
         $this->assertFalse($service->requires_asset);
@@ -347,6 +376,45 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->activate($unprivileged);
         $this->assertDenied(fn () => $save->execute($unprivileged->user, null, $this->data($category)));
         $this->assertDenied(fn () => app(SaveServiceCategory::class)->execute($unprivileged->user, null, ['name' => 'Negado', 'active' => true]));
+    }
+
+    public function test_equipment_compatibility_alone_controls_the_service_in_create_and_edit(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $type = $this->type();
+        $category = $this->category($member);
+        Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm(['name' => 'Consultoria', 'service_category_id' => $category->id])
+            ->assertFormFieldDoesNotExist('requires_asset')
+            ->assertFormFieldExists('compatibility_mode', fn ($field) => $field->getOptions() === [
+                'none' => 'Não se aplica', 'all' => 'Todos os tipos', 'specific' => 'Tipos específicos',
+            ])
+            ->set('mountedActions.0.data.compatibility_mode', 'specific')
+            ->assertFormFieldIsVisible('asset_type_ids')
+            ->set('mountedActions.0.data.asset_type_ids', [$type->id])
+            ->set('mountedActions.0.data.compatibility_mode', 'none')
+            ->assertSet('mountedActions.0.data.asset_type_ids', [])
+            ->assertFormFieldIsHidden('asset_type_ids')
+            ->assertFormFieldIsHidden('has_recurrence')
+            ->assertFormFieldExists('billing_unit', fn ($field) => $field->getOptions()['unidade'] === 'Unidade (por serviço)')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $service = Service::sole();
+        $this->assertFalse($service->requires_asset);
+        $this->assertFalse($service->acceptsAssetType($type->id));
+        $this->assertSame(ServiceCompatibility::NotApplicable, $service->equipmentCompatibility());
+        $this->assertSame(0, $service->assetTypeLinks()->count());
+        Livewire::test(ListServices::class)->assertSee('Não se aplica')
+            ->mountAction(TestAction::make('edit')->table($service))
+            ->assertSet('mountedActions.0.data.compatibility_mode', 'none')
+            ->set('mountedActions.0.data.compatibility_mode', 'all')
+            ->assertFormFieldIsVisible('has_recurrence')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertTrue($service->refresh()->requires_asset);
+        $this->assertTrue($service->acceptsAssetType($type->id));
+        $this->assertSame(ServiceCompatibility::All, $service->equipmentCompatibility());
     }
 
     public function test_category_status_and_compatibility_changes_preserve_existing_links(): void

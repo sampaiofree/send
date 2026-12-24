@@ -4,6 +4,15 @@ namespace App\Services\Integrations;
 
 abstract class ChaitWebhook
 {
+    protected static function payload(
+        string $eventId,
+        #[\SensitiveParameter] string $phone,
+        #[\SensitiveParameter] string $name,
+        #[\SensitiveParameter] string $body,
+    ): array {
+        return ['event_id' => $eventId, 'whatsapp' => $phone, 'nome' => $name, 'mensagem' => $body];
+    }
+
     protected function request(#[\SensitiveParameter] string $url, string $ip, #[\SensitiveParameter] array $payload, float $deadline): array
     {
         $host = parse_url($url, PHP_URL_HOST);
@@ -16,7 +25,7 @@ abstract class ChaitWebhook
         [$status, $errno] = $this->post([
             CURLOPT_URL => $url,
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR),
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_RESOLVE => ["{$host}:443:{$address}"],

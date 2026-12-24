@@ -71,8 +71,12 @@ class TenantMembership extends Model
 
     public function scopeAuthorizedFor(Builder $query, User $user): Builder
     {
-        return $query->where('user_id', $user->getKey())
-            ->where('status', MembershipStatus::Active)
+        return $query->where('user_id', $user->getKey())->withActiveAccess();
+    }
+
+    public function scopeWithActiveAccess(Builder $query): Builder
+    {
+        return $query->where('status', MembershipStatus::Active)
             ->whereNull('disabled_at')
             ->whereHas('user', fn (Builder $users) => $users->whereNull('disabled_at'))
             ->whereHas('tenant', fn (Builder $tenants) => $tenants->where('status', TenantStatus::Active));

@@ -29,6 +29,13 @@ class ViewCustomerRequest extends ViewRecord
 
     protected function fillForm(): void
     {
+        if ($case = ServiceCaseResource::sourceQuery($this->record)?->first()) {
+            $this->redirect($this->record->status === CustomerRequestStatus::Draft
+                ? ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento'])
+                : ServiceCaseResource::requestUrl($case));
+
+            return;
+        }
         $this->requestVersion = $this->record->version;
     }
 
@@ -39,7 +46,7 @@ class ViewCustomerRequest extends ViewRecord
 
     protected function getViewData(): array
     {
-        $request = $this->record->load(['customer', 'attendant.user', 'contact', 'location', 'items.service', 'items.location', 'items.assetType', 'items.asset:id,internal_code,tag,name,serial_number', 'items.schemaVersion', 'files']);
+        $request = CustomerRequestResource::loadDetails($this->record);
         $history = DB::table('activity_logs as log')->join('users', 'users.id', '=', 'log.actor_user_id')
             ->where('log.tenant_id', $request->tenant_id)->where('log.customer_id', $request->customer_id)
             ->where('log.subject_type', 'customer_request')->where('log.subject_id', $request->id)
@@ -53,9 +60,7 @@ class ViewCustomerRequest extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        $back = ServiceCaseResource::forSource($this->record, 'atendimento');
         $actions = [
-            Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             $this->submitRequestAction(),
             Action::make('convert')->label('Gerar proposta')->icon('heroicon-o-document-plus')
                 ->authorize(fn () => ! ServiceCase::navigation() && Gate::allows('convert', $this->record))

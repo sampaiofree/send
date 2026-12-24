@@ -1,5 +1,7 @@
 SEND — Recebimento na solicitação e criação da OS após o aceite
 
+Nota de 23/12/2026 — A RN-OS-002 do BRD substitui as exceções por empresa desta especificação original. Todas as empresas exigem o primeiro aceite válido para criar a OS em Aguardando abertura. A revisão inicial permanece em rascunho. Abrir OS inicia o planejamento. Somente Liberar OS autoriza a execução. A opção de configuração, a abertura direta e o vínculo manual foram retirados. Os registros anteriores mantêm seus vínculos e devoluções.
+
 Implemente esta mudança de regra de negócio em uma única etapa funcional do SEND. O objetivo é receber e devolver equipamentos antes do aceite comercial sem abrir uma ordem de serviço, nem mesmo em rascunho.
 
 Decisão aprovada

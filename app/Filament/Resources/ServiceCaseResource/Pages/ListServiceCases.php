@@ -5,7 +5,6 @@ namespace App\Filament\Resources\ServiceCaseResource\Pages;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
-use App\Filament\Resources\WorkOrderResource;
 use App\Filament\Support\AuthorizedListRecords;
 use Filament\Actions\Action;
 
@@ -18,7 +17,6 @@ class ListServiceCases extends AuthorizedListRecords
         $canStartRequest = CustomerRequestResource::canCreate();
 
         return [
-            Action::make('order')->label('OS direta')->color('gray')->visible(WorkOrderResource::canCreate())->url(WorkOrderResource::getUrl('create')),
             Action::make('start')
                 ->label('Novo atendimento')
                 ->icon('heroicon-m-plus')

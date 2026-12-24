@@ -14,7 +14,7 @@ class ProposalRevision extends Model
 {
     use BelongsToProposal;
 
-    public const FIELDS = ['model_type', 'customer_contact_id', 'customer_location_id', 'issue_date', 'valid_until', 'purchase_order_reference', 'payment_terms', 'delivery_terms', 'freight_terms', 'billing_instructions', 'technical_scope', 'supplier_responsibilities', 'customer_responsibilities', 'commercial_conditions', 'notes'];
+    public const FIELDS = ['model_type', 'customer_contact_id', 'customer_location_id', 'issue_date', 'valid_until', 'reviewer_name', 'purchase_order_reference', 'payment_terms', 'delivery_terms', 'freight_terms', 'billing_instructions', 'technical_scope', 'general_conditions', 'supplier_responsibilities', 'customer_responsibilities', 'commercial_conditions', 'notes'];
 
     protected $fillable = ['default_mode', ...self::FIELDS, 'customer_id', 'proposal_id', 'created_by_membership_id', 'revision_no', 'base_revision_id', 'change_reason', 'subtotal', 'discount_total', 'grand_total'];
 
@@ -125,7 +125,7 @@ class ProposalRevision extends Model
         if ($this->hasIncompleteItems()) {
             $lines = $this->items->where('needs_completion', true)->pluck('line_no')->join(', ');
 
-            return "Complete os itens importados em Proposta → Informações e salve o rascunho antes de gerar a proposta. Itens pendentes: $lines.";
+            return "Complete os itens importados em Equipamentos e serviços antes de gerar a proposta. Itens pendentes: $lines.";
         }
 
         return $this->responsibilityWarning() ?? $this->locationWarning() ?? ($this->status === 'draft' ? $this->classificationWarning() : null);
@@ -176,10 +176,17 @@ class ProposalRevision extends Model
         return $this->hasMany(ProposalItem::class)->orderBy('line_no');
     }
 
+    public static function snapshotTerms(array $snapshot): array
+    {
+        // Older revisions stored general conditions with the issuer.
+        return $snapshot['terms'] + ['general_conditions' => $snapshot['issuer']['conditions'] ?? null];
+    }
+
     public function formData(): array
     {
         return array_replace($this->only([...self::FIELDS, 'default_mode']), [
             'model_type' => $this->model_type->value,
+            'general_conditions' => $this->snapshot ? self::snapshotTerms($this->snapshot)['general_conditions'] : $this->general_conditions,
             'issue_date' => $this->issue_date?->toDateString(),
             'valid_until' => $this->valid_until?->toDateString(),
             'items' => $this->items->map(fn ($item) => $item->only([...ProposalItem::FIELDS, ...ProposalItem::PRICING_FIELDS, 'mode_override', 'id']))->all(),

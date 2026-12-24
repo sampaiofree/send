@@ -3,28 +3,24 @@
 namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\Proposals\CreateProposalRevision;
-use App\Actions\Proposals\LinkProposalDraft;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\IssueProposalAction;
+use App\Filament\Support\ProposalDecisionFields;
 use App\Models\CustomerRequest;
 use App\Models\ProposalRevision;
 use App\Models\ServiceCase;
-use App\Models\WorkOrder;
 use App\Services\Proposals\ProposalSnapshot;
-use App\Services\Tenancy\TenantContext;
+use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DateTimePicker;
-use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -63,6 +59,38 @@ class ViewProposal extends ViewRecord
         $this->viewRevisionId = $selected->id;
         $this->fingerprint = $selected->fingerprint();
         $this->contentHash = $selected->content_hash;
+
+        if ($selected->status === 'draft' && ($case = $this->linkedCase())) {
+            $this->redirect(ServiceCaseResource::proposalUrl($case, 'visualizar'));
+        }
+    }
+
+    private function linkedCase(): ?ServiceCase
+    {
+        return once(fn () => ServiceCaseResource::sourceQuery($this->record)?->first());
+    }
+
+    protected function getLayoutData(): array
+    {
+        if ($case = $this->linkedCase()) {
+            $areas = CaseNavigation::areas(...(new CaseAccess(auth()->user()))->records($case));
+            CaseNavigation::register($case, $areas, 'documentos');
+        }
+
+        return parent::getLayoutData();
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        if (! $case = $this->linkedCase()) {
+            return parent::getBreadcrumbs();
+        }
+
+        return [
+            ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos',
+            ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'documentos']) => '#'.$case->display_number,
+            'Revisão da proposta',
+        ];
     }
 
     public function getTitle(): string
@@ -85,15 +113,23 @@ class ViewProposal extends ViewRecord
             ? app(ProposalSnapshot::class)->capture($selected, $this->record->number, includeLogo: false)
             : $selected->snapshot;
 
+        if ($case = $this->linkedCase()) {
+            [, , $linkedOrder] = (new CaseAccess(auth()->user()))->records($case);
+        } else {
+            $linkedOrder = $this->record->workOrder()->with('number')->first();
+        }
+
         return [
-            'proposal' => $this->record, 'revision' => $selected, 'snapshot' => $snapshot, 'linkedOrder' => $this->record->workOrder()->with('number')->first(),
+            'proposal' => $this->record, 'revision' => $selected, 'snapshot' => $snapshot, 'linkedOrder' => $linkedOrder,
             'revisions' => $this->record->revisions()->with(['creator.user', 'formalizer.user', 'pdfFile', 'decision.actor.user'])->orderByDesc('revision_no')->get(),
         ];
     }
 
     protected function getHeaderActions(): array
     {
-        $back = ServiceCaseResource::forSource($this->record, 'documentos');
+        $case = $this->linkedCase();
+        $caseId = $case?->id;
+        $back = $caseId ? ServiceCaseResource::getUrl('view', ['record' => $caseId, 'aba' => 'documentos']) : null;
         $request = Gate::allows('viewAny', CustomerRequest::class)
             ? $this->record->requestLinks()->first(['customer_requests.id', 'customer_requests.status'])
             : null;
@@ -101,10 +137,16 @@ class ViewProposal extends ViewRecord
         return [
             Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
             Action::make('openRequest')->color('gray')->visible((bool) $request)
-                ->label($request?->status === CustomerRequestStatus::Converted
-                    ? 'Solicitação de origem #'.$request->id
-                    : 'Abrir solicitação #'.$request?->id)
-                ->url(fn () => $request ? CustomerRequestResource::getUrl('view', ['record' => $request]) : null),
+                ->label(match (true) {
+                    $case && $request && $case->customer_request_id === $request->id => 'Consultar solicitação',
+                    $request?->status === CustomerRequestStatus::Converted => 'Solicitação de origem #'.$request->id,
+                    default => 'Abrir solicitação #'.$request?->id,
+                })
+                ->url(fn () => match (true) {
+                    ! $request => null,
+                    $case?->customer_request_id === $request->id => ServiceCaseResource::requestUrl($case),
+                    default => CustomerRequestResource::getUrl('view', ['record' => $request]),
+                }),
             Action::make('preview')->label(fn () => $this->selectedRevision()->status === 'draft' ? 'Prévia PDF' : 'Visualizar PDF')
                 ->visible(fn () => ! $this->selectedRevision()->reviewWarning())
                 ->icon('heroicon-o-document-text')->color('gray')->url(fn () => route('proposals.document', [
@@ -114,33 +156,18 @@ class ViewProposal extends ViewRecord
                 ->visible(fn () => $this->selectedRevision()->pdf_file_id !== null)
                 ->url(fn () => route('private-files.download', ['tenant' => Filament::getTenant()->slug, 'identifier' => $this->selectedRevision()->pdfFile?->identifier ?? ''])),
             DraftEditor::action()->color('gray'),
-            $this->linkDraftAction(),
             $this->issueAction(),
-            $this->sendProposalAction(),
-            $this->decisionAction(),
+            $caseId ? Action::make('caseDelivery')->label('Enviar ao cliente')->icon('heroicon-o-paper-airplane')
+                ->visible(fn () => $this->canSend())
+                ->url(ServiceCaseResource::getUrl('view', ['record' => $caseId, 'aba' => 'proposta', 'subaba' => 'enviar']))
+                : $this->sendProposalAction(),
+            $caseId ? Action::make('caseDecision')->label('Registrar resposta do cliente')->icon('heroicon-o-check-circle')
+                ->visible(fn () => $this->record->current_revision_id === $this->viewRevisionId && $this->selectedRevision()->status === 'awaiting_approval')
+                ->authorize(fn () => Gate::allows('recordDecision', $this->record))
+                ->url(ServiceCaseResource::getUrl('view', ['record' => $caseId, 'aba' => 'proposta', 'subaba' => 'resposta']))
+                : $this->decisionAction(),
             $this->newRevisionAction(),
         ];
-    }
-
-    public function linkDraftAction(): Action
-    {
-        return Action::make('linkDraft')->label('Vincular OS em rascunho')->icon('heroicon-o-link')->color('gray')
-            ->visible(fn () => ! ServiceCase::enabled() && Gate::allows('linkDraft', $this->record) && ! $this->record->workOrder()->exists())
-            ->authorize(fn () => Gate::allows('linkDraft', $this->record))
-            ->modalHeading('Vincular rascunho do atendimento')
-            ->modalDescription('Ao aceitar a proposta, a OS selecionada receberá o planejamento aprovado. Os recebimentos já registrados permanecerão vinculados.')
-            ->modalSubmitActionLabel('Vincular')
-            ->schema([
-                Select::make('work_order_id')->label('OS em rascunho')->required()->searchable()
-                    ->options(fn () => WorkOrder::query()->where('customer_id', $this->record->customer_id)->where('operational_status', 'draft')->whereNull('source_proposal_id')->latest('id')->get()->mapWithKeys(fn ($order) => [$order->id => 'Rascunho #'.$order->id.' · '.$order->direct_reason])->all()),
-            ])->action(function (array $data) {
-                try {
-                    app(LinkProposalDraft::class)->execute(Filament::auth()->user(), $this->record, (int) $data['work_order_id']);
-                } catch (ValidationException $failure) {
-                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
-                }
-                Notification::make()->success()->title('OS vinculada')->send();
-            });
     }
 
     public function decisionAction(): Action
@@ -151,15 +178,8 @@ class ViewProposal extends ViewRecord
             ->slideOver()->modalHeading(fn () => 'Resposta do cliente · Revisão '.$this->selectedRevision()->displayNumber())
             ->modalDescription('Registre o aceite ou a recusa que o cliente comunicou. Um aceite válido gera ou atualiza o vínculo da OS.')
             ->modalSubmitActionLabel('Registrar resposta do cliente')->unsavedChangesAlert()
-            ->schema([
-                Select::make('decision')->label('Decisão do cliente')->options(fn () => ($this->selectedRevision()->displayStatus() === 'expired' ? [] : ['approved' => 'Aceite / aprovação']) + ['rejected' => 'Recusa'])->required(),
-                TextInput::make('authorized_by_name')->label('Nome de quem respondeu pelo cliente')->required()->maxLength(255),
-                DateTimePicker::make('decided_at')->label('Data e hora da resposta ('.app(TenantContext::class)->tenant()->timezone.')')->format('Y-m-d H:i:s')->required()->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s')),
-                Select::make('method')->label('Como o cliente respondeu?')->options(RecordProposalDecision::METHODS)->required(),
-                TextInput::make('reference')->label('Referência da resposta')->maxLength(255)->helperText('Informe a referência da resposta ou anexe o comprovante.'),
-                FileUpload::make('evidence')->label('Comprovante (opcional)')->storeFiles(false)->acceptedFileTypes(['application/pdf', 'image/png', 'image/jpeg'])->maxSize(10240),
-                Textarea::make('notes')->label('Observações')->rows(2)->maxLength(10000),
-            ])->action(function (Action $action, array $data) {
+            ->schema(fn () => ProposalDecisionFields::make($this->selectedRevision()->displayStatus() === 'expired'))
+            ->action(function (Action $action, array $data) {
                 try {
                     $decision = app(RecordProposalDecision::class)->execute(Filament::auth()->user(), $this->record, $this->viewRevisionId, $this->contentHash ?? '', Arr::except($data, ['evidence']), $data['evidence'] ?? null);
                 } catch (ValidationException $failure) {
@@ -201,7 +221,7 @@ class ViewProposal extends ViewRecord
                     return;
                 }
                 Notification::make()->success()->title('Revisão '.$revision->displayNumber().' criada')->send();
-                $this->redirect(ProposalResource::getUrl('edit', ['record' => $this->record]));
+                $this->redirect(DraftEditor::url($this->record));
             });
     }
 }

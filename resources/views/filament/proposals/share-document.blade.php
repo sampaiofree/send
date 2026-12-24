@@ -1,6 +1,8 @@
 <div class="space-y-3 text-sm" data-share-document x-data="{ url: '', copied: false, loading: false }">
+    @unless($inline ?? false)
     <p class="font-semibold">{{ $revision->snapshot['number'] }} · Revisão {{ $revision->displayNumber() }} · {{ \App\Services\Proposals\ProposalMessage::company($revision->snapshot['customer']) }}</p>
     <p>{{ $revision->statusLabel() }} · Válida até {{ $revision->valid_until->format('d/m/Y') }}</p>
+    @endunless
     <p class="rounded-lg bg-warning-50 px-3 py-2 text-warning-900 dark:bg-warning-500/10 dark:text-warning-200">Qualquer pessoa com este link pode consultar ou baixar o PDF até o vencimento. O link pode ser encaminhado. Abrir o documento não registra aceite.</p>
     @unless($active)
         <p class="text-gray-600 dark:text-gray-300">Ao copiar ou confirmar o envio, você criará um novo link para esta revisão.</p>
@@ -11,7 +13,9 @@
         </p>
     @endif
     <div class="flex flex-wrap items-center gap-3">
+        @unless($inline ?? false)
         <x-filament::link :href="route('proposals.document', ['tenant'=>filament()->getTenant()->slug,'proposal'=>$revision->proposal_id,'revision'=>$revision->id])" target="_blank" icon="heroicon-o-document-text">Visualizar PDF</x-filament::link>
+        @endunless
         <x-filament::button color="gray" size="sm" icon="heroicon-o-clipboard" x-bind:disabled="loading" x-on:click="
             loading = true; url = ''; copied = false;
             try {

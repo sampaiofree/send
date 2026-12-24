@@ -6,6 +6,28 @@
 
 **Situação:** implementada localmente e disponível para homologação.
 
+## Compatibilidade do serviço
+
+**23/12/2026 · CFG-02, RN-SRV-002/003 e RN-ATV-004.** O [cadastro completo e rápido](../../../app/Filament/Resources/ServiceResource.php) reúne a exigência de equipamento e a compatibilidade em uma escolha antes dos preços. A ajuda muda com a seleção.
+
+| Escolha | Uso |
+|---|---|
+| Não se aplica | Serviço sem equipamento. A unidade aparece como “Unidade (por serviço)” e a periodicidade por equipamento fica oculta. |
+| Todos os tipos | Opção inicial do catálogo. Aceita qualquer tipo ativo no planejamento. |
+| Tipos específicos | Exige ao menos um tipo compatível. O cadastro rápido sugere o tipo da linha. |
+
+As duas últimas opções permitem planejar por tipo e quantidade e exigem identificação individual na execução realizada. [SaveService](../../../app/Actions/Services/SaveService.php) deriva os campos persistidos da seleção. A conferência local encontrou quatro serviços com tipos específicos, dois com todos os tipos e um sem equipamento. Não houve migração nem regravação em lote. Continuam em vigor **Cadastros → Gerenciar o catálogo de serviços** (`services.manage`) e as permissões da operação de origem.
+
+O teste de proposta com duas linhas incompatíveis verificou a correção individual, a preservação da outra linha e o bloqueio da emissão enquanto havia conflito. O PHPUnit local em MySQL passou com 108 testes e 1.921 asserções. A verificação complementar, com casos já incluídos na anterior, passou com 10 testes e 242 asserções. Pint passou nos arquivos PHP alterados.
+
+No Chrome, um teste local com dados fictícios abriu o cadastro, selecionou **Não se aplica** pelo teclado e mudou para **Tipos específicos** em 1366, 820 e 390 px. Foram conferidos os textos de ajuda, os campos condicionais e a largura do painel. Veja o [cadastro no desktop](compatibilidade-tipos-1366.png) e o [cadastro no celular](compatibilidade-sem-equipamento-390.png).
+
+## Nomes do catálogo local
+
+Em 23/12/2026, seis serviços e três categorias perderam o sufixo “(Demo)” no catálogo local. As ações de edição verificaram a permissão `services.manage` e registraram as mudanças. A comparação antes e depois confirmou a preservação de IDs, códigos, preços, vínculos, configurações documentais e situação. A consulta final encontrou sete serviços e três categorias, todos sem o sufixo.
+
+Os exemplos de serviços e a referência a Consultoria técnica na preparação de solicitações usam os novos nomes. Os exemplos de compatibilidade usam os [nomes atuais dos tipos de equipamento](../DEV-010/README.md#nomes-dos-tipos-no-catálogo-local). O PHPUnit passou em `ServiceCatalogTest` com 14 testes e 236 asserções. Pint e a verificação de sintaxe passaram nos dois arquivos PHP alterados.
+
 ## Entrega
 
 - Catálogo em Configurações → Catálogo de serviços, com busca, filtros de categoria, modalidade e situação, paginação, indicação de preço sugerido e classificação. Código interno consultável na edição e na coluna opcional da listagem.
@@ -49,6 +71,6 @@ Capturas do Filament real em Chrome pelo Laravel Herd, desktop 1440 × 1000 e ce
 | Serviço salvo | [Desktop](desktop-servico-salvo.png) | |
 | Confirmação de desativação | [Desktop](desktop-confirmacao.png) | |
 
-A homologação interativa está disponível em [Atlas Demo, catálogo de serviços](http://send.test/app/ui-preview-atlas/settings/services). A preparação local de exemplos pode ser repetida por `php artisan send:preview --services`, preservando cadastros existentes.
+A homologação interativa está disponível no [catálogo de serviços](https://send.test/app/ui-preview-atlas/settings/services). O comando `php artisan send:preview --services` exige a identidade original da empresa de demonstração.
 
 **Próxima etapa:** aguardar homologação e autorização específica da DEV-013.

@@ -26,7 +26,7 @@ class ListServices extends AuthorizedListRecords
     {
         return [
             Action::make('categories')->label('Categorias')->icon('heroicon-o-folder')->color('gray')->url(fn () => ServiceCategoryResource::getUrl()),
-            CreateAction::make()->label('Novo serviço')->slideOver()->modalWidth(Width::ThreeExtraLarge)
+            CreateAction::make()->label('Novo serviço')->modalHeading('Cadastrar novo serviço')->slideOver()->modalWidth(Width::ThreeExtraLarge)
                 ->closeModalByClickingAway(false)->unsavedChangesAlert()->createAnother(false)
                 ->using(fn (Action $action, array $data) => ServiceResource::save($action, $data)),
         ];

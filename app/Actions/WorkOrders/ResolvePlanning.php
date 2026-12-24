@@ -3,6 +3,7 @@
 namespace App\Actions\WorkOrders;
 
 use App\Enums\AssetStatus;
+use App\Enums\PermissionKey;
 use App\Enums\ServiceExecutionMode;
 use App\Models\Asset;
 use App\Models\AssetType;
@@ -11,6 +12,7 @@ use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
+use App\Services\Authorization\PermissionResolver;
 use App\Services\Locations\ExecutionLocation;
 use App\Services\PlannedMode;
 use App\Services\Tenancy\TenantContext;
@@ -21,7 +23,7 @@ use Illuminate\Validation\ValidationException;
 // Resolve all references again under the tenant lock, including at release.
 final readonly class ResolvePlanning
 {
-    public function __construct(private TenantContext $context) {}
+    public function __construct(private TenantContext $context, private PermissionResolver $permissions) {}
 
     public function execute(array $input, bool $release, ?WorkOrderRevision $existing = null): array
     {
@@ -55,14 +57,7 @@ final readonly class ResolvePlanning
         if ($revision['expected_start_date'] && $revision['expected_delivery_date'] && $revision['expected_start_date'] > $revision['expected_delivery_date']) {
             $this->invalid('expected_delivery_date', 'A entrega deve ocorrer a partir do início previsto.');
         }
-        $coordinator = null;
-        if ($input['coordinator_membership_id'] ?? null) {
-            $coordinator = TenantMembership::query()->where('tenant_id', $this->context->tenantId())->where('status', 'active')->whereNull('disabled_at')
-                ->with(['user' => fn ($query) => $query->whereNull('disabled_at')->lockForUpdate()])->lockForUpdate()->find($input['coordinator_membership_id']);
-            if (! $coordinator?->user) {
-                $this->invalid('coordinator_membership_id');
-            }
-        }
+        $coordinator = isset($input['coordinator_membership_id']) ? $this->coordinator((int) $input['coordinator_membership_id']) : null;
         $contact = $revision['customer_contact_id'] ? ($customer->contacts()->where('active', true)->lockForUpdate()->find($revision['customer_contact_id']) ?? $this->invalid('customer_contact_id')) : null;
         $lines = collect($input['items'] ?? []);
         if ($revision['default_location_kind'] && $revision['default_location_kind'] !== 'customer_location') {
@@ -143,12 +138,24 @@ final readonly class ResolvePlanning
         }
 
         return $revision + [
-            'tenant' => $this->context->tenant()->only('id', 'legal_name', 'trade_name', 'timezone'),
+            'tenant' => $this->context->tenant()->only('id', 'legal_name', 'trade_name', 'state_registration', 'timezone'),
             'customer' => $customer->only('id', 'internal_code', 'legal_name', 'trade_name', 'tax_id'),
             'contact' => $contact?->only('id', 'name', 'phones', 'email'), 'location' => $defaultSnapshot,
             'coordinator_membership_id' => $coordinator?->id, 'coordinator' => $coordinator?->user->name,
             'direct_reason' => $input['direct_reason'], 'items' => $items,
         ];
+    }
+
+    public function coordinator(int $membershipId): TenantMembership
+    {
+        $member = $this->permissions->membersWith(PermissionKey::WorkOrdersManage)
+            ->with(['user' => fn ($query) => $query->whereNull('disabled_at')->lockForUpdate()])
+            ->lockForUpdate()->find($membershipId);
+        if (! $member?->user) {
+            $this->invalid('coordinator_membership_id', 'Selecione o proprietário ou uma pessoa ativa com a permissão Preparar ordens de serviço.');
+        }
+
+        return $member;
     }
 
     private function invalid(string $field, string $message = 'Selecione um registro ativo e disponível para esta OS.'): never

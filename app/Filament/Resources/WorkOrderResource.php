@@ -16,9 +16,11 @@ use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
+use App\Services\Authorization\PermissionResolver;
 use App\Services\Locations\ExecutionLocation;
 use App\Services\Tenancy\TenantContext;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
@@ -32,6 +34,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -54,14 +57,25 @@ class WorkOrderResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-check';
 
-    public static function coordinators(bool $restrict = false, ?int $current = null): array
+    public static function activeMembers(): array
     {
-        $context = app(TenantContext::class);
+        return self::memberOptions(TenantMembership::query()->where('tenant_id', app(TenantContext::class)->tenantId())->withActiveAccess());
+    }
 
-        return TenantMembership::query()->where('tenant_id', $context->tenantId())->where('status', 'active')->whereNull('disabled_at')
-            ->whereHas('user', fn ($q) => $q->whereNull('disabled_at'))->with('user')->orderBy('id')
-            ->when($restrict, fn ($q) => $q->whereKey(array_filter([$current, $context->membership()->id])))
-            ->get()->mapWithKeys(fn ($m) => [$m->id => $m->user->name])->sort()->all();
+    public static function coordinators(?int $current = null): array
+    {
+        $query = app(PermissionResolver::class)->membersWith(PermissionKey::WorkOrdersManage);
+        if (! Gate::allows('assign', WorkOrder::class)) {
+            $self = Gate::allows(PermissionKey::WorkOrdersManage->value) ? app(TenantContext::class)->membership()->id : null;
+            $query->whereKey(array_filter([$current, $self]));
+        }
+
+        return self::memberOptions($query);
+    }
+
+    private static function memberOptions(Builder $query): array
+    {
+        return $query->with('user')->orderBy('id')->get()->mapWithKeys(fn (TenantMembership $m) => [$m->id => $m->user->name])->sort()->all();
     }
 
     public static function form(Schema $schema): Schema
@@ -71,58 +85,85 @@ class WorkOrderResource extends Resource
 
     public static function planningForm(Schema $schema, bool $revision = false, array $prefix = []): Schema
     {
-        $registrations = new RegistrationActions(new WorkOrderRegistration($schema->getRecord(), $revision));
-
         $record = $schema->getRecord();
-        $commercialDraft = $record?->source_proposal_id ? $record->draftRevision : null;
-
+        $embedded = ! empty($schema->getLivewire()->orderCaseId);
         $customerSelected = Progressive::after('customer_id');
+
+        $coordinator = Select::make('coordinator_membership_id')->tap($customerSelected)->label('Coordenador da OS')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Podem coordenar a OS o proprietário e os usuários com a permissão Preparar ordens de serviço.')->searchable()
+            ->options(fn (?WorkOrder $record) => self::coordinators($revision ? ($record?->draftRevision?->coordinator_membership_id ?? $record?->coordinator_membership_id) : $record?->coordinator_membership_id));
+        $reason = Textarea::make('direct_reason')->label(fn (?WorkOrder $record) => $record?->source_proposal_id ? 'Origem do atendimento' : 'Motivo do atendimento direto')->disabled($revision)->dehydrated()->required()->maxLength(10000)->rows(2)->columnSpanFull();
+        $request = Textarea::make('customer_request')->tap($customerSelected)
+            ->label($embedded ? 'Referência da solicitação' : 'Descrição ou referência da solicitação (opcional)')
+            ->rows($embedded ? 1 : 2)->maxLength(10000)->columnSpanFull()->visible(! $revision)
+            ->hintAction(Action::make('requestReferenceHelp')->label('Como preencher a referência da solicitação')
+                ->icon('heroicon-o-question-mark-circle')->iconButton()->color('gray')
+                ->tooltip('Informe uma referência para localizar a solicitação original, como o número do protocolo, o número do chamado ou o assunto do e-mail. Se não houver referência, deixe o campo em branco.')
+                ->livewireClickHandlerEnabled(false));
+        $scope = Textarea::make('scope')->label('Escopo do serviço')->rows(2)->maxLength(10000)->columnSpanFull();
+        $notes = Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(2)->maxLength(10000)->columnSpanFull();
+        $dates = [
+            DatePicker::make('expected_start_date')->label('Início previsto'),
+            DatePicker::make('expected_delivery_date')->label('Entrega prevista'),
+            TextInput::make('purchase_order_reference')->label($embedded ? 'Pedido do cliente' : 'Nº ou referência do pedido do cliente')->maxLength(120)
+                ->hintAction(Action::make('customerOrderHelp')->label('Como preencher o pedido do cliente')
+                    ->icon('heroicon-o-question-mark-circle')->iconButton()->color('gray')
+                    ->tooltip('Informe o número da ordem de compra emitida pelo cliente, como OC-2026-015. Se ainda não recebeu a ordem, deixe o campo em branco.')
+                    ->livewireClickHandlerEnabled(false)),
+        ];
+
+        if ($embedded) {
+            return $schema->components([
+                Hidden::make('customer_id'),
+                Section::make('Planejamento operacional')->compact()->icon('heroicon-o-calendar-days')
+                    ->schema([
+                        $coordinator, ...$dates,
+                        $request,
+                        ...($record->source_proposal_id ? [] : [$reason]),
+                    ])->columns(['md' => 2, 'xl' => 4])->columnSpanFull(),
+                View::make('filament.service-cases.order-items')->columnSpanFull()
+                    ->visible(fn ($livewire) => filled($livewire->orderSummary))
+                    ->viewData(fn ($livewire) => $livewire->orderSummary),
+                ...($record->source_proposal_id ? [] : [$scope]),
+                Section::make('Observações')->compact()->icon('heroicon-o-pencil-square')
+                    ->schema([$notes])->columnSpanFull(),
+            ]);
+        }
+
+        $registrations = new RegistrationActions(new WorkOrderRegistration($record, $revision));
+        $commercialDraft = $record?->source_proposal_id ? $record->draftRevision : null;
+        $contact = Select::make('customer_contact_id')->tap($customerSelected)->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+            ->belowContent($registrations->contact('customer_id'))
+            ->options(fn (Get $get) => $registrations->contacts($record?->customer_id ?? $get('customer_id')));
+        $locations = [
+            Select::make('default_location_kind')->tap($customerSelected)->label('Local previsto para os serviços')->helperText('Será usado nos itens que não tiverem local próprio.')->options(ExecutionLocation::OPTIONS)->live()
+                ->afterStateUpdated(function (Set $set) {
+                    $set('default_location_id', null);
+                    $set('default_location_name', null);
+                }),
+            TextInput::make('default_location_name')->tap($customerSelected)->label('Outro local previsto para os serviços')->maxLength(255)->visible(fn (Get $get) => $get('default_location_kind') === 'other')->required(),
+            Select::make('default_location_id')->tap($customerSelected)->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
+                ->visible(fn (Get $get) => blank($get('default_location_kind')) || $get('default_location_kind') === 'customer_location')
+                ->belowContent($registrations->location('customer_id'))
+                ->options(fn (Get $get) => $registrations->locations($record?->customer_id ?? $get('customer_id'), $commercialDraft?->default_location_id)),
+        ];
 
         return $schema->components([
             ...$prefix,
-            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->icon('heroicon-o-clipboard-document-list')->compact()->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Homologação com dados fictícios. Salvar o rascunho não autoriza a execução.')->schema([
-                Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())
-                    ->searchable()->required()->live()->disabled(fn (?WorkOrder $record) => $record !== null)->dehydrated()
-                    ->belowContent($registrations->customer()->visible(fn () => ! $schema->getRecord()))
-                    ->afterStateUpdated(function (Select $component, Set $set, Get $get, $state) {
-                        // Use the displayed options so customer, tenant and assignment rules stay in sync.
-                        foreach (['coordinator_membership_id', 'customer_contact_id', 'default_location_id'] as $field) {
-                            $select = $component->getContainer()->getComponentByStatePath($field);
-                            $set($field, filled($state) ? array_key_first($select->getOptions()) : null);
-                        }
-
-                        foreach (array_keys($get('items') ?? []) as $key) {
-                            $set("items.$key.customer_location_id", null);
-                            $set("items.$key.asset_ids", []);
-                        }
-                    }),
+            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->icon('heroicon-o-clipboard-document-list')->compact()->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Homologação com dados fictícios. Salvar o planejamento não autoriza a execução.')->schema([
+                Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())->disabled()->dehydrated()->required(),
                 ItemModes::header($registrations->services(), 'order'),
-                Select::make('coordinator_membership_id')->tap($customerSelected)->label('Coordenador da OS')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Indique quem coordena o atendimento antes de liberar a OS.')->searchable()
-                    ->options(fn (?WorkOrder $record) => self::coordinators(! Gate::allows('assign', WorkOrder::class), $revision ? ($record?->draftRevision?->coordinator_membership_id ?? $record?->coordinator_membership_id) : $record?->coordinator_membership_id)),
-                Select::make('customer_contact_id')->tap($customerSelected)->label('Solicitante')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->belowContent($registrations->contact())
-                    ->options(fn (Get $get) => $registrations->contacts($get('customer_id'))),
-                Select::make('default_location_kind')->tap($customerSelected)->label('Local previsto para os serviços')->helperText('Será usado nos itens que não tiverem local próprio.')->options(ExecutionLocation::OPTIONS)->live()
-                    ->afterStateUpdated(function (Set $set) {
-                        $set('default_location_id', null);
-                        $set('default_location_name', null);
-                    }),
-                TextInput::make('default_location_name')->tap($customerSelected)->label('Outro local previsto para os serviços')->maxLength(255)->visible(fn (Get $get) => $get('default_location_kind') === 'other')->required(),
-                Select::make('default_location_id')->tap($customerSelected)->label('Unidade ou instalação')->searchable()->disabled(fn (Get $get) => ! $get('customer_id'))
-                    ->visible(fn (Get $get) => blank($get('default_location_kind')) || $get('default_location_kind') === 'customer_location')
-                    ->belowContent($registrations->location())
-                    ->options(fn (Get $get) => $registrations->locations($get('customer_id'), $commercialDraft?->default_location_id)),
-                Textarea::make('direct_reason')->label(fn (?WorkOrder $record) => $record?->source_proposal_id ? 'Origem do atendimento' : 'Motivo do atendimento direto')->disabled($revision)->dehydrated()->required()->maxLength(10000)->rows(2)->columnSpanFull(),
-                Textarea::make('customer_request')->tap($customerSelected)->label('Descrição ou referência da solicitação (opcional)')->rows(2)->maxLength(10000)->columnSpanFull()->visible(! $revision)->helperText('Registre a solicitação ou referência recebida antes da proposta comercial.'),
+                $coordinator,
+                $contact,
+                ...$locations,
+                $reason,
+                $request,
             ])->columns(2)->columnSpanFull(),
             self::items($registrations, $commercialDraft?->items->pluck('customer_location_id', 'id')->all() ?? [])->tap($customerSelected),
             Section::make('Planejamento')->tap($customerSelected)->compact()->icon('heroicon-o-calendar-days')->description('Antes de liberar, confira o coordenador, o escopo, os itens e a autorização aplicável.')->schema([
-                DatePicker::make('expected_start_date')->label('Início previsto'),
-                DatePicker::make('expected_delivery_date')->label('Entrega prevista'),
-                TextInput::make('purchase_order_reference')->label('Nº ou referência do pedido do cliente')->maxLength(120),
-                Textarea::make('scope')->label('Escopo do serviço')->rows(2)->maxLength(10000)->columnSpanFull(),
+                ...$dates,
+                $scope,
                 OptionalSection::make('Observações', 'heroicon-o-pencil-square', ['notes'])->schema([
-                    Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(2)->maxLength(10000)->columnSpanFull(),
+                    $notes,
                 ]),
             ])->columns(3)->columnSpanFull(),
         ]);
@@ -152,7 +193,9 @@ class WorkOrderResource extends Resource
                     ...ItemModes::fields($services, 'order'),
                     ToggleButtons::make('kind')->label('Como deseja adicionar os equipamentos?')->default('type')->required()->live()->inline()->columnSpanFull()
                         ->visible(fn (Get $get) => filled($get('service_id')))
-                        ->options(fn (Get $get) => ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamentos'] + ($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Sem equipamento'] : []))
+                        ->options(fn (Get $get) => $services->get($get('service_id'))?->requires_asset === false
+                            ? ['none' => 'Sem equipamento']
+                            : ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamentos'])
                         ->helperText(fn (Get $get) => match ($get('kind')) {
                             'type' => 'Informe o tipo e a quantidade, sem identificar cada equipamento.',
                             'asset' => $get('../../customer_id') ? 'Selecione um ou mais equipamentos. Cada um terá seu próprio item na OS.' : 'Escolha o cliente da OS para consultar os equipamentos.',
@@ -226,7 +269,7 @@ class WorkOrderResource extends Resource
                 Filter::make('pending_discrepancies')->label('Com divergências pendentes')->visible(fn () => Gate::allows(PermissionKey::WorkOrdersReconcile->value))
                     ->query(fn (Builder $query) => Gate::allows(PermissionKey::WorkOrdersReconcile->value) ? self::withPendingDiscrepancies($query) : $query),
                 SelectFilter::make('customer_id')->label('Cliente')->searchable()->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id')),
-                SelectFilter::make('coordinator_membership_id')->label('Coordenador da OS')->searchable()->options(fn () => self::coordinators()),
+                SelectFilter::make('coordinator_membership_id')->label('Coordenador da OS')->searchable()->options(fn () => self::activeMembers()),
                 Filter::make('mine')->label('Minhas OS')->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q
                     ->where('coordinator_membership_id', app(TenantContext::class)->membership()->id)
                     ->orWhereHas('executionItems', fn (Builder $items) => $items->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
@@ -234,12 +277,12 @@ class WorkOrderResource extends Resource
                     ->query(fn (Builder $query, array $data) => $query->whereHas('currentPlanningRevision', fn ($q) => $q->when($data['from'], fn ($q, $date) => $q->where('expected_delivery_date', '>=', $date))->when($data['until'], fn ($q, $date) => $q->where('expected_delivery_date', '<=', $date)))),
             ])->searchPlaceholder('Número, cliente ou pedido')->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()
             ->recordUrl(fn (WorkOrder $record) => self::getUrl('view', ['record' => $record]))
-            ->recordActions([ActionGroup::make([ViewAction::make()->label('Abrir OS'), EditAction::make()->label('Editar rascunho')])])
-            ->emptyStateHeading('Nenhuma ordem de serviço encontrada')->emptyStateDescription('Crie um rascunho de OS ou ajuste os filtros.');
+            ->recordActions([ActionGroup::make([ViewAction::make()->label('Consultar OS'), EditAction::make()->label('Editar planejamento')])])
+            ->emptyStateHeading('Nenhuma ordem de serviço encontrada')->emptyStateDescription('Confira os filtros ou o aceite da proposta.');
     }
 
     public static function getPages(): array
     {
-        return ['index' => Pages\ListWorkOrders::route('/'), 'create' => Pages\CreateWorkOrder::route('/create'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution-item' => Pages\ServiceExecutionItemPage::route('/{record}/itens-execucao/{item?}'), 'revision' => Pages\WorkOrderRevisionPage::route('/{record}/revisoes/{revision}')];
+        return ['index' => Pages\ListWorkOrders::route('/'), 'view' => Pages\ViewWorkOrder::route('/{record}'), 'edit' => Pages\EditWorkOrder::route('/{record}/edit'), 'execution-item' => Pages\ServiceExecutionItemPage::route('/{record}/itens-execucao/{item?}'), 'revision' => Pages\WorkOrderRevisionPage::route('/{record}/revisoes/{revision}')];
     }
 }

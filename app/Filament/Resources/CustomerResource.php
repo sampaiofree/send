@@ -54,7 +54,7 @@ class CustomerResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'legal_name';
 
-    public static function form(Schema $schema): Schema
+    public static function form(Schema $schema, bool $includeRelations = true): Schema
     {
         $identification = $schema->getLivewire() instanceof ListCustomers
             ? Group::make()
@@ -69,6 +69,14 @@ class CustomerResource extends Resource
                 ->description(fn (Get $get) => self::addressSummary((array) $get('primary_address')))->schema([
                     Group::make(self::addressFields())->statePath('primary_address')->columns(2),
                 ])->columnSpanFull(),
+            ...($includeRelations ? self::newRelations() : []),
+            self::notesSection(),
+        ]);
+    }
+
+    private static function newRelations(): array
+    {
+        return [
             OptionalSection::make('Pessoas de contato', 'heroicon-o-users', ['new_contacts'])->tap(Progressive::after('legal_name'))
                 ->description(fn (Get $get) => self::names($get('new_contacts')))->schema([
                     Repeater::make('new_contacts')->hiddenLabel()->schema(self::contactFields())
@@ -81,8 +89,7 @@ class CustomerResource extends Resource
                         ->columns(2)->defaultItems(0)->addActionLabel('Adicionar unidade ou instalação')->addActionAlignment(Alignment::Start)->reorderable(false)
                         ->collapsible()->itemLabel(fn (array $state): ?string => $state['name'] ?? null),
                 ]),
-            self::notesSection(),
-        ]);
+        ];
     }
 
     private static function names(?array $rows): string

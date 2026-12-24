@@ -1,5 +1,5 @@
     const sheets = $wire.$el.querySelector('.proposal-sheets')
-    {!! file_get_contents(resource_path('js/proposal-pagination.js')) !!}
+    {!! file_get_contents(resource_path(\App\Services\Proposals\ProposalSnapshot::paginationScript($proposalTemplate ?? null))) !!}
     paginateSheets(sheets)
 
     const viewport = sheets.closest('.proposal-scroll')

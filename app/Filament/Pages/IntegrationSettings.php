@@ -10,15 +10,14 @@ use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Models\TenantIntegration;
 use App\Services\Tenancy\TenantContext;
-use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
-use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
-use Filament\Pages\Page;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Enums\Width;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -29,34 +28,18 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Throwable;
 
-class IntegrationSettings extends Page
+class IntegrationSettings extends CommunicationSettings
 {
-    use HasUnsavedDataChangesAlert;
-
     protected static ?string $slug = 'settings/integrations';
 
-    protected static ?string $title = 'Integrações';
-
-    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-puzzle-piece';
-
-    protected string $view = 'filament.integrations.overview';
-
     #[Locked]
-    public array $data = [];
-
-    #[Locked]
-    public array $selection = [];
+    public bool $hasSmtpPassword = false;
 
     private string $credential = '';
 
     public static function canAccess(): bool
     {
         return Gate::allows(PermissionKey::CompanyManage->value);
-    }
-
-    public function getBreadcrumbs(): array
-    {
-        return [Overview::getUrl() => 'Visão geral', 'Configurações', 'Integrações'];
     }
 
     protected function overview(): Collection
@@ -96,7 +79,8 @@ class IntegrationSettings extends Page
             abort_if($this->mountedActions || $context, 403);
             $this->channel($arguments);
         } else {
-            abort_unless(in_array($name, ['sample', 'discardRegistration'], true) && ! $arguments && ! $context, 403);
+            abort_if($name === 'customization' && $this->mountedActions, 403);
+            abort_unless(in_array($name, ['sample', 'discardRegistration', 'customization'], true) && ! $arguments && ! $context, 403);
         }
 
         return parent::mountAction($name, $arguments, $context);
@@ -105,9 +89,20 @@ class IntegrationSettings extends Page
     public function updating(string $property): void
     {
         if (str_starts_with($property, 'mountedActions')) {
+            if ($property === 'mountedActions.0.data.recipient' && $this->isSmtpTest()) {
+                return;
+            }
+
             abort_unless(($this->mountedActions[0]['name'] ?? null) === 'configure'
                 && preg_match('/^mountedActions\.0\.data\.(host|port|encryption|username|from_address|from_name|enabled)$/D', $property), 403);
         }
+    }
+
+    private function isSmtpTest(): bool
+    {
+        $mounted = $this->mountedActions[0] ?? null;
+
+        return ($mounted['name'] ?? null) === 'test' && $mounted['arguments']['channel'] === IntegrationChannel::Smtp->value;
     }
 
     #[Exposed]
@@ -116,6 +111,11 @@ class IntegrationSettings extends Page
         $mounted = $this->mountedActions[0] ?? null;
         if (! $mounted) {
             return null;
+        }
+        if ($mounted['name'] === 'customization') {
+            abort_if($arguments || $mounted['arguments'] || ! empty($mounted['data']), 403);
+
+            return parent::callMountedAction();
         }
         $this->channel($mounted['arguments']);
         abort_unless($this->selection === [$mounted['name'], $mounted['arguments'], app(TenantContext::class)->membership()->id], 403);
@@ -126,6 +126,8 @@ class IntegrationSettings extends Page
             abort_if(array_diff_key($arguments, ['credential' => true]) || ! is_string($arguments['credential'] ?? ''), 403);
             abort_unless(request()->isSecure(), 403);
             $this->credential = $arguments['credential'] ?? '';
+        } elseif ($this->isSmtpTest()) {
+            abort_if($arguments || array_diff_key($mounted['data'] ?? [], ['recipient' => true]), 403);
         } else {
             abort_if($arguments || ($mounted['name'] !== 'configure' && ! empty($mounted['data'])), 403);
         }
@@ -167,6 +169,7 @@ class IntegrationSettings extends Page
                 }
                 $record = $this->selectChannel($action, $arguments);
                 $settings = $record?->settings();
+                $this->hasSmtpPassword = is_string($settings['password'] ?? null) && $settings['password'] !== '';
                 if ($record && ! $settings) {
                     $this->failure(IntegrationError::Configuration->guidance());
                 }
@@ -222,14 +225,19 @@ class IntegrationSettings extends Page
             TextInput::make('username')->label('Usuário SMTP')->required()->autocomplete('off')->maxLength(255),
         ] : [];
 
-        $fields[] = ViewField::make($channel->secret())->view('filament.integrations.credential')->dehydrated(false)
-            ->label($smtp ? 'Senha SMTP' : 'URL do webhook externo')->markAsRequired($creating)
-            ->helperText($smtp
-                ? ($creating ? null : 'Senha cadastrada. Deixe em branco para manter. Ao alterar servidor, porta, segurança ou usuário, informe a senha novamente.')
-                : ($creating ? '' : 'Deixe em branco para manter. ').'Confira o workspace de destino no Chait antes de salvar.');
+        $credential = ViewField::make($channel->secret())->view('filament.integrations.credential')->dehydrated(false);
         if ($smtp) {
+            $fields[] = $credential->label('Senha SMTP')->markAsRequired(fn () => ! $this->hasSmtpPassword)
+                ->afterLabel(Text::make('Senha cadastrada')->badge()->color('success')->icon('heroicon-m-check-circle')
+                    ->visible(fn () => $this->hasSmtpPassword)->extraAttributes(['x-show' => '!credentialChanged']))
+                ->helperText(fn () => $this->hasSmtpPassword
+                    ? 'Deixe em branco para manter a senha. Se alterar o servidor, a porta, a segurança ou o usuário, informe a senha novamente.'
+                    : null);
             $fields[] = TextInput::make('from_address')->label('E-mail do remetente')->required()->email()->maxLength(255);
             $fields[] = TextInput::make('from_name')->label('Nome do remetente')->required()->maxLength(255);
+        } else {
+            $fields[] = $credential->label('URL do webhook externo')->markAsRequired($creating)
+                ->helperText(($creating ? '' : 'Deixe em branco para manter. ').'Confira o workspace de destino no Chait antes de salvar.');
         }
         if ($creating) {
             $fields[] = Toggle::make('enabled')->label('Habilitar integração');
@@ -260,35 +268,40 @@ class IntegrationSettings extends Page
 
     public function testAction(): Action
     {
-        return $this->operation('test')->label('Testar')->icon('heroicon-o-paper-airplane')->requiresConfirmation()
+        $action = $this->operation('test')->label('Testar')->icon('heroicon-o-paper-airplane')->requiresConfirmation()
+            ->modalIcon(fn (array $arguments) => $this->channel($arguments) === IntegrationChannel::Smtp ? 'heroicon-o-envelope' : 'heroicon-o-exclamation-triangle')
             ->modalHeading(fn (array $arguments) => $this->channel($arguments) === IntegrationChannel::Smtp ? 'Enviar e-mail de teste' : 'Testar webhook do Chait')
-            ->modalDescription(function (array $arguments): string {
-                if ($this->channel($arguments) === IntegrationChannel::Chait) {
-                    return 'Coloque o webhook do Chait em modo Teste. A captura pode substituir o exemplo anterior no Chait.';
-                }
-                $email = app(TenantContext::class)->actor()->email;
-
-                return filter_var($email, FILTER_VALIDATE_EMAIL) ? 'O SEND enviará uma mensagem de teste para '.$email.'.' : 'Corrija o e-mail da sua conta antes de testar.';
-            })
+            ->modalDescription(fn (array $arguments) => $this->channel($arguments) === IntegrationChannel::Smtp
+                ? 'Informe o e-mail que receberá o teste. O endereço será usado apenas neste envio.'
+                : 'Coloque o webhook do Chait em modo Teste. A captura pode substituir o exemplo anterior no Chait.')
+            ->schema(fn (array $arguments) => $this->channel($arguments) === IntegrationChannel::Smtp ? [
+                TextInput::make('recipient')->label('E-mail do destinatário')->placeholder('nome@exemplo.com')
+                    ->required()->email()->maxLength(254)->autocomplete('off')->autofocus(),
+            ] : [])
             ->modalSubmitActionLabel(fn (array $arguments) => $this->channel($arguments) === IntegrationChannel::Smtp ? 'Enviar e-mail de teste' : 'Enviar teste');
+
+        return DrawerDiscard::protect($action, 'Descartar destinatário?', 'O e-mail de teste não será enviado.', 'Descartar', localCredential: true);
     }
 
     private function operation(string $name): Action
     {
         return Action::make($name)->unsavedChangesAlert(false)
-            ->mountUsing(fn (Action $action, array $arguments) => $this->selectChannel($action, $arguments))
-            ->action(function (Action $action, array $arguments, ManageIntegrations $manage) use ($name): void {
+            ->mountUsing(function (Action $action, array $arguments, ?Schema $schema): void {
+                $this->selectChannel($action, $arguments);
+                $schema?->fill();
+            })
+            ->action(function (Action $action, array $arguments, array $data, ManageIntegrations $manage) use ($name): void {
                 $channel = $this->channel($arguments);
                 try {
                     if ($name === 'test') {
-                        $error = $manage->test($channel, $arguments['version']);
+                        $error = $manage->test($channel, $arguments['version'], $data['recipient'] ?? null);
                         if ($error) {
                             $this->failure($error->guidance());
 
                             return;
                         }
                         $message = $channel === IntegrationChannel::Smtp
-                            ? 'O servidor aceitou o e-mail de teste. Confira sua caixa de entrada e a pasta de spam.'
+                            ? 'O servidor aceitou o e-mail de teste. Confira a caixa de entrada e a pasta de spam do destinatário.'
                             : 'O Chait recebeu o teste. Confira a amostra no webhook.';
                         Notification::make()->success()->title('Teste concluído')->body($message)->send();
 
@@ -297,6 +310,9 @@ class IntegrationSettings extends Page
                     $manage->setEnabled($channel, $arguments['version'], $name === 'enable');
                     $action->successNotificationTitle($name === 'enable' ? 'Integração habilitada' : 'Integração desativada')->success();
                 } catch (ValidationException $failure) {
+                    if (isset($failure->errors()['recipient'])) {
+                        throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                    }
                     $this->failure($failure->getMessage());
                 } catch (AuthorizationException $denied) {
                     throw $denied;

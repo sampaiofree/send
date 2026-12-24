@@ -13,6 +13,9 @@
     <x-filament::section heading="Informações da revisão">
         <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div><dt class="text-gray-500 dark:text-gray-400">Criada por</dt><dd>{{ $revision->creator->user->name }} · {{ $revision->created_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>
+            @if(filled($snapshot['reviewer_name'] ?? null))
+                <div><dt class="text-gray-500 dark:text-gray-400">Análise crítica por</dt><dd class="wrap-anywhere">{{ $snapshot['reviewer_name'] }}</dd></div>
+            @endif
             @if($revision->baseRevision)<div><dt class="text-gray-500 dark:text-gray-400">Referência</dt><dd>Revisão {{ $revision->baseRevision->displayNumber() }}</dd></div>@endif
             @if($revision->released_at)<div><dt class="text-gray-500 dark:text-gray-400">Liberada por</dt><dd>{{ $revision->releaser->user->name }} · {{ $revision->released_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif
             @if($revision->abandoned_at)<div><dt class="text-gray-500 dark:text-gray-400">Abandonada por</dt><dd>{{ $revision->abandoner->user->name }} · {{ $revision->abandoned_at->setTimezone($timezone)->format('d/m/Y H:i') }}</dd></div>@endif

@@ -15,15 +15,19 @@ use Illuminate\Support\Facades\Gate;
 /** Operational fields only. Opening the sheet never creates a plan or assigns a number. */
 final class CaseWorkOrderSheet
 {
-    public static function data(ServiceCase $case, WorkOrder $order, WorkOrderRevision $revision): array
+    public static function data(ServiceCase $case, WorkOrder $order, WorkOrderRevision $revision, ?string $draftReviewer = null): array
     {
         Gate::authorize('view', $order);
         $data = $revision->snapshot ?? ($revision->only(WorkOrderRevision::FIELDS) + ['items' => $revision->items->toArray()]);
 
         $header = CaseSheetHeader::data();
+        if ($revision->snapshot !== null) {
+            $header['issuer'] = clone $header['issuer'];
+            $header['issuer']->state_registration = $data['tenant']['state_registration'] ?? null;
+        }
         $customer = $case->customer;
         $contact = $data['contact'] ?? null;
-        if (! $revision->snapshot && ($data['customer_contact_id'] ?? null)) {
+        if ($revision->snapshot === null && ($data['customer_contact_id'] ?? null)) {
             $contact = $customer->contacts()->find($data['customer_contact_id']);
         }
         $phones = PhoneNumbers::display(($contact['phones'] ?? null) ?: $customer->phones, $contact['phone'] ?? $customer->phone);
@@ -33,6 +37,7 @@ final class CaseWorkOrderSheet
         $assets = $customer->assets()->whereKey(array_filter(array_column($lines, 'asset_id')))->get()->keyBy('id');
         $siteIds = [$defaultLocation, ...array_column($lines, 'customer_location_id')];
         $sites = $customer->locations()->whereKey(array_filter($siteIds))->get()->keyBy('id');
+        $siteNames = $sites->pluck('name', 'id');
         $types = AssetType::whereKey(array_filter(array_column($lines, 'asset_type_id')))->pluck('name', 'id');
         $places = [];
         $rows = [];
@@ -40,19 +45,16 @@ final class CaseWorkOrderSheet
             $service = $services->get($line['service_id'] ?? null);
             $asset = $assets->get($line['asset_id'] ?? null);
             $name = $line['service']['name'] ?? $service?->name;
-            $instrument = $line['asset']['name'] ?? $line['type']['name'] ?? $asset?->name ?? $types->get($line['asset_type_id'] ?? null) ?? $line['equipment_label'] ?? null;
+            $type = $line['type']['name'] ?? $types->get($line['asset_type_id'] ?? null);
+            $instrument = $line['asset']['name'] ?? $line['type']['name'] ?? $asset?->name ?? $type ?? $line['equipment_label'] ?? null;
             $tag = $line['asset']['tag'] ?? $line['tag'] ?? $asset?->tag;
             $classification = array_key_exists('classification_hint', $line)
                 ? ServiceClassification::tryFrom($line['classification_hint'] ?? '') : $service?->default_classification;
             $mode = $line['planned_mode'] ?? null;
-            $siteId = $line['customer_location_id'] ?? $defaultLocation;
+            $site = CaseItemRows::siteName($line, $data, $siteNames);
             $place = match ($mode) {
                 'laboratory' => 'Instalações permanentes ('.($line['location']['name'] ?? $header['issuer']->getFilamentName()).')',
-                'field' => match (true) {
-                    ($line['location_kind'] ?? null) === 'asset_unlocated' => 'Campo',
-                    array_key_exists('location', $line) => $line['location']['name'] ?? 'Campo',
-                    default => $line['location_name'] ?? $sites->get($siteId)?->name ?? $data['default_location_name'] ?? 'Campo',
-                },
+                'field' => $site ?? 'Campo',
                 default => null,
             };
             $places[] = $place;
@@ -69,14 +71,28 @@ final class CaseWorkOrderSheet
             }
             $rows[] = [
                 'quantity' => str_replace('.', ',', rtrim(rtrim(bcadd($line['quantity'], '0', 3), '0'), '.')),
-                'service' => $name, 'type' => $classification?->getLabel(), 'instrument' => $instrument,
+                'service' => $name, 'type' => $classification?->getLabel(), 'instrument' => $instrument, 'tag' => $tag,
+                'placeLabel' => CaseItemRows::placeLabel($mode, $site),
+                'detailGroups' => CaseItemRows::detailGroups($line, [
+                    'name' => $line['asset']['name'] ?? ($revision->snapshot === null ? $asset?->name : null) ?? $line['equipment_label'] ?? null,
+                    'type' => $type,
+                    'tag' => $line['asset']['tag'] ?? $line['tag'] ?? ($revision->snapshot === null ? $asset?->tag : null),
+                    'serial' => $line['asset']['serial_number'] ?? ($revision->snapshot === null ? $asset?->serial_number : null),
+                    'code' => $line['asset']['internal_code'] ?? ($revision->snapshot === null ? $asset?->internal_code : null),
+                ], [
+                    'name' => $name,
+                    'classification' => $classification?->getLabel(),
+                    'mode' => $mode,
+                    'site' => $mode === 'laboratory' ? $place : $site,
+                    'quantity' => $line['quantity'],
+                ]),
                 'details' => implode(' | ', array_unique($details)), 'place' => $place,
             ];
         }
 
         $locations = array_values(array_unique(array_filter($places)));
         $authorizedBy = $data['authorization']['authorized_by_name'] ?? null;
-        if (! $revision->snapshot && $order->latestCommercialAcceptance?->latestApplication?->work_order_revision_id === $revision->id) {
+        if ($revision->snapshot === null && $order->latestCommercialAcceptance?->latestApplication?->work_order_revision_id === $revision->id) {
             $authorizedBy = $order->latestCommercialAcceptance->decision->authorized_by_name;
         }
 
@@ -91,6 +107,7 @@ final class CaseWorkOrderSheet
             'multipleLocations' => count($locations) > 1,
             'entry' => $case->created_at->timezone($header['issuer']->timezone)->format('d/m/Y'),
             'delivery' => filled($data['expected_delivery_date'] ?? null) ? CarbonImmutable::parse($data['expected_delivery_date'])->format('d/m/Y') : '',
+            'reviewer' => $revision->snapshot === null ? $draftReviewer : ($data['reviewer_name'] ?? null),
             'purchaseOrder' => $data['purchase_order_reference'] ?? null, 'authorizedBy' => $authorizedBy,
             'notes' => $data['notes'] ?? null, 'rows' => $rows,
         ];

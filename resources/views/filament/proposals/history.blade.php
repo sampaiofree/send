@@ -5,7 +5,7 @@
     $canSend = $this->canSend();
     $timezone = app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone;
 @endphp
-<x-filament::section>
+<x-filament::section :compact="$inline ?? false" :icon="($inline ?? false) ? 'heroicon-o-clock' : null">
     <x-slot name="heading">Histórico de envios</x-slot>
     <x-slot name="description">O aceite pelo SMTP ou o processamento pelo Chait não confirmam a entrega ao cliente.</x-slot>
     <div class="space-y-4 text-sm" @if(!$this->mountedActions && $history->contains(fn($d)=>in_array($d->status,[DeliveryStatus::Pending,DeliveryStatus::Processing]))) wire:poll.5s @endif>
@@ -40,7 +40,11 @@
                     <div class="flex flex-wrap gap-3">
                         {{ ($this->deliveryDetailsAction)(['id'=>$delivery->id]) }}
                         @if($canSend && !in_array($delivery->status,[DeliveryStatus::Pending,DeliveryStatus::Processing]))
-                            <x-filament::link wire:click="mountAction('sendProposal', { previous: {{ $delivery->id }} })" tag="button">Reenviar</x-filament::link>
+                            @if($inline ?? false)
+                                <x-filament::link :href="$this->deliveryUrl($delivery->id)">Reenviar</x-filament::link>
+                            @else
+                                <x-filament::link wire:click="mountAction('sendProposal', { previous: {{ $delivery->id }} })" tag="button">Reenviar</x-filament::link>
+                            @endif
                         @endif
                     </div>
                 </div>

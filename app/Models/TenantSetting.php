@@ -10,7 +10,17 @@ class TenantSetting extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['allow_message_customization', 'accreditation_profile', 'document_defaults', 'requires_approved_proposal'];
+    protected $fillable = ['allow_message_customization', 'accreditation_profile', 'document_defaults'];
+
+    public static function proposalDefaults(): array
+    {
+        $defaults = self::query()->first(['document_defaults'])?->document_defaults ?? [];
+
+        return [
+            'technical_scope' => $defaults['technical_scope'] ?? null,
+            'general_conditions' => $defaults['conditions'] ?? null,
+        ];
+    }
 
     public function logo(): BelongsTo
     {
@@ -23,7 +33,6 @@ class TenantSetting extends Model
             'accreditation_profile' => 'array',
             'document_defaults' => 'array',
             'allow_message_customization' => 'boolean',
-            'requires_approved_proposal' => 'boolean',
         ];
     }
 }

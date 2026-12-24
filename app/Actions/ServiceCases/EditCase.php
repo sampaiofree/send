@@ -6,6 +6,7 @@ use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\ResolveProposalDraft;
 use App\Actions\Proposals\SaveProposalDraft;
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
+use App\Actions\WorkOrders\ResolvePlanning;
 use App\Models\ProposalItem;
 use App\Models\ServiceCase;
 use App\Models\User;
@@ -23,7 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class EditCase
 {
-    public function __construct(private AuthorizationTransaction $transaction, private ActivityRecorder $audit) {}
+    public function __construct(private AuthorizationTransaction $transaction, private ActivityRecorder $audit, private ResolvePlanning $planning) {}
 
     private function lock(User $actor, int $id, int $version, bool $commercial): ServiceCase
     {
@@ -47,7 +48,8 @@ final readonly class EditCase
                 $this->changed();
             }
             $issued = CaseImpact::commercial($base);
-            $prior = $case->commercial_changes['data'] ?? $issued;
+            $prior = ($case->commercial_changes['data'] ?? []) + $issued;
+            $data += Arr::only($prior, ['reviewer_name', 'technical_scope', 'general_conditions']);
             $existing = [];
             foreach ($prior['items'] as $line) {
                 $key = $line['id'] ?? $line['pending_key'] ?? null;
@@ -148,7 +150,9 @@ final readonly class EditCase
             $changes += $original;
             if ((int) $changes['coordinator_membership_id'] !== (int) $original['coordinator_membership_id']) {
                 Gate::forUser($actor)->authorize('assign', WorkOrder::class);
-                abort_unless($case->tenant->memberships()->where('status', 'active')->whereNull('disabled_at')->whereKey($changes['coordinator_membership_id'])->exists(), 403);
+            }
+            if (isset($data['coordinator_membership_id'])) {
+                $this->planning->coordinator((int) $changes['coordinator_membership_id']);
             }
             if ($changes['expected_start_date'] && $changes['expected_delivery_date'] && $changes['expected_start_date'] > $changes['expected_delivery_date']) {
                 throw ValidationException::withMessages(['expected_delivery_date' => 'A entrega deve ocorrer a partir do início previsto.']);
@@ -183,6 +187,7 @@ final readonly class EditCase
                 $case->commercial_changes = null;
                 $case->save();
                 $draft = app(CreateProposalRevision::class)->execute($actor, $proposal, $changes['base'], $reason);
+                $data += $draft->only('general_conditions', 'reviewer_name');
                 $items = $draft->items->keyBy('line_no');
                 $nextLine = $items->max('line_no') + 1;
                 $expected = $data;

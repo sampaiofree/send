@@ -61,12 +61,16 @@
             </div>
         @endif
         @php
-            $mainTabs = ['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções'];
+            $mainTabs = $case ? ['executions' => 'Execuções'] : ['summary' => 'Resumo', 'planning' => 'Planejamento', 'executions' => 'Execuções'];
             $moreTabs = ['comparison' => 'Comparativo', 'revisions' => 'Revisões', 'closure' => 'Encerramento']
                 + ($canAudit ? ['history' => 'Histórico'] : []);
         @endphp
         <div class="flex flex-wrap items-center justify-between gap-2">
             <x-filament::tabs label="Central da OS" class="max-w-full flex-wrap gap-y-1">
+                @if($case)
+                    <x-filament::tabs.item tag="a" :href="\App\Filament\Resources\ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'atendimento'])">Resumo do atendimento</x-filament::tabs.item>
+                    <x-filament::tabs.item tag="a" :href="\App\Filament\Resources\ServiceCaseResource::orderUrl($case, 'informacoes')">Planejamento da OS</x-filament::tabs.item>
+                @endif
                 @foreach ($mainTabs as $key => $label)
                     <x-filament::tabs.item :active="$tab === $key" wire:click="$set('tab', '{{ $key }}')">{{ $label }}</x-filament::tabs.item>
                 @endforeach
@@ -87,18 +91,20 @@
             </x-filament::dropdown>
         </div>
         <div wire:loading.delay wire:target="tab" class="text-sm text-gray-500 dark:text-gray-400">Carregando...</div>
-        @if($tab === 'summary')
-            <x-filament::section heading="Execuções por equipamento e serviço" icon="heroicon-o-clipboard-document-check">
+        @if($tab === 'summary' || ($case && $tab === 'executions'))
+            <x-filament::section :collapsible="(bool) $case" :collapsed="(bool) $case" heading="Execuções por equipamento e serviço" icon="heroicon-o-clipboard-document-check">
                 <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
                     @foreach (['Execuções registradas' => $itemCounts->sum(), 'Pendentes' => $itemCounts->get('pending', 0), 'Em execução' => $itemCounts->get('in_progress', 0), 'Executados' => $itemCounts->get('performed', 0)] as $label => $count)
                         <div><div class="text-sm text-gray-500 dark:text-gray-400">{{ $label }}</div><div class="text-2xl font-semibold">{{ $count }}</div></div>
                     @endforeach
                 </div>
-                <div class="mt-4 flex flex-wrap gap-2">
-                    <x-filament::button color="gray" size="sm" wire:click="$set('tab', 'executions')">Consultar execuções</x-filament::button>
-                </div>
+                @unless($case)
+                    <div class="mt-4 flex flex-wrap gap-2">
+                        <x-filament::button color="gray" size="sm" wire:click="$set('tab', 'executions')">Consultar execuções</x-filament::button>
+                    </div>
+                @endunless
             </x-filament::section>
-            <x-filament::section heading="Quantidades planejadas" icon="heroicon-o-queue-list">
+            <x-filament::section :collapsible="(bool) $case" :collapsed="(bool) $case" heading="Quantidades planejadas" icon="heroicon-o-queue-list">
                 <div class="divide-y divide-gray-200 dark:divide-white/10">
                     @foreach($planned as $line)
                         <div class="py-2 flex flex-wrap justify-between gap-2 text-sm"><span>{{ $line['service'] }} · {{ $line['unit'] }}</span><strong>{{ $quantity($line['quantity']) }}</strong></div>
@@ -204,6 +210,7 @@
                                 'work_order.execution_started' => 'Execução da OS iniciada',
                                 'work_order.cancelled' => 'OS cancelada',
                                 'work_order.draft_created' => 'Rascunho criado',
+                                'work_order.planning_started' => 'OS aberta para planejamento',
                                 'work_order.draft_updated' => 'Rascunho atualizado',
                                 default => 'Registro operacional',
                             } }}</p>
@@ -228,14 +235,16 @@
             @if($cancelled)
                 <x-filament::badge color="danger">Cancelada</x-filament::badge>
             @else
-                <x-filament::badge :color="$draft ? 'warning' : 'success'">{{ $draft ? 'Rascunho' : 'Liberada' }}</x-filament::badge>
+                <x-filament::badge :color="$this->record->operational_status->getColor()">{{ $this->record->operational_status->getLabel() }}</x-filament::badge>
             @endif
         </x-slot>
         <x-slot name="description">
             @if($cancelled)
                 A execução foi interrompida. O planejamento e o histórico permanecem disponíveis para consulta.
+            @elseif($this->record->operational_status === \App\Enums\WorkOrderStatus::AwaitingOpening)
+                O cliente já aprovou a proposta. A OS aguarda abertura pelo laboratório.
             @elseif($draft)
-                O rascunho não autoriza a execução. {{ $pending ? 'Para liberar, complete o planejamento com '.implode(', ', $pending).'.' : 'Confira o planejamento antes de registrar a autorização.' }}
+                O planejamento não autoriza a execução. {{ $pending ? 'Para liberar, complete o planejamento com '.implode(', ', $pending).'.' : 'Confira o planejamento antes de registrar a autorização.' }}
             @else
                 Liberada por {{ $plan['released_by'] }} em {{ \Carbon\CarbonImmutable::parse($plan['released_at'])->setTimezone($plan['tenant']['timezone'])->format('d/m/Y H:i') }}. Revisão preservada para consulta.
             @endif

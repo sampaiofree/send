@@ -30,9 +30,7 @@ echo 'READY:'.$server->connection_id.PHP_EOL;
 flush();
 
 $order = WorkOrder::findOrFail($orderId);
-$number = app(ReleaseWorkOrder::class)->execute($actor, $order, $fingerprint, [
-    'authorized_by_name' => 'Autorizador Demo', 'occurred_at' => '2025-01-01 09:00:00', 'method' => 'written', 'reference' => 'TESTE-014',
-])->number;
+$number = app(ReleaseWorkOrder::class)->execute($actor, $order, $fingerprint)->number;
 echo 'RESULT:'.json_encode([
     'id' => $number->id, 'counter' => $number->counter_value,
     'number' => $number->display_number, 'key' => $fingerprint, 'connection' => $server->connection_id,

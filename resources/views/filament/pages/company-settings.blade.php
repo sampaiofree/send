@@ -7,3 +7,14 @@
         </div>
     </form>
 </x-filament-panels::page>
+
+@script
+<script>
+    $wire.on('company-logo-updated', ({ preview }) => {
+        if (!preview?.startsWith('data:image/png;base64,')) return
+
+        document.querySelectorAll('.send-active-context img, .fi-tenant-menu-trigger .fi-tenant-avatar')
+            .forEach(image => image.src = preview)
+    })
+</script>
+@endscript

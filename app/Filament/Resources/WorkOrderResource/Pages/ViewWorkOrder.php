@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\WorkOrderResource\Pages;
 
 use App\Actions\Discrepancies\ReconcileDiscrepancy;
-use App\Actions\WorkOrders\ApplyCommercialAcceptance;
 use App\Actions\WorkOrders\CompleteWorkOrder;
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
@@ -15,6 +14,8 @@ use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\AppliesCommercialAcceptance;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\ReleasesWorkOrder;
 use App\Models\ActivityLog;
@@ -25,9 +26,11 @@ use App\Models\CustomerContact;
 use App\Models\CustomerLocation;
 use App\Models\ExecutionDiscrepancy;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\WorkOrderRevisionItem;
 use App\Services\Executions\PlannedItemProgress;
 use App\Services\Locations\ExecutionLocation;
+use App\Services\ServiceCases\CaseAccess;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\CommercialReleaseGuard;
 use App\Services\WorkOrders\ProposalOperationalPlan;
@@ -57,8 +60,11 @@ use Livewire\WithPagination;
 
 class ViewWorkOrder extends ViewRecord
 {
+    use AppliesCommercialAcceptance;
     use ReleasesWorkOrder;
     use WithPagination;
+
+    private const EXECUTION_TABS = ['executions', 'comparison', 'revisions', 'closure'];
 
     #[Url]
     public string $tab = 'summary';
@@ -70,16 +76,51 @@ class ViewWorkOrder extends ViewRecord
     #[Locked]
     public string $fingerprint = '';
 
+    private function linkedCase(): ?ServiceCase
+    {
+        return once(fn () => ServiceCaseResource::sourceQuery($this->record)?->first());
+    }
+
+    protected function getLayoutData(): array
+    {
+        if ($case = $this->linkedCase()) {
+            $areas = CaseNavigation::areas(...(new CaseAccess(auth()->user()))->records($case));
+            CaseNavigation::register($case, $areas, 'execucao');
+        }
+
+        return parent::getLayoutData();
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        if (! $case = $this->linkedCase()) {
+            return parent::getBreadcrumbs();
+        }
+
+        return [
+            ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos',
+            ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'execucao']) => '#'.$case->display_number,
+            'Execução',
+        ];
+    }
+
     protected function fillForm(): void
     {
-        if ($this->record->operational_status === WorkOrderStatus::Draft) {
+        // Released orders keep their dedicated execution, comparison and closure pages.
+        if ((! $this->record->current_released_revision_id || ! in_array($this->tab, [...self::EXECUTION_TABS, 'history'], true))
+            && ($case = $this->linkedCase())) {
+            $this->redirect(ServiceCaseResource::orderUrl($case, $this->tab === 'planning' ? 'informacoes' : 'visualizar'));
+
+            return;
+        }
+        if ($this->record->operational_status === WorkOrderStatus::Planning) {
             $this->fingerprint = $this->record->fingerprint();
         }
     }
 
     public function getTitle(): string
     {
-        return $this->record->releasedRevision?->snapshot['number'] ?? ($this->record->operational_status === WorkOrderStatus::Cancelled ? 'OS cancelada' : 'Conferir rascunho');
+        return $this->record->releasedRevision?->snapshot['number'] ?? 'OS '.mb_lcfirst($this->record->operational_status->getLabel());
     }
 
     protected function getViewData(): array
@@ -97,7 +138,15 @@ class ViewWorkOrder extends ViewRecord
         ];
         if ($revision->snapshot) {
             $canAudit = Gate::allows(PermissionKey::AuditView->value);
-            $tab = in_array($this->tab, ['summary', 'planning', 'executions', 'comparison', 'revisions', 'closure', ...($canAudit ? ['history'] : [])], true) ? $this->tab : 'summary';
+            $case = $this->linkedCase();
+            $tabs = [...self::EXECUTION_TABS, ...($canAudit ? ['history'] : [])];
+            if (! $case) {
+                $tabs = ['summary', 'planning', ...$tabs];
+            }
+            if (! in_array($this->tab, $tabs, true)) {
+                $this->tab = $tabs[0];
+            }
+            $tab = $this->tab;
             $canCertificates = $tab === 'executions' && Gate::allows('viewAny', Certificate::class);
             $history = $tab === 'history' ? ActivityLog::query()->select('activity_logs.*', 'users.name as actor_name')->leftJoin('users', 'users.id', '=', 'activity_logs.actor_user_id')->where('activity_logs.tenant_id', $order->tenant_id)->where('activity_logs.customer_id', $order->customer_id)
                 ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', 'work_order')->where('subject_id', $order->id))
@@ -117,7 +166,7 @@ class ViewWorkOrder extends ViewRecord
             $discrepancies = $tab === 'comparison' ? $order->executionDiscrepancies()->with(['plannedItem', 'executionItem.execution.workOrder', 'detectedBy.user', 'latestEvent.actor.user', 'revisionLinks.revision'])->withCount('affectedItems')->latest('id')->paginate(10, pageName: 'differencesPage') : null;
             $revisions = $tab === 'revisions' ? $order->revisions()->with(['baseRevision', 'creator.user', 'releaser.user', 'abandoner.user', 'authorizations', 'discrepancyLinks.discrepancy'])->latest('revision_no')->paginate(10, pageName: 'revisionsPage') : null;
 
-            return $commercial + ['plan' => $revision->snapshot, 'draft' => false, 'tab' => $tab, 'canAudit' => $canAudit, 'canCertificates' => $canCertificates, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
+            return $commercial + ['case' => $case, 'plan' => $revision->snapshot, 'draft' => false, 'canAudit' => $canAudit, 'canCertificates' => $canCertificates, 'planned' => $planned, 'timezone' => app(TenantContext::class)->tenant()->timezone,
                 'executionItems' => $tab === 'executions' ? $order->executionItems()->with(['responsible.user', 'execution', 'discrepancies'])
                     ->when($canCertificates, fn ($query) => $query->with(['certificates.workingRevision', 'certificates.number']))
                     ->latest('id')->paginate(10, pageName: 'itemsPage') : null,
@@ -347,45 +396,17 @@ class ViewWorkOrder extends ViewRecord
 
     public function needsCommercialApplication(): bool
     {
-        if ($this->record->operational_status === WorkOrderStatus::Cancelled) {
-            return false;
-        }
-        $acceptance = $this->record->latestCommercialAcceptance()->first();
-        if (! $acceptance) {
-            return false;
-        }
-        $application = $acceptance->latestApplication;
-
-        return ! $application || $application->revision->status === 'abandoned'
-            || ($application->revision->status === 'draft' && ! ProposalOperationalPlan::matches($application->revision, $acceptance->proposalRevision));
+        return $this->pendingAcceptance($this->record);
     }
 
     public function applyCommercialAction(): Action
     {
-        return Action::make('applyCommercial')->label('Aplicar aceite comercial')->icon('heroicon-o-link')
-            ->visible(fn () => $this->needsCommercialApplication() && Gate::allows($this->record->operational_status === WorkOrderStatus::Draft ? 'update' : 'revise', $this->record))
-            ->authorize(fn () => Gate::allows($this->record->operational_status === WorkOrderStatus::Draft ? 'update' : 'revise', $this->record))
-            ->requiresConfirmation()->modalHeading('Aplicar o planejamento comercial aprovado?')
-            ->modalDescription('O planejamento e as responsabilidades do rascunho serão ajustados à proposta aprovada. As execuções, os recebimentos e as revisões liberadas serão preservados.')
-            ->modalSubmitActionLabel('Aplicar')
-            ->schema([Hidden::make('acceptance_id')->default(fn () => $this->record->latestCommercialAcceptance()->value('id'))])
-            ->action(function (Action $action, array $data) {
-                try {
-                    $revision = app(ApplyCommercialAcceptance::class)->execute(Filament::auth()->user(), $this->record, (int) $data['acceptance_id']);
-                } catch (ValidationException $failure) {
-                    Notification::make()->danger()->persistent()->title('Planejamento comercial pendente')->body($failure->getMessage())->send();
-                    $action->halt();
-                }
-                Notification::make()->success()->title('Planejamento comercial aplicado')->send();
-                $this->redirect($revision->revision_no > 0
-                    ? WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $revision->id])
-                    : WorkOrderResource::getUrl('view', ['record' => $this->record]));
-            });
+        return $this->commercialAction($this->record);
     }
 
     protected function getHeaderActions(): array
     {
-        $back = ServiceCaseResource::forSource($this->record, 'documentos');
+        $back = ($case = $this->linkedCase()) ? ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'execucao']) : null;
         $receipts = AssetCustodyEventResource::forSource($this->record);
 
         return [
@@ -397,7 +418,8 @@ class ViewWorkOrder extends ViewRecord
                 ->url(fn () => WorkOrderResource::getUrl('execution-item', ['record' => $this->record])),
             Action::make('equipmentReceipts')->label('Recebimentos e devoluções')->icon('heroicon-o-inbox-arrow-down')->color('gray')
                 ->visible((bool) $receipts)->url($receipts),
-            EditAction::make()->label('Editar rascunho')->color('gray'),
+            $this->openingAction($this->record),
+            EditAction::make()->label('Editar planejamento')->color('gray'),
             $this->initialReleaseAction($this->record, $this->fingerprint),
         ];
     }

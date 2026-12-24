@@ -16,8 +16,6 @@ use Throwable;
 
 final class GenerateOrderPdf
 {
-    private const TEMPLATE = 'pdf.work-order-v1';
-
     public function schedule(User $actor, WorkOrderRevision $revision): void
     {
         if (! ServiceCase::enabled()) {
@@ -26,8 +24,8 @@ final class GenerateOrderPdf
         $revision->refresh();
         $document = WorkOrderDocument::create([
             'work_order_revision_id' => $revision->id, 'customer_id' => $revision->customer_id,
-            'snapshot_hash' => self::digest($revision), 'template' => self::TEMPLATE,
-            'template_hash' => hash_file('sha256', view()->getFinder()->find(self::TEMPLATE)),
+            'snapshot_hash' => self::digest($revision), 'template' => PdfRenderer::ORDER_TEMPLATE,
+            'template_hash' => hash_file('sha256', view()->getFinder()->find(PdfRenderer::ORDER_TEMPLATE)),
         ]);
         DB::afterCommit(function () use ($document, $actor) {
             try {
@@ -51,8 +49,8 @@ final class GenerateOrderPdf
         $gate = Gate::forUser($actor);
         $gate->authorize('view', $revision->workOrder);
         $gate->authorize('release', $revision->workOrder);
-        throw_unless(in_array($revision->status, ['released', 'superseded'], true) && $document->template === self::TEMPLATE &&
-            hash_equals($document->template_hash, hash_file('sha256', view()->getFinder()->find(self::TEMPLATE))) &&
+        throw_unless(in_array($revision->status, ['released', 'superseded'], true) && in_array($document->template, PdfRenderer::ORDER_TEMPLATES, true) &&
+            hash_equals($document->template_hash, hash_file('sha256', view()->getFinder()->find($document->template))) &&
             hash_equals($document->snapshot_hash, self::digest($revision)), RuntimeException::class, 'Confira a integridade da revisão e do modelo.');
     }
 
@@ -63,7 +61,7 @@ final class GenerateOrderPdf
         if ($document->stored_file_id) {
             return;
         }
-        $bytes = app(PdfRenderer::class)->renderOrder($document->revision->snapshot);
+        $bytes = app(PdfRenderer::class)->renderOrder($document->revision->snapshot, $document->template);
         app(PrivateFiles::class)->storeOrderPdf($actor, $document, $bytes);
     }
 }

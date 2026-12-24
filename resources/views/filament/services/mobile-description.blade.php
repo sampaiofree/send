@@ -1,7 +1,7 @@
 <div class="space-y-1">
     <div>{{ $record->category?->name }} · {{ $record->execution_modes->getLabel() }} · {{ $record->billing_unit }}</div>
     <div class="lg:hidden">
-        {{ $record->compatibility_mode === \App\Enums\ServiceCompatibility::All ? 'Sem restrição de tipo' : ($record->asset_type_links_count === 1 ? '1 tipo compatível' : $record->asset_type_links_count.' tipos compatíveis') }}
+        {{ $record->equipmentCompatibility() !== \App\Enums\ServiceCompatibility::Specific ? $record->equipmentCompatibility()->getLabel() : ($record->asset_type_links_count === 1 ? '1 tipo compatível' : $record->asset_type_links_count.' tipos compatíveis') }}
     </div>
     <div class="md:hidden">
         {{ $record->default_classification?->getLabel() ?? 'A confirmar' }} · {{ $record->default_price === null ? '—' : \App\Services\Proposals\ProposalTotals::format($record->default_price) }}

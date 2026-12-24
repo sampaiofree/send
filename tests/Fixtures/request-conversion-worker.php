@@ -5,6 +5,7 @@ use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\ShareProposal;
+use App\Actions\WorkOrders\StartWorkOrderPlanning;
 use App\Enums\AssetCustodyEventType;
 use App\Models\CustomerRequest;
 use App\Models\ServiceCase;
@@ -39,7 +40,7 @@ $request = CustomerRequest::query()->findOrFail($requestId);
 if ($operation === 'convert') {
     $converter = app(ConvertCustomerRequest::class);
     $data = array_replace($converter->prepare($actor, $request->id), [
-        'model_type' => 'commercial', 'technical_scope' => 'Inspeção', 'payment_terms' => '30 dias', 'delivery_terms' => 'Uma semana',
+        'model_type' => 'commercial', 'technical_scope' => 'Inspeção', 'general_conditions' => 'Agendar a entrega.', 'payment_terms' => '30 dias', 'delivery_terms' => 'Uma semana',
         'issue_date' => now()->subDay()->toDateString(), 'valid_until' => now()->addWeek()->toDateString(),
     ]);
 }
@@ -59,6 +60,9 @@ try {
         config(['services.proposal_origin' => 'https://localhost']);
         $proposal = $request->proposals()->sole();
         $outcome = hash('sha256', app(ShareProposal::class)->copy($actor, $proposal->id, $proposal->current_revision_id));
+    } elseif ($operation === 'open') {
+        app(StartWorkOrderPlanning::class)->execute($actor, $request->proposals()->sole()->workOrder()->sole());
+        $outcome = 'opened';
     } elseif ($operation === 'approve') {
         $proposal = $request->proposals()->sole();
         $decision = app(RecordProposalDecision::class)->execute($actor, $proposal, $proposal->current_revision_id, $proposal->currentRevision->content_hash, [
@@ -76,6 +80,7 @@ try {
     }
 } catch (ValidationException $failure) {
     $field = match ($operation) {
+        'open' => 'order',
         'receipt' => 'asset_ids',
         'generate' => 'registration_key',
         default => 'source',

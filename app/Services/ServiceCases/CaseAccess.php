@@ -134,12 +134,29 @@ final readonly class CaseAccess
 
     public static function stageLabel(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): string
     {
-        return match (true) {
-            (bool) $order => 'OS · '.$order->operational_status->getLabel(),
-            (bool) $proposal => 'Proposta · '.($proposal->currentRevision ?? $proposal->draftRevision)->statusLabel(),
-            (bool) $request => 'Solicitação · '.$request->status->forCase()->getLabel(),
-            default => '—',
-        };
+        [$document, $status] = self::stage($request, $proposal, $order);
+
+        return $document ? $document.' · '.$status : '—';
+    }
+
+    /** @return array{?string, string, string} Document, status and Filament color. */
+    public static function stage(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): array
+    {
+        if ($order) {
+            $status = $order->operational_status;
+
+            return ['OS', $status->getLabel(), $status->getColor()];
+        }
+        if ($revision = $proposal?->currentRevision ?? $proposal?->draftRevision) {
+            return ['Proposta', $revision->statusLabel(), $revision->statusColor()];
+        }
+        if ($request) {
+            $status = $request->status->forCase();
+
+            return ['Solicitação', $status->getLabel(), $status->getColor()];
+        }
+
+        return [null, '—', 'gray'];
     }
 
     public function records(ServiceCase $case): array

@@ -48,10 +48,18 @@ class Service extends Model
         return $this->belongsTo(ServiceCategory::class, 'service_category_id');
     }
 
+    public function equipmentCompatibility(): ServiceCompatibility
+    {
+        return $this->requires_asset ? $this->compatibility_mode : ServiceCompatibility::NotApplicable;
+    }
+
     public function acceptsAssetType(int $typeId): bool
     {
-        return $this->compatibility_mode === ServiceCompatibility::All
-            || $this->assetTypeLinks->contains('asset_type_id', $typeId);
+        return match ($this->equipmentCompatibility()) {
+            ServiceCompatibility::NotApplicable => false,
+            ServiceCompatibility::All => true,
+            ServiceCompatibility::Specific => $this->assetTypeLinks->contains('asset_type_id', $typeId),
+        };
     }
 
     public function assetTypeLinks(): HasMany

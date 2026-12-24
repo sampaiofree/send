@@ -18,7 +18,7 @@ class Tenant extends Model implements HasName
     use HasFactory;
 
     protected $fillable = [
-        'slug', 'legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'address', 'timezone', 'status',
+        'slug', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'website', 'address', 'timezone', 'status',
     ];
 
     protected $attributes = ['status' => 'active', 'next_customer_number' => 1, 'next_asset_number' => 1];

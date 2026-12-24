@@ -9,6 +9,7 @@ use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Services\Catalog\CatalogSearch;
 use App\Services\Catalog\DuplicateCheck;
+use Closure;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -32,7 +33,7 @@ final class CatalogFields
         $field->live(debounce: 450)->afterStateUpdated(fn (Set $set) => $set('confirm_duplicates', false));
     }
 
-    public static function review(string $model, bool $quick, ?int $customerId = null, ?int $serviceId = null): array
+    public static function review(string $model, bool $quick, ?int $customerId = null, ?int $serviceId = null, ?Closure $canReuse = null): array
     {
         $keys = match ($model) {
             Asset::class => ['customer_id', 'asset_type_id', 'name', 'tag', 'serial_number', 'manufacturer', 'model'],
@@ -67,14 +68,14 @@ final class CatalogFields
                 : 'Encontramos cadastros semelhantes')
                 ->warning()->extraAttributes(['role' => 'status'])->columnSpanFull()
                 ->visible(fn (Get $get, ?Model $record) => $matches($get, $record)->isNotEmpty())
-                ->description(function (Get $get, ?Model $record) use ($matches, $quick, $serviceId) {
+                ->description(function (Get $get, ?Model $record) use ($matches, $quick, $serviceId, $canReuse) {
                     $service = $serviceId === null ? null : Service::query()->with('assetTypeLinks')->find($serviceId);
-                    $rows = $matches($get, $record)->map(function ($match) use ($quick, $service, $serviceId) {
+                    $rows = $matches($get, $record)->map(function ($match) use ($quick, $service, $serviceId, $canReuse) {
                         $item = $match['record'];
                         $active = $item instanceof Asset ? $item->status === AssetStatus::Active && $item->assetType->active : $item->active;
                         $available = $serviceId === null || ($item instanceof Asset && $service?->acceptsAssetType($item->asset_type_id));
 
-                        return $match + ['reuse' => $quick && $active && $available];
+                        return $match + ['reuse' => $quick && $active && $available && (! $canReuse || $canReuse($item))];
                     });
 
                     return new HtmlString(view('filament.components.catalog-matches', ['matches' => $rows])->render());

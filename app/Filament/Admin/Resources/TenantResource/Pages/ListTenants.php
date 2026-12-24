@@ -93,7 +93,7 @@ class ListTenants extends ListRecords
                     Action::make('editTenant')->label('Editar cadastro')->icon('heroicon-o-pencil-square')->authorize('update')
                         ->slideOver()->modalWidth(Width::ExtraLarge)->unsavedChangesAlert()
                         ->schema(TenantResource::profileFields(false))
-                        ->fillForm(fn (Tenant $record) => $record->only(['legal_name', 'trade_name', 'tax_id', 'email', 'phone', 'timezone']))
+                        ->fillForm(fn (Tenant $record) => $record->only(['legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'website', 'timezone']))
                         ->action(function (Tenant $record, array $data, SaveTenant $save): void {
                             try {
                                 $save->execute(Filament::auth()->user(), $record, $data);

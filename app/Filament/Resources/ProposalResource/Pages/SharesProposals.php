@@ -22,6 +22,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
@@ -53,6 +54,11 @@ trait SharesProposals
     public array $historyFilters = ['revision' => '', 'channel' => '', 'status' => ''];
 
     private array $reviewRows = [];
+
+    protected function inlineDelivery(): bool
+    {
+        return false;
+    }
 
     public function updatingMountedActions(): void
     {
@@ -133,7 +139,7 @@ trait SharesProposals
     public function copyProposalLink(): ?string
     {
         Gate::authorize('share', $this->record);
-        abort_unless(($this->mountedActions[0]['name'] ?? null) === 'sendProposal' && $this->composition, 403);
+        abort_unless($this->composition && ($this->inlineDelivery() || ($this->mountedActions[0]['name'] ?? null) === 'sendProposal'), 403);
         try {
             $this->reviewSignature = null;
 
@@ -149,7 +155,7 @@ trait SharesProposals
     public function sendProposalAction(): Action
     {
         $action = Action::make('sendProposal')->label('Enviar ao cliente')->icon('heroicon-o-paper-airplane')
-            ->authorize(fn () => Gate::allows('share', $this->record))->visible(fn () => $this->canSend())
+            ->authorize(fn () => ! $this->inlineDelivery() && Gate::allows('share', $this->record))->visible(fn () => $this->canSend())
             ->slideOver()->modalWidth(Width::ThreeExtraLarge)->modalHeading('Enviar ao cliente')
             ->modalSubmitActionLabel(fn () => $this->reviewSignature ? 'Enviar ao cliente' : 'Conferir envio')
             ->fillForm(function (array $arguments, Action $action) {
@@ -252,6 +258,7 @@ trait SharesProposals
         $previous = $this->composition['previous'] ?? null;
         $prior = $previous ? app(SendProposal::class)->prior($this->record, $previous) : null;
         $options = ProposalRecipients::options($revision);
+        $channels = [];
         $fields = [];
         $messages = [];
         $editable = TenantSetting::query()->value('allow_message_customization');
@@ -267,7 +274,12 @@ trait SharesProposals
             } catch (ValidationException $e) {
                 $error = $e->getMessage();
             }
-            $fields[] = Checkbox::make($id)->label($channel->label())->live()->disabled(fn (Get $get) => $error && ! $get($id))->helperText($error);
+            $choice = Checkbox::make($id)->label($channel->label())->live()->disabled(fn (Get $get) => $error && ! $get($id))->helperText($error);
+            if ($this->inlineDelivery()) {
+                $channels[] = $choice;
+            } else {
+                $fields[] = $choice;
+            }
             $visible = fn (Get $get) => ! $error && $get($id);
             $choices = array_column($options[$id], 'label', 'key');
             $select = fn ($kind, $label) => Select::make($id.'_'.$kind)->label($label)->multiple()->searchable()->options($choices)->visible($visible);
@@ -299,12 +311,24 @@ trait SharesProposals
                         abort_unless(TenantSetting::query()->value('allow_message_customization'), 403);
                         foreach (ProposalMessage::current($channel)['text'] as $field => $value) {
                             if ($value !== null) {
-                                $this->mountedActions[0]['data'][$id.'_'.$field] = $value;
+                                if ($this->inlineDelivery()) {
+                                    $this->data[$id.'_'.$field] = $value;
+                                } else {
+                                    $this->mountedActions[0]['data'][$id.'_'.$field] = $value;
+                                }
                             }
                         }
                         $this->reviewSignature = null;
                     }));
             }
+        }
+
+        if ($this->inlineDelivery()) {
+            return [
+                Grid::make(2)->schema($channels),
+                ...$fields,
+                ...$messages,
+            ];
         }
 
         return [

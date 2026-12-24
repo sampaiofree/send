@@ -76,6 +76,12 @@ class CustomerRequestResource extends Resource
             && $case->customer_request_id === $request->id && Gate::allows('update', $request);
     }
 
+    public static function loadDetails(CustomerRequest $request): CustomerRequest
+    {
+        return $request->loadMissing(['customer', 'attendant.user', 'contact', 'location', 'items.service', 'items.location',
+            'items.assetType', 'items.asset:id,internal_code,tag,name,serial_number', 'items.schemaVersion', 'files']);
+    }
+
     public static function form(Schema $schema): Schema
     {
         $record = $schema->getRecord();
@@ -96,20 +102,9 @@ class CustomerRequestResource extends Resource
         $caseItems = $schema->getLivewire()->caseItemsOnly ?? false;
         $generate = ! $caseItems && $commercial && Gate::allows('generateProposal', CustomerRequest::class);
         $registerAsset = $options->asset('../../customer_id', null, 'asset_type_id')->hidden($pricing);
-        $registerService = $options->service()->mountUsing(function (Schema $schema, Get $get, $livewire) use ($options) {
-            $schema->fill();
-            if ($get('kind') === 'none') {
-                $schema->fillPartially(['requires_asset' => false], ['requires_asset']);
-            }
-            $typeId = $get('asset_id')
-                ? ($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null)
-                : $get('asset_type_id');
-            if ($typeId && $options->compatibleTypes(null)->has($typeId)) {
-                $schema->fillPartially([
-                    'compatibility_mode' => 'specific', 'asset_type_ids' => [(int) $typeId],
-                ], ['compatibility_mode', 'asset_type_ids']);
-            }
-        });
+        $registerService = $options->service(fn (Get $get, $livewire) => $get('asset_id')
+            ? ($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null)
+            : $get('asset_type_id'));
         $instructions = $caseItems
             ? Group::make()
             : OptionalSection::make('Instruções do serviço', 'heroicon-o-adjustments-horizontal', ['measurement_range', 'calibration_points'])
@@ -146,7 +141,10 @@ class CustomerRequestResource extends Resource
                         TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')->live(debounce: 350, condition: $commercial)
                             ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
-                        Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->placeholder('Serviço')->options(fn () => $services->pluck('name', 'id'))->live()
+                        Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->placeholder('Serviço')
+                            ->options(fn (Get $get) => ($get('asset_id') || $get('asset_type_id')
+                                ? $services->where('requires_asset', true)
+                                : $services)->pluck('name', 'id'))->live()
                             ->belowContent([$options->plannedClassification(request: true), $registerService])
                             ->afterStateUpdated(function (Get $get, Set $set, $old, $state) use ($commercial, $generate, $services) {
                                 if ((string) $old !== (string) $state) {
