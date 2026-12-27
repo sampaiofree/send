@@ -9,6 +9,7 @@ use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Support\CancelProposalAction;
 use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\IssueProposalAction;
@@ -19,6 +20,7 @@ use App\Models\ServiceCase;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
@@ -95,7 +97,7 @@ class ViewProposal extends ViewRecord
 
     public function getTitle(): string
     {
-        return $this->record->number?->display_number ?? 'Proposta em rascunho';
+        return $this->record->number?->display_number ?? ($this->record->isCancelled() ? 'Proposta cancelada' : 'Proposta em rascunho');
     }
 
     private function selectedRevision(): ProposalRevision
@@ -106,12 +108,11 @@ class ViewProposal extends ViewRecord
     protected function getViewData(): array
     {
         $selected = $this->selectedRevision();
-        if ($selected->hasIncompleteItems()) {
-            return ['revision' => $selected, 'snapshot' => null];
-        }
-        $snapshot = $selected->status === 'draft'
-            ? app(ProposalSnapshot::class)->capture($selected, $this->record->number, includeLogo: false)
-            : $selected->snapshot;
+        $snapshot = match (true) {
+            $selected->hasIncompleteItems() => null,
+            $selected->status === 'draft' => app(ProposalSnapshot::class)->capture($selected, $this->record->number, includeLogo: false),
+            default => $selected->snapshot,
+        };
 
         if ($case = $this->linkedCase()) {
             [, , $linkedOrder] = (new CaseAccess(auth()->user()))->records($case);
@@ -148,7 +149,7 @@ class ViewProposal extends ViewRecord
                     default => CustomerRequestResource::getUrl('view', ['record' => $request]),
                 }),
             Action::make('preview')->label(fn () => $this->selectedRevision()->status === 'draft' ? 'Prévia PDF' : 'Visualizar PDF')
-                ->visible(fn () => ! $this->selectedRevision()->reviewWarning())
+                ->visible(fn () => ! $this->selectedRevision()->reviewWarning() && (! $this->record->isCancelled() || $this->selectedRevision()->pdf_file_id))
                 ->icon('heroicon-o-document-text')->color('gray')->url(fn () => route('proposals.document', [
                     'tenant' => Filament::getTenant()->slug, 'proposal' => $this->record->id, 'revision' => $this->viewRevisionId,
                 ]))->openUrlInNewTab(),
@@ -167,6 +168,9 @@ class ViewProposal extends ViewRecord
                 ->url(ServiceCaseResource::getUrl('view', ['record' => $caseId, 'aba' => 'proposta', 'subaba' => 'resposta']))
                 : $this->decisionAction(),
             $this->newRevisionAction(),
+            ActionGroup::make([
+                CancelProposalAction::make($this->record, ProposalResource::getUrl('view', ['record' => $this->record])),
+            ])->label('Mais opções da proposta')->visible(fn () => ! $case && $this->viewRevisionId === ($this->record->draftRevision?->id ?? $this->record->current_revision_id)),
         ];
     }
 
@@ -176,9 +180,17 @@ class ViewProposal extends ViewRecord
             ->visible(fn () => $this->selectedRevision()->status === 'awaiting_approval' && $this->record->current_revision_id === $this->viewRevisionId && Gate::allows('recordDecision', $this->record))
             ->authorize(fn () => Gate::allows('recordDecision', $this->record))
             ->slideOver()->modalHeading(fn () => 'Resposta do cliente · Revisão '.$this->selectedRevision()->displayNumber())
-            ->modalDescription('Registre o aceite ou a recusa que o cliente comunicou. Um aceite válido gera ou atualiza o vínculo da OS.')
+            ->modalDescription(function () {
+                $issued = $this->selectedRevision();
+                if ($issued->displayStatus() === 'expired') {
+                    return 'A validade terminou. Esta revisão só pode receber uma recusa.';
+                }
+
+                return ProposalDecisionFields::draftNotice($this->record, $issued)
+                    ?? 'Registre o aceite ou a recusa que o cliente comunicou. Um aceite válido gera ou atualiza o vínculo da OS.';
+            })
             ->modalSubmitActionLabel('Registrar resposta do cliente')->unsavedChangesAlert()
-            ->schema(fn () => ProposalDecisionFields::make($this->selectedRevision()->displayStatus() === 'expired'))
+            ->schema(fn () => ProposalDecisionFields::make($this->selectedRevision()->displayStatus() === 'expired' || $this->record->draftBlocksApproval()))
             ->action(function (Action $action, array $data) {
                 try {
                     $decision = app(RecordProposalDecision::class)->execute(Filament::auth()->user(), $this->record, $this->viewRevisionId, $this->contentHash ?? '', Arr::except($data, ['evidence']), $data['evidence'] ?? null);

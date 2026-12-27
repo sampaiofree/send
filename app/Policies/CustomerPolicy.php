@@ -18,6 +18,11 @@ class CustomerPolicy
         return $this->permissions->allows($actor, PermissionKey::CustomersManage);
     }
 
+    public function viewMetrics(User $actor): bool
+    {
+        return $this->viewAny($actor) && $this->permissions->allows($actor, PermissionKey::CustomersViewRetention);
+    }
+
     public function view(User $actor, Customer $customer): bool
     {
         $membership = $this->permissions->activeMembership($actor);

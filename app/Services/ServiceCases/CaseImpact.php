@@ -33,6 +33,8 @@ final class CaseImpact
     {
         $data = $revision->formData();
         if ($pending !== null) {
+            $pending['notes'] = $revision->draftNotes($pending['notes'] ?? null);
+
             return $pending + ['general_conditions' => $data['general_conditions']];
         }
 
@@ -55,7 +57,7 @@ final class CaseImpact
                 continue;
             }
             $fields = [...ProposalItem::FIELDS, 'classification_hint'];
-            array_push($diff, ...self::fields($previous, $line, $operational ? array_diff($fields, self::COMMERCIAL) : $fields, 'Item '.$line['line_no'].' · '));
+            array_push($diff, ...self::fields($previous, $line, $operational ? array_diff($fields, self::COMMERCIAL) : $fields, 'Item '.($i + 1).' · '));
         }
         foreach ($old as $line) {
             $diff[] = ['Item excluído', $line['description'], null];

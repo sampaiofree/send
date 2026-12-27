@@ -115,7 +115,7 @@ final class DeliverProposal implements ShouldQueueAfterCommit
                     $delivery->update(['status' => Status::Processing]);
                     $delivery->attempts()->create(['sequence' => 1]);
 
-                    return [$delivery, $channel->settings(), $url];
+                    return [$delivery, $channel->settings(), $url, $revision];
                 });
             } catch (Throwable $failure) {
                 DeliveryOutcome::record($this->tenantId, $this->deliveryId, $this->actorId, Status::Cancelled, $failure instanceof AuthorizationException ? 'access' : $reason, expected: 'pending');

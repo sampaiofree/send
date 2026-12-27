@@ -23,6 +23,12 @@ A proposta totaliza R$ 1.700,00. A proposta e a OS apresentam duas linhas, inclu
 
 **Origem do equipamento · 26/12/2026 · RN-ATV-008.** Em atendimento salvo, confirmar o cadastro já identifica o equipamento na ficha para o cliente da origem, inclusive pelo item, recebimento ou execução. Se o vínculo falhar, desfazer a criação. Descartar o item ou cancelar o atendimento preserva a identificação confirmada. Manter a seleção de ativos anteriores, os orçamentos genéricos e o cadastro opcional no acervo (AC18).
 
+**Edição e remoção · 27/12/2026 · RN-ATV-002/005/007/008.** Em Equipamentos, **Editar equipamento** salva identificação e especificações em uma página e retorna à ficha. Cliente e tipo ficam bloqueados nesse contexto. Usar a versão técnica original e rejeitar edições concorrentes. A ação altera o cadastro permanente e preserva os dados registrados em pedidos e documentos.
+
+**Remover do atendimento** exige ficha aberta, autorização para identificar e, se houver serviços vinculados, autorização para editar o rascunho correspondente. Exibir o número de vínculos atingidos e pedir confirmação. A remoção encerra a identificação ativa e solta os vínculos da versão de trabalho. Limpar as informações específicas da seleção direta, preservando os demais equipamentos, os dados comuns à linha, os serviços, preços, quantidades e instruções. Bloquear qualquer recebimento prévio na ficha, inclusive após devolução, equipamento aprovado, vínculo na OS, execução ou certificado. Manter histórico, autoria, data e itens afetados. Uma nova inclusão não restaura os serviços automaticamente.
+
+**Especificações na criação · 27/12/2026 · RN-ATV-002/004/005.** Ao cadastrar um equipamento no Atendimento, permitir preencher os campos técnicos definidos para seu tipo. Gravar somente os valores informados no cadastro permanente, validados pela versão exibida. A solicitação sugere esses valores quando o equipamento é selecionado e preserva suas próprias respostas. A confirmação dos dados técnicos aplicáveis permanece na conferência e aprovação.
+
 | Decisão | Regra |
 |---|---|
 | 1 · B | Tipo de equipamento opcional na solicitação e proposta. Preencher automaticamente quando o serviço exigir identificação na execução e aceitar um único tipo específico. |
@@ -46,7 +52,13 @@ A proposta totaliza R$ 1.700,00. A proposta e a OS apresentam duas linhas, inclu
 
 ### 4.1 Cadastro orientado pelo serviço
 
-Usar a tabela para consultar os serviços salvos. Para alterar quantidade, valor e demais campos, abrir o painel lateral em **Ações → Editar**. Atualizar a linha após **Salvar item**. Na inclusão, apresentar primeiro **Adicionar serviço**. Após a escolha, mostrar classificação, quantidade, modalidade e local conforme as regras atuais, preço sugerido, valor negociado, total, observações e instruções conforme a etapa e as permissões. Manter a herança de modalidade e localização e a possibilidade de ajuste por item.
+**Atendimento → Resumo · CA-ATD-03.** Reutilizar a tabela de **Serviços** em consulta com todas as linhas, na ordem salva. Exibir **Ver detalhes**, contagem de equipamentos vinculados, modalidade, quantidade e totais conforme as permissões da etapa. Os contadores são informativos. Reservar ações de edição, vínculo e reordenação para as áreas próprias. O botão do cabeçalho leva à lista de serviços e respeita o acesso do operador.
+
+**Ordem dos serviços · RN-PRO-002 e RN-OS-002.** Com pelo menos dois serviços, permitir reordenar por arraste e pelo menu da linha na solicitação editável e no rascunho da proposta, inclusive de nova revisão. Salvar automaticamente e renumerar a lista. Exigir acesso ao atendimento e permissão de edição da etapa. Preservar preços, quantidades, vínculos e custódia. Respeitar a sequência na conversão, na emissão e no planejamento decorrente do aceite. Manter documentos já emitidos e a OS existente intactos ao reorganizar o rascunho.
+
+Usar a tabela para consultar os serviços salvos. A coluna **Modalidade** mostra a modalidade planejada de cada linha, conforme o serviço, a escolha do item e o padrão do atendimento. Exibir **Laboratório**, **Externo** ou **A definir** quando ainda não houver modalidade. O local externo da OS permanece visível separadamente. Para alterar quantidade, valor e demais campos, abrir o painel lateral em **Ações → Editar**. Atualizar a linha após **Salvar item**. Na inclusão, apresentar primeiro **Adicionar serviço**. Após a escolha, mostrar classificação, quantidade, modalidade e local conforme as regras atuais, preço sugerido, valor negociado, total, observações e instruções conforme a etapa e as permissões. Manter a herança de modalidade e localização e a possibilidade de ajuste por item.
+
+No rodapé de **Serviços**, somar as quantidades comerciais das linhas salvas, independentemente do número de equipamentos vinculados. Exibir o resumo quando houver linhas. Usar o mesmo cálculo decimal e as mesmas permissões da tabela. Na solicitação, o **Total estimado** usa o valor negociado ou, se ausente, o sugerido. Mostrar **Total em elaboração** no rascunho ou na revisão em andamento e **Total da proposta** na versão emitida. Exibir subtotal e desconto apenas quando houver desconto. Se faltar preço, mostrar **A definir** no total financeiro. Na consulta exclusiva da OS ou sem acesso aos preços, mostrar somente a quantidade.
 
 - Preservar a entrada inicial por relato quando o usuário ainda não souber qual serviço solicitar. A conversão mantém pendências até o comercial completar o item. Para emitir, exigir serviço, quantidade, classificação quando aplicável, preço e demais condições vigentes.
 - Permitir emitir, aprovar, gerar e liberar a OS sem equipamento individual ou tipo informado. A ausência desses dados, por si só, não é uma pendência comercial.
@@ -67,6 +79,34 @@ Na solicitação salva, com saldo e permissão para cadastrar, exibir **Cadastra
 4. Bloquear a redução da quantidade abaixo do total vinculado e orientar a desvinculação permitida. Em rascunho, não apagar silenciosamente vínculos ao trocar tipo ou serviço. Informar quais conflitos precisam de ajuste.
 5. Preservar vínculos na conversão da solicitação, na aprovação e na criação da OS, com referência ao item de origem. Não refazer o cadastro nem duplicar movimentos de recebimento.
 
+### 4.3 Modalidade do equipamento
+
+**27/12/2026 · RN-EXE-005 e CA-05.** A coluna **Modalidade** reflete os serviços vinculados ao equipamento no atendimento. Na solicitação, prevalece a modalidade fixa do catálogo, seguida da escolha explícita do item e do padrão da solicitação. Na proposta e na OS, consultar a modalidade planejada na revisão aplicável. O cadastro permanente do cliente não muda.
+
+- Aceitar vários serviços da mesma modalidade por equipamento. O atendimento pode reunir serviços externos e de laboratório em equipamentos diferentes. Para trabalhar com o mesmo equipamento em outra modalidade, usar outro atendimento.
+- Sem modalidade definida, inclusive após remover o último vínculo, mostrar **A definir** e permitir recebimento. Um serviço sem modalidade é provisório e não anula a modalidade já definida pelos demais vínculos.
+- Em **Externo**, impedir novas entradas, inclusive em lote. Sem movimentação, mostrar **Não se aplica** e recibo **—**. Excluir das pendências de recebimento. Preservar os históricos, recibos e devoluções existentes.
+- Impedir novo vínculo externo enquanto houver custódia aberta na empresa. Restringir as escolhas na interface e validar no servidor ao vincular, editar itens, mudar o padrão, revisar a OS e alterar modalidades do catálogo que afetem solicitações em aberto.
+- Identificar conflitos anteriores como **Mista**. Preservar os registros e permitir correções sem introduzir novas incompatibilidades.
+
+### 4.4 Vínculo antes do recebimento
+
+**Decisão de 27/12/2026 · ATD-11, RN-ATV-008, RN-PRO-005 e RN-EXE-005.** Manter um único painel **Adicionar equipamento**. Ao selecionar um equipamento, oferecer os serviços compatíveis com saldo, mesmo com **Registrar recebimento agora** desligado. Isso vale também para proposta emitida vigente que aguarda a primeira aprovação. O controle de recebimento serve exclusivamente para confirmar a entrada física.
+
+| Serviços selecionados | Registrar recebimento agora | Resultado ao salvar |
+|---|---|---|
+| Nenhum | Desligado | Identificar o equipamento no atendimento. |
+| Um ou mais | Desligado | Identificar e vincular, sem entrada, recibo ou pendência de devolução. |
+| Nenhum | Ligado | Registrar a entrada sem consumir vagas de serviço. |
+| Um ou mais | Ligado | Registrar a entrada e vincular os serviços compatíveis na mesma operação. |
+
+- Preservar os serviços válidos ao ligar ou desligar o recebimento. Trocar de equipamento limpa a seleção. Para **Externo**, permitir o vínculo e ocultar o recebimento. Durante a entrada, excluir serviços externos. Aplicar § 4.3 em todas as combinações.
+- Em proposta aberta, quem gerencia propostas pode preencher vagas em rascunho ou na revisão emitida vigente, inclusive em proposta direta sem solicitação. Vincular não cria a solicitação de custódia. Quem pode receber pela solicitação pode escolher os serviços no mesmo painel antes da entrega, sem obter acesso adicional a preços ou condições comerciais. A autorização de registrar a decisão do cliente, sozinha, não permite vincular.
+- Ao salvar, conferir novamente a empresa, o cliente, a ficha aberta, o documento vigente, as permissões, o saldo e a compatibilidade. Rejeitar linhas antigas ou de outro atendimento. Usar o rascunho quando existir e, após o aceite, a linha correspondente da OS. Manter as regras próprias de revisão, remoção e alteração de escopo.
+- O vínculo operacional ocupa uma vaga e segue para a OS no aceite. Preservar a revisão comercial, as quantidades, os valores, o conteúdo congelado, o hash e o PDF emitido. Não gerar custódia, execução ou autorização de trabalho pelo simples vínculo.
+
+[Validação local e capturas do formulário](../../evidencias/Servicos-e-equipamentos/vinculo-sem-entrada/README.md)
+
 ## 5. Aprovação e mudanças posteriores
 
 O escopo aprovado deve continuar consultável na revisão de origem. Vínculos operacionais posteriores pertencem ao atendimento e à OS, com rastreabilidade até a linha aceita. Antes da abertura ou liberação da OS, conservar os vínculos feitos no recebimento sem antecipar a autorização de execução.
@@ -86,6 +126,8 @@ Registrar autor, data, hora, origem, item e equipamento nas inclusões, remoçõ
 
 O funcionário pode receber equipamentos em uma solicitação salva, mesmo sem proposta, preço ou serviço definido. Manter a custódia por ativo, o bloqueio de entrada duplicada e a devolução parcial. Quando houver itens compatíveis, oferecer o vínculo opcional e respeitar os vínculos existentes. Falta de saldo para vincular não impede a entrada física.
 
+Em **Registrar recebimento**, agrupar as opções de serviço por equipamento com o padrão de **Vincular serviço**. Mostrar a TAG ou o código no rótulo e distinguir as linhas pelo número e pelo saldo. O mesmo equipamento pode receber mais de um serviço. Na ficha, selecionar um só equipamento por vez. Trocar o equipamento limpa a escolha dos serviços. O recebimento por linha fixa o equipamento da ação. Preservar o saldo por serviço, as regras de concorrência e a seleção em lote das telas legadas fora da ficha.
+
 Receber não autoriza executar. Vincular não equivale a receber. Trabalho em campo continua dispensando recebimento físico. A aceitação da proposta preserva o histórico anterior.
 
 | Indicador | Base de cálculo |
@@ -102,7 +144,7 @@ Receber não autoriza executar. Vincular não equivale a receber. Trabalho em ca
 **Navegação aprovada em 24/12/2026.** Em **Equipamentos e serviços**, manter **Serviços** como opção inicial e **Equipamentos** para a lista de ativos. Os vínculos podem ser feitos por qualquer uma dessas listas. O endereço anterior de vínculos abre Serviços.
 
 - **Serviços.** Cada linha que exige equipamento mostra a quantidade vinculada sobre a contratada. Na edição, o contador é informativo e o menu **Ações** reúne a edição, os vínculos e a exclusão permitida. Em consulta, manter o acesso disponível junto ao contador. **Vincular equipamentos** permite selecionar vários ativos compatíveis. **Gerenciar vínculos** mostra os equipamentos, o saldo e as opções de edição permitidas. Preservar os vínculos aprovados e usados em execução. Quando só couber consulta, oferecer **Ver equipamentos**.
-- **Equipamentos.** Exibir uma linha por ativo identificado, vinculado ou recebido. O contador mostra os serviços associados. O menu **Ações** reúne as operações autorizadas de vínculo, recebimento, especificações e movimentação do equipamento. **Vincular serviço** abre a escolha da linha compatível com saldo. **Adicionar equipamento → Apenas adicionar** identifica ativos do cliente, inclusive para uso em campo. **Adicionar e receber** registra a entrada física e pode incluir vínculos opcionais. Orientar o usuário sobre a diferença entre as opções, o saldo e o efeito da desvinculação.
+- **Equipamentos.** Exibir uma linha por ativo identificado, vinculado ou recebido. O contador mostra os serviços associados. O menu **Ações** reúne as operações autorizadas de vínculo, recebimento, edição, movimentação e remoção do atendimento. **Vincular serviço** abre a escolha da linha compatível com saldo. **Adicionar equipamento** abre um painel único de busca e cadastro rápido. Permitir identificar com ou sem serviços e, quando autorizado, ativar **Registrar recebimento agora** para registrar a entrada com ou sem vínculo. O controle começa desligado. **Salvar e adicionar outro** prepara uma nova inclusão independente somente após sucesso. Preservar os dados na falha e permitir vincular ou receber depois na própria linha.
 - **Execução.** Mostrar cada serviço individualmente com equipamento, status, responsável e acesso à ficha técnica. Manter as quantidades comerciais no plano da OS.
 - Se o plano exigir equipamento, indicar tipo ou ativo ou houver vínculo, exigir identificação ao iniciar o registro de execução efetiva. Preservar o fluxo de não realizado ou não localizado. Se o equipamento já está vinculado, usar a vaga existente. Se o vínculo for feito ao executar, criar e consumir a mesma vaga uma única vez.
 - Se várias linhas forem compatíveis, exibir condições técnicas, local, classificação e saldo para escolha da origem correta, sem expor preços a usuários sem acesso comercial. Não selecionar uma linha ambígua silenciosamente.
@@ -140,6 +182,8 @@ Os pontos abaixo indicam onde verificar a implementação. A escolha da estrutur
 | AC11 | Filtrar a tabela, executar e repetir um serviço | Preservar ocorrências e saldos sem dupla baixa. Documentação preservada por execução. |
 | AC12 | Cinquenta calibrações e vinte manutenções em cinquenta aparelhos | Duas linhas nas folhas da proposta e OS, sem anexo, nova coluna, primeira TAG indevida ou mudança de layout. |
 | AC13 | Reabrir e reimprimir documentos anteriores à alteração | Mesma revisão, conteúdo, identificação e valores preservados. A OS continua sem preços. |
+| AC14 | Proposta emitida aguardando aprovação, serviço selecionado em Adicionar equipamento com a entrada desligada | Gravar o vínculo sem recebimento ou nova revisão. Preservar o documento e levar o vínculo à OS. Para Externo, omitir o controle de entrada. |
+| AC15 | Perfil de recebimento sem acesso comercial, perfil comercial sem custódia e perfil só de decisão | Os dois primeiros podem vincular dentro do respectivo acesso. Proteger preços e entrada física. Recusar o terceiro inclusive no servidor. |
 
 ## 10. Verificação da entrega
 

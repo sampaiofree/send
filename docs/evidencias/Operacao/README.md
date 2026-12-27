@@ -20,7 +20,7 @@ O catálogo de Configurações da empresa aposenta `templates.manage`. Atribuiç
 
 ## Gerador de PDFs
 
-Na revisão do [roteiro de deploy](../../planejamento/deploy-pdf.md#4-validar-após-o-deploy), o teste em memória retornou `PDF OK (1 página)` com código 0 no macOS, PHP CLI, Node 22.21.1, Puppeteer 26.3.0 e Chrome instalado no sistema. Com caminho inexistente, retornou falha com código 1. O teste usa HTML fictício e valida os bytes com o `PdfValidator` do SEND. A instalação Linux, o PHP-FPM e os workers da hospedagem ainda precisam de validação no destino.
+Na revisão do [roteiro de deploy](../../operacao/deploy-pdf.md#4-validar-após-o-deploy), o teste em memória retornou `PDF OK (1 página)` com código 0 no macOS, PHP CLI, Node 22.21.1, Puppeteer 26.3.0 e Chrome instalado no sistema. Com caminho inexistente, retornou falha com código 1. O teste usa HTML fictício e valida os bytes com o `PdfValidator` do SEND. A instalação Linux, o PHP-FPM e os workers da hospedagem ainda precisam de validação no destino.
 
 ## Limites
 

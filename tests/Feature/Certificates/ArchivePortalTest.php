@@ -105,7 +105,10 @@ class ArchivePortalTest extends AuthorizationTestCase
         }
         $mail = $mailer->messages()->sole()->getOriginalMessage();
         $this->assertSame('Aviso para Ana', $mail->getSubject());
-        $this->assertStringContainsString('Olá Ana, consulte o portal <a href="'.$url.'">Acessar portal</a>', $mail->getHtmlBody());
+        $this->assertStringContainsString('Olá Ana, consulte o portal '.$url, $mail->getTextBody());
+        $this->assertStringContainsString('Olá Ana, consulte o portal', $mail->getHtmlBody());
+        $this->assertStringContainsString('href="'.$url.'"', $mail->getHtmlBody());
+        $this->assertStringNotContainsString($revision->finalPdf->identifier, $mail->toString());
         $this->assertEmpty($mail->getAttachments());
     }
 

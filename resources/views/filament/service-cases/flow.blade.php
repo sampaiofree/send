@@ -5,6 +5,9 @@
     $equipment = $flow['equipment'];
     $certificates = $flow['certificates'];
     $execution = $flow['execution'];
+    $steps = $flow['steps'];
+    $previewStart = $flow['previewStart'];
+    $previousCount = $flow['earlier']->count();
     $metrics = [];
     if ($execution) {
         $metrics[] = ['Serviços do plano executados', $execution['executed'], $execution['planned'], 'execucao'];
@@ -22,23 +25,45 @@
     $icons = ['done' => 'heroicon-m-check', 'current' => 'heroicon-m-map-pin', 'warning' => 'heroicon-m-exclamation-triangle', 'danger' => 'heroicon-m-x-mark', 'future' => 'heroicon-o-clock'];
     $labels = ['done' => 'Concluído', 'current' => 'Atual', 'warning' => 'Atenção', 'danger' => 'Interrompido', 'future' => 'Próxima etapa'];
 @endphp
-<div class="case-flow">
-    <x-filament::section compact>
-        @include('filament.service-cases.advance')
-        @if($metrics)
-            <div class="flow-metrics">
-                @foreach($metrics as [$label, $value, $total, $tab])
-                    <a href="{{ $link($tab) }}">
-                        <span>{{ $label }}</span>
-                        <strong>{{ $quantity($value) }} @if($total !== null)<small>/ {{ $quantity($total) }}</small>@endif</strong>
-                        @if($total !== null)<progress aria-label="{{ $label }}" max="{{ $total }}" value="{{ $value }}"></progress>@endif
-                    </a>
-                @endforeach
-            </div>
-        @endif
-    </x-filament::section>
+<div class="case-flow" x-data="{ expanded: false }">
+    @include('filament.service-cases.advance')
 
-    <x-filament::section compact heading="Fluxo do atendimento">
+    @if($metrics || $flow['pending'])
+        <div class="flow-overview">
+            @if($metrics)
+                <x-filament::section compact class="flow-progress" heading="Progresso do atendimento">
+                    <div class="flow-metrics">
+                        @foreach($metrics as [$label, $value, $total, $tab])
+                            <a href="{{ $link($tab) }}">
+                                <span>{{ $label }} <x-filament::icon icon="heroicon-m-arrow-right" class="size-4 shrink-0" aria-hidden="true" /></span>
+                                <strong>{{ $quantity($value) }} @if($total !== null)<small>/ {{ $quantity($total) }}</small>@endif</strong>
+                                @if($total !== null)<progress aria-label="{{ $label }}" max="{{ $total }}" value="{{ $value }}"></progress>@endif
+                            </a>
+                        @endforeach
+                    </div>
+                </x-filament::section>
+            @endif
+
+            @if($flow['pending'])
+                <x-filament::section compact class="flow-tasks" heading="Pendências ({{ count($flow['pending']) }})" icon="heroicon-o-exclamation-triangle" icon-color="warning">
+                    <ul class="flow-pending">
+                        @foreach($flow['pending'] as $area => $message)
+                            @php
+                                $target = match ($area) { 'decisao' => 'proposta', 'divergencias' => 'execucao', default => $area };
+                            @endphp
+                            <li>
+                                <span>{{ $message }}</span>
+                                <x-filament::link :href="$link($target)" icon="heroicon-m-arrow-right" icon-position="after">{{ $tabs[$target] }}</x-filament::link>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-filament::section>
+            @endif
+        </div>
+    @endif
+
+    <x-filament::section compact class="flow-timeline" heading="Fluxo do atendimento"
+        description="Etapas visíveis para o seu perfil">
         <x-slot name="afterHeader">
             <x-filament::button
                 type="button" color="gray" size="sm" icon="heroicon-o-information-circle"
@@ -49,10 +74,20 @@
             </x-filament::button>
         </x-slot>
 
-        <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">Aqui aparecem apenas as etapas que seu perfil pode consultar.</p>
-        <ol class="flow-steps">
-            @foreach($flow['steps'] as $step)
-                <li class="flow-step" style="--flow-row: {{ intdiv($loop->index, 3) + 1 }}" data-tone="{{ $step['tone'] }}" @if(isset($step['current'])) aria-current="step" id="etapa-atual" tabindex="-1" @endif>
+        <ol class="flow-steps" id="case-flow-steps" x-ref="steps" tabindex="-1" x-bind:data-expanded="expanded.toString()">
+            @foreach($steps as $step)
+                @php
+                    $row = intdiv($loop->index, 3);
+                    $reverse = $row % 2 === 1;
+                    $column = $reverse ? 3 - $loop->index % 3 : 1 + $loop->index % 3;
+                    $arrow = $loop->iteration % 3 === 0 ? 'down' : ($reverse ? 'left' : 'right');
+                    $number = $loop->iteration + ($loop->first ? 0 : $previousCount);
+                @endphp
+                <li class="flow-step" style="--flow-row: {{ $row + 1 }}; --flow-col: {{ $column }}"
+                    data-tone="{{ $step['tone'] }}" data-arrow="{{ $arrow }}"
+                    @if($loop->index < $previewStart || $loop->index >= $previewStart + 3) data-outside-preview @endif
+                    @if($loop->index === $previewStart + 2) data-preview-last @endif
+                    @if(isset($step['current'])) aria-current="step" id="etapa-atual" tabindex="-1" @endif>
                     <div class="flow-marker">
                         <x-filament::icon :icon="$icons[$step['tone']]" class="size-4" />
                         <span class="sr-only">{{ $labels[$step['tone']] }}</span>
@@ -63,12 +98,12 @@
                         @if($step['detail'])<p class="text-sm">{{ $step['detail'] }}</p>@endif
                         @if($step['at'])<p>{{ $date($step['at']) }}</p>@endif
                         @if($step['actor'])<p>{{ $step['actor'] }}</p>@endif
-                        @if($loop->first && $flow['earlier']->isNotEmpty())
-                            <details>
-                                <summary>{{ $flow['earlier']->count() }} etapas anteriores</summary>
+                        @if($loop->first && $previousCount)
+                            <details x-bind:open="expanded">
+                                <summary>{{ $previousCount }} etapas anteriores</summary>
                                 <ol>
                                     @foreach($flow['earlier'] as $past)
-                                        <li><strong>{{ $past['title'] }} {{ $past['detail'] }}</strong>
+                                        <li><strong>{{ sprintf('%02d', $loop->iteration + 1) }} · {{ $past['title'] }} {{ $past['detail'] }}</strong>
                                             <p>{{ $date($past['at']) }} {{ $past['actor'] }}</p>
                                         </li>
                                     @endforeach
@@ -76,12 +111,24 @@
                             </details>
                         @endif
                     </div>
+                    <span class="flow-number" aria-hidden="true">{{ sprintf('%02d', $number) }}</span>
                     @unless($loop->last)
                         <span class="flow-arrow" aria-hidden="true"><x-filament::icon icon="heroicon-m-arrow-right" /></span>
                     @endunless
                 </li>
             @endforeach
         </ol>
+        @if($steps->count() > 3)
+            <div class="flow-toggle">
+                <x-filament::button type="button" color="gray" size="sm" aria-controls="case-flow-steps"
+                    x-bind:aria-expanded="expanded.toString()"
+                    x-on:click="expanded = !expanded; $nextTick(() => { $refs.steps.focus({ preventScroll: true }); $refs.steps.scrollIntoView({ block: 'start' }) })">
+                    <span x-show="!expanded">Ver todas as etapas ({{ $steps->count() + $previousCount }})</span>
+                    <span x-cloak x-show="expanded">Recolher etapas</span>
+                    <x-filament::icon icon="heroicon-m-chevron-down" class="size-4" x-bind:class="{ 'rotate-180': expanded }" />
+                </x-filament::button>
+            </div>
+        @endif
     </x-filament::section>
 
     @if($equipment || $certificates)
@@ -124,20 +171,6 @@
                 </x-filament::section>
             @endif
         </div>
-    @endif
-
-    @if($flow['pending'])
-        <x-filament::section compact heading="Pendências" icon="heroicon-o-exclamation-triangle" icon-color="warning">
-            <ul class="flow-pending">
-                @foreach($flow['pending'] as $area => $message)
-                    @php($target = match ($area) { 'decisao' => 'proposta', 'divergencias' => 'execucao', default => $area })
-                    <li>
-                        <span>{{ $message }}</span>
-                        <x-filament::link :href="$link($target)" icon="heroicon-m-arrow-right" icon-position="after">{{ $tabs[$target] }}</x-filament::link>
-                    </li>
-                @endforeach
-            </ul>
-        </x-filament::section>
     @endif
 </div>
 

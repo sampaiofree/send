@@ -2,9 +2,11 @@
 
 Verificação local em 19/12/2026 com dados fictícios. Homologação funcional pelo laboratório pendente. Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/009, RN-OS-007, RN-EXE-002, CA-01/03/13, CT-01/03/26 e UX-16.
 
+**Atualização de 27/12/2026.** [Fabricante e Modelo](dados-basicos/README.md) já ficam disponíveis para todos os tipos. O [cadastro rápido](cadastro-rapido/README.md) permite configurar os campos técnicos na criação. Os [campos técnicos agrupados](campos-agrupados/README.md) aparecem automaticamente e são opcionais na solicitação. As capturas abaixo registram a etapa de 19/12.
+
 ## Como reproduzir na Atlas de demonstração
 
-1. Em [Tipos de equipamento](http://send.test/app/ui-preview-atlas/settings/asset-types), configure dois tipos de demonstração com os campos abaixo. Em **Campos técnicos**, selecione os atributos básicos e marque **Exibir na solicitação** nos campos desejados. Confira a prévia. Salvar de novo sem mudanças deve manter a versão.
+1. Em [Tipos de equipamento](http://send.test/app/ui-preview-atlas/settings/asset-types), configure dois tipos de demonstração com os campos abaixo. Em **Campos técnicos**, informe as unidades e a obrigatoriedade na conferência, quando aplicáveis. Confira a prévia. Salvar de novo sem mudanças deve manter a versão.
 2. Em [Nova solicitação](http://send.test/app/ui-preview-atlas/customer-requests/create), selecione um cliente fictício. Deixe o serviço a identificar e descreva a necessidade em cada linha. Escolha o equipamento cadastrado na primeira e o tipo na segunda.
 3. Corrija ou limpe uma sugestão do cadastro. Troque o tipo da segunda linha e pressione Escape. Confira os valores, salve e reabra pela [lista de solicitações](http://send.test/app/ui-preview-atlas/customer-requests). Uma resposta apagada deve continuar vazia.
 4. Num rascunho de teste separado, exclua a primeira linha, salve e reabra. Confira o sensor da segunda linha. Renomeie o campo na configuração e confira a versão original no pedido salvo.
@@ -15,7 +17,7 @@ Verificação local em 19/12/2026 com dados fictícios. Homologação funcional 
 | Manômetro MAN-04 | Fabricante Instrumentos Alfa, modelo M100, faixa de medição de 0 a 100 bar | Calibrar de 0 a 50 bar em 0, 25 e 50 bar. |
 | Termômetro | Fabricante Sensores Beta, faixa de temperatura de −20 a 120 °C, sensor Pt100 | Sem instrução adicional |
 
-As configurações existentes continuam desmarcadas por padrão. A equipe de cada laboratório escolhe as informações de primeiro contato. A obrigatoriedade de conferência e aprovação permanece independente. Uma faixa antiga preenchida conserva o campo **Faixa informada na solicitação original** e o envio anterior como **Faixa**.
+Todos os campos do tipo aparecem no primeiro contato com preenchimento opcional. A obrigatoriedade de conferência e aprovação permanece independente. Uma faixa antiga preenchida conserva o campo **Faixa informada na solicitação original** e o envio anterior como **Faixa**.
 
 ## Evidências no Chrome
 

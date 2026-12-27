@@ -6,6 +6,18 @@ Os relatórios registram os testes, imagens e limitações de cada entrega. Os r
 
 [Plataforma](#plataforma-acesso-e-provas-técnicas) · [Cadastros](#cadastros-locais-e-numeração) · [Comercial e operação](#comercial-custódia-e-operação) · [Certificados e portal](#certificados-prazos-e-portal) · [Integrações](#integrações-e-comunicação) · [Interface](#interface-e-experiência-de-uso) · [Homologação](#regressão-operação-e-homologação)
 
+## Revisões recentes por área
+
+| Área | Verificações disponíveis em 27/12/2026 |
+|---|---|
+| Empresa e permissões | [Configuração inicial](Configuracao-inicial/README.md) · [Critérios de aprovação](Equipe-e-perfis/criterio-aprovacao.md) · [Resumo de propostas](DEV-039.1/resumo/README.md#propostas) |
+| Cadastros | [Localização](Cadastros/localizacao.md) · [Compatibilidade de serviços](DEV-012/compatibilidade/README.md) · [Tipos no serviço](DEV-012/tipo-no-servico.md) · [Faixa numérica](DEV-010/faixa-numerica/README.md) |
+| Dados técnicos | [Dados básicos](DEV-029A.2/dados-basicos/README.md) · [Campos agrupados](DEV-029A.2/campos-agrupados/README.md) · [Cadastro rápido](DEV-029A.2/cadastro-rapido/README.md) · [Cadastro técnico](DEV-011/cadastro-tecnico/README.md) · [Edição na ficha](DEV-011/edicao-atendimento/README.md) |
+| Equipamentos | [Cadastro](Servicos-e-equipamentos/cadastro/README.md) · [TAG](Servicos-e-equipamentos/tag/README.md) · [Modalidade](Servicos-e-equipamentos/modalidade-equipamentos/README.md) · [Vínculo sem entrada](Servicos-e-equipamentos/vinculo-sem-entrada/README.md) |
+| Atendimento | [Fluxo compacto](DEV-ATD/README.md#fluxo-compacto) · [Etapas na lista](DEV-ATD/README.md#etapas-e-pendências-na-lista) · [Serviços no resumo](Servicos-e-equipamentos/resumo/README.md) · [Ordenação](Servicos-e-equipamentos/ordem/README.md) |
+| Proposta | [Revisão na confirmação](DEV-ATD/README.md#revisão-na-confirmação) · [Antes do aceite](DEV-ATD/README.md#revisão-antes-do-aceite) · [Cancelamento](DEV-ATD/README.md#cancelamento-da-proposta) · [Envio e resposta](DEV-ATD/README.md#envio-e-resposta-da-proposta) |
+| Certificados e acesso | [Prévia HTML](Atendimento-documentos/previa-html/README.md) · [Etiqueta](Etiqueta-de-calibracao/2026-12-27/README.md) · [Ativação](Portal-multiusuario/ativacao.md) · [Lista do portal](Portal-multiusuario/lista/README.md) · [E-mails institucionais](DEV-INT-02/README.md#e-mails-institucionais) |
+
 ## Jornada do atendimento
 
 | Etapa | Evidências locais |
@@ -36,6 +48,9 @@ Os relatórios registram os testes, imagens e limitações de cada entrega. Os r
 - [Proprietário, perfis e modo de atuação](Equipe-e-perfis/README.md)
 
 ## Cadastros, locais e numeração
+
+- [DEV-009B · Retenção de clientes, filtros e demonstração](Cadastros/retencao/README.md)
+- [DEV-011 · Movimentação de equipamentos e demonstração](DEV-011/movimentacao/README.md)
 
 - [Painel de edição na ficha do cliente](Cadastros/painel-cliente.md) · [Máscaras e página de edição](Cadastros/edicao-cliente.md)
 - [Espaços iniciais nos nomes de empresa, cliente e contato](Cadastros/nomes.md)

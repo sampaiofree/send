@@ -19,56 +19,22 @@ use Livewire\Component;
 
 class SimplifiedInterfaceTest extends TestCase
 {
-    public function test_overview_keeps_filtered_links_and_only_highlights_requests_for_converters(): void
+    public function test_overview_shows_only_the_authorized_summary_links(): void
     {
-        $indicators = [[
-            'label' => 'Solicitações', 'icon' => 'heroicon-o-inbox', 'count' => 12, 'url' => '/pendentes',
-            'segments' => [
-                'awaiting_proposal' => ['label' => 'Aguardando proposta', 'count' => 9, 'url' => '/aguardando'],
-                'draft' => ['label' => 'Rascunhos', 'count' => 3, 'url' => '/rascunhos'],
-            ],
-        ]];
-        $view = fn (bool $canConvert) => view('filament.components.operation-overview', ['indicators' => $indicators, 'canConvert' => $canConvert])->render();
-        $limited = $view(false);
-        $this->assertStringContainsString('Nenhuma pendência em destaque', $limited);
-        $this->assertStringNotContainsString('Certificados', $limited);
-        $this->assertStringContainsString('href="/rascunhos"', $limited);
-        $this->assertStringContainsString('href="/pendentes"', $limited);
-        $this->assertStringContainsString('href="/aguardando"', $limited);
-        $this->assertStringContainsString('Aguardando proposta', explode('<details', $view(true))[0]);
+        $this->view('filament.components.operation-overview', ['indicators' => [
+            ['label' => 'Solicitações', 'icon' => 'heroicon-o-inbox', 'count' => 12, 'url' => '/pendentes'],
+        ]])->assertSee('Resumo da operação')
+            ->assertSeeHtml('aria-label="Solicitações (12)"')
+            ->assertSeeHtml('href="/pendentes"')
+            ->assertDontSee('Pendências prioritárias')
+            ->assertDontSee('Ver todas as filas')
+            ->assertDontSee('Certificados');
     }
 
     public function test_empty_overview_does_not_offer_inaccessible_queues(): void
     {
-        $this->view('filament.components.operation-overview', ['indicators' => [], 'canConvert' => false])
-            ->assertSee('Nenhuma atividade operacional')->assertDontSee('Ver todas as filas');
-    }
-
-    public function test_overview_prioritizes_returns_without_losing_totals_or_links(): void
-    {
-        $cards = [
-            ['label' => 'Ordens de serviço', 'count' => 2, 'url' => '/os', 'icon' => 'heroicon-o-clipboard-document-list',
-                'segments' => [
-                    'active_orders' => ['label' => 'Liberadas ou em execução', 'count' => 2, 'url' => '/os'],
-                    'pending_discrepancies' => ['label' => 'Com divergências pendentes', 'count' => 1, 'url' => '/divergencias'],
-                ]],
-            ['label' => 'Certificados não publicados', 'count' => 5, 'url' => '/fila', 'icon' => 'heroicon-o-document-check',
-                'segments' => [
-                    'not_started' => ['label' => 'Não iniciados', 'count' => 1, 'url' => '/iniciar'],
-                    'my_approval' => ['label' => 'Para aprovar', 'count' => 2, 'url' => '/aprovar'],
-                    'returned' => ['label' => 'Devolvidos para correção', 'count' => 2, 'url' => '/devolvidos'],
-                ]],
-            ['label' => 'Certificados publicados', 'count' => 12, 'url' => '/publicados', 'icon' => 'heroicon-o-check-badge',
-                'segments' => ['recent_publications' => ['label' => 'Nos últimos 30 dias', 'count' => 1, 'url' => '/recentes']]],
-        ];
-        $html = view('filament.components.operation-overview', ['indicators' => $cards, 'canConvert' => false])->render();
-        $highlights = explode('<details', $html)[0];
-        $this->assertSame(3, substr_count($highlights, '<a href='));
-        $this->assertStringNotContainsString('/iniciar', $highlights);
-        $this->assertLessThan(strpos($highlights, '/divergencias'), strpos($highlights, '/devolvidos'));
-        foreach (['/iniciar', '/devolvidos', '/aprovar', '/os', '/divergencias', '/fila', '/publicados', '/recentes'] as $url) {
-            $this->assertStringContainsString('href="'.$url.'"', $html);
-        }
+        $this->view('filament.components.operation-overview', ['indicators' => []])
+            ->assertSee('Nenhuma atividade operacional')->assertDontSee('Resumo da operação');
     }
 
     public function test_optional_section_is_visual_only_and_keeps_zero_and_validation(): void

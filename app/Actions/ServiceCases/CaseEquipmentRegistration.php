@@ -40,7 +40,7 @@ final readonly class CaseEquipmentRegistration implements RegistrationContext
         $case = ServiceCase::query()->where($column, $id)->whereNull('closed_at')
             ->when($lock, fn ($query) => $query->lockForUpdate())->first();
         if ($origin instanceof self) {
-            return $case && IdentifyCaseEquipment::allowed($actor, $case) ? $case : null;
+            return $case && IdentifyCaseEquipment::allowed($actor, $case, adding: true) ? $case : null;
         }
         if (! $case || ! $actor->can('view', $case)) {
             return null;

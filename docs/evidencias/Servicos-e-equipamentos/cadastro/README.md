@@ -47,3 +47,9 @@ O roteiro `itens-vincular` de `tests/Browser/service-cases.cjs` abriu o painel p
 O cenário `test_service_link_drawer_registers_equipment_without_receipt` de `CommercialIntegrationTest` confirmou que um editor sem autorização de recebimento pode cadastrar com `assets.manage`. O equipamento aparece no atendimento e a seleção anterior é preservada. O serviço só ganha os vínculos após a confirmação, sem gerar eventos de custódia. O perfil sem `assets.manage` conserva a busca e não vê o atalho.
 
 Passaram 10 cenários distintos de integração em rodadas locais, incluindo o cadastro opcional no acervo, a solicitação, a proposta, a OS, a execução e o recebimento. Houve conflitos de bloqueio na preparação de permissões em execuções simultâneas. O cenário com Chrome passou com 70 asserções. A última repetição, com o novo teste e os outros quatro cenários afetados, passou com 5 testes e 172 asserções. Também passaram `PermissionGroupsTest`, `vendor/bin/pint --test`, `php -l`, `node --check tests/Browser/service-cases.cjs` e `npm run build` com saída temporária.
+
+## Fabricante e modelo · 27/12/2026
+
+Em **Cadastrar equipamento** no Atendimento, **Fabricante e modelo** é uma seção opcional independente, logo após **Identificação**. Abre ao clicar no título e mantém os dois campos no cadastro do equipamento. A edição e a importação de certificados mantêm a organização anterior. Sem mudança de permissões ou de banco.
+
+O roteiro `itens-vincular` do Chrome verificou a hierarquia das seções e a abertura dos dois campos em [1366 px](fabricante-modelo-1366.png), [820 px](fabricante-modelo-820.png) e [390 px](fabricante-modelo-390.png). Em `CommercialIntegrationTest`, os três cenários de identificação, sugestões técnicas e cadastro pelo serviço passaram com 138 asserções na base local `send_test`, incluindo a persistência de fabricante e modelo. PHP lint, Pint e a verificação de sintaxe do roteiro também passaram.

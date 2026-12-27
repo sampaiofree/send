@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource\Pages\CreateCustomer;
+use App\Filament\Resources\CustomerResource\Pages\CustomerRetention;
 use App\Filament\Resources\CustomerResource\Pages\EditCustomer;
 use App\Filament\Resources\CustomerResource\Pages\ListCustomers;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
@@ -28,6 +29,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Navigation\NavigationItem;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
@@ -37,6 +39,8 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+
+use function Filament\Support\original_request;
 
 class CustomerResource extends Resource
 {
@@ -53,6 +57,34 @@ class CustomerResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-users';
 
     protected static ?string $recordTitleAttribute = 'legal_name';
+
+    public const SEGMENTS = [
+        'inactive_6_12' => 'Sem serviço há 6 a menos de 12 meses',
+        'inactive_12_24' => 'Sem serviço há 12 a 24 meses',
+        'inactive_over_24' => 'Sem serviço há mais de 24 meses',
+        'awaiting_proposal' => 'Aguardando proposta',
+        'in_service' => 'Em atendimento',
+        'served' => 'Atendidos',
+        'never_hired' => 'Nunca contrataram',
+    ];
+
+    public static function getNavigationItems(): array
+    {
+        $items = parent::getNavigationItems();
+        if (CustomerRetention::canAccess()) {
+            $base = static::getRouteBaseName();
+            $items[0]->childItems([
+                NavigationItem::make('Lista de clientes')
+                    ->url(static::getUrl('index'))
+                    ->activeWhen(fn () => original_request()->routeIs("$base.index", "$base.create", "$base.view", "$base.edit")),
+                NavigationItem::make('Retenção de clientes')
+                    ->url(static::getUrl('retention'))
+                    ->activeWhen(fn () => original_request()->routeIs("$base.retention")),
+            ]);
+        }
+
+        return $items;
+    }
 
     public static function listKey(): string
     {
@@ -82,6 +114,11 @@ class CustomerResource extends Resource
         $active = data_get($state, 'filters.active.value');
         if (in_array($active, [0, 1, '0', '1'], true)) {
             $params['filters']['active']['value'] = (string) $active;
+        }
+
+        $segment = data_get($state, 'filters.segment.value');
+        if (is_string($segment) && isset(self::SEGMENTS[$segment]) && CustomerRetention::canAccess()) {
+            $params['filters']['segment']['value'] = $segment;
         }
 
         $sort = $state['sort'] ?? null;
@@ -322,6 +359,7 @@ class CustomerResource extends Resource
     {
         return [
             'index' => ListCustomers::route('/'),
+            'retention' => CustomerRetention::route('/retention'),
             'create' => CreateCustomer::route('/create'),
             'view' => ViewCustomer::route('/{record}'),
             'edit' => EditCustomer::route('/{record}/edit'),

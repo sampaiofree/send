@@ -12,6 +12,7 @@ use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\AssetCustodyEventType;
 use App\Enums\PermissionKey;
 use App\Filament\Resources\ServiceCaseResource\Pages\ViewServiceCase;
+use App\Livewire\ServiceCases\CaseCustody;
 use App\Livewire\ServiceCases\CaseCustodyReceipts;
 use App\Models\AssetType;
 use App\Models\CustodyReceipt;
@@ -79,6 +80,17 @@ final class CustodyReceiptTest extends AuthorizationTestCase
         return app(RecordAssetCustody::class)->execute($user, $case->customerRequest, (string) Str::uuid(), AssetCustodyEventType::Received, [
             'asset_ids' => $ids, 'occurred_at' => $time, 'condition_notes' => 'Observação interna de teste',
         ])->pluck('id')->all();
+    }
+
+    public function test_received_equipment_explains_why_removal_is_blocked_and_has_no_submit_action(): void
+    {
+        $this->receive($this->case, 1, 1, '2025-01-02 10:00:00');
+        $assetId = $this->case->customerRequest->custodyEvents()->sole()->asset_id;
+        $table = Livewire::test(CaseCustody::class, ['caseId' => $this->case->id])
+            ->mountTableAction('removeEquipment', $assetId)
+            ->assertMountedActionModalSee('já teve recebimento registrado');
+        $this->assertNull($table->instance()->getMountedAction()->getModalSubmitAction());
+        $table->callMountedAction()->assertNotDispatched('case-items-saved')->assertCountTableRecords(1);
     }
 
     public function test_case_preselects_all_pages_and_downloads_the_original_multipage_pdf(): void
@@ -185,12 +197,15 @@ final class CustodyReceiptTest extends AuthorizationTestCase
         }
         $this->assertNull($receipt->refresh()->stored_file_id);
         $this->assertNull($receipt->issued_at);
+        $equipment = fn () => Livewire::test(CaseCustody::class, ['caseId' => $this->case->id])->searchTable('REC-001');
+        $equipment()->assertSee('Não emitido')->assertDontSee('Emitido');
         $this->assertSame([$ids[1]], $action->pendingEntries($user, $this->case)->pluck('id')->all());
 
         $this->app->forgetInstance(PdfRenderer::class);
         $action = app(IssueCustodyReceipt::class);
         Livewire::test(CaseCustodyReceipts::class, ['caseId' => $this->case->id])
             ->assertSee('PDF pendente')->call('retry', $receipt->id)->assertSee('Visualizar PDF')->assertDontSee('PDF pendente');
+        $equipment()->assertSee('Emitido')->assertDontSee('Não emitido');
         $fileId = $receipt->refresh()->stored_file_id;
         $action->generate($user, $this->case->id, $receipt->id);
         $this->assertSame($fileId, $receipt->refresh()->stored_file_id);

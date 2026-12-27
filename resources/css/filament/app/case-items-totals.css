@@ -1,0 +1,21 @@
+@layer components {
+    .case-editable .case-items-totals {
+        @apply mt-3 flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-2 rounded-lg border border-[#d5e5f4] bg-[#eff7ff] px-4 py-3 text-sm text-[#405b76] dark:border-sky-800 dark:bg-sky-950/40 dark:text-gray-300;
+        container-type: inline-size;
+
+        & > div { @apply flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere; }
+        & > div:first-child { @apply me-auto; }
+        & dd { @apply text-end font-medium tabular-nums; }
+        & [data-case-items-quantity] { @apply font-semibold text-[#192f46] dark:text-white; }
+        & .case-items-grand-total {
+            @apply font-semibold text-[#192f46] dark:text-white;
+            & dd { @apply text-lg leading-6 font-semibold; }
+        }
+
+        @container (width < 52rem) {
+            & > div { @apply basis-full justify-between; }
+            & dd { @apply ms-auto; }
+            & .case-items-grand-total { @apply border-t border-[#cddff0] pt-2 dark:border-sky-800; }
+        }
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Actions\Assets\SaveAsset;
+use App\Actions\Certificates\ArchiveRegistration;
 use App\Actions\Registrations\CatalogRegistration;
 use App\Actions\Registrations\RegistrationContext;
 use App\Enums\AssetStatus;
@@ -11,6 +12,8 @@ use App\Filament\Resources\AssetResource\Pages\EditAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
+use App\Filament\Resources\AssetResource\Pages\ViewAssetMovement;
+use App\Filament\Resources\AssetResource\RegistrationSpecifications;
 use App\Filament\Support\CatalogFields;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
@@ -35,8 +38,10 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -49,9 +54,12 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+
+use function Filament\Support\original_request;
 
 class AssetResource extends Resource
 {
@@ -71,21 +79,53 @@ class AssetResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'internal_code';
 
+    public static function getNavigationItems(): array
+    {
+        $items = parent::getNavigationItems();
+        if (ViewAssetMovement::canAccess()) {
+            $base = static::getRouteBaseName();
+            $items[0]->childItems([
+                NavigationItem::make('Lista de equipamentos')
+                    ->url(static::getUrl('index'))
+                    ->activeWhen(fn () => original_request()->routeIs("$base.index", "$base.view", "$base.edit", "$base.specifications")),
+                NavigationItem::make('Movimentação')
+                    ->url(static::getUrl('movement'))
+                    ->activeWhen(fn () => original_request()->routeIs("$base.movement")),
+            ]);
+        }
+
+        return $items;
+    }
+
     public static function form(Schema $schema): Schema
     {
         return self::basicForm($schema);
     }
 
-    public static function basicForm(Schema $schema, ?int $customerId = null, ?int $serviceId = null, ?int $preferredType = null, ?RegistrationContext $origin = null): Schema
-    {
+    public static function basicForm(
+        Schema $schema,
+        ?int $customerId = null,
+        ?int $serviceId = null,
+        ?int $preferredType = null,
+        ?RegistrationContext $origin = null,
+        ?Section $editSpecifications = null,
+        bool $caseEdit = false,
+    ): Schema {
         $editing = $schema->getRecord() instanceof Asset;
         $registrations = new RegistrationActions(new CatalogRegistration(
             Asset::class, $editing ? $schema->getRecord()->id : null, $origin, $customerId, $serviceId,
         ));
+        $caseRegistration = ! $editing && $origin && ! $origin instanceof ArchiveRegistration;
+        $technical = $caseRegistration ? new RegistrationSpecifications($registrations, $serviceId) : null;
         $identified = Progressive::after('asset_type_id');
+        $manufacturerAndModel = OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->tap($identified)->columns(2)->schema([
+            TextInput::make('manufacturer')->tap(CatalogFields::watch(...))->label('Fabricante')->maxLength(160),
+            TextInput::make('model')->tap(CatalogFields::watch(...))->label('Modelo')->maxLength(160),
+        ]);
         $codeAndStatus = [
             TextEntry::make('internal_code')->tap($identified)->label('Código do equipamento no SEND')->hidden($customerId !== null)->state(fn (?Asset $record) => $record?->internal_code ?? 'Gerado ao salvar'),
-            Select::make('status')->tap($identified)->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')->helperText(fn (?Asset $record) => $record ? 'Altere a situação nas ações do equipamento.' : null),
+            Select::make('status')->tap($identified)->label('Situação')->hidden($customerId !== null)->options(AssetStatus::class)->default(AssetStatus::Active->value)->required()->disabledOn('edit')
+                ->helperText($editing ? 'Altere a situação em Cadastros → Equipamentos e Instrumentos.' : null),
         ];
 
         return $schema->components([
@@ -99,10 +139,8 @@ class AssetResource extends Resource
                         $set('confirm_duplicates', false);
                     }),
                 Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->tap(Progressive::after('customer_id'))->label('Tipo de equipamento')->required()->live()
-                    ->belowContent([
-                        $registrations->assetType($customerId, $serviceId),
-                        Text::make('A troca de tipo substitui os campos técnicos do cadastro após sua confirmação.')->visible($editing),
-                    ])
+                    ->disabled($caseEdit)->dehydrated()
+                    ->belowContent($caseEdit ? [] : [$registrations->assetType($customerId, $serviceId)])
                     ->default(function () use ($origin, $registrations, $serviceId, $preferredType) {
                         if (! $origin) {
                             return null;
@@ -112,19 +150,24 @@ class AssetResource extends Resource
                         return $types->has($preferredType) ? $preferredType : ($types->count() === 1 ? $types->keys()->first() : null);
                     })
                     ->options(fn (?Asset $record) => $origin ? $registrations->compatibleTypes($serviceId) : AssetType::query()->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->asset_type_id)))->orderBy('name')->pluck('name', 'id'))
-                    ->afterStateUpdated(fn (Set $set) => $set('confirm_type_change', false)),
-                Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a substituição dos campos técnicos.')->default(false)
-                    ->visible(fn (Get $get, ?Asset $record) => $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
+                    ->afterStateUpdated(function (Get $get, Set $set) use ($technical): void {
+                        $set('confirm_type_change', false);
+                        $technical?->typeChanged($get, $set);
+                    }),
+                ...($technical ? [$technical->versionField(), $technical->confirmation()] : []),
+                Checkbox::make('confirm_type_change')->label('Confirmo a troca do tipo e a remoção das especificações atuais.')->default(false)
+                    ->helperText('Após salvar a troca, reabra o equipamento para preencher os campos do novo tipo.')
+                    ->visible(fn (Get $get, ?Asset $record) => ! $caseEdit && $record && filled($get('asset_type_id')) && (int) $get('asset_type_id') !== $record->asset_type_id)->columnSpanFull(),
                 ...($editing ? [] : $codeAndStatus),
                 TextInput::make('name')->tap(CatalogFields::watch(...))->tap($identified)->label('Nome ou descrição')->maxLength(255)->columnSpanFull(),
                 TextInput::make('tag')->tap(CatalogFields::watch(...))->tap($identified)->label('TAG do equipamento')->helperText('Identificação usada pelo cliente, como MAN-025.')->maxLength(120),
                 TextInput::make('serial_number')->tap(CatalogFields::watch(...))->tap($identified)->label('Número de série')->helperText('Número gravado pelo fabricante.')->maxLength(120),
                 ...CatalogFields::review(Asset::class, $origin !== null, $customerId, $serviceId),
-                OptionalSection::make('Fabricante e modelo', 'heroicon-o-tag', ['manufacturer', 'model'])->tap($identified)->columns(2)->schema([
-                    TextInput::make('manufacturer')->tap(CatalogFields::watch(...))->label('Fabricante')->maxLength(160),
-                    TextInput::make('model')->tap(CatalogFields::watch(...))->label('Modelo')->maxLength(160),
-                ]),
+                ...($caseRegistration || $editing ? [] : [$manufacturerAndModel]),
             ])->columns(2)->columnSpanFull(),
+            ...($caseRegistration || $editing ? [$manufacturerAndModel] : []),
+            ...($technical ? [$technical->section()] : []),
+            ...($editSpecifications ? [$editSpecifications] : []),
             OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'location_detail', 'movement_reason'])->tap($identified)->schema([
                 ...self::locationFields($customerId, registrations: $registrations),
                 Textarea::make('movement_reason')->label('Motivo da movimentação (opcional)')->visible(fn (?Asset $record) => $record !== null)->maxLength(10000),
@@ -153,21 +196,45 @@ class AssetResource extends Resource
         return array_map(fn ($value) => is_bool($value) ? ($value ? '1' : '0') : $value, $values);
     }
 
-    public static function technicalFields(array $fields, string $path = 'specifications'): array
+    public static function hasSpecificationValues(array $values): bool
+    {
+        return array_any(Arr::flatten($values), filled(...));
+    }
+
+    public static function numericRange(string $name, array $field, ?string $note = null): Fieldset
+    {
+        $details = array_filter([
+            filled($field['min'] ?? null) ? 'Mínimo '.str_replace('.', ',', (string) $field['min']) : null,
+            filled($field['max'] ?? null) ? 'Máximo '.str_replace('.', ',', (string) $field['max']) : null,
+            $note,
+        ], filled(...));
+
+        return Fieldset::make($field['label'])->contained(false)->columnSpanFull()->columns(['default' => 2])
+            ->extraAttributes(['class' => 'send-numeric-range'])
+            ->schema([
+                TextInput::make($name.'.from')->label('De')->inputMode('decimal'),
+                TextInput::make($name.'.to')->label('Até')->inputMode('decimal')->suffix($field['unit'] ?? null),
+                ...($details ? [Text::make(implode(' · ', $details))->size('sm')->columnSpanFull()] : []),
+            ]);
+    }
+
+    public static function technicalFields(array $fields, string $path = 'specifications', array $suggestions = []): array
     {
         $components = [];
         foreach ($fields as $field) {
             $name = $path.'.'.$field['key'];
+            $hint = in_array($field['key'], $suggestions, true) ? 'Sugestão do cadastro' : null;
+            $help = $path === 'specifications' && $field['required'] ? 'Obrigatório na conferência e aprovação, quando aplicável.' : null;
             $component = match (SpecificationType::from($field['type'])) {
                 SpecificationType::Date => DatePicker::make($name),
                 SpecificationType::Integer => TextInput::make($name)->inputMode('numeric')->suffix($field['unit'] ?? null),
                 SpecificationType::Decimal => TextInput::make($name)->inputMode('decimal')->suffix($field['unit'] ?? null),
+                SpecificationType::Range => self::numericRange($name, $field, $hint ?? $help),
                 SpecificationType::Boolean => Select::make($name)->options(['1' => 'Sim', '0' => 'Não']),
                 SpecificationType::Select => Select::make($name)->options(array_combine($field['options'], $field['options'])),
                 SpecificationType::Text => TextInput::make($name)->maxLength($field['max_length'] ?? 10000),
             };
-            $components[] = $component->label($field['label'])
-                ->helperText($path === 'specifications' && $field['required'] ? 'Obrigatório na conferência e aprovação, quando aplicável.' : null);
+            $components[] = $component instanceof Fieldset ? $component : $component->label($field['label'])->hint($hint)->helperText($help);
         }
 
         return $components;
@@ -199,19 +266,18 @@ class AssetResource extends Resource
             Section::make('Especificações técnicas')
                 ->description(fn (Asset $record) => 'Versão '.$record->schemaVersion->version_no.' · '.($record->specifications === [] ? 'Nenhuma especificação informada' : 'Especificações registradas'))
                 ->collapsible()->collapsed()
-                ->headerActions([
-                    Action::make('editSpecifications')->label('Editar especificações')->icon('heroicon-o-pencil-square')
-                        ->authorize(fn (Asset $record) => Gate::allows('update', $record))
-                        ->url(fn (Asset $record) => self::getUrl('specifications', ['record' => $record])),
-                ])
                 ->schema(fn (Asset $record) => array_map(function (array $field) use ($record) {
                     $value = $record->specifications[$field['key']] ?? null;
+                    $unit = $field['unit'] ?? null;
                     if (is_bool($value)) {
                         $value = $value ? 'Sim' : 'Não';
+                    } elseif ($field['type'] === SpecificationType::Range->value && is_array($value)) {
+                        $value = SpecificationType::formatRange($value, $unit);
+                        $unit = null;
                     }
 
                     return TextEntry::make('specifications.'.$field['key'])->label($field['label'])
-                        ->state($value)->suffix(isset($field['unit']) ? ' '.$field['unit'] : null)->placeholder('—');
+                        ->state($value)->suffix($unit !== null && filled($value) ? ' '.$unit : null)->placeholder('—');
                 }, $record->schemaVersion->schema['fields']))->columns(3)->columnSpanFull(),
             Section::make('Próximas intervenções')->schema([
                 View::make('filament.assets.next-interventions')->viewData(fn (Asset $record) => [
@@ -331,6 +397,7 @@ class AssetResource extends Resource
     {
         return [
             'index' => ListAssets::route('/'),
+            'movement' => ViewAssetMovement::route('/movement'),
             'view' => ViewAsset::route('/{record}'),
             'edit' => EditAsset::route('/{record}/edit'),
             'specifications' => EditAssetSpecifications::route('/{record}/specifications'),

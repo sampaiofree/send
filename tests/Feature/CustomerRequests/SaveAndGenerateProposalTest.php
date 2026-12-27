@@ -121,7 +121,8 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame('Selo azul', $revision->items[0]->technical_instructions);
         $this->assertSame($this->input['customer_contact_id'], $revision->customer_contact_id);
         $this->assertSame($this->input['customer_location_id'], $revision->customer_location_id);
-        $this->assertSame('Contato por telefone', $revision->notes);
+        $this->assertSame('Contato por telefone', $request->notes);
+        $this->assertNull($revision->notes);
         $this->assertStringContainsString('16/02/2027', $revision->delivery_terms);
         $this->assertNull($revision->pdf_file_id);
         $this->assertSame(0, WorkOrder::count() + DocumentNumber::count());
@@ -187,7 +188,8 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         DB::disableQueryLog();
         $this->assertSame([], $queries->values()->all());
         $this->assertSame('2469.12', $proposal->draftRevision->grand_total);
-        $this->assertSame('Editada', $proposal->draftRevision->notes);
+        $this->assertSame('Editada', $request->refresh()->notes);
+        $this->assertNull($proposal->draftRevision->notes);
         $this->assertSame($file->id, $request->files()->sole()->id);
         $this->assertDenied(fn () => $this->converter->saveAndGenerate($actor, $this->input, $request, 1, null));
     }

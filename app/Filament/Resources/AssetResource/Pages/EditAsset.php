@@ -4,35 +4,51 @@ namespace App\Filament\Resources\AssetResource\Pages;
 
 use App\Actions\Assets\SaveAsset;
 use App\Filament\Resources\AssetResource;
-use App\Filament\Support\FormErrors;
 use Filament\Facades\Filament;
-use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
-class EditAsset extends EditRecord
+class EditAsset extends EditAssetRecord
 {
-    protected static string $resource = AssetResource::class;
+    protected static ?string $title = 'Editar equipamento';
+
+    #[Locked]
+    public string $expectedFingerprint;
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        // The identification editor must never submit a snapshot of technical values.
-        unset($data['specifications'], $data['asset_type_version_id']);
+        $this->expectedFingerprint = SaveAsset::fingerprint($this->getRecord());
+        $this->expectedVersionId = $data['asset_type_version_id'];
+        $data['specifications'] = AssetResource::formSpecifications($data['specifications']);
+        unset($data['asset_type_version_id']);
 
         return $data;
     }
 
-    protected function handleRecordUpdate(Model $record, array $data): Model
+    public function form(Schema $schema): Schema
     {
-        try {
-            return app(SaveAsset::class)->execute(Filament::auth()->user(), $record, $data);
-        } catch (ValidationException $failure) {
-            throw FormErrors::forSchema($failure, $this->form);
-        }
+        $technical = $this->specificationSection()
+            ->visible(fn (Get $get) => $get->integer('asset_type_id') === (int) $this->originalVersion()->asset_type_id
+                && filled($this->originalVersion()->schema['fields']));
+
+        return AssetResource::basicForm($schema, editSpecifications: $technical, caseEdit: $this->caseId !== null);
     }
 
-    protected function getRedirectUrl(): string
+    protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return AssetResource::getUrl('view', ['record' => $this->record]);
+        // Never submit values from the previous type when replacing it in the catalog.
+        $data['specifications'] = (int) $data['asset_type_id'] === (int) $this->originalVersion()->asset_type_id
+            ? ($data['specifications'] ?? []) : [];
+
+        try {
+            return app(SaveAsset::class)->updateDetails(
+                Filament::auth()->user(), $record, $data, $this->expectedFingerprint, $this->caseId,
+            );
+        } catch (ValidationException $failure) {
+            throw $this->validationFailure($failure);
+        }
     }
 }

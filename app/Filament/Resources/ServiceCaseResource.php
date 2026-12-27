@@ -112,13 +112,25 @@ class ServiceCaseResource extends Resource
             }
         }
         if ($access->commercial) {
-            $filters[] = SelectFilter::make('commercial')->label('Situação comercial')->options(['draft' => 'Em elaboração', 'awaiting_approval' => 'Aguardando aprovação', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'expired' => 'Vencida', 'pending' => 'Pendentes'])
+            $filters[] = SelectFilter::make('commercial')->label('Situação comercial')->options([
+                ...ProposalResource::canCreate() ? ['action_required' => 'Pendentes de ação'] : [],
+                'draft' => 'Em elaboração',
+                'awaiting_approval' => 'Aguardando aprovação',
+                'approved' => 'Aprovada',
+                'rejected' => 'Recusada',
+                'expired' => 'Vencida',
+                'cancelled' => 'Cancelada',
+                'pending' => 'Em elaboração ou aguardando aprovação',
+            ])
                 ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('proposal', fn ($q) => ProposalResource::filterStatus($q, $value))));
         }
         if ($access->orders) {
-            $filters[] = SelectFilter::make('operation')->label('Situação operacional')->options(($access->drafts ? ['awaiting_opening' => 'Aguardando abertura', 'draft' => 'Em planejamento'] : []) + ['active' => 'Ativas', 'open' => 'Liberada', 'in_progress' => 'Em execução', 'completed' => 'Concluída', 'cancelled' => 'Cancelada'])
-                ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('workOrder', fn ($q) => $access->order($q)->whereIn('operational_status', $value === 'active' ? ['open', 'in_progress'] : [$value]))));
+            $filters[] = SelectFilter::make('operation')->label('Situação operacional')
+                ->options(['active' => 'Ativas'] + WorkOrderResource::statusOptions($access->drafts))
+                ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('workOrder',
+                    fn ($orders) => WorkOrderResource::filterStatus($access->order($orders), $value))));
         }
+        $filters[] = Filter::make('cancelled')->label('Atendimentos cancelados')->query($access->cancelled(...));
         if ($access->orders && Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
             $filters[] = Filter::make('pending_discrepancies')->label('Divergências pendentes')->query(fn (Builder $query) => $query->whereHas('workOrder', fn ($q) => WorkOrderResource::withPendingDiscrepancies($access->order($q))));
         }
@@ -126,7 +138,9 @@ class ServiceCaseResource extends Resource
             $filters[] = Filter::make('review')->label('Com revisão pendente')->query(fn (Builder $query) => $query->whereNull('service_cases.closed_at')->where(function ($q) use ($access) {
                 $q->whereRaw('1=0');
                 if ($access->commercial) {
-                    $q->orWhereNotNull('commercial_changes')->orWhereHas('proposal.draftRevision', fn ($q) => $q->where('revision_no', '>', 0));
+                    $q->orWhereHas('proposal', fn ($proposal) => $proposal->whereNull('cancelled_at')
+                        ->where(fn ($pending) => $pending->whereNotNull('service_cases.commercial_changes')
+                            ->orWhereHas('draftRevision', fn ($q) => $q->where('revision_no', '>', 0))));
                 }
                 if ($access->planning) {
                     $q->orWhereNotNull('planning_changes')->orWhereHas('workOrder.draftRevision', fn ($q) => $q->where('revision_no', '>', 0));
@@ -145,12 +159,16 @@ class ServiceCaseResource extends Resource
             return $items?->count() ? rtrim(rtrim(number_format($items->sum('quantity'), 3, ',', '.'), '0'), ',') : '—';
         };
         $state = fn (ServiceCase $record) => CaseAccess::stageLabel(...$access->records($record));
+        $color = fn (ServiceCase $record) => CaseAccess::stage(...$access->records($record))[2];
         $pending = function (ServiceCase $record) use ($access) {
             if (! $record->allowsChanges()) {
                 return '—';
             }
             [$r,$p,$o] = $access->records($record);
 
+            if ($p?->isCancelled()) {
+                return '—';
+            }
             $cancelledOrder = $o?->operational_status === WorkOrderStatus::Cancelled;
 
             return match (true) {
@@ -163,19 +181,41 @@ class ServiceCaseResource extends Resource
                 default => '—',
             };
         };
+        $pendingStyle = fn (string $state) => match (true) {
+            $state === '—' => ['pendingIcon' => null, 'pendingColor' => 'gray'],
+            str_starts_with($state, 'Aguardando ') => ['pendingIcon' => 'heroicon-o-clock', 'pendingColor' => 'gray'],
+            default => ['pendingIcon' => 'heroicon-o-clipboard-document-check', 'pendingColor' => 'warning'],
+        };
 
         return $table->modifyQueryUsing(fn (Builder $query) => $access->withActivity($query))->columns([
             TextColumn::make('display_number')->label('Nº')->visibleFrom('md')->prefix('#')->weight('bold')->sortable()->searchable(query: fn (Builder $query, string $search) => $access->search($query, $search)),
-            TextColumn::make('customer.legal_name')->label('Cliente')->wrap()->description(fn (ServiceCase $record) => view('filament.service-cases.mobile', [
-                'record' => $record, 'quantity' => $quantity($record), 'state' => $state($record), 'pending' => $pending($record), 'zone' => $zone,
-            ])),
-            TextColumn::make('quantity')->label('Qtd. solicitada')->visibleFrom('md')->state($quantity),
-            TextColumn::make('state')->label('Etapa')->visibleFrom('md')->wrap()->state($state),
-            TextColumn::make('pending')->label('Pendência')->wrap()->visibleFrom('lg')->state($pending),
-            TextColumn::make('owner.user.name')->label('Responsável')->wrap()->visibleFrom('lg'),
-            TextColumn::make('last_activity')->label('Atualização')->visibleFrom('lg')->dateTime('d/m/Y H:i')->timezone($zone)->sortable(query: fn (Builder $query, string $direction) => $query->orderBy('last_activity', $direction)),
+            TextColumn::make('customer.legal_name')->label('Cliente')->weight('semibold')->wrap()
+                ->description(function (ServiceCase $record) use ($quantity, $state, $color, $pending, $pendingStyle, $zone) {
+                    $next = $pending($record);
+
+                    return view('filament.service-cases.mobile', [
+                        'record' => $record, 'quantity' => $quantity($record), 'state' => $state($record), 'color' => $color($record),
+                        'pending' => $next, 'zone' => $zone, ...$pendingStyle($next),
+                    ]);
+                }),
+            TextColumn::make('quantity')->label('Qtd. solicitada')->visibleFrom('md')->alignEnd()->state($quantity),
+            TextColumn::make('state')->label('Etapa')->visibleFrom('md')->wrap()->state($state)->badge()->color($color),
+            TextColumn::make('pending')->label('Pendência')->wrap()->visibleFrom('xl')->state($pending)
+                ->icon(fn (string $state) => $pendingStyle($state)['pendingIcon'])
+                ->color(fn (string $state) => $pendingStyle($state)['pendingColor'])
+                ->extraAttributes(fn (string $state) => ['class' => $state === '—' ? 'send-case-pending is-empty' : 'send-case-pending']),
+            TextColumn::make('owner.user.name')->label('Responsável')->wrap()->visibleFrom('xl'),
+            TextColumn::make('last_activity')->label('Atualização')->visibleFrom('lg')->date('d/m/Y')->timezone($zone)
+                ->description(fn (ServiceCase $record) => Carbon::parse($record->last_activity, 'UTC')->timezone($zone)->format('H:i'))
+                ->sortable(query: fn (Builder $query, string $direction) => $query->orderBy('last_activity', $direction)),
         ])->recordUrl(fn (ServiceCase $record) => self::getUrl('view', ['record' => $record]))
-            ->searchPlaceholder('Número, cliente, TAG ou série')->defaultSort('last_activity', 'desc')->filters($filters)->recordActions([Action::make('open')->label('Abrir')->url(fn (ServiceCase $record) => self::getUrl('view', ['record' => $record]))])
+            ->searchPlaceholder('Número, cliente, TAG ou série')->defaultSort('last_activity', 'desc')->filters($filters)
+            ->filtersTriggerAction(fn (Action $action) => $action->button()->label('Filtros')->icon('heroicon-o-funnel')
+                ->extraAttributes(fn (Action $action) => ['class' => 'send-case-filters', 'data-count' => $action->getBadge()]))
+            ->recordActions([
+                Action::make('open')->label('Abrir')->icon('heroicon-m-chevron-right')->iconPosition('after')
+                    ->extraAttributes(['class' => 'send-case-open'])->url(fn (ServiceCase $record) => self::getUrl('view', ['record' => $record])),
+            ])
             ->emptyStateHeading('Nenhum atendimento encontrado');
     }
 

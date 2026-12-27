@@ -4,6 +4,7 @@ namespace App\Actions\Registrations;
 
 use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Certificates\ArchiveRegistration;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
@@ -90,10 +91,9 @@ final readonly class RegisterFormOption
                 throw ValidationException::withMessages(['name' => 'Escolha um dos tipos compatíveis cadastrados para o serviço.']);
             }
 
-            return $this->assetTypes->execute($actor, null, [
-                'active' => true,
-                'fields' => [],
-            ] + Arr::only($data, ['name', 'description', 'confirm_duplicates']));
+            return $this->assetTypes->execute($actor, null, Arr::only($data, [
+                'name', 'description', 'fields', 'confirm_duplicates',
+            ]) + ['active' => true, 'fields' => []]);
         });
     }
 
@@ -102,8 +102,11 @@ final readonly class RegisterFormOption
         return $this->assets->execute($actor, null, [
             'customer_id' => $customerId,
             'status' => AssetStatus::Active->value,
-        ] + Arr::only($data, ['asset_type_id', 'name', 'tag', 'serial_number', 'manufacturer', 'model',
-            'customer_location_id', 'location_detail', 'notes', 'confirm_duplicates']), $context, $serviceId);
+        ] + Arr::only($data, [
+            'asset_type_id', 'name', 'tag', 'serial_number', 'manufacturer', 'model',
+            'customer_location_id', 'location_detail', 'notes', 'confirm_duplicates',
+            ...($context instanceof ArchiveRegistration ? [] : ['asset_type_version_id', 'specifications']),
+        ]), $context, $serviceId);
     }
 
     public function existing(User $actor, RegistrationContext $context, string $model, int $id, ?int $customerId, ?int $serviceId): Asset|AssetType|Service|ServiceCategory|null

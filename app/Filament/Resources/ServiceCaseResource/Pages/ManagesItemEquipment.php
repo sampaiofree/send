@@ -9,21 +9,19 @@ use App\Actions\Proposals\ProposalRegistration;
 use App\Actions\ServiceCases\ItemEquipment;
 use App\Actions\WorkOrders\WorkOrderRegistration;
 use App\Enums\AssetStatus;
-use App\Enums\ServiceClassification;
 use App\Filament\Support\DrawerDiscard;
+use App\Filament\Support\EquipmentServiceLabel;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
-use App\Models\CustomerRequestItem;
 use App\Models\Proposal;
-use App\Models\ProposalItem;
 use App\Models\Service;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevisionItem;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Executions\PlannedItemProgress;
-use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseAccess;
+use App\Services\ServiceCases\EquipmentMode;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Gate;
@@ -46,16 +44,10 @@ trait ManagesItemEquipment
         return ($lock ? $query->lockForUpdate() : $query)->firstOrFail();
     }
 
-    private function serviceConditions(WorkOrderRevisionItem|CustomerRequestItem|ProposalItem $line): string
-    {
-        $location = $line->planning_snapshot['location']['name'] ?? PlannedMode::OPTIONS[$line->planned_mode] ?? null;
-
-        return implode(' · ', array_filter([$line->description, ServiceClassification::tryFrom($line->classification_hint ?? '')?->getLabel(), $location, $line->technical_instructions]));
-    }
-
     public function linkContractedServiceAction(): Action
     {
         return DrawerDiscard::protect(Action::make('linkContractedService')->label('Vincular serviço')->icon('heroicon-m-plus')
+            ->hidden(fn () => $this->tab === 'atendimento')
             ->slideOver()->size('sm')->modalSubmitActionLabel(fn (array $arguments) => ! empty($arguments['start']) ? 'Vincular e continuar' : 'Vincular serviço')
             ->modalDescription(fn (array $arguments) => ! empty($arguments['start']) ? 'Escolha um serviço disponível. O vínculo será salvo antes de abrir a ficha de início.' : 'Escolha um serviço compatível. O saldo indica quantos equipamentos ainda podem ser vinculados. O recebimento físico é registrado separadamente.')
             ->schema(function (array $arguments) {
@@ -67,6 +59,9 @@ trait ManagesItemEquipment
                         ->helperText('Este equipamento foi inativado. Selecione outro equipamento ativo.')];
                 }
                 $lines = $revision->items()->with('equipmentLinks')->get();
+                $lineModes = EquipmentMode::lineModes($revision, $lines);
+                $mode = EquipmentMode::forLines($lines, $lineModes)[$asset->id] ?? null;
+                $inCustody = isset(EquipmentMode::inCustody([$asset->id])[$asset->id]);
                 if (! empty($arguments['start'])) {
                     abort_unless($source instanceof WorkOrder && $source->id === $this->record->work_order_id && $revision->id === $source->current_released_revision_id, 403);
                     Gate::authorize('recordExecution', $source);
@@ -77,7 +72,8 @@ trait ManagesItemEquipment
                 $catalog = Service::with('assetTypeLinks')->where('active', true)->whereKey($lines->pluck('service_id')->all())->get()->keyBy('id');
                 $options = [];
                 foreach ($lines as $index => $line) {
-                    if ($line->asset_id || ($source instanceof WorkOrder && $alreadyLinked->contains($line->service_id))) {
+                    if ($line->asset_id || ($source instanceof WorkOrder && $alreadyLinked->contains($line->service_id))
+                        || ! EquipmentMode::allows($mode, $lineModes[$line->id] ?? null, $inCustody)) {
                         continue;
                     }
                     $service = $catalog->get($line->service_id);
@@ -88,8 +84,8 @@ trait ManagesItemEquipment
                     if ($room > 0 && ItemEquipment::allowsEquipment($line) && $service?->acceptsAssetType($asset->asset_type_id)
                         && (! $line->asset_type_id || $line->asset_type_id === $asset->asset_type_id)
                         && ! $line->equipmentLinks->contains('asset_id', $asset->id)) {
-                        $number = $line->line_no ?? $index + 1;
-                        $options[$line->id] = "{$number} · {$service->name} · ".$this->serviceConditions($line)." · Saldo $room";
+                        $number = $line instanceof WorkOrderRevisionItem ? $line->line_no : $index + 1;
+                        $options[$line->id] = EquipmentServiceLabel::option($number, $service, $line, $room);
                     }
                 }
 
@@ -145,7 +141,7 @@ trait ManagesItemEquipment
         return view('filament.service-cases.linked-equipment', [
             'progress' => $progress, 'executions' => $executions, 'source' => $source,
             'assets' => $assets, 'quantity' => (int) $line->quantity,
-            'service' => $service?->name, 'conditions' => $this->serviceConditions($line),
+            'service' => $service?->name, 'conditions' => EquipmentServiceLabel::conditions($line),
         ]);
     }
 
@@ -159,6 +155,7 @@ trait ManagesItemEquipment
     public function linkEquipmentAction(): Action
     {
         return DrawerDiscard::protect(Action::make('linkEquipment')->label('Vincular equipamentos')->slideOver()->modalSubmitActionLabel('Salvar vínculos')->size('sm')
+            ->hidden(fn () => $this->tab === 'atendimento')
             ->modalHeading('Equipamentos do serviço')
             ->modalContent(fn (array $arguments) => $this->linkedEquipment($arguments))
             ->schema(function (array $arguments) {
@@ -166,13 +163,21 @@ trait ManagesItemEquipment
                 abort_if($line->asset_id, 403);
                 $service = Service::with('assetTypeLinks')->findOrFail($line->service_id);
                 $ids = $line->equipmentLinks()->pluck('asset_id');
-                $options = fn () => Asset::where('customer_id', $line->customer_id)->where('status', AssetStatus::Active)
-                    ->whereNotIn('id', $ids)
-                    ->orderBy('internal_code')->get(['id', 'internal_code', 'name', 'tag', 'serial_number', 'asset_type_id'])->filter(fn ($asset) => (! $line->asset_type_id || $asset->asset_type_id === $line->asset_type_id)
-                        && $service->acceptsAssetType($asset->asset_type_id))->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter([$a->internal_code, $a->name, $a->tag, $a->serial_number]))]);
-                [$source] = $this->equipmentSource();
+                [$source, $document] = $this->equipmentSource();
                 $fields = [];
                 if ($ids->count() < (int) $line->quantity) {
+                    $modes = EquipmentMode::forDocument($document);
+                    $planned = EquipmentMode::lineModes($document, collect([$line]))[$line->id] ?? null;
+                    $options = function () use ($line, $ids, $service, $modes, $planned) {
+                        $assets = Asset::where('customer_id', $line->customer_id)->where('status', AssetStatus::Active)
+                            ->whereNotIn('id', $ids)->when($line->asset_type_id, fn ($query, $type) => $query->where('asset_type_id', $type))
+                            ->orderBy('internal_code')->get(['id', 'internal_code', 'name', 'tag', 'serial_number', 'asset_type_id']);
+                        $inCustody = $planned === 'field' ? EquipmentMode::inCustody($assets->modelKeys()) : [];
+
+                        return $assets->filter(fn ($asset) => $service->acceptsAssetType($asset->asset_type_id)
+                            && EquipmentMode::allows($modes[$asset->id] ?? null, $planned, isset($inCustody[$asset->id])))
+                            ->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter([$a->internal_code, $a->name, $a->tag, $a->serial_number]))]);
+                    };
                     $context = match (true) {
                         $source instanceof Proposal => new ProposalRegistration($source),
                         $source instanceof WorkOrder && Gate::allows('recordExecution', $source) => new ExecutionRegistration($source),

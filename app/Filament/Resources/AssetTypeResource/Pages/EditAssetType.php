@@ -18,9 +18,13 @@ class EditAssetType extends EditRecord
     #[Locked]
     public ?int $expectedVersion = null;
 
+    #[Locked]
+    public ?int $versionNumber = null;
+
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $this->expectedVersion = $this->record->current_version_id;
+        $this->versionNumber = $this->record->currentVersion?->version_no;
         $data['fields'] = $this->record->currentVersion->schema['fields'] ?? [];
 
         return $data;
@@ -31,6 +35,8 @@ class EditAssetType extends EditRecord
         try {
             return app(SaveAssetType::class)->execute(Filament::auth()->user(), $record, $data, $this->expectedVersion);
         } catch (ValidationException $exception) {
+            $this->dispatch('form-validation-error', livewireId: $this->getId());
+
             throw FormErrors::map($exception, $this->data ?? []);
         }
     }

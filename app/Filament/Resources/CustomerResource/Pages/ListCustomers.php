@@ -7,8 +7,10 @@ use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Support\AuthorizedListRecords;
 use App\Models\Customer;
+use App\Services\Customers\CustomerMetrics;
 use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
@@ -43,7 +45,12 @@ class ListCustomers extends AuthorizedListRecords
 
     protected function getHeaderActions(): array
     {
-        return [$this->customerDrawer(editing: false)];
+        return [
+            Action::make('retention')->label('Retenção de clientes')->icon('heroicon-o-chart-bar')
+                ->color('gray')->outlined()->authorize(fn () => CustomerRetention::canAccess())
+                ->url(fn () => CustomerResource::getUrl('retention')),
+            $this->customerDrawer(editing: false),
+        ];
     }
 
     public function table(Table $table): Table
@@ -52,7 +59,15 @@ class ListCustomers extends AuthorizedListRecords
             ->modifyQueryUsing(fn (Builder $query) => $query->with('primaryLocation'))
             ->columns([
                 TextColumn::make('legal_name')->label('Cliente')->weight('semibold')->wrap()
-                    ->description(fn (Customer $record): ?string => $record->trade_name)
+                    ->description(function (Customer $record): ?string {
+                        if (! $record->last_service_date) {
+                            return $record->trade_name;
+                        }
+
+                        $date = CarbonImmutable::parse($record->last_service_date)->format('d/m/Y');
+
+                        return implode(' · ', array_filter([$record->trade_name, "Último serviço em $date"]));
+                    })
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         $normalized = TaxIdentifier::normalize($search);
 
@@ -79,6 +94,21 @@ class ListCustomers extends AuthorizedListRecords
             ->filters([
                 SelectFilter::make('person_type')->label('Tipo')->options(CustomerPersonType::class),
                 SelectFilter::make('active')->label('Situação')->options(['1' => 'Ativo', '0' => 'Inativo']),
+                SelectFilter::make('segment')->label('Relacionamento')->options(CustomerResource::SEGMENTS)
+                    ->visible(fn () => CustomerRetention::canAccess())
+                    // The segment needs a projection on the base query, not a column predicate.
+                    ->query(fn (Builder $query) => $query)
+                    ->baseQuery(function (Builder $query, array $data, CustomerMetrics $metrics): void {
+                        $segment = $data['value'] ?? null;
+                        if (! is_string($segment) || ! isset(CustomerResource::SEGMENTS[$segment])) {
+                            return;
+                        }
+
+                        $metrics->filter(Filament::auth()->user(), $query, $segment);
+                        if (! $this->tableSort && ($segment === 'served' || str_starts_with($segment, 'inactive_'))) {
+                            $query->orderBy('last_service_date');
+                        }
+                    }),
             ])
             ->defaultSort('legal_name')
             ->paginated([10, 25, 50])->defaultPaginationPageOption(25)->enforcePaginationPageOptions()

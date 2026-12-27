@@ -3,8 +3,10 @@
 namespace App\Filament\Resources;
 
 use App\Actions\Custody\RecordAssetCustody;
+use App\Actions\ServiceCases\AddCaseEquipment;
 use App\Enums\AssetCustodyEventType;
 use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvents;
+use App\Filament\Resources\AssetCustodyEventResource\ReceiptServices;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
@@ -36,6 +38,7 @@ use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -111,9 +114,10 @@ class AssetCustodyEventResource extends Resource
         return ($order->number?->display_number ?? $order->operational_status->getLabel().' #'.$order->id).' · '.$order->customer->legal_name;
     }
 
-    public static function eventFields(AssetCustodyEventType $type): array
+    public static function eventFields(AssetCustodyEventType $type, string $assetField = 'asset_ids', bool $single = false): array
     {
-        $selected = Progressive::after('asset_ids', enabled: $type === AssetCustodyEventType::Received);
+        $selected = Progressive::after($assetField, enabled: $type === AssetCustodyEventType::Received);
+        $batch = $type === AssetCustodyEventType::Received && ! $single && $assetField === 'asset_ids';
 
         return [
             Hidden::make('registration_key')->default(fn () => (string) Str::uuid())->required()->rule('uuid'),
@@ -121,18 +125,89 @@ class AssetCustodyEventResource extends Resource
                 ->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s'))->required(),
             TextInput::make('external_person_name')->tap($selected)->label($type === AssetCustodyEventType::Returned ? 'Entregue a' : ($type === AssetCustodyEventType::Received ? 'Entregue por' : 'Pessoa de contato'))->maxLength(255),
             Textarea::make('condition_notes')->tap($selected)->label('Identificação, condição e observações')
-                ->helperText($type === AssetCustodyEventType::Received ? 'Se a observação ou o anexo variar entre equipamentos, registre recebimentos separados.' : null)->maxLength(10000)->rows(3)->required($type === AssetCustodyEventType::ConditionChecked)->columnSpanFull(),
+                ->helperText($batch ? 'Se a observação ou o anexo variar entre equipamentos, registre recebimentos separados.' : null)->maxLength(10000)->rows(3)->required($type === AssetCustodyEventType::ConditionChecked)->columnSpanFull(),
             OptionalSection::make('Anexar evidência', 'heroicon-o-paper-clip', ['evidence'])->tap($selected)->schema([
                 FileUpload::make('evidence')->label('Evidência (opcional)')->helperText('Foto em JPG ou PNG, ou documento PDF de até 10 MB.')->acceptedFileTypes(['image/png', 'image/jpeg', 'application/pdf'])->maxSize(10240)->storeFiles(false)->columnSpanFull(),
             ]),
         ];
     }
 
-    public static function saveEvent(Action $action, WorkOrder|CustomerRequest $source, AssetCustodyEventType $type, array $data): void
+    public static function saveEquipment(Action $action, ServiceCase $case, array $data): void
     {
         try {
+            validator($data, [
+                'asset_id' => 'required|integer|min:1', 'receive_now' => 'sometimes|boolean',
+                'service_lines' => 'nullable|array|list|max:100', 'service_lines.*' => 'required|string|distinct',
+            ], [
+                'service_lines.*.distinct' => 'Remova o serviço repetido para este equipamento.',
+                'service_lines.*' => 'Confira os serviços selecionados.',
+            ])->validate();
+            $id = (int) $data['asset_id'];
+            $lines = $data['service_lines'] ?? [];
+            if (empty($data['receive_now'])) {
+                app(AddCaseEquipment::class)->identify($case, $id, $lines);
+                $action->getLivewire()->dispatch('case-items-saved');
+                Notification::make()->success()->title('Equipamento adicionado ao atendimento')->send();
+
+                return;
+            }
+
+            $source = AddCaseEquipment::receiptSource($case);
+            throw_unless($source, AuthorizationException::class);
+            $movement = Arr::only($data, ['registration_key', 'occurred_at', 'external_person_name', 'condition_notes', 'evidence']);
+            $movement['asset_ids'] = [$id];
+            $movement['services_by_asset'] = [$id => $lines];
+        } catch (ValidationException $failure) {
+            self::equipmentErrors($action, $failure->errors());
+        } catch (AuthorizationException|ModelNotFoundException $failure) {
+            throw $failure;
+        } catch (Throwable $failure) {
+            report($failure);
+            Notification::make()->danger()->persistent()->title('Não foi possível adicionar o equipamento')
+                ->body('Atualize o atendimento e tente novamente.')->send();
+            $action->halt();
+        }
+
+        self::saveEvent($action, $source, AssetCustodyEventType::Received, $movement, single: true);
+    }
+
+    private static function equipmentErrors(Action $action, array $errors): never
+    {
+        $fields = [];
+        foreach ($errors as $key => $messages) {
+            $field = match (Str::before($key, '.')) {
+                'asset_ids' => 'asset_id',
+                'service_lines', 'services_by_asset', 'links' => 'service_lines',
+                default => $key,
+            };
+            $fields[$field] ??= $messages;
+        }
+        $livewire = $action->getLivewire();
+        $livewire->dispatch('form-validation-error', livewireId: $livewire->getId());
+        throw FormErrors::forSchema(ValidationException::withMessages($fields), $livewire->getSchema($livewire->getMountedActionSchemaName()));
+    }
+
+    public static function saveEvent(Action $action, WorkOrder|CustomerRequest $source, AssetCustodyEventType $type, array $data, bool $single = false): void
+    {
+        try {
+            if ($type === AssetCustodyEventType::Received) {
+                $data['links'] = ReceiptServices::links($source, $data['asset_ids'], $data['services_by_asset'] ?? []);
+                unset($data['services_by_asset']);
+            }
             $events = app(RecordAssetCustody::class)->execute(Filament::auth()->user(), $source, $data['registration_key'], $type, $data, $data['evidence'] ?? null);
         } catch (ValidationException $failure) {
+            $errors = $failure->errors();
+            if ($single) {
+                self::equipmentErrors($action, $errors);
+            }
+            foreach ($data['links'] ?? [] as $line => $ids) {
+                if (isset($errors["links.$line"])) {
+                    foreach ($ids as $id) {
+                        $errors["services_by_asset.$id"] = $errors["links.$line"];
+                    }
+                    unset($errors["links.$line"]);
+                }
+            }
             if ($type !== AssetCustodyEventType::Received && isset($failure->errors()['asset_ids'])) {
                 Notification::make()->danger()->persistent()->title('Evento indisponível')->body($failure->errors()['asset_ids'][0])->send();
                 $action->halt();
@@ -140,7 +215,7 @@ class AssetCustodyEventResource extends Resource
             $livewire = $action->getLivewire();
             // The action can reject a movement after the schema has already passed validation.
             $livewire->dispatch('form-validation-error', livewireId: $livewire->getId());
-            throw FormErrors::forSchema($failure, $livewire->getSchema($livewire->getMountedActionSchemaName()));
+            throw FormErrors::forSchema(ValidationException::withMessages($errors), $livewire->getSchema($livewire->getMountedActionSchemaName()));
         } catch (AuthorizationException|ModelNotFoundException $failure) {
             throw $failure;
         } catch (Throwable $failure) {
@@ -158,7 +233,7 @@ class AssetCustodyEventResource extends Resource
             return;
         }
         Notification::make()->success()->title($type === AssetCustodyEventType::Received ? 'Recebimento registrado' : 'Movimentação registrada')
-            ->body($events->count().' equipamento(s).')->send();
+            ->body($events->count() === 1 ? '1 equipamento.' : $events->count().' equipamentos.')->send();
     }
 
     public static function table(Table $table): Table
@@ -194,7 +269,7 @@ class AssetCustodyEventResource extends Resource
         return $record instanceof CaseEquipment ? $record->movement : $record;
     }
 
-    public static function movementActions(array $additional = []): ActionGroup
+    public static function movementActions(array $additional = [], array $after = []): ActionGroup
     {
         return ActionGroup::make([
             ...$additional,
@@ -211,6 +286,7 @@ class AssetCustodyEventResource extends Resource
                         'timezone' => app(TenantContext::class)->tenant()->timezone,
                     ]);
                 }),
+            ...$after,
         ]);
     }
 

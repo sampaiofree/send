@@ -1,5 +1,7 @@
 # DEV-011 — Equipamentos e instrumentos
 
+**27/12/2026.** O [cadastro pelo Atendimento](cadastro-tecnico/README.md) passou a aceitar especificações opcionais no próprio painel. As evidências anteriores registram o fluxo da época.
+
 **Data:** 17/12/2026. **Situação:** implementação local concluída, aguardando homologação.
 
 Referências: RF-03, ATV-01–03, RN-ATV-001–007, RN-TEN-002/003, RN-ACL-001/006, RN-AUD-001/002/008, CA-01 e CT-01.

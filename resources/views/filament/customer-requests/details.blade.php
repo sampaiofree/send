@@ -1,4 +1,5 @@
 @use('App\Enums\ServiceClassification')
+@use('App\Filament\Resources\CustomerRequestResource')
 @use('App\Services\PlannedMode')
 @use('App\Services\Proposals\ProposalTotals')
 @php
@@ -16,7 +17,10 @@
             <div><dt class="text-gray-500 dark:text-gray-400">{{ $label }}</dt><dd class="mt-1 break-words">{{ $value ?? '—' }}</dd></div>
         @endforeach
     </dl>
-    @if(filled($request->notes))<p class="mt-4 text-sm whitespace-pre-line break-words">{{ $request->notes }}</p>@endif
+    @if(filled($request->notes))
+        <h3 class="mt-4 text-sm font-semibold">{{ CustomerRequestResource::INTERNAL_NOTES_LABEL }}</h3>
+        <p class="mt-1 text-sm whitespace-pre-line wrap-anywhere">{{ $request->notes }}</p>
+    @endif
     @if($request->cancellation_reason)<p class="mt-4 text-sm break-words"><strong>Justificativa do cancelamento</strong> · {{ $request->cancellation_reason }}</p>@endif
 </x-filament::section>
 @if ($request->status !== \App\Enums\CustomerRequestStatus::Linked)

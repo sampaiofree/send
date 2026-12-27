@@ -13,7 +13,11 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\View;
+use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
@@ -86,6 +90,19 @@ class EditProposal extends EditRecord
         }
 
         return $data;
+    }
+
+    #[Unexposed]
+    public function getFormActionsContentComponent(): Component
+    {
+        if (! $this->proposalCaseId || $this instanceof EditCaseProposal || ! $this->getRecord()->draftRevision
+            || Gate::denies('issue', $this->getRecord())) {
+            return parent::getFormActionsContentComponent();
+        }
+
+        return View::make('filament.service-cases.proposal-readiness')
+            ->key('form-actions')
+            ->schema([$this->getSaveFormAction()->color('gray')]);
     }
 
     protected function getSaveFormAction(): Action

@@ -42,9 +42,10 @@
                 ['approved', 'O cliente aceitou esta revisão. O primeiro aceite válido coloca a OS na fila de abertura.', 'Aprovada'],
                 ['rejected', 'O cliente recusou esta revisão. Para apresentar novas condições, prepare outra revisão com justificativa.', 'Recusada'],
                 ['expired', 'A validade terminou sem aceite. Para renovar a oferta, prepare outra revisão. O vencimento não desfaz um aceite anterior.', 'Vencida'],
+                ['cancelled', 'A equipe encerrou a negociação com justificativa antes do primeiro aceite. Os equipamentos recebidos ainda podem ser devolvidos.', 'Cancelada'],
             ],
-            'field' => 'proposal_revisions.status',
-            'note' => 'O resumo prioriza a revisão emitida, mesmo com outro rascunho. Após valid_until, no fuso da empresa, a revisão pendente aparece como expired, mas mantém o código awaiting_approval. Para iniciar pelo pedido, é preciso poder consultá-lo, convertê-lo e elaborar propostas.',
+            'field' => 'proposal_revisions.status · proposals.cancelled_at',
+            'note' => 'Uma nova revisão começa em Rascunho. Antes da primeira OS, isso impede aprovar a revisão anterior. A resposta anterior permanece no histórico. O cancelamento encerra a proposta inteira. Após valid_until, no fuso da empresa, a revisão pendente aparece como expired, mas mantém o código awaiting_approval. Para iniciar pelo pedido, é preciso poder consultá-lo, convertê-lo e elaborar propostas.',
             'rules' => 'RN-PRO-001 · RN-PRO-003 · RN-PRO-005 · RN-OS-002',
             'permissions' => [PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsConvert, PermissionKey::ProposalsManage, PermissionKey::ProposalsShare, PermissionKey::ProposalsRecordDecision],
         ];
@@ -115,7 +116,7 @@
         $sections[] = [
             'title' => 'Equipamentos',
             'icon' => 'heroicon-o-inbox-arrow-down',
-            'intro' => 'Equipamentos identificados ou vinculados aparecem como Não recebido até a primeira entrada física. Depois, a situação indica a última movimentação. O histórico acompanha a passagem da solicitação para a OS. Em campo, o recebimento físico é opcional.',
+            'intro' => 'Equipamentos identificados ou vinculados aparecem como Não recebido até a primeira entrada física. Depois, a situação indica a última movimentação. O histórico acompanha a passagem da solicitação para a OS. Na modalidade Externo, o recebimento físico é opcional.',
             'statuses' => [
                 [AssetCustodyEventType::Received, 'A empresa recebeu o equipamento. A autorização para executar o serviço depende da OS.'],
                 [AssetCustodyEventType::ConditionChecked, 'A equipe registrou a conferência do equipamento recebido.'],

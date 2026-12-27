@@ -14,6 +14,7 @@ use App\Models\WorkOrder;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Files\PrivateFiles;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
@@ -82,6 +83,8 @@ final readonly class RecordAssetCustody
             $events = collect();
             // The asset locks serialize competing receipts even on unrelated requests/orders.
             $latest = CustodyHistory::query()->latestPerAssetAndOrder($data['asset_ids'])->get()->groupBy('asset_id');
+            $modes = $type === AssetCustodyEventType::Received
+                ? EquipmentMode::forDocument(ItemEquipment::receiptDocument($context)) : [];
             $orderId = $context instanceof WorkOrder ? $context->id : null;
             $requestId = $context instanceof CustomerRequest ? $context->id : null;
             $items = $orderId ? $context->executionItems()->whereIn('asset_id', $data['asset_ids'])->get(['id', 'asset_id'])->groupBy('asset_id') : collect();
@@ -89,6 +92,9 @@ final readonly class RecordAssetCustody
                 $history = $latest->get($asset->id, collect());
                 $last = $history->first(fn ($event) => $orderId ? $event->related_order_id === $orderId : $event->related_request_id === $requestId);
                 if ($type === AssetCustodyEventType::Received) {
+                    if (($modes[$asset->id] ?? null) === 'field') {
+                        $this->invalid('asset_ids', 'O equipamento '.$asset->internal_code.' está vinculado a serviço externo neste atendimento e não pode ser recebido.');
+                    }
                     if ($history->contains(fn ($event) => $event->event_type !== AssetCustodyEventType::Returned)) {
                         $this->invalid('asset_ids', 'Já há uma entrada em aberto para '.$asset->internal_code.'. Registre a devolução antes de receber novamente.');
                     }

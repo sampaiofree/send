@@ -21,22 +21,49 @@
     }
 
     .case-flow {
-        @apply grid min-w-0 gap-5 text-sm;
-        container-type: inline-size;
+        @apply grid min-w-0 grid-cols-1 gap-4 text-sm;
+        container: case-flow / inline-size;
         overflow-wrap: anywhere;
-        & h2 { @apply mt-1 text-xl leading-7 font-semibold tracking-tight text-[#192f46] dark:text-gray-100; }
         & .flow-kicker { @apply text-xs font-semibold text-sky-800 dark:text-sky-300; }
         & .flow-meta { @apply text-sm text-gray-600 dark:text-gray-300; }
-        & .flow-head { @apply flex flex-wrap items-center justify-between gap-3; }
+        & .flow-head {
+            @apply justify-between gap-3 rounded-xl border border-[#b6ddfa] bg-[#eff8ff] px-5 py-4 dark:border-sky-800 dark:bg-sky-950/40;
+            & h2 { @apply my-0.5 text-[1.3125rem] leading-7 tracking-tight; }
+            &[data-tone="warning"] {
+                @apply border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-500/10;
+                & .flow-kicker { @apply text-amber-800 dark:text-amber-300; }
+            }
+            &[data-tone="danger"] {
+                @apply border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-500/10;
+                & .flow-kicker { @apply text-red-800 dark:text-red-300; }
+            }
+            &[data-tone="done"] {
+                @apply border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/50;
+                & .flow-kicker { @apply text-emerald-800 dark:text-emerald-300; }
+            }
+        }
+        & .flow-overview {
+            @apply grid grid-cols-1 gap-4;
+            & > .fi-section { @apply min-w-0; }
+        }
+        & .flow-progress {
+            container: flow-progress / inline-size;
+            & > .fi-section-header { @apply pt-3.5 pb-3; }
+            & > .fi-section-content-ctn { @apply border-t-0!; }
+            & .fi-section-content { @apply pt-0!; }
+        }
         & .flow-metrics {
-            @apply mt-4 grid gap-x-6 gap-y-4 border-t border-gray-200 pt-4 text-gray-600 dark:border-white/10 dark:text-gray-300;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
-            & a { @apply grid grid-rows-[1fr_auto_auto] gap-1 rounded-sm text-sm font-medium hover:text-sky-800 dark:hover:text-sky-300; }
-            & a > span { @apply text-sky-800 underline decoration-sky-300 underline-offset-4 dark:text-sky-300 dark:decoration-sky-700; }
-            & strong { @apply text-xl font-semibold text-[#192f46] tabular-nums dark:text-gray-100; }
+            @apply grid grid-cols-1 gap-2.5;
+            & a {
+                @apply grid min-w-0 grid-cols-1 grid-rows-[1fr_auto_auto] gap-1 rounded-lg border border-[#dce5ef] bg-[#f9fbfd] px-3 py-2.5 text-[#304b69] dark:border-gray-700 dark:bg-white/5 dark:text-gray-200;
+                &:is(:hover, :focus-visible) { @apply border-sky-400 bg-sky-50 dark:border-sky-500 dark:bg-sky-950; }
+            }
+            & a > span { @apply flex items-start justify-between gap-1.5 text-xs leading-[1.0625rem] font-medium; }
+            & svg { @apply size-4 shrink-0; }
+            & strong { @apply text-[1.1875rem] leading-6 font-semibold text-[#192f46] tabular-nums dark:text-gray-100; }
             & small { @apply text-sm font-medium text-gray-500 dark:text-gray-400; }
             & progress {
-                @apply mt-1 h-1.5 w-full appearance-none overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700;
+                @apply h-[5px] w-full appearance-none overflow-hidden rounded-full bg-[#e4edf5] dark:bg-gray-700;
                 --progress-fill: var(--color-sky-700);
                 @variant dark { --progress-fill: var(--color-sky-400); }
                 &::-webkit-progress-bar { background: transparent; }
@@ -44,11 +71,27 @@
                 &::-moz-progress-bar { @apply rounded-full; background: var(--progress-fill); }
             }
         }
+        & .flow-tasks {
+            &, & .fi-section-content-ctn, & .fi-section-content, & .flow-pending { @apply flex flex-col; }
+            & .fi-section-content-ctn, & .fi-section-content, & .flow-pending { @apply flex-1; }
+            & .fi-section-content { @apply py-0.5!; }
+            & .flow-pending li {
+                @apply flex flex-1 flex-wrap items-center justify-between gap-1.5 border-b border-gray-100 py-3 last:border-0 dark:border-white/10;
+            }
+            & .flow-pending .fi-link { @apply text-start text-[0.8125rem] font-medium; }
+        }
         & a:focus-visible, & summary:focus-visible { @apply outline-2 outline-offset-4 outline-sky-700 dark:outline-sky-400; }
-        & .flow-steps { @apply grid gap-7; }
+        & .flow-timeline .fi-section-header-description { @apply text-xs leading-[1.125rem] text-slate-600 dark:text-gray-300; }
+        & .flow-steps {
+            @apply grid scroll-mt-56 grid-cols-1 gap-4;
+            &:focus-visible { @apply rounded-lg outline-2 outline-offset-4 outline-sky-700 dark:outline-sky-400; }
+            &:not([data-expanded="true"]) > .flow-step[data-outside-preview] { display: none; }
+            &:not([data-expanded="true"]) .flow-step[data-preview-last] .flow-arrow { display: none; }
+        }
         & .flow-step {
-            @apply relative flex min-w-0 items-start gap-3 rounded-xl border border-gray-200 bg-white p-4 text-xs leading-5 text-gray-600 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300;
+            @apply relative flex min-w-0 items-start gap-2.5 rounded-xl border border-gray-200 bg-white py-3 ps-2.5 pe-8 text-xs leading-5 text-gray-600 dark:border-white/10 dark:bg-gray-900 dark:text-gray-300;
             scroll-margin-top: 14rem;
+            & .flow-number { @apply absolute end-3 top-3 font-semibold text-slate-600 tabular-nums dark:text-gray-300; }
             & h3 { @apply text-[0.9375rem] leading-5 font-semibold text-[#192f46] dark:text-gray-100; }
             & h3 + p { @apply mt-1; }
             & .flow-marker { @apply mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200; }
@@ -73,12 +116,11 @@
                 & .flow-marker { @apply bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-200; }
             }
         }
-        & .flow-arrow {
-            @apply absolute top-full left-1/2 grid size-7 -translate-x-1/2 rotate-90 place-items-center text-gray-500 dark:text-gray-400;
-            & svg { @apply size-5; }
-        }
+        & .flow-arrow { @apply pointer-events-none absolute; }
+        & .flow-toggle { @apply mt-3.5 flex justify-center; }
+        & .flow-toggle .fi-btn { @apply min-h-9 px-4 text-[0.8125rem] text-[#25527a] dark:text-sky-200; }
         & .flow-parallel {
-            @apply grid gap-5;
+            @apply grid gap-4;
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
             & .fi-section-content { @apply grid gap-3; }
             & dd { @apply font-semibold tabular-nums; }
@@ -87,20 +129,60 @@
             & summary { @apply cursor-pointer py-2 font-medium; }
             & ol { @apply grid max-h-72 gap-3 overflow-auto py-2; }
         }
-        & dl > div, & .flow-pending li {
+        & dl > div {
             @apply flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2 first:pt-0 last:border-0 last:pb-0 dark:border-white/10;
         }
     }
-    /* Snake across three columns, retaining chronological DOM and keyboard order. */
-    @container (min-width: 47rem) {
+    @container flow-progress (width < 23rem) {
+        .case-flow .flow-progress .fi-section-content { @apply px-3! pb-3!; }
+        .case-flow .flow-metrics a { @apply gap-0.5 p-2; }
+    }
+    @container flow-progress (18rem <= width < 41rem) {
+        .case-flow .flow-metrics {
+            @apply grid-cols-2;
+            & a:only-child, & a:first-child + a + a:last-child { grid-column: 1 / -1; }
+        }
+    }
+    @container flow-progress (width >= 41rem) {
+        .case-flow .flow-metrics { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+    }
+    @container case-flow (width < 50rem) {
+        .case-flow {
+            & .flow-head { @apply px-4; }
+            & .flow-timeline .fi-section-header-content { @apply items-center gap-2; }
+            & .flow-timeline .fi-section-header-text-ctn { flex: 1 1 10rem; }
+            & .flow-timeline .fi-section-header-heading { @apply text-[0.9375rem]; }
+            & .flow-timeline .fi-section-header-description { @apply sr-only; }
+            & .flow-tasks .flow-pending li { @apply py-2.5; }
+            & .flow-arrow {
+                @apply top-full left-[1.3125rem] h-[calc(1rem+2px)] w-0.5 bg-[#c3d3e3] dark:bg-gray-600;
+                & svg { @apply hidden; }
+            }
+        }
+    }
+    @container case-flow (width < 40rem) {
+        .case-flow .flow-head .case-advance-button, .case-flow .flow-head .fi-btn { @apply w-full; }
+        .case-flow .flow-tasks .flow-pending li > span { @apply w-full; }
+    }
+    @container case-flow (width >= 50rem) {
+        .case-flow .flow-overview:has(> .flow-progress + .flow-tasks) {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        }
         .case-flow .flow-steps {
-            @apply grid-cols-3;
-            & .flow-step { grid-row: var(--flow-row); }
-            & .flow-step:not(:nth-child(3n)) .flow-arrow { @apply top-1/2 left-full translate-x-0 -translate-y-1/2 rotate-0; }
-            & .flow-step:is(:nth-child(6n + 4), :nth-child(6n + 5)) .flow-arrow { @apply -left-7 rotate-180; }
-            & .flow-step:nth-child(6n + 4) { grid-column: 3; }
-            & .flow-step:nth-child(6n + 5) { grid-column: 2; }
-            & .flow-step:nth-child(6n + 6) { grid-column: 1; }
+            @apply gap-7;
+            grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+            & .flow-step { @apply py-3.5 ps-3.5 pe-9; }
+            & .flow-arrow {
+                @apply top-1/2 left-full grid size-7 -translate-y-1/2 place-items-center text-gray-500 dark:text-gray-400;
+                & svg { @apply size-5; }
+            }
+            /* In the preview, only visible steps participate in the automatic layout. */
+            &[data-expanded="true"] {
+                @apply grid-cols-3;
+                & .flow-step { grid-area: var(--flow-row) / var(--flow-col); }
+                & [data-arrow="left"] .flow-arrow { @apply -left-7 rotate-180; }
+                & [data-arrow="down"] .flow-arrow { @apply top-full left-1/2 -translate-x-1/2 translate-y-0 rotate-90; }
+            }
         }
     }
 }

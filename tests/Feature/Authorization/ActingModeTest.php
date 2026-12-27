@@ -9,6 +9,7 @@ use App\Actions\Certificates\ArchiveQr;
 use App\Actions\Platform\DefineTenantOwner;
 use App\Enums\PermissionKey as Key;
 use App\Enums\TechnicalClassification;
+use App\Filament\Pages\Overview;
 use App\Jobs\PublishCertificate;
 use App\Models\ActivityLog;
 use App\Models\Role;
@@ -18,10 +19,13 @@ use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
+use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Symfony\Component\Process\Process;
 
@@ -184,6 +188,62 @@ class ActingModeTest extends AuthorizationTestCase
         $this->postJson($url, $file, $full)->assertStatus(409);
         $this->postJson($url, $file, $restricted)->assertForbidden();
         $this->get($download)->assertForbidden();
+    }
+
+    public function test_overview_demonstration_is_temporary_read_only_and_independent_of_setup(): void
+    {
+        $this->member->tenant->forceFill(['setup_required_since' => now()])->save();
+        $this->activate($this->member);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $page = Livewire::test(Overview::class)->assertActionVisible('toggleDemonstration')
+            ->assertSee('Ver demonstração')->assertSee('Configuração inicial')->assertDontSee('5h e 32min');
+        $real = $page->instance()->indicators();
+        DB::enableQueryLog();
+        try {
+            $page->callAction('toggleDemonstration')->assertSet('demonstrating', true)
+                ->assertSee('Sair da demonstração')->assertSee('Modo demonstração')->assertSee('Dados fictícios')
+                ->assertDontSee('Configuração inicial')->assertDontSee('Nova solicitação')->assertDontSee('Sem histórico');
+            $cards = $page->instance()->indicators();
+            $this->assertSame([18, 12, 27, 34, 16, 348, 12], array_column($cards, 'count'));
+            $metrics = collect($cards)->pluck('metrics')->filter();
+            $this->assertSame(['2 dias', '4 dias', '12 dias', '8 dias', '6 dias'], $metrics->pluck('longest')->all());
+            $this->assertSame(['5h e 32min', '1 dia e 3h', '3 dias e 6h', '2 dias e 4h', '1 dia e 8h'], $metrics->pluck('average')->all());
+            foreach ($cards as $card) {
+                $this->assertNull($card['url'] ?? null);
+            }
+            $page->callAction('toggleDemonstration')->assertSet('demonstrating', false)
+                ->assertSee('Ver demonstração')->assertSee('Configuração inicial')->assertDontSee('5h e 32min');
+            $this->assertSame($real, $page->instance()->indicators());
+            $this->assertEmpty(collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => preg_match('/^\s*(insert|replace|update|delete)\b/i', $sql))->all());
+        } finally {
+            DB::disableQueryLog();
+        }
+    }
+
+    public function test_overview_demonstration_is_unavailable_to_a_restricted_owner_or_an_employee_of_another_company(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $this->change($this->roleWith([Key::CompanyManage, Key::ProposalsManage]));
+        Livewire::test(Overview::class)->assertDontSee('Ver demonstração')->assertActionHidden('toggleDemonstration')
+            ->call('toggleDemonstration')->assertForbidden();
+
+        $other = TenantMembership::factory()->for($this->member->user)->create();
+        $this->activate($other);
+        $this->roleFor($other, Key::CompanyManage, Key::ProposalsManage);
+        Filament::setTenant($other->tenant);
+        Livewire::test(Overview::class)->assertDontSee('Ver demonstração')->assertActionHidden('toggleDemonstration')
+            ->call('toggleDemonstration')->assertForbidden();
+    }
+
+    public function test_overview_demonstration_cannot_be_activated_by_setting_the_livewire_property(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($this->member->tenant);
+        $page = Livewire::test(Overview::class)->assertSet('demonstrating', false);
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        $page->set('demonstrating', true);
     }
 
     public function test_registry_menu_follows_the_owners_selected_profile(): void

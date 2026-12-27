@@ -4,9 +4,12 @@ namespace Tests\Feature\Integrations;
 
 use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Integrations\ManageIntegrations;
+use App\Actions\Integrations\SendTemplateSample;
 use App\Actions\Platform\DefineTenantOwner;
+use App\Enums\FilePurpose;
 use App\Enums\IntegrationChannel as Channel;
 use App\Enums\IntegrationError as Failure;
+use App\Enums\MessageEvent;
 use App\Enums\PermissionKey;
 use App\Filament\Pages\IntegrationSettings;
 use App\Filament\Pages\MessageTemplates;
@@ -14,6 +17,7 @@ use App\Models\TenantIntegration;
 use App\Models\TenantMembership;
 use App\Models\TenantSetting;
 use App\Models\User;
+use App\Services\Files\PrivateFiles;
 use App\Services\Integrations\AuthenticatedSmtp;
 use App\Services\Integrations\ChaitTest;
 use App\Services\Integrations\CommunicationQueue;
@@ -22,11 +26,13 @@ use App\Services\Integrations\ProbeProcess;
 use App\Services\Tenancy\TenantContext;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Queue\Events\JobPopping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -369,12 +375,69 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertSame(1, TenantIntegration::where('channel', 'smtp')->sole()->version);
     }
 
+    public function test_template_preview_and_sample_use_only_the_current_members_address_and_verified_smtp(): void
+    {
+        $event = MessageEvent::Proposal;
+        $args = ['event' => $event->value];
+        $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        $sample = app(SendTemplateSample::class);
+        $this->assertDenied(fn () => $sample->execute($event, 1, 'denied'));
+        $this->roleFor($this->member, PermissionKey::MessageTemplatesManage);
+        $this->invalid(fn () => $sample->execute($event, 1, 'unverified'), 'smtp');
+        $this->assertNull($this->manage->test(Channel::Smtp, 1, self::RECIPIENT));
+        $this->process->calls = [];
+        $editor = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($editor);
+        $this->actingAs($editor->user);
+        $this->roleFor($editor, PermissionKey::MessageTemplatesManage);
+        $this->invalid(fn () => $sample->execute($event, 2, 'stale'), 'test');
+        $preview = Livewire::test(MessageTemplates::class)
+            ->mountAction('previewTemplate', $args + ['recipient' => 'other@example.org'])
+            ->assertMountedActionModalSee('Enviar teste para mim')
+            ->assertMountedActionModalSee('Visualizar proposta')
+            ->assertMountedActionModalDontSee('R$ 150,00');
+        $this->assertSame([], $this->process->calls);
+        $attempt = $preview->get('selection')['attempt'];
+        $preview->callMountedAction()->assertHasNoErrors()->assertNotified('Teste aceito pelo servidor de e-mail');
+        $this->assertSame(['dns', 'smtp'], array_column($this->process->calls, 0));
+        $data = $this->process->calls[1][1];
+        $this->assertSame($editor->user->email, $data['recipient']);
+        $message = quoted_printable_decode($data['message']);
+        $this->assertStringContainsString('text/plain', $message);
+        $this->assertStringContainsString('text/html', $message);
+        $this->assertStringContainsString('Visualizar proposta', $message);
+        $this->assertStringNotContainsString('href=', $message);
+        $this->assertStringNotContainsString('other@example.org', $message);
+        $this->assertStringNotContainsString($editor->user->email, $this->events());
+        $this->assertStringContainsString('message_template.sample_requested', $this->events());
+        $this->invalid(fn () => $sample->execute($event, 1, $attempt), 'test');
+        $this->process->result = 'timeout';
+        Livewire::test(MessageTemplates::class)->mountAction('previewTemplate', ['event' => MessageEvent::Certificate->value])
+            ->assertMountedActionModalSee('Acessar meus certificados')->callMountedAction()
+            ->assertNotified('Teste de e-mail não confirmado');
+        $this->invalid(fn () => $sample->execute($event, 1, 'limited'), 'test');
+        $this->assertCount(4, $this->process->calls);
+        $this->assertNotNull(TenantIntegration::sole()->verified_at);
+        $this->assertSame(0, DB::table('message_templates')->where('tenant_id', $editor->tenant_id)->count());
+        $this->assertSame(0, DB::table('proposal_share_links')->where('tenant_id', $editor->tenant_id)->count());
+    }
+
     public function test_browser_drawer_desktop_mobile_keyboard_and_slow_navigation(): void
     {
         $this->manage->save(Channel::Smtp, 0, self::SMTP);
         $this->roleFor($this->member, PermissionKey::MessageTemplatesManage);
-        $this->member->tenant->update(['trade_name' => 'Laboratório de demonstração']);
-        $this->member->user->update(['name' => 'Administrador de teste']);
+        $this->member->tenant->update(['trade_name' => 'Laboratório de demonstração', 'legal_name' => 'Laboratório Exemplo Ltda.', 'tax_id' => '00000000000000',
+            'phone' => '(11) 0000-0000', 'website' => 'www.example.org', 'email' => 'contato@example.org']);
+        $this->member->user->update(['name' => 'Administrador de teste', 'email' => 'operador@example.org']);
+        Storage::fake('private');
+        $logo = imagecreatetruecolor(128, 96);
+        imagefill($logo, 0, 0, imagecolorallocate($logo, 255, 255, 255));
+        imagefilledpolygon($logo, [4, 88, 56, 6, 76, 37, 43, 88], imagecolorallocate($logo, 32, 59, 86));
+        imagefilledpolygon($logo, [56, 88, 90, 36, 124, 88], imagecolorallocate($logo, 64, 124, 173));
+        ob_start();
+        imagepng($logo);
+        $file = UploadedFile::fake()->createWithContent('logo.png', ob_get_clean());
+        app(PrivateFiles::class)->upload($this->member->user, FilePurpose::CompanyLogo, $file);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         $input = new InputStream;
         $browser = new Process(['node', base_path('tests/Browser/integrations.cjs')], base_path(),

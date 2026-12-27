@@ -121,14 +121,17 @@ class SendPortalAccessTest extends AuthorizationTestCase
         $this->assertFalse((bool) $this->contact->fresh()->portal_full_access);
         $this->assertSame($this->contact->portal_version, $this->contact->fresh()->portal_version);
         if ($active) {
-            $this->assertStringContainsString(route('portal.login', ['tenant' => $this->member->tenant->slug], false), $message->getHtmlBody());
-            $this->assertStringNotContainsString('#', $message->getHtmlBody());
+            $login = 'https://localhost'.route('portal.login', ['tenant' => $this->member->tenant->slug], false);
+            $this->assertStringContainsString('href="'.$login.'"', $message->getHtmlBody());
+            $this->assertStringContainsString($login, $message->getTextBody());
+            $this->assertDoesNotMatchRegularExpression('/#[a-f0-9]{64}/', $message->getHtmlBody().$message->getTextBody());
             $this->assertNotNull($this->customer->portalInvites()->sole()->claimed_at);
         } else {
             $this->assertNotNull($this->customer->portalInvites()->oldest('id')->first()->revoked_at);
             $this->assertSame(1, $this->customer->portalInvites()->whereNull('revoked_at')->count());
             $this->assertStringContainsString('Ativar meu acesso', $message->getHtmlBody());
-            $this->assertStringNotContainsString($first, $message->getHtmlBody());
+            $this->assertStringContainsString('O convite vale por 30 minutos', $message->getTextBody());
+            $this->assertStringNotContainsString($first, $message->getHtmlBody().$message->getTextBody());
         }
     }
 

@@ -13,6 +13,7 @@ use App\Actions\Certificates\PrepareCertificateIdentification;
 use App\Actions\Certificates\PublishCertificateRevision;
 use App\Actions\Certificates\ReviewCertificate;
 use App\Actions\Certificates\SaveCertificateDraft;
+use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Discrepancies\ReconcileDiscrepancy;
 use App\Actions\Executions\RecordExecutionItem;
@@ -29,6 +30,7 @@ use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Actions\WorkOrders\ReleaseWorkOrderRevision;
+use App\Enums\AssetCustodyEventType;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
@@ -62,11 +64,13 @@ use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Services\Assets\AssetMovement;
 use App\Services\Certificates\CertificateContent;
 use App\Services\Certificates\CertificateDraftEligibility;
 use App\Services\Certificates\CertificateReviewReadiness;
 use App\Services\Certificates\CertificateWorkQueue;
 use App\Services\Certificates\PressureGaugeTemplate;
+use App\Services\Documents\CertificateSheet;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
 use App\Services\Documents\QrCode;
@@ -123,7 +127,10 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->activate($member);
         $actor = $member->user;
         $customer = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Laboratório cliente fictício', 'primary_address' => ['street' => 'Rua fictícia'], 'new_locations' => [['name' => 'Navio fictício', 'type' => 'vessel']]]);
-        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => [['label' => 'Faixa de medição', 'type' => 'decimal', 'required' => true]]]);
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => [
+            ['label' => 'Faixa de medição', 'type' => 'decimal', 'required' => true],
+            ['label' => 'Temperatura de operação', 'type' => 'range', 'unit' => '°C', 'required' => false],
+        ]]);
         $this->asset = $asset = AssetFixture::existing(['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => 'MAN-DOC', 'serial_number' => 'SERIE-DEMO',
             'customer_location_id' => $customer->locations()->where('type', 'vessel')->sole()->id, 'location_detail' => 'ROV – Painel 02']);
         $category = app(SaveServiceCategory::class)->execute($actor, null, ['name' => 'Calibração demo', 'active' => true]);
@@ -186,19 +193,13 @@ class CertificateDraftTest extends AuthorizationTestCase
 
     private function assertDraftQueue(int $new, int $draft, int $returned = 0): void
     {
-        $page = Livewire::test(Overview::class);
-        $card = collect($page->instance()->indicators())->firstWhere('label', 'Certificados não publicados');
-        $this->assertSame(['Não iniciados' => $new, 'Em elaboração' => $draft, 'Devolvidos para correção' => $returned], array_column($card['segments'], 'count', 'label'));
-        foreach ($card['segments'] as $state => $segment) {
-            $page->assertSee($segment['url']);
-            parse_str(parse_url($segment['url'], PHP_URL_QUERY), $params);
-            $this->assertSame($state, $params['filters']['state']['value']);
-            Livewire::withQueryParams($params)->test(ListUnpublishedCertificates::class)->assertCountTableRecords($segment['count']);
+        $expected = ['not_started' => $new, 'draft' => $draft, 'returned' => $returned];
+        $this->assertSame($expected, (new CertificateWorkQueue(auth()->user()))->counts());
+        foreach ($expected as $state => $count) {
+            Livewire::test(ListUnpublishedCertificates::class)->filterTable('state', $state)->assertCountTableRecords($count);
         }
-        $this->assertSame($new + $draft + $returned, $card['count']);
-        $this->assertStringEndsWith('/certificates/unpublished', $card['url']);
-        Livewire::withQueryParams([])->test(ListUnpublishedCertificates::class)->assertCountTableRecords($card['count']);
-        Livewire::test(ListCertificateQueue::class)->assertCountTableRecords($card['count']);
+        Livewire::withQueryParams([])->test(ListUnpublishedCertificates::class)->assertCountTableRecords(array_sum($expected));
+        Livewire::test(ListCertificateQueue::class)->assertCountTableRecords(array_sum($expected));
     }
 
     public function test_global_queue_opens_the_case_editor_and_restores_each_filtered_list(): void
@@ -546,7 +547,8 @@ class CertificateDraftTest extends AuthorizationTestCase
         $reviewer = $this->reviewer(PermissionKey::CertificatesReview);
         $this->activate($reviewer);
         $this->actingAs($reviewer->user);
-        Livewire::test(Overview::class)->assertDontSee('Não iniciados')->assertSee('Para conferir');
+        Livewire::test(Overview::class)->assertDontSee('Certificados não publicados')->assertDontSee('Para conferir');
+        $this->assertSame(['to_check' => 'Para conferir'], (new CertificateWorkQueue($reviewer->user))->states);
         Livewire::withQueryParams(['filters' => ['state' => ['value' => 'draft']]])->test(ListUnpublishedCertificates::class)->assertCountTableRecords(0);
         Livewire::withQueryParams(['filters' => ['state' => ['value' => 'draft']]])->test(ListCertificateQueue::class)->assertForbidden();
         $other = TenantMembership::factory()->create();
@@ -557,7 +559,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertDraftQueue(0, 0);
     }
 
-    public function test_overview_groups_all_authorized_certificate_stages_and_keeps_the_published_revision_visible(): void
+    public function test_certificate_queues_remain_available_outside_the_overview_and_keep_the_published_revision_visible(): void
     {
         Storage::fake('private');
         Queue::fake();
@@ -576,29 +578,18 @@ class CertificateDraftTest extends AuthorizationTestCase
             app(ManageTechnicalAuthorization::class)->grant($admin->user, $technician, $this->item->service, TechnicalClassification::NonAccredited, '2025-01-01');
         }
         $this->activate($member);
+        Livewire::test(Overview::class)->assertDontSee('Pendências prioritárias')->assertDontSee('Ver todas as filas')
+            ->assertDontSee('Certificados não publicados')->assertDontSee('Certificados publicados')->assertDontSee('Nos últimos 30 dias');
         $check = function (array $counts, int $published = 0, int $recent = 0) {
-            $page = Livewire::withQueryParams([])->test(Overview::class);
-            $cards = $page->instance()->indicators();
-            $this->assertSame(['Solicitações', 'Propostas', 'Ordens de serviço', 'Certificados não publicados', 'Certificados publicados'], array_column($cards, 'label'));
-            $pending = $cards[3];
-            $this->assertSame(['not_started', 'draft', 'returned', 'to_check', 'my_approval', 'approved'], array_keys($pending['segments']));
-            $this->assertSame($counts, array_column($pending['segments'], 'count'));
-            $this->assertSame(array_sum($counts), $pending['count']);
-            $this->assertSame($published, $cards[4]['count']);
-            $this->assertSame($recent, $cards[4]['segments']['recent_publications']['count']);
-            $this->assertStringEndsWith('/certificates/unpublished', $pending['url']);
-            $this->assertStringEndsWith('/certificates/published', $cards[4]['url']);
-            $page->assertSee($pending['url'])->assertSee($cards[4]['url']);
+            $states = ['not_started', 'draft', 'returned', 'to_check', 'my_approval', 'approved'];
+            $this->assertSame(array_combine($states, $counts), (new CertificateWorkQueue(auth()->user()))->counts());
             Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(array_sum($counts));
-            Livewire::test(ListPublishedCertificates::class)->assertCountTableRecords($published);
-            foreach ([...$pending['segments'], ...$cards[4]['segments']] as $state => $segment) {
-                if (! $segment['count'] && $state !== 'recent_publications') {
-                    continue;
+            Livewire::test(ListPublishedCertificates::class)->assertCountTableRecords($published)
+                ->filterTable('recent_publications')->assertCountTableRecords($recent);
+            foreach (array_combine($states, $counts) as $state => $count) {
+                if ($count) {
+                    Livewire::test(ListUnpublishedCertificates::class)->filterTable('state', $state)->assertCountTableRecords($count);
                 }
-                $page->assertSee($segment['url']);
-                parse_str(parse_url($segment['url'], PHP_URL_QUERY), $params);
-                Livewire::withQueryParams($params)->test($state === 'recent_publications' ? ListPublishedCertificates::class : ListUnpublishedCertificates::class)
-                    ->assertCountTableRecords($segment['count']);
             }
             Livewire::withQueryParams([]);
         };
@@ -733,6 +724,41 @@ class CertificateDraftTest extends AuthorizationTestCase
             }
             $this->assertSame($status, $certificate->revisions()->sole()->status);
         }
+    }
+
+    public function test_equipment_movement_requires_current_publication_and_independent_physical_return(): void
+    {
+        Storage::fake('private');
+        Queue::fake();
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::AssetsViewMovement, PermissionKey::CustodyRecord, PermissionKey::CertificatesCancel);
+        $order = WorkOrder::findOrFail($this->item->work_order_id);
+        $event = fn (AssetCustodyEventType $type) => app(RecordAssetCustody::class)->execute($actor, $order, (string) Str::uuid(), $type, [
+            'asset_ids' => [$this->asset->id], 'occurred_at' => '2025-01-03 09:00:00',
+        ]);
+        $movement = app(AssetMovement::class);
+        $event(AssetCustodyEventType::Received);
+        $certificate = $this->approveNumberedCertificate();
+        $revision = $certificate->workingRevision()->sole();
+        $this->assertSame(1, $movement->counts($actor)['awaiting_certification']);
+        $this->assertSame(0, $movement->counts($actor)['certified']);
+
+        $publisher = $this->reviewer(PermissionKey::CertificatesPublish);
+        $this->activate($publisher);
+        $publish = app(PublishCertificateRevision::class);
+        $request = $publish->request($publisher->user, $certificate, $revision->workflowFingerprint());
+        $publish->process($publisher->user, $request->id, $request->request_key);
+        $this->activate($this->member);
+        $this->assertSame(0, $movement->counts($actor)['awaiting_certification']);
+        $this->assertSame($this->asset->id, $movement->query($actor, 'certified')->sole()->id);
+        $this->assertSame(0, $movement->counts($actor)['awaiting_return']);
+
+        app(CancelCertificateRevision::class)->execute($actor, $certificate->refresh(), $revision->id, 'Revisão de teste');
+        $this->assertSame(0, $movement->counts($actor)['certified']);
+        $this->assertSame(1, $movement->counts($actor)['awaiting_certification']);
+        $event(AssetCustodyEventType::Returned);
+        $this->assertSame(0, $movement->counts($actor)['inside']);
+        $this->assertSame(0, $movement->counts($actor)['awaiting_certification']);
     }
 
     public function test_cancelled_current_revision_preserves_history_and_requires_new_publication(): void
@@ -1257,15 +1283,12 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->actingAs($signer->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $overview = Livewire::test(Overview::class)->assertSee('Para aprovar');
-        $this->assertSame(0, collect($overview->instance()->indicators())->firstWhere('label', 'Certificados não publicados')['segments']['my_approval']['count']);
+        $this->assertSame(0, (new CertificateWorkQueue($signer->user))->counts()['my_approval']);
+        Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(0);
         $this->activate($this->member);
         $authorization = app(ManageTechnicalAuthorization::class)->grant($actor, $signer, $service, TechnicalClassification::Accredited, '2025-01-01');
         $this->activate($signer);
-        $overview = Livewire::test(Overview::class);
-        $card = collect($overview->instance()->indicators())->firstWhere('label', 'Certificados não publicados');
-        $this->assertSame(1, $card['count']);
-        $this->assertSame(1, $card['segments']['my_approval']['count']);
+        $this->assertSame(1, (new CertificateWorkQueue($signer->user))->counts()['my_approval']);
         Livewire::test(ListUnpublishedCertificates::class)->assertCountTableRecords(1)->assertTableActionVisible('open', $item);
         Livewire::test(ListCertificates::class)->filterTable('workflow', 'my_approval')
             ->assertSee('Certificados que posso aprovar')->assertCanSeeTableRecords([$certificate]);
@@ -1511,6 +1534,23 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->roleFor($member, ...$keys);
 
         return $member;
+    }
+
+    public function test_numeric_range_is_formatted_only_for_display_in_the_certificate_sheet(): void
+    {
+        $asset = $this->asset->fresh();
+        [$pressure, $temperature] = array_column($asset->schemaVersion->schema['fields'], 'key');
+        app(SaveAsset::class)->saveSpecifications($this->member->user, $asset, $asset->asset_type_version_id, $asset->specifications, [
+            $pressure => '10', $temperature => ['from' => '-50,5', 'to' => '300'],
+        ]);
+        $revision = $this->completeDraft(false)->workingRevision()->sole();
+        $snapshot = $revision->asset_snapshot;
+        $this->assertEquals(['from' => '-50.5', 'to' => '300'], $snapshot['specifications'][$temperature]);
+        $html = CertificateSheet::fromDraft($revision)->html;
+        $this->assertStringContainsString('-50,5 a 300 °C', $html);
+        $this->assertStringNotContainsString('°C °C', $html);
+        $this->assertSame($snapshot, $revision->asset_snapshot);
+        $this->assertSame([], app(CertificateReviewReadiness::class)->issues($revision));
     }
 
     public function test_review_requires_complete_specifications_and_vigente_authorization_and_preserves_the_candidate(): void

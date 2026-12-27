@@ -134,7 +134,7 @@ final readonly class SendPortalAccess
         if ($active) {
             $url = $this->login();
             $body = $this->loginMessage($url);
-            $this->mailer->send($this->context->tenant(), trim($contact->email), 'Acesso ao Portal do Cliente', 'portal.notice', compact('url', 'body'));
+            $this->mailer->sendPortal($this->context->tenant(), trim($contact->email), 'access', 'Acesso ao Portal do Cliente', $body, $url);
         } else {
             $this->invitations->send($actor, $customer, $contact);
         }

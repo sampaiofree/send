@@ -25,8 +25,8 @@ final class ProposalBuilder extends TenantBuilder
         $columns = array_map(fn ($column) => Str::afterLast($column, '.'), $columns);
         throw_if($this->model instanceof Proposal || array_intersect($columns, ['id', 'customer_id', 'proposal_id', 'proposal_revision_id', 'line_no', 'source_request_item_id', 'created_by_membership_id', 'revision_no', 'status', 'snapshot', 'pdf_file_id', 'formalized_at', 'formalized_by_membership_id', 'base_revision_id', 'change_reason', 'content_hash', 'draft_slot', 'service_snapshot']), AuthorizationException::class);
         $this->callScope(fn () => $this->model instanceof ProposalRevision
-            ? $this->where('status', 'draft')
-            : $this->whereIn('proposal_revision_id', ProposalRevision::query()->select('id')->where('status', 'draft')));
+            ? $this->editableDraft()
+            : $this->whereIn('proposal_revision_id', ProposalRevision::query()->select('id')->editableDraft()));
     }
 
     public function freezeItem(ProposalRevision $revision, array $snapshot): int
@@ -34,7 +34,7 @@ final class ProposalBuilder extends TenantBuilder
         throw_unless($this->model instanceof ProposalItem && $revision->status === 'draft', AuthorizationException::class);
 
         return $this->where('proposal_revision_id', $revision->id)->where('customer_id', $revision->customer_id)
-            ->whereIn('proposal_revision_id', ProposalRevision::query()->select('id')->where('status', 'draft'))
+            ->whereIn('proposal_revision_id', ProposalRevision::query()->select('id')->editableDraft())
             ->whereNull('service_snapshot')->toBase()->update(['service_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'updated_at' => now('UTC')]);
     }
 
@@ -42,8 +42,9 @@ final class ProposalBuilder extends TenantBuilder
     {
         throw_unless($this->model instanceof ProposalRevision && $file->purpose === FilePurpose::ProposalPdf && $file->status === 'ready', AuthorizationException::class);
 
-        return $this->where('status', 'draft')->where('customer_id', $file->customer_id)->toBase()->update([
+        return $this->editableDraft()->where('customer_id', $file->customer_id)->toBase()->update([
             'status' => 'awaiting_approval', 'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+            'notes' => $snapshot['terms']['notes'],
             'content_hash' => $hash, 'pdf_file_id' => $file->id, 'formalized_by_membership_id' => $memberId,
             'formalized_at' => now('UTC')->format('Y-m-d H:i:s.u'), 'updated_at' => now('UTC'),
         ]);
@@ -54,6 +55,7 @@ final class ProposalBuilder extends TenantBuilder
         throw_unless($this->model instanceof ProposalRevision && in_array($decision->decision, ['approved', 'rejected'], true), AuthorizationException::class);
 
         return $this->whereKey($decision->proposal_revision_id)->where('proposal_id', $decision->proposal_id)->where('customer_id', $decision->customer_id)->where('status', 'awaiting_approval')
+            ->whereHas('proposal', fn ($q) => $q->whereNull('cancelled_at'))
             ->toBase()->update(['status' => $decision->decision, 'updated_at' => now('UTC')]);
     }
 
@@ -63,7 +65,7 @@ final class ProposalBuilder extends TenantBuilder
             && $number->document_type === DocumentType::Proposal && $number->state === DocumentNumberState::Assigned
             && ($number->format_snapshot['proposal_id'] ?? null) === $revision->proposal_id, AuthorizationException::class);
 
-        return $this->whereKey($revision->proposal_id)->where('customer_id', $revision->customer_id)->where('current_revision_id', $previousId)
+        return $this->whereKey($revision->proposal_id)->whereNull('cancelled_at')->where('customer_id', $revision->customer_id)->where('current_revision_id', $previousId)
             ->where(fn ($query) => $query->whereNull('document_number_id')->orWhere('document_number_id', $number->id))
             ->toBase()->update(['current_revision_id' => $revision->id, 'document_number_id' => $number->id, 'updated_at' => now('UTC')]);
     }
@@ -99,8 +101,11 @@ final class ProposalBuilder extends TenantBuilder
     public function insertGetId(array $values, $sequence = null)
     {
         throw_if($this->model instanceof Proposal, AuthorizationException::class);
+        if ($this->model instanceof ProposalRevision) {
+            throw_unless(Proposal::query()->whereNull('cancelled_at')->lockForUpdate()->find($values['proposal_id'] ?? null), AuthorizationException::class);
+        }
         if ($this->model instanceof ProposalItem) {
-            throw_unless(ProposalRevision::query()->where('status', 'draft')->lockForUpdate()->find($values['proposal_revision_id'] ?? null), AuthorizationException::class);
+            throw_unless(ProposalRevision::query()->editableDraft()->lockForUpdate()->find($values['proposal_revision_id'] ?? null), AuthorizationException::class);
         }
 
         return parent::insertGetId($values, $sequence);

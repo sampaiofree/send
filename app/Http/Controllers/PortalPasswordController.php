@@ -31,7 +31,7 @@ final class PortalPasswordController
                     if ($access->links($user, $company)->exists()) {
                         $url = rtrim(config('app.url'), '/').route('portal.reset', ['tenant' => $company->slug], false).'#'.$token;
                         try {
-                            app(TenantMailer::class)->send($company, $user->email, 'Redefinir senha do portal', 'portal.reset-link', compact('company', 'url'));
+                            app(TenantMailer::class)->resetPassword($company, $user->email, $url);
                         } catch (\Throwable) {
                             Log::warning('portal.reset_delivery_failed', ['tenant_id' => $company->id]);
                         }

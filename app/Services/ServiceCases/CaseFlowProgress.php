@@ -6,6 +6,7 @@ use App\Enums\AssetCustodyEventType;
 use App\Enums\ExecutionItemStatus;
 use App\Models\Certificate;
 use App\Models\CustomerRequest;
+use App\Models\CustomerRequestItem;
 use App\Models\Service;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevisionItem;
@@ -69,7 +70,12 @@ final readonly class CaseFlowProgress
         if ($source) {
             Gate::authorize($source instanceof WorkOrder ? 'view' : 'recordCustody', $source);
         }
-        $lab = $lines->where('planned_mode', 'laboratory');
+        if ($source instanceof CustomerRequest && $lines->first() instanceof CustomerRequestItem) {
+            $modes = EquipmentMode::lineModes($source, $lines);
+            $lab = $lines->filter(fn ($line) => $modes[$line->id] === 'laboratory');
+        } else {
+            $lab = $lines->where('planned_mode', 'laboratory');
+        }
         $events = $source?->custodyEvents()->with('recordedBy.user', 'asset:id,asset_type_id')->orderBy('id')->get() ?? collect();
         if ($lab->isEmpty() && $events->isEmpty()) {
             return null;

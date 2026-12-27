@@ -1,5 +1,6 @@
 @php
     use App\Enums\PermissionKey;
+    use App\Enums\WorkOrderStatus;
 
     $revision = $released ?? $plan;
     $information = $orderPage === 'informacoes';
@@ -9,7 +10,12 @@
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
             <h2 class="text-lg font-semibold">Ordem de serviço</h2>
-            <x-filament::badge :color="$order->operational_status->getColor()">Revisão {{ $revision->displayNumber() }} · {{ $order->operational_status->getLabel() }}</x-filament::badge>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-filament::badge :color="$order->operational_status->getColor()">Revisão {{ $revision->displayNumber() }} · {{ $order->operational_status->getLabel() }}</x-filament::badge>
+                @if($released && $plan?->status === 'draft' && in_array($order->operational_status, [WorkOrderStatus::Open, WorkOrderStatus::InProgress], true))
+                    <x-filament::badge :color="$plan->state()->getColor()" data-order-draft>Revisão {{ $plan->displayNumber() }} · {{ $plan->state()->getLabel() }}</x-filament::badge>
+                @endif
+            </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             @if($information && $case->allowsChanges())
@@ -35,6 +41,9 @@
             @endif
         </div>
     </div>
+    @if($showDifferences && $operational && $plan?->status === 'draft')
+        <div class="mb-4">@include('filament.service-cases.revision-changes', ['commercial' => []])</div>
+    @endif
     @if($order->operational_status === \App\Enums\WorkOrderStatus::Cancelled)
         <p class="mb-4 text-sm" role="status">OS cancelada em {{ $order->cancelled_at->timezone($zone)->format('d/m/Y H:i') }}. A execução está interrompida.
             @can(PermissionKey::WorkOrdersCancel->value) {{ $order->cancellation_reason }} @endcan

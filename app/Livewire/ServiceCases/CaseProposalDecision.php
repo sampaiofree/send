@@ -41,7 +41,10 @@ class CaseProposalDecision extends Component implements HasActions, HasSchemas
     public string $contentHash;
 
     #[Locked]
-    public bool $expired;
+    public bool $refusalOnly;
+
+    #[Locked]
+    public bool $firstApproval;
 
     public array $data = [];
 
@@ -49,10 +52,12 @@ class CaseProposalDecision extends Component implements HasActions, HasSchemas
     {
         $this->caseId = $caseId;
         $this->revisionId = $revisionId;
-        $revision = $this->proposal()->currentRevision;
+        $proposal = $this->proposal();
+        $revision = $proposal->currentRevision;
         abort_unless($revision && $revision->id === $revisionId && $revision->status === 'awaiting_approval', 404);
         $this->contentHash = $revision->content_hash;
-        $this->expired = $revision->displayStatus() === 'expired';
+        $this->refusalOnly = $revision->displayStatus() === 'expired' || $proposal->draftBlocksApproval();
+        $this->firstApproval = ! $this->refusalOnly && $proposal->workOrder()->doesntExist();
         $this->form->fill();
         $this->rememberData();
     }
@@ -72,7 +77,9 @@ class CaseProposalDecision extends Component implements HasActions, HasSchemas
 
     public function form(Schema $schema): Schema
     {
-        return $schema->statePath('data')->columns(2)->components(ProposalDecisionFields::make($this->expired));
+        return $schema->statePath('data')->columns(2)->components(ProposalDecisionFields::make(
+            $this->refusalOnly, inCase: true, firstApproval: $this->firstApproval,
+        ));
     }
 
     public function save(RecordProposalDecision $record): void

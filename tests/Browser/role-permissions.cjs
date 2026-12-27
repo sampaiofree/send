@@ -105,10 +105,12 @@ async function check(browser, html, width) {
             return [button.querySelector('span').textContent.trim(), [...panel.querySelectorAll('input[type=checkbox]')].map(input => input.value)];
         })));
         assert.equal(categories.Atendimentos, undefined);
+        assert(categories.Cadastros.includes('assets.view_movement'));
         assert(categories.Certificados.includes('certificates.import_existing'));
         assert(categories.Certificados.includes('certificates.print_label'));
         assert(categories['Solicitações'].includes('customer_requests.cancel'));
         assert(categories['Ordens de serviço'].includes('work_orders.cancel'));
+        assert(categories.Cadastros.includes('customers.view_retention'));
         assert.equal(Object.keys(categories).length, 8);
         assert.equal((await page.$$('.send-permissions button.fi-link')).length, Object.keys(categories).length);
         await filter('cancelar solicitações de clientes');

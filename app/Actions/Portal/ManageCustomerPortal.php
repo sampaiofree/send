@@ -45,7 +45,7 @@ final readonly class ManageCustomerPortal
             $this->deny('O convite mudou. Atualize os dados do contato antes de reenviar.');
         }
         try {
-            app(TenantMailer::class)->send($company, $email, 'Ativar meu acesso ao portal', 'portal.invitation', compact('company', 'record', 'email', 'url'));
+            app(TenantMailer::class)->invite($company, $record, $email, $url);
         } catch (UnconfirmedSmtpDelivery $error) {
             // The server may have accepted DATA. Preserve the one-use link until expiry or a new invitation.
             Log::warning('portal.invitation_unconfirmed', ['tenant_id' => $company->id, 'contact_id' => $contact->id]);

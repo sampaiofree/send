@@ -22,17 +22,20 @@ use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Filament\Resources\AssetResource\Pages\ViewAsset;
 use App\Filament\Resources\CustomerResource\Pages\ViewCustomer;
 use App\Filament\Resources\CustomerResource\RelationManagers\AssetsRelationManager;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Livewire\ServiceCases\CaseCustody;
 use App\Models\ActivityLog;
 use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
+use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\ServiceCaseAsset;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\AssetTypes\SpecificationValidator;
 use App\Services\Catalog\DuplicateCheck;
+use App\Services\CustomerRequests\RequestEquipment;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -99,7 +102,7 @@ class AssetTest extends AuthorizationTestCase
     private function drawer(ServiceCase $case)
     {
         return Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('addEquipment')
-            ->mountAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'))
+            ->mountAction(TestAction::make('registerAsset')->schemaComponent('asset_id', 'mountedActionSchema0'))
             ->assertMountedActionModalSee('Cadastrar e adicionar ao atendimento');
     }
 
@@ -110,7 +113,10 @@ class AssetTest extends AuthorizationTestCase
         $case = $this->openCase($member, $customer);
         $this->drawer($case)
             ->assertMountedActionModalDontSee('Cadastrar novo cliente')
-            ->callAction(TestAction::make('registerAssetType')->schemaComponent('asset_type_id', 'mountedActionSchema1'), ['name' => 'Sensor de teste'])
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent('asset_type_id', 'mountedActionSchema1'), [
+                'name' => 'Sensor de teste',
+                'fields' => [['label' => 'À prova de água', 'type' => 'boolean', 'required' => true]],
+            ])
             ->assertHasNoActionErrors()->assertSet('mountedActions.1.data.asset_type_id', AssetType::sole()->id)
             ->fillForm(['tag' => 'T-33'])
             ->mountAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id', 'mountedActionSchema1'))
@@ -125,6 +131,7 @@ class AssetTest extends AuthorizationTestCase
         $asset = Asset::sole();
         $this->assertSame($customer->id, $asset->customer_id);
         $this->assertSame(AssetType::sole()->id, $asset->asset_type_id);
+        $this->assertTrue($asset->schemaVersion->schema['fields'][0]['required']);
         $this->assertSame('Plataforma fictícia', $asset->location->type_name);
         $this->assertSame('Convés, painel 3', $asset->location_detail);
         $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $asset->id,
@@ -430,6 +437,103 @@ class AssetTest extends AuthorizationTestCase
         $this->assertSame('3.000', $log->before_data['specifications'][$key]);
     }
 
+    public function test_confirming_a_new_type_only_discards_the_previous_technical_values(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $case = $this->openCase($member, $customer);
+        $first = $this->type($member, [['label' => 'Capacidade', 'type' => 'integer', 'required' => false]]);
+        $oldKey = $first->currentVersion->schema['fields'][0]['key'];
+        $path = 'mountedActions.1.data';
+        $drawer = $this->drawer($case)
+            ->assertSet("$path.asset_type_id", $first->id)
+            ->assertSet("$path.asset_type_version_id", $first->current_version_id)
+            ->assertMountedActionModalSee('Capacidade')
+            ->set("$path.specifications.$oldKey", '0')
+            ->set("$path.tag", 'MED-15');
+        $second = $this->type($member, [['label' => 'Sonda', 'type' => 'string', 'required' => false]], 'Termômetro');
+        $newKey = $second->currentVersion->schema['fields'][0]['key'];
+        $drawer->set("$path.asset_type_id", $second->id)
+            ->assertSet("$path.specifications.$oldKey", '0')
+            ->set("$path.discard_specifications", true)
+            ->assertSet("$path.asset_type_version_id", $second->current_version_id)
+            ->assertMountedActionModalDontSee('Capacidade')->assertMountedActionModalSee('Sonda')
+            ->assertSet("$path.tag", 'MED-15')
+            ->set("$path.specifications.$newKey", 'PT100')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $asset = Asset::sole();
+        $this->assertSame([$newKey => 'PT100'], $asset->specifications);
+        $this->assertSame('MED-15', $asset->tag);
+    }
+
+    public function test_case_registration_keeps_partial_specifications_and_suggests_them_independently_in_the_request(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $case = $this->openCase($member, $customer);
+        $type = $this->type($member, $this->fields());
+        [$text, $integer, $decimal, $boolean] = array_column($type->currentVersion->schema['fields'], 'key');
+        $input = $this->data($customer, $type, [$text => '', $integer => '0', $decimal => '12,500', $boolean => '0']);
+        $register = app(RegisterFormOption::class);
+        $request = $case->customerRequest;
+        $asset = $register->asset($member->user, new RequestRegistration($request), $customer->id, null, $input)->fresh();
+        $this->assertSame($type->current_version_id, $asset->asset_type_version_id);
+        $this->assertSame($asset->id, ServiceCaseAsset::sole()->asset_id);
+        $this->assertCount(3, $asset->specifications);
+        $this->assertSame('0', $asset->specifications[$integer]);
+        $this->assertSame('12.500', $asset->specifications[$decimal]);
+        $this->invalid(fn () => app(SpecificationValidator::class)->values(
+            $type->currentVersion->schema, [$decimal => '12,500'], requireComplete: false,
+        ), "specifications.$decimal");
+        $this->assertFalse($asset->specifications[$boolean]);
+        [$values, $confirm] = app(RequestEquipment::class)->suggestions($type->currentVersion, $asset);
+        $this->assertSame([], $confirm);
+        $this->assertEquals($asset->specifications, $values);
+        $values[$decimal] = '13,5';
+        $saved = app(ManageCustomerRequests::class)->save($member->user, ['customer_id' => $customer->id, 'items' => [[
+            'description' => 'Conferir pressão', 'quantity' => 1, 'asset_id' => $asset->id,
+            'asset_type_version_id' => $type->current_version_id, 'equipment_data' => $values,
+        ]]], $request, $request->version);
+        $this->assertSame('13.5', $saved->items->sole()->equipment_data[$decimal]);
+        $this->assertSame($asset->specifications, $asset->fresh()->specifications);
+
+        $archived = $register->asset($member->user, new ArchiveRegistration, $customer->id, null, $input);
+        $this->assertSame([], $archived->specifications);
+        $this->assertSame(1, ServiceCaseAsset::count());
+    }
+
+    public function test_invalid_case_specifications_or_stale_version_do_not_create_or_identify_an_asset(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $case = $this->openCase($member, $customer);
+        $type = $this->type($member, $this->fields());
+        $fields = $type->currentVersion->schema['fields'];
+        $key = $fields[2]['key'];
+        $input = $this->data($customer, $type, [$key => '10']);
+        $register = fn (array $data, ?int $service = null) => app(RegisterFormOption::class)->asset(
+            $member->user, new RequestRegistration($case->customerRequest), $customer->id, $service, $data,
+        );
+        $this->invalid(fn () => $register(['specifications' => ['unknown' => 10]] + $input), 'specifications.unknown');
+        $this->invalid(fn () => $register(['specifications' => [$key => '1,2,3']] + $input), 'specifications.'.$key);
+        $this->invalid(fn () => $register(['asset_type_version_id' => null] + $input), 'asset_type_version_id');
+        $service = Service::factory()->create(['active' => true, 'compatibility_mode' => 'specific']);
+        $other = $this->type($member, [], 'Outro tipo');
+        $service->assetTypeLinks()->create(['asset_type_id' => $other->id]);
+        $this->invalid(fn () => $register($input, $service->id), 'asset_type_id');
+        $this->invalid(fn () => $register(['asset_type_version_id' => $other->current_version_id] + $input), 'asset_type_id');
+        $fields[2]['unit'] = 'psi';
+        app(SaveAssetType::class)->execute($member->user, $type, [
+            'name' => $type->name, 'active' => true, 'fields' => $fields,
+        ], $type->current_version_id);
+        $this->invalid(fn () => $register($input), 'asset_type_id');
+        unset($input['specifications']);
+        $this->invalid(fn () => $register($input), 'asset_type_id');
+        $this->assertSame(0, Asset::count());
+        $this->assertSame(0, ServiceCaseAsset::count());
+        $this->assertSame(1, $member->tenant->fresh()->next_asset_number);
+    }
+
     public function test_basic_registration_is_independent_of_the_schema_required_fields(): void
     {
         $member = $this->manager();
@@ -445,7 +549,7 @@ class AssetTest extends AuthorizationTestCase
         Filament::setTenant($member->tenant);
         $page = $this->drawer($this->openCase($member, $customer))
             ->fillForm(['asset_type_id' => $type->id, 'name' => 'Dados preenchidos'])
-            ->assertMountedActionModalDontSee('Especificações técnicas');
+            ->assertMountedActionModalSee('Especificações técnicas');
 
         // A new identification can safely use the latest schema because no technical values were collected.
         $fields = $old->schema['fields'];
@@ -484,7 +588,8 @@ class AssetTest extends AuthorizationTestCase
             'name' => $type->name, 'active' => true, 'fields' => $fields,
         ], $updated->current_version_id);
         Livewire::test(EditAsset::class, ['record' => $asset->id])
-            ->assertFormFieldDoesNotExist('specifications.'.$key)
+            ->assertFormFieldExists('specifications.'.$key)
+            ->assertSet('data.specifications.'.$key, '12.345')
             ->fillForm(['name' => 'Identificação atualizada'])->call('save')->assertHasNoFormErrors();
         $this->assertSame($updated->current_version_id, $asset->fresh()->asset_type_version_id);
         $this->assertSame([$key => '12.345'], $asset->fresh()->specifications);
@@ -495,6 +600,90 @@ class AssetTest extends AuthorizationTestCase
         $this->assertSame('12.345', $asset->fresh()->specifications[$key]);
         $this->assertSame('0.001', $asset->fresh()->specifications[$unchanged]);
         $this->assertDatabaseHas('activity_logs', ['subject_id' => $asset->id, 'subject_type' => 'asset', 'action' => 'asset.specifications_updated']);
+    }
+
+    public function test_case_equipment_editor_saves_both_sections_atomically_and_rechecks_the_original_version(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member, [['label' => 'Faixa de medição', 'type' => 'range', 'required' => true, 'unit' => '°C']]);
+        $key = $type->currentVersion->schema['fields'][0]['key'];
+        $case = $this->openCase($member, $customer);
+        $asset = $this->archiveAsset($member->user, $this->data($customer, $type, [$key => ['from' => '-50', 'to' => '300']]));
+        $edit = fn () => Livewire::withQueryParams(['atendimento' => $case->id])->test(EditAsset::class, ['record' => $asset->id]);
+        $edit()->assertNotFound();
+        app(IdentifyCaseEquipment::class)->execute($member->user, $case, [$asset->id]);
+        $stale = $edit()->set('data.name', 'Edição antiga');
+        $page = $edit()->assertFormFieldIsDisabled('customer_id')->assertFormFieldIsDisabled('asset_type_id')
+            ->assertSet("data.specifications.$key.from", '-50')->assertSee('cadastro permanente')
+            ->set('data.name', 'Termômetro digital')->set('data.manufacturer', 'Fábrica')
+            ->set("data.specifications.$key.to", '-80')->call('save')->assertHasFormErrors(["specifications.$key.to"])
+            ->assertSet('data.name', 'Termômetro digital');
+        $this->assertNull($asset->fresh()->name);
+        $page->set("data.specifications.$key.to", '250,5')->call('save')->assertHasNoFormErrors()
+            ->assertRedirect(ServiceCaseResource::itemsUrl($case, 'recebimento'));
+        $stale->call('save')->assertHasErrors('data.specifications');
+        $this->assertSame('Termômetro digital', $asset->refresh()->name);
+        $this->assertSame('Fábrica', $asset->manufacturer);
+        $this->assertSame('250.5', $asset->specifications[$key]['to']);
+        $other = $this->type($member, [], 'Outro tipo');
+        $this->invalid(fn () => app(SaveAsset::class)->updateDetails($member->user, $asset, [
+            'customer_id' => $customer->id, 'asset_type_id' => $other->id, 'confirm_type_change' => true,
+        ], SaveAsset::fingerprint($asset), $case->id), 'asset_type_id');
+        $this->assertSame($type->id, $asset->fresh()->asset_type_id);
+    }
+
+    public function test_case_equipment_removal_requires_confirmation_and_keeps_the_asset_available(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member);
+        $case = $this->openCase($member, $customer);
+        $asset = $this->archiveAsset($member->user, $this->data($customer, $type));
+        $identify = app(IdentifyCaseEquipment::class);
+        $identify->execute($member->user, $case, [$asset->id]);
+        $table = fn () => Livewire::test(CaseCustody::class, ['caseId' => $case->id]);
+        $table()->assertSee('Editar equipamento')->assertTableActionDoesNotExist('specifications', null, $asset->id)
+            ->mountTableAction('removeEquipment', $asset->id)->assertMountedActionModalSee($asset->internal_code)
+            ->call('unmountAction')->assertCountTableRecords(1);
+        $table()->callTableAction('removeEquipment', $asset->id)->assertHasNoActionErrors()
+            ->assertDispatched('case-items-saved')->assertCountTableRecords(0);
+        $this->assertNotNull($asset->fresh());
+        $this->assertNotNull(ServiceCaseAsset::sole()->removed_at);
+        $identify->execute($member->user, $case, [$asset->id]);
+        $table()->assertCountTableRecords(1);
+        $this->assertSame(2, ServiceCaseAsset::count());
+        $this->assertSame(1, ServiceCaseAsset::active()->count());
+        $this->get(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'historico']))
+            ->assertOk()->assertSee('Equipamento removido do atendimento')->assertSee($asset->internal_code.' · Sem serviços vinculados');
+    }
+
+    public function test_numeric_range_can_be_reopened_and_only_real_changes_are_audited(): void
+    {
+        $member = $this->manager();
+        $customer = $this->customer($member);
+        $type = $this->type($member, [['label' => 'Faixa de medição', 'type' => 'range', 'unit' => '°C', 'required' => true]]);
+        $key = $type->currentVersion->schema['fields'][0]['key'];
+        $asset = $this->archiveAsset($member->user, [
+            'customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active',
+        ]);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $edit = fn () => Livewire::test(EditAssetSpecifications::class, ['record' => $asset->id]);
+        $edit()->set("data.specifications.$key.from", '-50,5')->set("data.specifications.$key.to", '-60')
+            ->call('save')->assertHasFormErrors(["specifications.$key.to"])
+            ->assertSet("data.specifications.$key.from", '-50,5')
+            ->set("data.specifications.$key.to", '300')->call('save')->assertHasNoFormErrors();
+        $edit()->assertSet("data.specifications.$key.from", '-50.5')->assertSet("data.specifications.$key.to", '300')
+            ->call('save')->assertHasNoFormErrors();
+        Livewire::test(ViewAsset::class, ['record' => $asset->id])->assertSee('-50,5 a 300 °C');
+        $this->assertSame(1, ActivityLog::query()->where([
+            'subject_id' => $asset->id, 'subject_type' => 'asset', 'action' => 'asset.specifications_updated',
+        ])->count());
+        $edit()->set("data.specifications.$key.from", '')->set("data.specifications.$key.to", '')
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame([], $asset->fresh()->specifications);
     }
 
     public function test_technical_form_rejects_concurrent_value_and_type_changes_preserving_input(): void
@@ -596,7 +785,8 @@ class AssetTest extends AuthorizationTestCase
         $member = $this->manager();
         $customer = $this->customer($member);
         $other = $this->customer($member);
-        $data = $this->data($customer, $this->type($member));
+        $type = $this->type($member, $this->fields());
+        $data = $this->data($customer, $type, [$type->currentVersion->schema['fields'][3]['key'] => false]);
         $case = $this->openCase($member, $customer);
         $origin = new CaseEquipmentRegistration($case);
         $actor = $member->user;
@@ -666,7 +856,7 @@ class AssetTest extends AuthorizationTestCase
         Livewire::test(EditAsset::class, ['record' => $asset->id])
             ->assertSeeInOrder(['Código do equipamento no SEND', 'Situação', 'Cliente', 'Tipo de equipamento', 'Nome ou descrição'])
             ->assertDontSee('x-send-after=', false)
-            ->assertFormFieldDoesNotExist('specifications.'.$keys[3])
+            ->assertSet('data.specifications.'.$keys[3], '0')
             ->fillForm(['name' => 'Instrumento editado'])->call('save')->assertHasNoFormErrors();
         Livewire::test(ViewAsset::class, ['record' => $asset->id])->assertSee('Instrumento editado')->assertSee('Não')->assertSee('Versão 1');
         Livewire::test(ListAssets::class)->searchTable('DEMO')->assertCanSeeTableRecords([$asset])

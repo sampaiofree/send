@@ -3,7 +3,7 @@
         <div class="mb-4">
             <x-filament::callout color="warning" icon="heroicon-o-document-text"
                 heading="Proposta emitida"
-                description="Alterar preços ou itens exige revisão da proposta. Antes de salvar, você poderá conferir os documentos afetados." />
+                description="Ao alterar preços ou itens, confira as mudanças e informe o motivo para criar uma revisão em rascunho." />
         </div>
     @endif
     @include('filament.service-cases.items-table', [

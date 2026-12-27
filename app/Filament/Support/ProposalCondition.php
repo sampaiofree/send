@@ -30,13 +30,19 @@ final class ProposalCondition
         'commercial_conditions' => 'Outras condições comerciais',
     ];
 
+    public static function validity(bool $compact = false): DatePicker
+    {
+        $field = DatePicker::make('valid_until')->label(self::COMMERCIAL_LABELS['valid_until'])->markAsRequired();
+        $help = 'Obrigatória para gerar a proposta.';
+
+        return $compact ? $field->hintIcon('heroicon-o-information-circle', $help) : $field->helperText($help);
+    }
+
     /** @return array{Section, ?Section} */
-    public static function commercialSections(?TextInput $order): array
+    public static function commercialSections(?TextInput $order, bool $embedded = false): array
     {
         $delivery = Textarea::make('delivery_terms')->label(self::COMMERCIAL_LABELS['delivery_terms'])->markAsRequired()->rows(2)->maxLength(10000);
         $payment = Textarea::make('payment_terms')->label(self::COMMERCIAL_LABELS['payment_terms'])->markAsRequired()->rows(2)->maxLength(10000);
-        $validity = DatePicker::make('valid_until')->label(self::COMMERCIAL_LABELS['valid_until'])
-            ->markAsRequired()->helperText('Obrigatória para gerar a proposta.');
         $freight = Textarea::make('freight_terms')->label(self::COMMERCIAL_LABELS['freight_terms'])->rows(2)->maxLength(10000);
         $additional = [
             Textarea::make('billing_instructions')->label(self::COMMERCIAL_LABELS['billing_instructions'])
@@ -45,23 +51,27 @@ final class ProposalCondition
                     ->icon('heroicon-o-information-circle')->iconButton()->color('gray')
                     ->tooltip('Informe as orientações específicas para emissão da nota fiscal ou os dados da empresa responsável pelo faturamento. Este texto será exibido na proposta enviada ao cliente.')
                     ->livewireClickHandlerEnabled(false))
-                ->rows(2)->maxLength(10000),
+                ->rows(2)->maxLength(10000)->columnSpan($embedded ? 'full' : 1),
             Textarea::make('commercial_conditions')->label(self::COMMERCIAL_LABELS['commercial_conditions'])
                 ->hintAction(Action::make('commercialConditionsHelp')
                     ->label('Como preencher outras condições comerciais')
                     ->icon('heroicon-o-information-circle')->iconButton()->color('gray')
                     ->tooltip('Informe condições comerciais adicionais negociadas com o cliente, como descontos condicionais, cobranças extras ou condições especiais de contratação. Este texto será exibido na proposta enviada ao cliente.')
                     ->livewireClickHandlerEnabled(false))
-                ->rows(2)->maxLength(10000),
+                ->rows($embedded ? 4 : 2)->maxLength(10000)->columnSpan($embedded ? 'full' : 1),
         ];
-        $section = Section::make('Condições comerciais')->icon('heroicon-o-banknotes')->compact()
-            ->tap(CaseNavigation::editTarget('case-terms'))->columnSpanFull();
+        $section = Section::make()->compact()->tap(CaseNavigation::editTarget('case-terms'))->columnSpanFull();
+        if ($embedded) {
+            $section->contained(false)->columns(['md' => 2])->schema([$delivery, $payment]);
+        } else {
+            $section->heading('Condições comerciais')->icon('heroicon-o-banknotes');
+        }
         if (! $order) {
-            return [$section->columns(2)->schema([$delivery, $freight, $payment, $validity, ...$additional]), null];
+            return [$section->columns(2)->schema([$delivery, $freight, $payment, self::validity(), ...$additional]), null];
         }
 
         return [
-            $section->columns(['md' => 2, 'lg' => 3])->schema([$delivery, $payment, $validity]),
+            $embedded ? $section : $section->columns(['md' => 2, 'lg' => 3])->schema([$delivery, $payment, self::validity()]),
             self::disclosure('case-commercial-extra', 'Condições comerciais adicionais', 'heroicon-o-document-plus',
                 ['purchase_order_reference', 'freight_terms', 'billing_instructions', 'commercial_conditions'])
                 ->columns(2)->schema([$order, $freight, ...$additional]),

@@ -7,12 +7,15 @@ use App\Models\Asset;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
 use App\Models\ProposalItem;
+use App\Models\ProposalRevision;
 use App\Models\Service;
 use App\Models\ServiceExecutionItem;
 use App\Models\ServiceItemAsset;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
 use App\Services\Executions\PlannedItemProgress;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -46,27 +49,46 @@ final class ItemEquipment
         return (int) $progress->calculate($line, $withoutEquipment)['available'];
     }
 
-    public static function receiptLines(CustomerRequest|WorkOrder $source): Collection
+    public static function receiptDocument(CustomerRequest|WorkOrder $source): CustomerRequest|ProposalRevision|WorkOrderRevision|null
     {
         if ($source instanceof WorkOrder) {
-            $document = $source->releasedRevision ?? $source->initialRevision;
-        } else {
-            $proposals = $source->proposals()->where('proposals.customer_id', $source->customer_id)->limit(2)->get();
-            if ($proposals->count() > 1) {
-                return collect();
-            }
-            $proposal = $proposals->first();
-            $document = $proposal ? ($proposal->draftRevision ?? $proposal->currentRevision) : $source;
+            return $source->releasedRevision ?? $source->initialRevision;
+        }
+
+        $proposals = $source->proposals()->where('proposals.customer_id', $source->customer_id)->limit(2)
+            ->get(['proposals.id', 'proposals.tenant_id', 'proposals.current_revision_id']);
+        if ($proposals->count() > 1) {
+            return null;
+        }
+        if (! $proposal = $proposals->first()) {
+            return $source;
+        }
+
+        // Custody needs the revision key, never the commercial terms or totals.
+        $revision = $proposal->draftRevision()->first(['id', 'proposal_id']) ?? $proposal->currentRevision()->first(['id', 'proposal_id']);
+
+        return $revision?->setRelation('proposal', $proposal);
+    }
+
+    public static function receiptLines(CustomerRequest|WorkOrder $source): Collection
+    {
+        $document = self::receiptDocument($source);
+        if (! $document) {
+            return collect();
         }
 
         // A custody operator needs only the service and allocation, even for a commercial line.
-        $fields = ['id', 'customer_id', 'service_id', 'asset_id', 'asset_type_id', 'quantity'];
-        if (! ($document instanceof CustomerRequest)) {
-            $fields[] = 'line_no';
-        }
+        $fields = match (true) {
+            $document instanceof CustomerRequest => ['customer_request_id'],
+            $document instanceof ProposalRevision => ['proposal_revision_id', 'line_no'],
+            default => ['work_order_revision_id', 'work_order_id', 'line_no', 'lineage_key', 'previous_item_id', 'planning_snapshot'],
+        };
+        $lines = $document->items()->whereNull('asset_id')->whereNotNull('service_id')->with('equipmentLinks')
+            ->get([...$fields, 'id', 'customer_id', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'planned_mode']);
+        $modes = EquipmentMode::lineModes($document, $lines);
 
-        return $document?->items()->whereNull('asset_id')->whereNotNull('service_id')->with('equipmentLinks')->get($fields)
-            ->keyBy(fn ($item) => class_basename($item).'-'.$item->id) ?? collect();
+        return $lines->reject(fn ($item) => $modes[$item->id] === 'field')
+            ->keyBy(fn ($item) => class_basename($item).'-'.$item->id);
     }
 
     public static function guardRemoval(iterable $items): void
@@ -92,7 +114,8 @@ final class ItemEquipment
         }
         $new = $ids->diff($item->equipmentLinks()->lockForUpdate()->pluck('asset_id'));
         if ($new->isNotEmpty()) {
-            self::add($item, $new->values()->all(), class_basename($source).'#'.$source->id);
+            // Inheritance is checked against the complete destination plan, not an intermediate row order.
+            self::attach($item, $new->values()->all(), class_basename($source).'#'.$source->id, 'items', inherited: true);
         }
     }
 
@@ -113,6 +136,11 @@ final class ItemEquipment
     }
 
     public static function add(CustomerRequestItem|ProposalItem|WorkOrderRevisionItem $item, array $ids = [], string $origin = 'planning', string $field = 'items'): void
+    {
+        self::attach($item, $ids, $origin, $field, inherited: false);
+    }
+
+    private static function attach(CustomerRequestItem|ProposalItem|WorkOrderRevisionItem $item, array $ids, string $origin, string $field, bool $inherited): void
     {
         if (! $ids && ! $item->wasChanged(['asset_id', 'asset_type_id', 'service_id', 'quantity'])) {
             return;
@@ -138,6 +166,9 @@ final class ItemEquipment
         $assets = Asset::where('customer_id', $item->customer_id)->where('status', AssetStatus::Active)->whereKey($all->all())->lockForUpdate()->get();
         if (! $service || $assets->count() !== $all->count() || $assets->contains(fn ($asset) => ($item->asset_type_id && $item->asset_type_id !== $asset->asset_type_id) || ! $service->acceptsAssetType($asset->asset_type_id))) {
             throw ValidationException::withMessages([$field => 'Confira o cliente, o tipo e a compatibilidade dos equipamentos vinculados.']);
+        }
+        if ($ids && ! $inherited) {
+            EquipmentMode::assertLink($item, $ids, $field);
         }
         $item->unsetRelation('equipmentLinks');
         foreach ($ids as $id) {

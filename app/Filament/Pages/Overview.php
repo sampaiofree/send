@@ -3,32 +3,48 @@
 namespace App\Filament\Pages;
 
 use App\Enums\CustomerRequestStatus;
-use App\Enums\PermissionKey;
+use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\AssetTypeResource;
-use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
+use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\ServiceResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\HasDemonstration;
+use App\Filament\Support\OperationMetrics;
 use App\Filament\Support\RendersPermissionSnapshot;
 use App\Filament\Support\SettingsNotices;
 use App\Filament\Support\StartServiceCase;
-use App\Models\Certificate;
 use App\Models\ServiceCase;
 use App\Models\TenantSetting;
-use App\Services\Certificates\CertificateWorkQueue;
 use App\Services\Company\CompanyReadiness;
 use App\Services\Company\CompanyStorageCheck;
+use App\Services\ServiceCases\CaseAccess;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Panel;
-use Illuminate\Support\Facades\Gate;
 
 class Overview extends Page
 {
+    use HasDemonstration;
     use RendersPermissionSnapshot;
+
+    // Both views follow the same path, with cancellations after completion.
+    private const CARDS = [
+        'requests' => ['label' => 'Solicitações', 'icon' => 'heroicon-o-inbox'],
+        'action_required' => ['group' => 'Propostas', 'label' => 'Pendentes de ação', 'icon' => 'heroicon-o-pencil-square', 'color' => 'warning'],
+        'awaiting_approval' => ['group' => 'Propostas', 'label' => 'Aguardando aprovação', 'icon' => 'heroicon-o-clock', 'color' => 'primary'],
+        'awaiting_execution' => ['group' => 'Ordens de serviço', 'label' => 'Aguardando execução', 'icon' => 'heroicon-o-clipboard-document-list', 'color' => 'warning'],
+        'in_progress' => ['group' => 'Ordens de serviço', 'label' => 'Em execução', 'icon' => 'heroicon-o-wrench-screwdriver', 'color' => 'primary'],
+        'completed' => ['group' => 'Ordens de serviço', 'label' => 'Concluídas', 'icon' => 'heroicon-o-check-circle', 'color' => 'success', 'stage' => null],
+        'cancelled' => ['label' => 'Atendimentos cancelados', 'icon' => 'heroicon-o-x-circle', 'color' => 'gray', 'stage' => null, 'cancelled' => true],
+        // Companies without central service cases still use their separate document lists.
+        'proposal_cancelled' => ['group' => 'Propostas', 'label' => 'Canceladas', 'icon' => 'heroicon-o-x-circle', 'color' => 'gray', 'stage' => null, 'cancelled' => true],
+        'order_cancelled' => ['group' => 'Ordens de serviço', 'label' => 'Canceladas', 'icon' => 'heroicon-o-x-circle', 'color' => 'gray', 'stage' => null, 'cancelled' => true],
+    ];
 
     protected static ?string $slug = 'overview';
 
@@ -47,7 +63,10 @@ class Overview extends Page
 
     protected function getHeaderActions(): array
     {
-        return [StartServiceCase::make('newRequest')];
+        return [
+            $this->demonstrationToggle(),
+            StartServiceCase::make('newRequest')->hidden(fn () => $this->demonstrating),
+        ];
     }
 
     protected function companySetup(): ?array
@@ -121,7 +140,7 @@ class Overview extends Page
     {
         return Action::make('checkStorage')->label('Verificar novamente')->outlined()->color('gray')
             ->icon('heroicon-o-arrow-path')
-            ->authorize(fn () => CompanySettings::canAccess() && app(CompanyReadiness::class)->required())
+            ->authorize(fn () => ! $this->demonstrating && CompanySettings::canAccess() && app(CompanyReadiness::class)->required())
             ->action(function (CompanyStorageCheck $storage) {
                 $verified = $storage->refresh();
                 app(SettingsNotices::class)->forget();
@@ -138,22 +157,63 @@ class Overview extends Page
 
     public function indicators(): array
     {
+        $demo = $this->isDemonstrating();
+        $data = $demo ? $this->demonstrationData() : $this->operationData();
+        $cards = [];
+        foreach (self::CARDS as $key => $card) {
+            if (isset($data[$key])) {
+                $cards[] = $card + $data[$key] + ['stage' => $key, 'url' => null];
+            }
+        }
+
+        return $demo ? $cards : app(OperationMetrics::class)->annotate($cards);
+    }
+
+    private function demonstrationData(): array
+    {
+        $sample = static fn (int $count, string $duration, string $average) => [
+            'count' => $count,
+            'metrics' => ['longest' => $duration, 'average' => $average],
+        ];
+
+        return [
+            'requests' => $sample(18, '2 dias', '5h e 32min'),
+            'action_required' => $sample(12, '4 dias', '1 dia e 3h'),
+            'awaiting_approval' => $sample(27, '12 dias', '3 dias e 6h'),
+            'awaiting_execution' => $sample(34, '8 dias', '2 dias e 4h'),
+            'in_progress' => $sample(16, '6 dias', '1 dia e 8h'),
+            'completed' => ['count' => 348],
+            'cancelled' => ['count' => 12],
+        ];
+    }
+
+    private function operationData(): array
+    {
         $cards = [];
         if (CustomerRequestResource::canViewAny()) {
-            $cards[] = $this->requestCard();
+            $cards['requests'] = $this->requestCard();
         }
-        if (ProposalResource::canViewAny() && ($statuses = ProposalResource::workStatuses())) {
-            $cards[] = $this->proposalCard($statuses);
+        if (ProposalResource::canViewAny()) {
+            $statuses = ProposalResource::workStatuses();
+            if (isset($statuses['draft'])) {
+                $cards['action_required'] = $this->proposalCard('action_required');
+            }
+            if (isset($statuses['awaiting_approval'])) {
+                $cards['awaiting_approval'] = $this->proposalCard('awaiting_approval');
+            }
+            if (! ServiceCase::navigation()) {
+                $cards['proposal_cancelled'] = $this->proposalCard('cancelled');
+            }
         }
         if (WorkOrderResource::canViewAny()) {
-            $cards[] = $this->workOrderCard();
+            $cards += $this->workOrderCards();
         }
-        if (Gate::allows('viewAny', Certificate::class)) {
-            $queue = new CertificateWorkQueue(filament()->auth()->user());
-            if ($queue->states) {
-                $cards[] = $this->unpublishedCard($queue);
-            }
-            $cards[] = $this->publishedCard();
+        if (ServiceCaseResource::canViewAny()) {
+            $access = new CaseAccess(Filament::auth()->user());
+            $cards['cancelled'] = [
+                'count' => $access->cancelled(ServiceCaseResource::getEloquentQuery())->count(),
+                'url' => ServiceCaseResource::getUrl('index', ['filters' => ['cancelled' => ['isActive' => true]]]),
+            ];
         }
 
         return $cards;
@@ -162,102 +222,57 @@ class Overview extends Page
     private function requestCard(): array
     {
         $includeQueue = ! ServiceCase::enabled() || ProposalResource::canViewAny();
-        $counts = CustomerRequestResource::getEloquentQuery()
-            ->where(fn ($q) => $q->where('status', 'draft')->when($includeQueue, fn ($q) => $q->orWhere(fn ($q) => $q->waitingForProposal())))
-            ->selectRaw("IF(status='draft','draft','awaiting_proposal') AS queue, COUNT(*) AS total")->groupBy('queue')->toBase()->pluck('total', 'queue');
-        $segments = [];
-        foreach ($includeQueue ? CustomerRequestStatus::PENDING : [CustomerRequestStatus::Draft] as $status) {
-            $segments[$status->value] = [
-                'label' => $status === CustomerRequestStatus::Draft ? 'Rascunhos' : $status->getLabel(),
-                'count' => $counts->get($status->value, 0),
-                'url' => CustomerRequestResource::getUrl('index', ['tab' => $status->value]),
-            ];
+        $count = CustomerRequestResource::getEloquentQuery()
+            ->where(fn ($requests) => $requests->where('status', CustomerRequestStatus::Draft)
+                ->when($includeQueue, fn ($query) => $query->orWhere(fn ($waiting) => $waiting->waitingForProposal())))
+            ->count();
+
+        return [
+            'count' => $count,
+            'url' => CustomerRequestResource::getUrl('index', ['tab' => 'pending']),
+        ];
+    }
+
+    private function proposalCard(string $status): array
+    {
+        $filter = fn ($query) => ProposalResource::filterStatus($query, $status);
+        $central = ServiceCase::navigation();
+
+        return [
+            'count' => $central
+                ? ServiceCaseResource::getEloquentQuery()->whereHas('proposal', $filter)->count()
+                : $filter(ProposalResource::getEloquentQuery())->count(),
+            'url' => $central
+                ? ServiceCaseResource::getUrl('index', ['filters' => ['commercial' => ['value' => $status]]])
+                : ProposalResource::getUrl('index', ['filters' => ['status' => ['value' => $status]]]),
+        ];
+    }
+
+    private function workOrderCards(): array
+    {
+        $central = ServiceCase::navigation();
+        $counts = WorkOrderResource::getEloquentQuery()
+            ->when($central, fn ($query) => $query->whereIn('id', ServiceCaseResource::getEloquentQuery()->select('work_order_id')))
+            ->selectRaw('operational_status, COUNT(*) AS total')
+            ->groupBy('operational_status')->toBase()->pluck('total', 'operational_status');
+
+        $card = fn (string $status, int $count) => [
+            'count' => $count,
+            'url' => $central
+                ? ServiceCaseResource::getUrl('index', ['filters' => ['operation' => ['value' => $status]]])
+                : WorkOrderResource::getUrl('index', ['filters' => ['operational_status' => ['value' => $status]]]),
+        ];
+
+        $waiting = $counts->only(array_column(WorkOrderResource::AWAITING_EXECUTION, 'value'))->sum();
+        $cards = [
+            'awaiting_execution' => $card('awaiting_execution', $waiting),
+            'in_progress' => $card('in_progress', $counts->get(WorkOrderStatus::InProgress->value, 0)),
+            'completed' => $card('completed', $counts->get(WorkOrderStatus::Completed->value, 0)),
+        ];
+        if (! $central && ($cancelled = $counts->get(WorkOrderStatus::Cancelled->value))) {
+            $cards['order_cancelled'] = $card('cancelled', $cancelled);
         }
 
-        return [
-            'label' => 'Solicitações', 'count' => $counts->sum(), 'segments' => $segments,
-            'url' => CustomerRequestResource::getUrl('index', ['tab' => 'pending']), 'icon' => 'heroicon-o-inbox',
-        ];
-    }
-
-    private function proposalCard(array $statuses): array
-    {
-        $segments = [];
-        foreach ($statuses as $status => $label) {
-            $segments[$status] = [
-                'label' => $label,
-                'count' => ProposalResource::filterStatus(ProposalResource::getEloquentQuery(), $status)->count(),
-                'url' => $this->proposalUrl($status),
-            ];
-        }
-
-        return [
-            'label' => 'Propostas', 'count' => array_sum(array_column($segments, 'count')), 'segments' => $segments,
-            'url' => $this->proposalUrl(count($segments) > 1 ? 'pending' : array_key_first($segments)),
-            'icon' => 'heroicon-o-document-currency-dollar',
-        ];
-    }
-
-    private function workOrderCard(): array
-    {
-        $active = WorkOrderResource::activeOrders(WorkOrderResource::getEloquentQuery());
-        $count = $active->count();
-        $url = WorkOrderResource::getUrl('index', ['filters' => ['active_orders' => ['isActive' => true]]]);
-        $segments = [
-            'active_orders' => ['label' => 'Liberadas ou em execução', 'count' => $count, 'url' => $url],
-        ];
-        if (Gate::allows(PermissionKey::WorkOrdersReconcile->value)) {
-            // An order with one or more unresolved discrepancies is already in the active total.
-            $segments['pending_discrepancies'] = [
-                'label' => 'Com divergências pendentes', 'subset' => true,
-                'count' => WorkOrderResource::withPendingDiscrepancies($active)->count(),
-                'url' => WorkOrderResource::getUrl('index', ['filters' => [
-                    'active_orders' => ['isActive' => true], 'pending_discrepancies' => ['isActive' => true],
-                ]]),
-            ];
-        }
-
-        return [
-            'label' => 'Ordens de serviço', 'count' => $count, 'segments' => $segments,
-            'url' => $url, 'icon' => 'heroicon-o-clipboard-document-list',
-        ];
-    }
-
-    private function unpublishedCard(CertificateWorkQueue $queue): array
-    {
-        $counts = $queue->counts();
-        $segments = [];
-        foreach ($queue->states as $state => $label) {
-            $segments[$state] = [
-                'label' => $label, 'count' => $counts[$state], 'priority' => $state === 'returned',
-                'url' => CertificateResource::getUrl('unpublished', ['filters' => ['state' => ['value' => $state]]]),
-            ];
-        }
-
-        return [
-            'label' => 'Certificados não publicados', 'count' => array_sum($counts), 'segments' => $segments,
-            'url' => CertificateResource::getUrl('unpublished'), 'icon' => 'heroicon-o-document-check',
-        ];
-    }
-
-    private function publishedCard(): array
-    {
-        $published = CertificateResource::publishedQuery();
-
-        return [
-            'label' => 'Certificados publicados', 'count' => $published->count(),
-            'url' => CertificateResource::getUrl('published'), 'icon' => 'heroicon-o-check-badge',
-            'segments' => [
-                'recent_publications' => [
-                    'label' => 'Nos últimos 30 dias', 'count' => CertificateResource::recentPublications($published)->count(),
-                    'url' => CertificateResource::getUrl('published', ['filters' => ['recent_publications' => ['isActive' => true]]]),
-                ],
-            ],
-        ];
-    }
-
-    private function proposalUrl(string $status): string
-    {
-        return ProposalResource::getUrl('index', ['filters' => ['status' => ['value' => $status]]]);
+        return $cards;
     }
 }

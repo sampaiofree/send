@@ -14,9 +14,10 @@
     @isset($error)
         <p class="text-danger-600 dark:text-danger-300" role="alert">{{ $error }}</p>
     @else
-        <div class="rounded-xl bg-gray-50 p-4 break-words dark:bg-white/5">
-            @if($preview['subject'])<p class="mb-3 font-semibold">{{ $preview['subject'] }}</p>@endif
-            <p class="whitespace-pre-wrap">{{ $preview['body'] }}</p>
-        </div>
+        @include('filament.messages.email')
+        <details class="rounded-xl border border-gray-200 p-3 dark:border-white/10">
+            <summary class="cursor-pointer font-medium">Mensagem em texto simples</summary>
+            <p class="mt-2 whitespace-pre-wrap break-words">{{ $preview['body'] }}</p>
+        </details>
     @endisset
 </div>

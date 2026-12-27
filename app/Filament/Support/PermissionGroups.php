@@ -23,7 +23,7 @@ final class PermissionGroups
             Key::CertificatesPublish, Key::CertificatesPrintLabel, Key::CertificatesRevise, Key::CertificatesCancel,
         ]],
         'Cadastros' => ['folder-open', [
-            Key::CustomersManage, Key::AssetsManage, Key::AssetTypesManage,
+            Key::CustomersManage, Key::CustomersViewRetention, Key::AssetsManage, Key::AssetsViewMovement, Key::AssetTypesManage,
             Key::ServicesManage,
         ]],
         'Administração e equipe' => ['users', [

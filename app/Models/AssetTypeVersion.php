@@ -20,9 +20,8 @@ class AssetTypeVersion extends Model
             $fields[] = ['key' => $key, 'label' => $label, 'type' => 'string', 'max_length' => 160, 'required' => false];
         }
         foreach ($this->schema['fields'] as $field) {
-            if (! ($field['show_in_customer_request'] ?? false)) {
-                continue;
-            }
+            unset($field['show_in_customer_request']);
+            $field['required'] = false;
             if (! $originalLabels) {
                 $field['label'] = self::requestTechnicalLabel($field['label']);
             }

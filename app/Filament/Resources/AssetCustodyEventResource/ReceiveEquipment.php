@@ -13,8 +13,8 @@ use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
 use App\Models\AssetCustodyEvent;
 use App\Models\CustomerRequest;
-use App\Models\Service;
 use App\Models\WorkOrder;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -23,6 +23,7 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
@@ -40,6 +41,10 @@ final class ReceiveEquipment
                 : WorkOrder::query()->find((int) $get('work_order_id'));
 
             return $source && Gate::allows('receive', $source) ? $source : null;
+        };
+        $resetEquipment = static function (Set $set): void {
+            $set('asset_ids', []);
+            $set('services_by_asset', []);
         };
 
         return DrawerDiscard::protect(Action::make($fromRow ? 'receiveAsset' : 'receive')
@@ -72,74 +77,84 @@ final class ReceiveEquipment
                 ToggleButtons::make('origin')->label('Vincular recebimento a')->options(['request' => 'Solicitação', 'order' => 'Ordem de serviço'])
                     ->icons(['request' => 'heroicon-o-document-text', 'order' => 'heroicon-o-clipboard-document-list'])
                     ->extraAttributes(['class' => 'send-choice'])
-                    ->inline()->visible($chooseRequest)->required()->live()->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
+                    ->inline()->visible($chooseRequest)->required()->live()->afterStateUpdated($resetEquipment),
                 Select::make('customer_request_id')->label('Solicitação do cliente')->options(fn () => Receipts::requestOptions(true))
                     ->visible(fn (Get $get) => $chooseRequest && $get('origin') === 'request')->searchable()->required()->rule('integer')->live()
-                    ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
+                    ->afterStateUpdated($resetEquipment),
                 Select::make('work_order_id')->label('Ordem de serviço')->options(fn () => Receipts::orderOptions(true))
                     ->visible(fn (Get $get) => ! $fixedSource && (! $chooseRequest || $get('origin') === 'order'))->searchable()->required()->rule('integer')->live()
-                    ->afterStateUpdated(fn (Set $set) => $set('asset_ids', [])),
-                Select::make('asset_ids')->tap(CatalogFields::searchable(...))->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $fixedSource))->label('Equipamentos recebidos')
-                    ->placeholder('Buscar por código, nome, TAG ou série')
-                    ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
-                    ->multiple()->required()->maxItems(100)->live()
-                    ->hint(function (Get $get): string {
-                        $count = count((array) $get('asset_ids'));
-
-                        return $count === 1 ? '1 selecionado' : $count.' selecionados';
-                    })
-                    ->disabled(fn (Get $get) => ! $context($get))
-                    ->options(function (Get $get) use ($context) {
-                        $source = $context($get);
-
-                        return $source ? Asset::query()->where('customer_id', $source->customer_id)->orderBy('internal_code')
-                            ->get(['id', 'internal_code', 'name', 'tag', 'serial_number'])
-                            ->mapWithKeys(fn (Asset $asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number'), fn ($value) => filled($value)))]) : [];
-                    })
-                    ->belowContent(function (Get $get) use ($context) {
-                        $source = $context($get);
-                        if (! $source) {
-                            return [];
-                        }
-                        $registration = $source instanceof CustomerRequest ? new CustodyRegistration(null, $source->id) : new CustodyRegistration($source->id);
-
-                        return (new RegistrationActions($registration))->asset(customerPath: fn () => $source->customer_id);
-                    }),
-                Group::make()->columnSpanFull()->schema(function (Get $get) use ($context) {
-                    $ids = $get('asset_ids');
-                    if (! $ids || ! ($source = $context($get)) || ! Gate::allows('receive', $source)) {
+                    ->afterStateUpdated($resetEquipment),
+                $fromRow
+                    ? Select::make('asset_ids')->label('Equipamento')->multiple()->disabled()
+                        ->options(fn (Asset $record) => [$record->id => CatalogFields::assetLabel($record)])
+                    : self::equipmentSelector($context, $fixedSource !== null),
+                Group::make()->columnSpanFull()->schema(function (Get $get, $record) use ($context, $fromRow) {
+                    $ids = $fromRow ? [$record->id] : $get->array('asset_ids');
+                    if (! $ids || ! ($source = $context($get))) {
                         return [];
                     }
-                    $lines = ItemEquipment::receiptLines($source);
-                    $catalog = Service::with('assetTypeLinks')->where('active', true)->whereKey($lines->pluck('service_id')->all())->get()->keyBy('id');
-                    $assets = Asset::where('customer_id', $source->customer_id)->whereKey($ids)->get();
+                    $selected = $get->array('services_by_asset');
                     $fields = [];
-                    foreach ($lines as $key => $line) {
-                        $service = $catalog->get($line->service_id);
-                        $room = (int) $line->quantity - $line->equipmentLinks->count();
-                        if (! $service || ! ItemEquipment::allowsEquipment($line) || $room <= 0) {
+                    foreach (ReceiptServices::options($source, $ids) as $id => $asset) {
+                        if (! $asset['options'] && empty($selected[$id])) {
                             continue;
                         }
-                        $options = $assets->filter(fn ($asset) => ! $line->equipmentLinks->contains('asset_id', $asset->id)
-                            && (! $line->asset_type_id || $line->asset_type_id === $asset->asset_type_id)
-                            && $service->acceptsAssetType($asset->asset_type_id))
-                            ->mapWithKeys(fn ($asset) => [$asset->id => trim($asset->internal_code.' '.$asset->tag)]);
-                        if ($options->isNotEmpty()) {
-                            $fields[] = Select::make("links.$key")->multiple()->searchable()->maxItems($room)->options($options->all())
-                                ->label('Vincular ao serviço · '.($line->line_no ?? $line->id).' · '.$service->name.' (opcional)')
-                                ->helperText("Saldo de $room. O recebimento pode ser registrado sem vínculo.");
-                        }
+                        $fields[] = Select::make("services_by_asset.$id")
+                            ->label("Serviço para {$asset['label']} (opcional)")
+                            ->placeholder('Selecione uma opção')
+                            ->multiple()->searchable()->options($asset['options']);
                     }
 
                     return $fields;
                 }),
-                ...Receipts::eventFields(AssetCustodyEventType::Received),
-            ])->action(function (Action $action, array $data) use ($fixedSource, $chooseRequest) {
+                ...Receipts::eventFields(AssetCustodyEventType::Received, single: $fromRow),
+            ])->action(function (Action $action, array $data, $record) use ($fixedSource, $chooseRequest, $fromRow) {
                 $source = $fixedSource ?? ($chooseRequest && ($data['origin'] ?? null) === 'request'
                     ? CustomerRequest::query()->findOrFail($data['customer_request_id'])
                     : WorkOrder::query()->findOrFail($data['work_order_id']));
                 unset($data['customer_request_id'], $data['work_order_id'], $data['origin']);
+                if ($fromRow) {
+                    $data['asset_ids'] = [$record->id];
+                }
                 Receipts::saveEvent($action, $source, AssetCustodyEventType::Received, $data);
+            });
+    }
+
+    private static function equipmentSelector(callable $context, bool $fixedSource): Select
+    {
+        return Select::make('asset_ids')->tap(CatalogFields::searchable(...))->tap(Progressive::after(['customer_request_id', 'work_order_id'], enabled: ! $fixedSource))->label('Equipamentos recebidos')
+            ->placeholder('Buscar por código, nome, TAG ou série')
+            ->belowLabel('Selecione cada equipamento entregue. A observação e o anexo valem para todos os selecionados.')
+            ->multiple()->required()->maxItems(100)->live()
+            ->afterStateUpdated(function (Get $get, Set $set, array $state): void {
+                $set('services_by_asset', Arr::only($get->array('services_by_asset'), $state));
+            })
+            ->hint(function (Get $get): string {
+                $count = count((array) $get('asset_ids'));
+
+                return $count === 1 ? '1 selecionado' : $count.' selecionados';
+            })
+            ->disabled(fn (Get $get) => ! $context($get))
+            ->options(function (Get $get) use ($context) {
+                $source = $context($get);
+
+                if (! $source) {
+                    return [];
+                }
+                $modes = EquipmentMode::forDocument(ItemEquipment::receiptDocument($source));
+
+                return Asset::query()->where('customer_id', $source->customer_id)->whereNotIn('id', array_keys($modes, 'field', true))->orderBy('internal_code')
+                    ->get(['id', 'internal_code', 'name', 'tag', 'serial_number'])
+                    ->mapWithKeys(fn (Asset $asset) => [$asset->id => implode(' · ', array_filter($asset->only('internal_code', 'name', 'tag', 'serial_number'), fn ($value) => filled($value)))]);
+            })
+            ->belowContent(function (Get $get) use ($context) {
+                $source = $context($get);
+                if (! $source) {
+                    return [];
+                }
+                $registration = $source instanceof CustomerRequest ? new CustodyRegistration(null, $source->id) : new CustodyRegistration($source->id);
+
+                return (new RegistrationActions($registration))->asset(customerPath: fn () => $source->customer_id);
             });
     }
 }

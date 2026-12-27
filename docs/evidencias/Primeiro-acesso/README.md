@@ -1,6 +1,6 @@
 # Cadastro da empresa e primeiro acesso
 
-[Primeiro deploy](../../planejamento/primeiro-deploy.md) · [Equipe e permissões](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) · [Estado atual](../../planejamento/estado-atual.md)
+[Primeiro deploy](../../operacao/primeiro-deploy.md) · [Equipe e permissões](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) · [Estado atual](../../planejamento/estado-atual.md)
 
 **24/12/2026 · DEV-006 · RF-01, RF-15 · CA-01 · RN-TEN-002/003/006/007, RN-ACL-001/002/006, RN-AUD-001/002 e EQ-01 a EQ-07.** Verificação automatizada local no PHP 8.5.1, MySQL 8.4 em `send_test` e Chrome instalado no Mac. Dados fictícios, sem envio de e-mail.
 

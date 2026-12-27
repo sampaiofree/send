@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\ServiceCases\EditCase;
+use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\FormErrors;
 use App\Models\ServiceCase;
@@ -10,6 +11,7 @@ use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseImpact;
 use App\Services\ServiceCases\RevisionConfirmation;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
@@ -29,6 +31,8 @@ class EditCaseProposal extends EditProposal
 
     private ?string $confirmedEdit = null;
 
+    private ?string $revisionReason = null;
+
     public function confirmRevisionAction(): Action
     {
         $notice = $this->revisionNotice;
@@ -38,16 +42,26 @@ class EditCaseProposal extends EditProposal
             ->modalHeading(match (true) {
                 (bool) ($notice['delete'] ?? false) => 'Excluir este item?',
                 (bool) ($notice['order'] ?? false) => 'A alteração afeta a proposta e a OS',
-                default => 'A proposta precisará de revisão',
+                default => 'Esta alteração exige uma nova revisão da proposta',
             })
-            ->modalDescription('Confira as alterações antes de salvar.')
+            ->modalDescription(($notice['proposal'] ?? false)
+                ? 'A revisão '.$notice['nextRevision'].' será criada como rascunho. A versão emitida ficará no histórico.'
+                : 'O item será retirado da ficha e os totais serão atualizados.')
             ->modalContent(fn () => view('filament.service-cases.revision-notice', $this->revisionNotice))
             ->color(($notice['delete'] ?? false) ? 'danger' : 'primary')
-            ->modalSubmitActionLabel(($notice['delete'] ?? false) ? 'Excluir item' : 'Confirmar e salvar')
+            ->schema(($notice['proposal'] ?? false) ? [
+                Textarea::make('reason')->label('Motivo da revisão')->required()->rows(2)->maxLength(10000),
+            ] : [])
+            ->modalSubmitActionLabel(match (true) {
+                ! ($notice['proposal'] ?? false) => 'Excluir item',
+                (bool) ($notice['delete'] ?? false) => 'Excluir e criar revisão',
+                default => 'Salvar e criar revisão',
+            })
             ->modalCancelActionLabel('Continuar editando')
-            ->action(function () {
+            ->action(function (array $data) {
                 $notice = $this->revisionNotice;
                 $this->confirmedEdit = $notice['signature'];
+                $this->revisionReason = $data['reason'] ?? null;
                 try {
                     if ($this->caseItemsOnly) {
                         $this->persistCaseItem($notice['key'], $notice['delete'], $notice['return']);
@@ -57,6 +71,7 @@ class EditCaseProposal extends EditProposal
                     }
                 } finally {
                     $this->confirmedEdit = null;
+                    $this->revisionReason = null;
                     $this->revisionNotice = null;
                 }
             });
@@ -70,7 +85,7 @@ class EditCaseProposal extends EditProposal
 
     public function getSubheading(): ?string
     {
-        return 'Mudanças na proposta emitida exigem revisão. Salvar mantém o documento oficial e o aceite anterior intactos.';
+        return 'Ao confirmar as alterações, você cria uma revisão em rascunho. A versão emitida fica no histórico.';
     }
 
     public function getTitle(): string
@@ -90,7 +105,11 @@ class EditCaseProposal extends EditProposal
         $this->baseId = $base->id;
         $this->version = $case->version;
         abort_if($this->record->draftRevision, 409);
+        if ($this->proposalCaseId && $case->customer_request_id && CustomerRequestResource::canViewAny()) {
+            $this->originRequestId = $this->record->customerRequests()->value('customer_requests.id');
+        }
         $data = ['customer_id' => $case->customer_id] + CaseImpact::commercial($base, $case->commercial_changes['data'] ?? null);
+        $data['notes'] = $base->draftNotes($data['notes']);
         if (($fields = $this->caseFields($data)) !== null) {
             return $fields;
         }
@@ -115,7 +134,7 @@ class EditCaseProposal extends EditProposal
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         try {
-            app(EditCase::class)->commercial(auth()->user(), $this->serviceCase()->id, $this->version, $this->baseId, PlannedMode::changeDefault($this->proposalInput($data), $this->proposalBaseline['default_mode'] ?? null), $this->confirmedEdit, $this->deletingItem);
+            app(EditCase::class)->commercial(auth()->user(), $this->serviceCase()->id, $this->version, $this->baseId, PlannedMode::changeDefault($this->proposalInput($data), $this->proposalBaseline['default_mode'] ?? null), $this->confirmedEdit, $this->deletingItem, $this->revisionReason);
 
             return $record;
         } catch (RevisionConfirmation $notice) {
@@ -125,6 +144,7 @@ class EditCaseProposal extends EditProposal
             $this->revisionNotice = [
                 'key' => $this->savingItemKey, 'delete' => $this->deletingItem,
                 'signature' => $notice->signature, 'order' => $notice->order, 'proposal' => $notice->proposal,
+                'nextRevision' => sprintf('%02d', $record->currentRevision->revision_no + 1),
                 'changes' => $notice->changes, 'destination' => $this->afterProposalSave, 'return' => $this->returnAfterItemSave,
             ];
             if ($this->deletingItem) {

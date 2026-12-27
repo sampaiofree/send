@@ -1,4 +1,4 @@
-<span class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+<span class="proposal-condition-heading flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
     <span>{{ $title }}</span>
     <span
         data-condition-status
@@ -19,8 +19,8 @@
     >
         @if($required)
             <x-filament::badge x-cloak x-show="status === 'missing'" color="warning">Preenchimento obrigatório</x-filament::badge>
-            <x-filament::badge x-cloak x-show="status === 'standard'" color="success">Padrão da empresa</x-filament::badge>
-            <x-filament::badge x-cloak x-show="status === 'custom'" color="info">Personalizado</x-filament::badge>
+            <x-filament::badge x-cloak x-show="status === 'standard'" color="info">Padrão da empresa</x-filament::badge>
+            <x-filament::badge x-cloak x-show="status === 'custom'" color="success">Personalizado</x-filament::badge>
         @else
             <x-filament::badge x-cloak x-show="status === 'optional'" color="gray">Opcional</x-filament::badge>
             <x-filament::badge x-cloak x-show="status === 'filled'" color="success">Preenchido</x-filament::badge>

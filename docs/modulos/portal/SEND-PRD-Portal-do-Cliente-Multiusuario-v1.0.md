@@ -3,7 +3,8 @@
 [Módulos](../README.md) · [Estado atual](../../planejamento/estado-atual.md) · [Evidências locais](../../evidencias/Portal-multiusuario/README.md) · [Pendências](../../planejamento/pendencias.md)
 
 **PRD funcional e técnico · v1.0 · 24/12/2026**  
-**Entrega** — Prévia local do portal multiusuário. A entrega real de e-mails e o aceite da SEND continuam pendentes.  
+**Entrega** — Portal multiusuário implementado com [SMTP verificado por empresa](../../../app/Services/Integrations/TenantMailer.php). A entrega em caixas controladas e o aceite da SEND continuam pendentes.
+
 **Referência** — [sampaiofree/send · main · ed2bfbd](https://github.com/sampaiofree/send/tree/ed2bfbdc2b493e59a7e2086c922f76835e073495)  
 **Áreas afetadas** — Clientes e contatos, publicação, entrega de certificados e portal externo
 
@@ -211,6 +212,8 @@ A estrutura física seguirá as convenções do repositório. Garantir estas rel
 3. Quando faltar contato ou houver conflito de identidade, não vincular por aproximação. Emitir relatório privado para correção interna antes de habilitar o novo fluxo para a empresa afetada. Preservar o vínculo anterior e seus dados sem expor documentos a terceiros. Invalidar convites legados sem destinatário inequívoco e permitir reemissão individual.
 4. Inicializar a disponibilidade dos certificados vigentes já expostos pelo portal anterior. Não liberar documentos sem publicação válida ou retidos por regra existente. Reprocessamento não recria concessões removidas, não altera decisões novas e não envia mensagens.
 5. Testar a migração em cópia isolada com dados sintéticos. Conferir contagens e visibilidade antes e depois. Não apagar vínculos extras para restaurar a restrição antiga. Documentar a reversão compatível com múltiplos usuários.
+
+**E-mails institucionais · 27/12/2026.** O convite, a recuperação de senha, o aviso de acesso e o aviso de certificado usam a identificação atual da empresa, com logotipo incorporado quando disponível e alternativa em texto simples. Cada botão usa a mesma URL HTTPS do fluxo original. O aviso de certificado encaminha ao portal autenticado. A [prévia e a amostra](../integracoes/DEV-INT-02-envio-de-propostas.md#rf-com-05--configurações--comunicações--modelos-de-mensagens) do modelo de certificado usam dados fictícios e não concedem acesso.
 
 **Ambiente.** O portal atende empresas ativas com conciliação resolvida. Validar o contato e cliente autorizados a cada operação. Os convites, recuperações e avisos usam o SMTP verificado da empresa. Links apontam para a origem HTTPS configurada.
 

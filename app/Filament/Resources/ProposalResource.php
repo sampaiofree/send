@@ -21,6 +21,7 @@ use App\Filament\Support\ProposalCondition;
 use App\Filament\Support\ProposalPricingFields;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Customer;
+use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ServiceCase;
 use App\Services\Proposals\ProposalTotals;
@@ -37,6 +38,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
@@ -51,6 +53,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 
 class ProposalResource extends Resource
 {
@@ -96,11 +99,11 @@ class ProposalResource extends Resource
                     ->visible(fn () => $page->getErrorBag()->hasAny(['data.items', 'data.items.*']))->columnSpanFull(),
             ]);
         }
-        $proposalFields = [
-            DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->markAsRequired($linked)->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString()),
-            TextInput::make('reviewer_name')->tap($customerSelected)->label('Analisado criticamente por')
-                ->default(fn () => app(TenantContext::class)->actor()->name)->maxLength(255),
-        ];
+        $embedded = $linked && ! empty($page->proposalCaseId);
+        $issueDate = DatePicker::make('issue_date')->tap($customerSelected)->label('Data da proposta')->markAsRequired($linked)
+            ->default(fn () => now(app(TenantContext::class)->tenant()->timezone)->toDateString());
+        $reviewer = TextInput::make('reviewer_name')->tap($customerSelected)->label('Analisado criticamente por')
+            ->default(fn () => app(TenantContext::class)->actor()->name)->maxLength(255);
         $order = TextInput::make('purchase_order_reference')->tap($customerSelected)->label('Ordem de compra do cliente')
             ->hintAction(Action::make('purchaseOrderHelp')
                 ->label('Como preencher a ordem de compra do cliente')
@@ -108,8 +111,8 @@ class ProposalResource extends Resource
                 ->tooltip('Informe o número da ordem de compra emitida pelo cliente, como OC-2026-015. Se ainda não recebeu a ordem, deixe o campo em branco.')
                 ->livewireClickHandlerEnabled(false))
             ->maxLength(120)->columnSpan($linked ? 1 : 2);
-        [$commercial, $additional] = ProposalCondition::commercialSections($linked ? $order : null);
-        $header = $linked ? $proposalFields : [
+        [$commercial, $additional] = ProposalCondition::commercialSections($linked ? $order : null, $embedded);
+        $header = $linked ? [$issueDate, $reviewer] : [
             Select::make('customer_id')->columnSpan(ServiceCase::navigation() ? 1 : 2)->label('Cliente')->options(fn () => $registrations->customers())->searchable()->required()->live()
                 ->disabled(fn ($livewire) => ! isset($livewire->directKey))->dehydrated()
                 ->afterStateUpdated(function (Get $get, Set $set, $old, $state) {
@@ -124,12 +127,21 @@ class ProposalResource extends Resource
                 })
                 ->belowContent($registrations->customer()->visible(fn ($livewire) => isset($livewire->directKey))),
             ...(ServiceCase::navigation() ? [ItemModes::header($registrations->services(), 'proposal')] : []),
-            ...$proposalFields,
+            $issueDate,
+            $reviewer,
             $order,
             OptionalSection::make('Solicitante e local', 'heroicon-o-map-pin', ['customer_contact_id', 'customer_location_id'])->tap(CaseNavigation::editTarget('case-contact'))->tap($customerSelected)->columns(2)->schema($contactFields),
         ];
 
-        $details = Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columns($linked ? 2 : 4)->columnSpanFull()->schema($header);
+        $details = Section::make('Dados da proposta')->icon('heroicon-o-document-text')->compact()->columnSpanFull();
+        if ($embedded) {
+            $details->columns(['md' => 4])->schema([
+                $issueDate, ProposalCondition::validity(compact: true), $reviewer->columnSpan(['md' => 2]),
+                $commercial,
+            ]);
+        } else {
+            $details->columns($linked ? 2 : 4)->schema($header);
+        }
         if ($linked) {
             $details->tap(CaseNavigation::editTarget('case-proposal-data'));
         }
@@ -147,13 +159,28 @@ class ProposalResource extends Resource
         $notes = $linked
             ? ProposalCondition::disclosure('case-notes', 'Observações', 'heroicon-o-chat-bubble-left-ellipsis', ['notes'])
             : OptionalSection::make('Observações', 'heroicon-o-chat-bubble-left-ellipsis', ['notes']);
+        $noteFields = [];
+        $internalNotes = empty($page->caseItemsOnly) ? self::requestNotes($page->sourceRequestId ?? $page->originRequestId ?? null) : null;
+        if (filled($internalNotes)) {
+            $notes->collapsed(false)->columns(2);
+            $noteFields[] = TextEntry::make('request_notes')->label(CustomerRequestResource::INTERNAL_NOTES_LABEL)
+                ->belowLabel(CustomerRequestResource::INTERNAL_NOTES_HELP)
+                ->state($internalNotes)->dehydrated(false)
+                ->formatStateUsing(fn (string $state) => new HtmlString(nl2br(e($state))))
+                ->extraAttributes(['class' => 'max-h-48 overflow-y-auto wrap-anywhere']);
+        }
+        $notice = 'O cliente verá este texto no PDF da proposta.';
+        $noteFields[] = Textarea::make('notes')->label('Observações da proposta')
+            ->belowLabel($embedded ? Text::make($notice)->badge()->color('info')->icon('heroicon-o-eye')
+                ->extraAttributes(['class' => 'proposal-public-note']) : $notice)
+            ->rows(4)->maxLength(10000);
         $title = fn (Get $get) => 'Título do PDF · '.ProposalModelType::forResponsibilities(
             $get('supplier_responsibilities'), $get('customer_responsibilities'),
         )->pdfTitle();
 
         return $schema->components([
             $details,
-            ...($linked ? [$commercial] : []),
+            ...($linked && ! $embedded ? [$commercial] : []),
             Callout::make('Confira a localização dos itens')->warning()->columnSpanFull()
                 ->visible(fn (?Proposal $record) => filled($record?->draftRevision?->locationWarning()))
                 ->description(fn (?Proposal $record) => $record?->draftRevision?->locationWarning()),
@@ -162,7 +189,9 @@ class ProposalResource extends Resource
             ] : [
                 self::items($registrations, new EquipmentLocation($schema->getRecord(), $registrations), ! empty($page->caseItemsOnly))->tap($customerSelected),
             ]),
-            View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($linked ? $page->proposalBaseline['items'] : ($get('items') ?? []))])->columnSpanFull(),
+            ...($embedded ? [] : [
+                View::make('filament.proposals.totals')->tap($customerSelected)->viewData(fn (Get $get) => ['totals' => ProposalTotals::preview($linked ? $page->proposalBaseline['items'] : ($get('items') ?? []))])->columnSpanFull(),
+            ]),
             ...ProposalCondition::textSections($linked),
             $responsibilities->tap($customerSelected)->columns(2)
                 ->description($linked ? null : $title)
@@ -176,10 +205,19 @@ class ProposalResource extends Resource
                     Textarea::make('customer_responsibilities')->label('Responsabilidades do cliente')->rows(3)->maxLength(10000)->live(debounce: 400),
                 ]),
             $additional ?? $commercial->tap($customerSelected),
-            $notes->tap($customerSelected)->schema([
-                Textarea::make('notes')->label('Observações')->hiddenLabel()->rows(3)->maxLength(10000),
-            ]),
+            $notes->tap($customerSelected)->schema($noteFields),
         ]);
+    }
+
+    private static function requestNotes(?int $requestId): ?string
+    {
+        if (! $requestId || ! CustomerRequestResource::canViewAny()) {
+            return null;
+        }
+
+        $request = CustomerRequest::find($requestId, ['id', 'tenant_id', 'notes']);
+
+        return $request && Gate::allows('view', $request) ? $request->notes : null;
     }
 
     private static function items(RegistrationActions $registrations, EquipmentLocation $location, bool $guided): Section
@@ -340,18 +378,27 @@ class ProposalResource extends Resource
 
     public static function filterStatus(Builder $query, string $status): Builder
     {
+        if ($status === 'cancelled') {
+            return $query->whereNotNull('cancelled_at');
+        }
+
+        if ($status === 'action_required' && ! self::canCreate()) {
+            return $query->whereRaw('1 = 0');
+        }
+
         $statuses = match ($status) {
+            'action_required' => ['draft', 'rejected', 'awaiting_approval'],
             'pending' => array_keys(self::workStatuses()),
             'expired' => ['awaiting_approval'],
             default => [$status],
         };
 
-        return $query->whereHas('latestRevision', function (Builder $revision) use ($statuses, $status) {
+        return $query->whereNull('cancelled_at')->whereHas('latestRevision', function (Builder $revision) use ($statuses, $status) {
             $revision->whereIn('status', $statuses);
             if (in_array('awaiting_approval', $statuses, true)) {
                 $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
                 $revision->where(fn (Builder $validity) => $validity->where('status', '<>', 'awaiting_approval')
-                    ->orWhere('valid_until', $status === 'expired' ? '<' : '>=', $today));
+                    ->orWhere('valid_until', in_array($status, ['action_required', 'expired'], true) ? '<' : '>=', $today));
             }
         });
     }
@@ -361,22 +408,23 @@ class ProposalResource extends Resource
         return $table->modifyQueryUsing(fn (Builder $query) => $query->with(['customer', 'number', 'latestRevision' => fn ($revision) => $revision
             ->withExists(['items as unpriced_items_exists' => fn ($items) => $items->whereNull('unit_price')])])->withExists('draftRevision'))
             ->columns([
-                TextColumn::make('number.display_number')->label('Número')->placeholder('Rascunho')->weight('semibold')->searchable()->visibleFrom('md'),
+                TextColumn::make('number.display_number')->label('Número')->placeholder(fn (Proposal $record) => $record->isCancelled() ? '—' : 'Rascunho')->weight('semibold')->searchable()->visibleFrom('md'),
                 TextColumn::make('customer.legal_name')->label('Cliente')->weight('semibold')->searchable()->wrap()
                     ->description(fn (Proposal $record) => view('filament.proposals.mobile-description', [
-                        'revision' => $record->latestRevision, 'current' => $record->current_revision_id, 'number' => $record->number?->display_number, 'total' => $record->latestRevision->hasPendingPrices() ? 'A definir' : ProposalTotals::format($record->latestRevision->grand_total),
+                        'cancelled' => $record->isCancelled(), 'revision' => $record->latestRevision, 'current' => $record->current_revision_id, 'number' => $record->number?->display_number, 'total' => $record->latestRevision->hasPendingPrices() ? 'A definir' : ProposalTotals::format($record->latestRevision->grand_total),
                     ])),
                 TextColumn::make('latestRevision.model_type')->label('Modelo da proposta')->badge()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('latestRevision.issue_date')->label('Data')->date('d/m/Y')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('latestRevision.valid_until')->label('Validade')->date('d/m/Y')->placeholder('—')->visibleFrom('md'),
                 TextColumn::make('latestRevision.grand_total')->label('Valor')->formatStateUsing(fn (Proposal $record, $state) => $record->latestRevision->hasPendingPrices() ? 'A definir' : ProposalTotals::format($state))->weight('semibold')->alignEnd()->visibleFrom('md'),
                 TextColumn::make('latestRevision.status')->label('Situação')->badge()
-                    ->formatStateUsing(fn (Proposal $record) => $record->latestRevision->statusLabel())->color(fn (Proposal $record) => $record->latestRevision->statusColor()),
+                    ->formatStateUsing(fn (Proposal $record) => $record->statusLabel())->color(fn (Proposal $record) => $record->statusColor()),
             ])->filters([
                 SelectFilter::make('customer_id')->label('Cliente')->searchable()->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id')),
                 SelectFilter::make('status')->label('Situação')->options(fn () => [
+                    ...self::canCreate() ? ['action_required' => 'Pendentes de ação'] : [],
                     ...count(self::workStatuses()) > 1 ? ['pending' => 'Em elaboração ou aguardando aceite'] : [],
-                    'draft' => 'Rascunho', 'awaiting_approval' => 'Aguardando aprovação', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'expired' => 'Vencida',
+                    'draft' => 'Rascunho', 'awaiting_approval' => 'Aguardando aprovação', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'expired' => 'Vencida', 'cancelled' => 'Cancelada',
                 ])
                     ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => self::filterStatus($q, $value))),
                 SelectFilter::make('model_type')->label('Modelo da proposta')->options(ProposalModelType::class)->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, fn ($q, $value) => $q->whereHas('latestRevision', fn ($revision) => $revision->where('model_type', $value)))),

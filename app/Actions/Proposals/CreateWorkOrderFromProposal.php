@@ -4,6 +4,7 @@ namespace App\Actions\Proposals;
 
 use App\Actions\WorkOrders\ApplyCommercialAcceptance;
 use App\Enums\WorkOrderStatus;
+use App\Models\Proposal;
 use App\Models\ProposalDecision;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -25,7 +26,7 @@ final readonly class CreateWorkOrderFromProposal
         return $this->transaction->run(function () use ($actor, $decision) {
             $decision = ProposalDecision::query()->lockForUpdate()->findOrFail($decision->id);
             $commercial = $decision->revision;
-            $proposal = $commercial->proposal;
+            $proposal = $commercial->proposal()->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('recordDecision', $proposal);
             throw_unless($decision->decision === 'approved' && $commercial->status === 'approved' && $proposal->current_revision_id === $commercial->id, AuthorizationException::class);
             $order = $proposal->workOrder()->lockForUpdate()->first();
@@ -36,6 +37,9 @@ final readonly class CreateWorkOrderFromProposal
                 throw ValidationException::withMessages(['decision' => 'A OS vinculada foi cancelada. Abra outro atendimento para novos serviços.']);
             }
             if (! $order) {
+                if ($proposal->draftBlocksApproval()) {
+                    throw ValidationException::withMessages(['decision' => Proposal::DRAFT_APPROVAL_BLOCKER]);
+                }
                 $order = new WorkOrder([
                     'customer_id' => $proposal->customer_id, 'direct_reason' => 'Atendimento vinculado à proposta '.$proposal->number->display_number.'.',
                     'created_by_membership_id' => $this->context->membership()->id,

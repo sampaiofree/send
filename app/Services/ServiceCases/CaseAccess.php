@@ -2,8 +2,11 @@
 
 namespace App\Services\ServiceCases;
 
+use App\Enums\CustomerRequestStatus;
 use App\Enums\PermissionKey;
+use App\Enums\WorkOrderStatus;
 use App\Models\Asset;
+use App\Models\CaseEquipment;
 use App\Models\Certificate;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
@@ -26,7 +29,7 @@ final readonly class CaseAccess
 
     public bool $planning;
 
-    public function __construct(User $actor)
+    public function __construct(private User $actor)
     {
         $this->requests = $actor->can('viewAny', CustomerRequest::class);
         $this->commercial = $actor->can('viewAny', Proposal::class);
@@ -47,6 +50,25 @@ final readonly class CaseAccess
             }
             if ($this->orders) {
                 $q->orWhereHas('workOrder', $this->order(...));
+            }
+        });
+    }
+
+    /** Match the latest document without exposing cancellations in another area. */
+    public function cancelled(Builder $query): Builder
+    {
+        return $query->where(function (Builder $cases) {
+            $cases->whereRaw('1=0');
+            if ($this->requests) {
+                $cases->orWhere(fn ($q) => $q->whereNull('proposal_id')->whereNull('work_order_id')
+                    ->whereHas('customerRequest', fn ($request) => $request->where('status', CustomerRequestStatus::Cancelled)));
+            }
+            if ($this->commercial) {
+                $cases->orWhere(fn ($q) => $q->whereNull('work_order_id')
+                    ->whereHas('proposal', fn ($proposal) => $proposal->whereNotNull('cancelled_at')));
+            }
+            if ($this->orders) {
+                $cases->orWhereHas('workOrder', fn ($order) => $this->order($order)->where('operational_status', WorkOrderStatus::Cancelled));
             }
         });
     }
@@ -83,6 +105,7 @@ final readonly class CaseAccess
             $times[] = '(select updated_at from customer_requests where tenant_id = service_cases.tenant_id and id = service_cases.customer_request_id)';
         }
         if ($this->commercial) {
+            $times[] = '(select cancelled_at from proposals where tenant_id = service_cases.tenant_id and id = service_cases.proposal_id)';
             $times[] = '(select max(updated_at) from proposal_revisions where tenant_id = service_cases.tenant_id and proposal_id = service_cases.proposal_id)';
         }
         if ($this->orders) {
@@ -159,7 +182,7 @@ final readonly class CaseAccess
     public static function tabs(?CustomerRequest $request, ?WorkOrder $order, bool $direct, ?Proposal $proposal = null): array
     {
         $tabs = ['atendimento' => 'Atendimento'];
-        if ($order || ($request && Gate::any(['recordCustody', 'update'], $request)) || $direct || ($proposal && Gate::allows('update', $proposal))) {
+        if ($order || ($request && Gate::any(['recordCustody', 'update'], $request)) || $direct || ($proposal && Gate::allows('assignEquipment', $proposal))) {
             $tabs['recebimento'] = 'Equipamentos';
         }
         if ($order) {
@@ -187,8 +210,8 @@ final readonly class CaseAccess
 
             return ['OS', $status->getLabel(), $status->getColor()];
         }
-        if ($revision = $proposal?->currentRevision ?? $proposal?->draftRevision) {
-            return ['Proposta', $revision->statusLabel(), $revision->statusColor()];
+        if ($proposal) {
+            return ['Proposta', $proposal->statusLabel(), $proposal->statusColor()];
         }
         if ($request) {
             $status = $request->status->forCase();
@@ -197,6 +220,23 @@ final readonly class CaseAccess
         }
 
         return [null, '—', 'gray'];
+    }
+
+    public function equipmentCase(int $caseId, Asset $asset): ServiceCase
+    {
+        $case = $this->visible(ServiceCase::query())->where('customer_id', $asset->customer_id)
+            ->with($this->relations())->findOrFail($caseId);
+        $gate = Gate::forUser($this->actor);
+        $gate->authorize('view', $case);
+        [$request, $proposal, $order] = $this->records($case);
+        [, $document] = self::equipmentSource($case, $request, $proposal, $order);
+        $source = $order ?? ($request && $gate->allows('recordCustody', $request) ? $request : null);
+        if (! $document && $request && ! $proposal) {
+            $document = self::receiptRevision($case, $request);
+        }
+        abort_unless(CaseEquipment::forCase($case, $source, $document)->whereKey($asset->id)->exists(), 404);
+
+        return $case;
     }
 
     public function records(ServiceCase $case): array

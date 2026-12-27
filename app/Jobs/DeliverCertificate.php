@@ -117,16 +117,16 @@ final class DeliverCertificate implements ShouldQueueAfterCommit
 
                         return ['chait', [$row, $contact->name, $target['address'], $body], null];
                     }
-                    $view = 'portal.notice';
+                    $type = 'certificate';
                     $subject = $notice['subject'];
                 } else {
                     $url = $manager->issueForDelivery($context->actor(), $record, $contact, $row->id);
-                    $view = 'portal.invitation';
-                    $subject = 'Ativar meu acesso ao portal';
+                    $type = 'invitation';
+                    $subject = null;
                 }
                 $this->finish('pending', 'processing');
 
-                return [$view, compact('company', 'record', 'email', 'url', 'body'), $subject];
+                return [$type, compact('company', 'record', 'email', 'url', 'body'), $subject];
             });
         } catch (Throwable) {
             $this->finish('pending', 'suppressed', 'Confira a autorização, o cadastro e a revisão vigente.');
@@ -136,8 +136,8 @@ final class DeliverCertificate implements ShouldQueueAfterCommit
         if (! $message) {
             return;
         }
-        [$view,$data,$subject] = $message;
-        if ($view === 'chait') {
+        [$type,$data,$subject] = $message;
+        if ($type === 'chait') {
             try {
                 $status = app(CertificateWhatsApp::class)->send(...$data);
             } catch (ValidationException) {
@@ -152,7 +152,12 @@ final class DeliverCertificate implements ShouldQueueAfterCommit
             return;
         }
         try {
-            app(TenantMailer::class)->send($data['company'], $data['email'], $subject, $view, $data);
+            $mailer = app(TenantMailer::class);
+            if ($type === 'invitation') {
+                $mailer->invite($data['company'], $data['record'], $data['email'], $data['url']);
+            } else {
+                $mailer->sendPortal($data['company'], $data['email'], $type, $subject, $data['body'], $data['url']);
+            }
         } catch (UnconfirmedSmtpDelivery) {
             $this->finish('processing', 'unknown', 'Confira o recebimento antes de repetir o envio.');
 

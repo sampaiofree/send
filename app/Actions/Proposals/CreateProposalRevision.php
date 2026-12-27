@@ -44,6 +44,7 @@ final readonly class CreateProposalRevision
             $base->load('items');
             // Keep the original type, including any legacy mismatch, until the draft is reviewed.
             $data = Arr::only(ProposalRevision::snapshotTerms($base->snapshot), ProposalRevision::FIELDS);
+            $data['notes'] = $base->draftNotes($data['notes'] ?? null);
             $today = now($this->context->tenant()->timezone)->toDateString();
             $data['issue_date'] = $today;
             $data['reviewer_name'] = $actor->name;
@@ -56,7 +57,9 @@ final readonly class CreateProposalRevision
             ]);
             $base->items->load('equipmentLinks');
             foreach ($base->items as $item) {
-                $copy = $revision->items()->create($item->only([...ProposalItem::FIELDS, 'mode_override', 'asset_location_hash', 'source_request_item_id', 'line_no', 'line_total', ...ProposalItem::PRICING_FIELDS]) + ['customer_id' => $proposal->customer_id]);
+                $copy = $revision->items()->make($item->only([...ProposalItem::FIELDS, 'mode_override', 'asset_location_hash', 'source_request_item_id', 'line_no', 'line_total', ...ProposalItem::PRICING_FIELDS]) + ['customer_id' => $proposal->customer_id]);
+                $copy->sort_order = $item->sort_order;
+                $copy->save();
                 ItemEquipment::inherit($copy, $item);
             }
             $this->audit->current($actor, 'proposal.revision_created', 'proposal', $proposal->id, after: ['revision_id' => $revision->id, 'revision_no' => $revision->revision_no, 'base_revision_id' => $base->id, 'reason' => $reason], customerId: $proposal->customer_id);

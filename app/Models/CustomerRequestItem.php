@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\SpecificationType;
 use App\Models\Builders\CustomerRequestBuilder;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
@@ -91,6 +92,7 @@ class CustomerRequestItem extends Model
                 'boolean' => $value ? 'Sim' : 'Não',
                 'date' => implode('/', array_reverse(explode('-', $value))),
                 'decimal' => str_replace('.', ',', $value),
+                'range' => SpecificationType::formatRange($value),
                 default => $value,
             };
             $rows[] = [$field['label'], trim($display.' '.($field['unit'] ?? ''))];

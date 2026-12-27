@@ -1,0 +1,94 @@
+.fi-panel-app [data-proposal-view="resposta"] .case-decision-section {
+    & [data-decision-editor] {
+        container: decision / inline-size;
+        & .fi-sc { row-gap: 1rem; }
+        & :is(input, textarea, button, a, .fi-fo-field) {
+            scroll-margin-block: calc(var(--header-height, 4rem) + 6rem) 6rem;
+        }
+    }
+
+    & :is(.case-decision-choices, .case-decision-methods) {
+        @apply gap-2.5;
+        & .fi-fo-toggle-buttons-btn-ctn { min-width: 0; }
+        & .fi-btn {
+            @apply h-full min-h-11 w-full gap-2 text-sm font-semibold;
+            overflow-wrap: anywhere;
+        }
+        & input:focus-visible + label {
+            outline: 2px solid light-dark(var(--primary-700), var(--primary-300));
+            outline-offset: 3px;
+        }
+    }
+
+    & .case-decision-choices {
+        & .fi-fo-toggle-buttons-btn-ctn { flex: 1 1 8rem; }
+        & .fi-btn {
+            @apply justify-start gap-3 px-4 py-3 text-start text-base;
+            & > .fi-icon { @apply size-7 text-current; }
+            & small { @apply mt-0.5 block text-sm font-normal; }
+        }
+        & input:not(:checked) + label :is(small, .fi-icon) { color: var(--send-muted); }
+    }
+
+    & .case-decision-choices input[value="approved"]:checked + label,
+    & form:has(.case-decision-choices input[value="approved"]:checked) .case-decision-actions button[type="submit"] {
+        @apply bg-success-700 text-white hover:bg-success-800 dark:bg-success-400 dark:text-success-950 dark:hover:bg-success-300;
+        & > .fi-icon { color: currentColor; }
+    }
+    & .case-decision-choices input[value="rejected"]:checked + label,
+    & form:has(.case-decision-choices input[value="rejected"]:checked) .case-decision-actions button[type="submit"] {
+        @apply bg-danger-700 text-white hover:bg-danger-800 dark:bg-danger-400 dark:text-danger-950 dark:hover:bg-danger-300;
+        & > .fi-icon { color: currentColor; }
+    }
+
+    & .case-decision-methods {
+        & .fi-fo-toggle-buttons-btn-ctn { flex: 1 0 auto; }
+        & .fi-btn { @apply px-3; }
+        & input:not(:checked) + label > .fi-icon { color: var(--send-muted); }
+    }
+
+    & .case-decision-evidence > .fi-section {
+        @apply rounded-lg shadow-none;
+        border: 1px solid var(--send-line);
+        & > .fi-section-header {
+            @apply items-start gap-2.5;
+            & > .fi-icon { @apply mt-0.5 size-5; }
+            & .fi-section-header-heading { @apply text-sm; }
+        }
+        & > .fi-section-content-ctn { border-top: 0; }
+        & > .fi-section-content-ctn > .fi-section-content { padding-top: .25rem; }
+    }
+
+    & .case-decision-actions {
+        @apply flex flex-wrap items-center justify-end gap-3;
+        box-shadow: 0 -4px 16px rgb(15 23 42 / 6%);
+    }
+    & [data-registered-decision] dd { @apply font-medium; }
+    & .case-decision-next {
+        @apply mt-5 flex justify-end border-t pt-4;
+        border-color: var(--send-line);
+    }
+
+    @container decision (width < 44rem) {
+        & .case-decision-methods {
+            @apply grid grid-cols-3;
+            & .fi-btn { @apply px-2; }
+        }
+    }
+    @container decision (width < 34rem) {
+        & .case-decision-choices .fi-btn {
+            @apply grid-flow-row content-start justify-center justify-items-center gap-1 px-2 text-center text-sm;
+            & > .fi-icon { @apply size-6; }
+            & small { @apply text-xs text-balance; }
+        }
+        & .case-decision-methods {
+            @apply grid-cols-2;
+            & .fi-btn { @apply justify-start gap-1.5 text-start; }
+        }
+        & .case-decision-actions {
+            @apply grid grid-cols-[auto_1fr] gap-2 p-2;
+            & .fi-btn { @apply min-h-11 px-2; }
+            & .fi-btn > .fi-icon:not(.fi-loading-indicator) { display: none; }
+        }
+    }
+}

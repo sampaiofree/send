@@ -7,6 +7,7 @@ use App\Enums\ServiceClassification;
 use App\Models\ProposalRevision;
 use App\Models\ServiceCase;
 use App\Services\Customers\PhoneNumbers;
+use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Proposals\ProposalTotals;
 use Carbon\CarbonImmutable;
@@ -39,7 +40,7 @@ final class CaseProposalSheet
             'number' => $case->proposal?->number?->display_number ?? $case->display_number,
             'revision' => $revision->revision_no + (int) $pending,
             'draft' => $pending || $revision->status === 'draft',
-        ] + self::content($terms, $lines, $customer, $contact, $total);
+        ] + self::content($terms, $lines, $customer, $contact, $total, PlannedMode::OPTIONS);
     }
 
     public static function fromSnapshot(array $snapshot, bool $draft, ?string $logo): array
@@ -54,10 +55,11 @@ final class CaseProposalSheet
             'revision' => $snapshot['revision_no'], 'draft' => $draft,
             'legacy_sheet' => $snapshot['template'] === 'pdf.proposal-v3',
         ] + self::content(ProposalRevision::snapshotTerms($snapshot), $snapshot['items'], (object) $snapshot['customer'],
-            $snapshot['contact'] ? (object) $snapshot['contact'] : null, $snapshot['totals']['grand_total']);
+            $snapshot['contact'] ? (object) $snapshot['contact'] : null, $snapshot['totals']['grand_total'],
+            $snapshot['mode_labels'] ?? ['field' => 'Campo', 'laboratory' => 'Laboratório']);
     }
 
-    private static function content(array $terms, array $lines, object $customer, ?object $contact, ?string $total): array
+    private static function content(array $terms, array $lines, object $customer, ?object $contact, ?string $total, array $modeLabels): array
     {
         $phones = PhoneNumbers::display($contact?->phones ?: $customer->phones, $contact?->phone ?: $customer->phone);
         $rows = [];
@@ -75,9 +77,9 @@ final class CaseProposalSheet
             $identity = $tag && ! str_contains(implode(' ', [$description, ...$extra]), $tag) ? 'TAG: '.$tag : null;
             $mode = $line['planned_mode'] ?? null;
             if ($mode === 'field') {
-                $extra[] = implode(' · ', array_filter([$identity, 'Campo', $line['location']['name'] ?? null], filled(...)));
+                $extra[] = implode(' · ', array_filter([$identity, $modeLabels[$mode], $line['location']['name'] ?? null], filled(...)));
             } elseif ($identity) {
-                $extra[] = $identity.($mode === 'laboratory' ? ' · Laboratório' : '');
+                $extra[] = $identity.($mode === 'laboratory' ? ' · '.$modeLabels[$mode] : '');
             }
             if (bccomp($line['discount'] ?? '0', '0', 2) > 0) {
                 $extra[] = 'Desconto: '.ProposalTotals::format($line['discount']);

@@ -30,7 +30,7 @@ O pacote contém três imagens conceituais. Abra as imagens em tamanho real e co
 | Arquivo incluído no ZIP | Aplicação |
 | --- | --- |
 | [01-nova-solicitacao.png](referencias/01-nova-solicitacao.png) | Hierarquia, alinhamento, proporção dos campos e acesso aos dados opcionais. Essa tela já existe e está fora da reformulação. |
-| [02-visao-geral.png](referencias/02-visao-geral.png) | Pendências em linguagem direta, orientação de ação, números e navegação. Os exemplos e contadores são ilustrativos. |
+| [02-visao-geral.png](referencias/02-visao-geral.png) | Referência anterior. Para a composição atual, consultar a seção 5.1. |
 | [03-novo-cliente.png](referencias/03-novo-cliente.png) | Cadastro lateral, escolha de pessoa física ou jurídica, dados adicionais e rodapé de ações. Preservar múltiplos telefones e as exigências reais. |
 
 **Antes de editar.** Conferir o estado do Git e a rota de criação de solicitação na empresa de demonstração. Registrar largura da área de trabalho, margens, tamanho dos títulos, altura dos campos e posição das ações. Documentar quais componentes podem ser reutilizados. Se a tela local tiver evoluído, tomar a versão mais recente como base e preservar as alterações em andamento.
@@ -86,16 +86,7 @@ São referências de composição, sem obrigação de alterar dimensões da Nova
 
 ### 5.1 Visão geral
 
-**Primeira leitura.** Título e atalho de Nova solicitação para quem já tem acesso. Em seguida, Pendências, Resumo da operação e publicações recentes. Usar apenas as filas atuais e sua prioridade existente.
-
-| Quando houver | Exemplo de texto | Destino |
-| --- | --- | --- |
-| Devoluções | 2 certificados devolvidos para correção | Corrigir → fila de devolvidos |
-| Divergências | 1 OS com divergência pendente | Analisar → lista filtrada |
-| Solicitações conversíveis | 9 solicitações aguardando proposta | Ver solicitações → fila correspondente |
-| Aprovações técnicas | 3 documentos para aprovar | Conferir fila → documentos já autorizados para o usuário |
-
-Usar singular e plural corretos, contagem junto ao texto e ação legível à direita. A linha abre a lista existente, sem executar uma operação. Mostrar até três destaques e oferecer todas as filas autorizadas. Distinguir ausência de destaque de ausência de trabalho. Dar destaque aos totais sem somar subconjuntos de OS novamente. Preservar separadamente o total publicado e o período recente. Não exibir cartões vazios artificiais para completar a grade.
+**Revisão de 27/12/2026.** Preservar a ação de criação e a configuração inicial quando aplicáveis. Exibir apenas o [Resumo da operação](../Mapa_Telas_Navegacao_MVP.md#filas-da-visão-geral) como seção de indicadores. Cada cartão abre a lista correspondente ao total autorizado. Omitir os cartões sem acesso e orientar quem não tiver nenhum. [Desktop e celular](../../evidencias/DEV-039.1/resumo/README.md)
 
 ### 5.2 Comercial · Solicitações
 
@@ -147,7 +138,7 @@ Usar singular e plural corretos, contagem junto ao texto e ação legível à di
 
 - Lista com código interno em destaque, TAG e série secundárias, nome, cliente, localização e situação. Apresentar prazos por serviço quando aplicáveis, sem criar vencimento global.
 - Abrir o cadastro básico em lateral quando iniciado pela lista. Mostrar cliente, tipo, identificação, situação e campos essenciais. Explicar “Código interno gerado ao salvar” somente quando essa for a regra existente. Fabricante, modelo, localização e observações podem ficar recolhidos quando vazios.
-- Preservar a confirmação de possíveis duplicidades por TAG ou série, a confirmação de troca de tipo e a movimentação entre locais. Manter especificações técnicas no detalhe, com edição própria por versão. Acesso direto com cliente pré-selecionado deve continuar funcionando.
+- Preservar a confirmação de possíveis duplicidades por TAG ou série, a confirmação de troca de tipo e a movimentação entre locais. Manter especificações técnicas no detalhe e na edição unificada, conforme a versão vinculada. Acesso direto com cliente pré-selecionado deve continuar funcionando.
 
 ### 5.9 Configurações e conta da empresa
 
@@ -199,7 +190,7 @@ Usar somente dados fictícios no ambiente autorizado. Guardar evidências de est
 | ID | Cenário | Resultado esperado |
 | --- | --- | --- |
 | UX21-01 | Nova solicitação antes e depois | Mesma apresentação aprovada e mesmas opções, validações, atalhos e gravação. Sem alteração intencional nesta tela. |
-| UX21-02 | Painel da empresa, perfil amplo e restrito | Pendências e totais levam às listas corretas. Sem contagens indevidas de subconjuntos nem atalhos sem autorização. |
+| UX21-02 | Painel da empresa, perfil amplo e restrito | Os totais do resumo levam às listas corretas. Sem contagens indevidas de subconjuntos nem atalhos sem autorização. |
 | UX21-03 | Abrir Novo cliente pela lista com busca ativa | Painel lateral com PF/PJ, campos básicos e Salvar visíveis em desktop. Após fechar, a busca e o filtro continuam. |
 | UX21-04 | Formulário com telefone e endereço incompletos | Erro no campo correto, seção aberta, dados preservados. Cancelar e continuar editando pede uma única confirmação. |
 | UX21-05 | Cadastrar equipamento individual e testar coincidência | Um código por cadastro. Aviso e confirmação de duplicidade continuam funcionando. Especificações separadas. |

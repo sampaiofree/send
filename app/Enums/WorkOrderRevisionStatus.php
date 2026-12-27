@@ -15,7 +15,7 @@ enum WorkOrderRevisionStatus: string implements HasColor, HasLabel
     public function getLabel(): string
     {
         return match ($this) {
-            self::Draft => 'Em elaboração', self::Released => 'Liberada', self::Superseded => 'Substituída', self::Abandoned => 'Abandonada',
+            self::Draft => 'Rascunho', self::Released => 'Liberada', self::Superseded => 'Substituída', self::Abandoned => 'Abandonada',
         };
     }
 

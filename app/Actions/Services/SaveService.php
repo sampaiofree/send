@@ -15,6 +15,7 @@ use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Catalog\DuplicateCheck;
 use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Interventions\NextIntervention;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -147,6 +148,7 @@ final readonly class SaveService
             if ($record === null) {
                 $service->code = 'SVC-'.Str::uuid();
             }
+            EquipmentMode::assertCatalogChange($service);
             $service->save();
             foreach ($prices as $classification => $amount) {
                 if ($amount === null) {

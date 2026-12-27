@@ -44,10 +44,11 @@ final readonly class RequestEquipment
             $versionId = $unchanged ? $saved->asset_type_version_id : $type?->current_version_id;
             $version = $versions->get($versionId);
             $fields = $version?->requestFields() ?? [];
-            // Only technical fields depend on a particular version. Always check a supplied ID.
-            $hasTechnicalFields = array_any($fields, fn ($field) => $field['show_in_customer_request'] ?? false);
+            // A selection alone can use the current version. Submitted technical values require the exact version.
+            $hasTechnicalValues = array_any($version?->schema['fields'] ?? [],
+                fn ($field) => array_key_exists($field['key'], $row['equipment_data'] ?? []));
             if (($versionId && ! $version)
-                || (($row['asset_type_version_id'] || $hasTechnicalFields) && (int) $row['asset_type_version_id'] !== (int) $versionId)) {
+                || (($row['asset_type_version_id'] || $hasTechnicalValues) && (int) $row['asset_type_version_id'] !== (int) $versionId)) {
                 throw ValidationException::withMessages([$path => 'Os campos do equipamento mudaram. Os valores foram mantidos. Confira a seleção e a versão antes de salvar.']);
             }
             $row['asset_type_version_id'] = $versionId;
@@ -62,21 +63,15 @@ final readonly class RequestEquipment
 
     private function normalize(array $fields, array $values, int $index): ?array
     {
-        foreach ($fields as $definition) {
-            $key = $definition['key'];
-            if ($definition['type'] === 'decimal' && is_string($values[$key] ?? null)) {
-                $values[$key] = str_replace(',', '.', $values[$key]);
-            }
-        }
         try {
-            return $this->validator->values(['fields' => $fields], $values, requireComplete: false) ?: null;
+            return $this->validator->partialInput(['fields' => $fields], $values) ?: null;
         } catch (ValidationException $error) {
             $key = str(array_key_first($error->errors()))->after('specifications.')->toString();
             throw ValidationException::withMessages(["items.$index.equipment_data.$key" => $error->getMessage()]);
         }
     }
 
-    /** Only return values allowed by the current request configuration. */
+    /** Suggest compatible values when a customer asset is selected. */
     public function suggestions(AssetTypeVersion $version, Asset $asset): array
     {
         $old = array_column($asset->schemaVersion->schema['fields'], null, 'key');

@@ -9,6 +9,7 @@ use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
 use App\Services\Customers\PhoneNumbers;
+use App\Services\PlannedMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
 
@@ -54,7 +55,7 @@ final class CaseWorkOrderSheet
             $site = CaseItemRows::siteName($line, $data, $siteNames);
             $place = match ($mode) {
                 'laboratory' => 'Instalações permanentes ('.($line['location']['name'] ?? $header['issuer']->getFilamentName()).')',
-                'field' => $site ?? 'Campo',
+                'field' => $site ?? PlannedMode::OPTIONS[$mode],
                 default => null,
             };
             $places[] = $place;

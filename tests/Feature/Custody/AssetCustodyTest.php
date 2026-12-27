@@ -303,14 +303,26 @@ class AssetCustodyTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->receiver->tenant);
         $case = WorkOrderFixture::attachCase($this->order);
-        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('receive')
-            ->set('mountedActions.0.data.asset_ids', [$this->asset->id, $this->second->id])
-            ->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'CUST-C'])
+        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('addEquipment');
+        foreach ([$this->asset, $this->second] as $existing) {
+            $page->set('mountedActions.0.data.asset_id', $existing->id)
+                ->set('mountedActions.0.data.receive_now', true)
+                ->set('mountedActions.0.data.condition_notes', 'Embalagens íntegras')
+                ->set('mountedActions.0.data.occurred_at', '2025-01-03 09:00:00');
+            $key = $page->get('mountedActions.0.data.registration_key');
+            $page->callMountedAction(['another' => true])->assertHasNoActionErrors()
+                ->assertSet('mountedActions.0.data.asset_id', null)
+                ->assertSet('mountedActions.0.data.receive_now', false);
+            $this->assertEmpty($page->get('mountedActions.0.data.condition_notes'));
+            $this->assertNotEmpty($key);
+            $this->assertNotSame($key, $page->get('mountedActions.0.data.registration_key'));
+        }
+        $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_id', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'CUST-C'])
             ->assertHasNoActionErrors();
-        $this->assertStringContainsString('3 selecionados', $page->instance()->mountedActionSchema0->toHtml());
         $assets = Asset::query()->orderBy('id')->get();
         $this->assertCount(3, $assets->pluck('internal_code')->unique());
-        $page->assertSet('mountedActions.0.data.asset_ids', $assets->modelKeys())
+        $page->assertSet('mountedActions.0.data.asset_id', $assets->last()->id)
+            ->set('mountedActions.0.data.receive_now', true)
             ->set('mountedActions.0.data.condition_notes', 'Embalagens íntegras')
             ->set('mountedActions.0.data.occurred_at', '2025-01-03 09:00:00')
             ->callMountedAction()->assertHasNoActionErrors()->assertCountTableRecords(3);
@@ -326,14 +338,15 @@ class AssetCustodyTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->receiver->tenant);
         $case = WorkOrderFixture::attachCase($this->order);
-        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('receive');
-        $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'NOVO-CUST'])
+        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('addEquipment');
+        $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_id', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'NOVO-CUST'])
             ->assertHasNoActionErrors();
         $asset = Asset::query()->where('tag', 'NOVO-CUST')->sole();
         $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $asset->id]);
         $this->assertSame(0, $this->order->custodyEvents()->count());
         $this->assertSame($this->order->customer_id, $asset->customer_id);
-        $page->assertSet('mountedActions.0.data.asset_ids', [$asset->id])
+        $page->assertSet('mountedActions.0.data.asset_id', $asset->id)
+            ->set('mountedActions.0.data.receive_now', true)
             ->set('mountedActions.0.data.occurred_at', '2025-01-03 09:00:00')
             ->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame($asset->id, $this->order->custodyEvents()->sole()->asset_id);

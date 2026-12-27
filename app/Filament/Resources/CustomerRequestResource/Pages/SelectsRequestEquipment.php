@@ -42,7 +42,7 @@ trait SelectsRequestEquipment
         $affected = $key === null ? $rows : [$rows[$key]];
         $discard = $key === null && $old && ($this->data['customer_contact_id'] || $this->data['customer_location_id']);
         foreach ($affected as $row) {
-            $discard = $discard || collect($row['equipment_data'] ?? [])->contains(fn ($value) => filled($value))
+            $discard = $discard || AssetResource::hasSpecificationValues($row['equipment_data'] ?? [])
                 || ($key === null && (filled($row['asset_id'] ?? null) || filled($row['customer_location_id'] ?? null)))
                 || ($field === 'asset_id' && $state && (float) str_replace(',', '.', (string) ($row['quantity'] ?? 1)) !== 1.0);
         }

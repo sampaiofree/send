@@ -19,6 +19,7 @@ use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Catalog\DuplicateCheck;
 use App\Services\Locations\AssetLocation;
+use App\Services\ServiceCases\CaseAccess;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -40,10 +41,46 @@ final readonly class SaveAsset
 
     public function execute(User $actor, ?Asset $record, array $data, ?RegistrationContext $context = null, ?int $serviceId = null): Asset
     {
-        return $this->transaction->run(function () use ($actor, $record, $data, $context, $serviceId) {
+        return $this->persist($actor, $record, $data, $context, $serviceId);
+    }
+
+    public static function fingerprint(Asset $asset): string
+    {
+        $state = $asset->only(['id', ...$asset->getFillable()]);
+
+        return hash('sha256', json_encode(Arr::sortRecursive($state), JSON_THROW_ON_ERROR));
+    }
+
+    public function updateDetails(User $actor, Asset $record, array $data, string $expectedFingerprint, ?int $caseId = null): Asset
+    {
+        unset($data['status'], $data['asset_type_version_id']);
+
+        return $this->persist($actor, $record, $data, expectedFingerprint: $expectedFingerprint, caseId: $caseId);
+    }
+
+    private function persist(User $actor, ?Asset $record, array $data, ?RegistrationContext $context = null, ?int $serviceId = null, ?string $expectedFingerprint = null, ?int $caseId = null): Asset
+    {
+        return $this->transaction->run(function () use ($actor, $record, $data, $context, $serviceId, $expectedFingerprint, $caseId) {
             $creating = $record === null;
             $asset = $creating ? new Asset : Asset::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize($creating ? 'create' : 'update', $creating ? [Asset::class, $context] : $asset);
+            if ($expectedFingerprint !== null) {
+                if ($caseId !== null) {
+                    (new CaseAccess($actor))->equipmentCase($caseId, $asset);
+                    if ((int) ($data['asset_type_id'] ?? 0) !== $asset->asset_type_id) {
+                        $this->fail('asset_type_id', 'O tipo do equipamento não pode ser alterado pelo atendimento.');
+                    }
+                }
+                if (! hash_equals(self::fingerprint($asset), $expectedFingerprint)) {
+                    $this->fail('specifications', 'O equipamento foi alterado em outra edição. Confira os dados e reabra a página antes de salvar.');
+                }
+                if ((int) ($data['asset_type_id'] ?? 0) === $asset->asset_type_id) {
+                    $data['asset_type_version_id'] = $asset->asset_type_version_id;
+                } else {
+                    // A confirmed type change starts a different schema. Never reinterpret the old values.
+                    unset($data['specifications']);
+                }
+            }
             if ($creating) {
                 $context->authorize($actor, Asset::class, (int) ($data['customer_id'] ?? 0), $serviceId);
                 if ($serviceId !== null) {
@@ -113,7 +150,7 @@ final readonly class SaveAsset
             $validated['customer_location_id'] = $locationId;
             $validated['asset_type_version_id'] = $version->id;
             if (array_key_exists('specifications', $validated)) {
-                $validated['specifications'] = $this->validator->values($version->schema, $validated['specifications'], requireComplete: false);
+                $validated['specifications'] = $this->validator->partialInput($version->schema, $validated['specifications']);
             } elseif (! $sameType) {
                 $validated['specifications'] = [];
             }
@@ -121,7 +158,7 @@ final readonly class SaveAsset
 
             $before = $creating ? [] : $asset->only([...$asset->getFillable(), 'internal_code']);
             if (! $creating) {
-                ksort($before['specifications']);
+                $before['specifications'] = Arr::sortRecursive($before['specifications']);
             }
             $asset->fill(Arr::only($validated, $asset->getFillable()));
             $asset->unsetRelation('location');
@@ -137,7 +174,7 @@ final readonly class SaveAsset
                 $this->recordMovement($actor, $asset, $previousLocation, $locations->snapshotValues($location, $asset->location_detail), $validated['movement_reason'] ?? null);
             }
             $after = $asset->only([...$asset->getFillable(), 'internal_code']);
-            ksort($after['specifications']);
+            $after['specifications'] = Arr::sortRecursive($after['specifications']);
             if ($before !== $after) {
                 $this->audit->current($actor, $creating ? 'asset.created' : 'asset.updated', 'asset', $asset->id, $before, $after, $review, $customer->id);
             }
@@ -195,15 +232,13 @@ final readonly class SaveAsset
             $asset = Asset::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('update', $asset);
 
-            $before = $asset->specifications;
-            ksort($before);
-            ksort($expectedValues);
-            if ($asset->asset_type_version_id !== $expectedVersionId || $before !== $expectedValues) {
+            // JSON object ordering can differ between MySQL and the form, including nested range bounds.
+            $before = Arr::sortRecursive($asset->specifications);
+            if ($asset->asset_type_version_id !== $expectedVersionId || $before !== Arr::sortRecursive($expectedValues)) {
                 $this->fail('specifications', 'As especificações foram alteradas em outra edição. Confira os valores preenchidos e reabra a página antes de salvar.');
             }
 
-            $after = $this->validator->values($asset->schemaVersion->schema, $values, requireComplete: false);
-            ksort($after);
+            $after = Arr::sortRecursive($this->validator->partialInput($asset->schemaVersion->schema, $values));
             if ($before !== $after) {
                 $asset->specifications = $after;
                 $asset->save();

@@ -1,0 +1,59 @@
+@layer components {
+    .customer-retention {
+        @apply grid min-w-0 gap-6 text-sm wrap-anywhere;
+        container: retention / inline-size;
+
+        & .retention-hint { @apply mt-1 text-gray-600 dark:text-gray-300; }
+        & .retention-summary {
+            @apply flex items-center gap-2 rounded-lg bg-primary-50 px-3 py-1.5 font-medium text-primary-700 dark:bg-primary-800 dark:text-primary-100;
+        }
+        & strong { @apply text-2xl leading-tight font-bold text-primary-700 tabular-nums dark:text-primary-200; }
+        & .retention-band, & .retention-card {
+            @apply grid min-w-0 items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3;
+            border-color: var(--send-line);
+            background-color: var(--send-surface);
+            &:any-link:is(:hover, :focus-visible) { @apply border-primary-400 bg-primary-50 dark:bg-primary-950; }
+            & > svg { @apply text-primary-500 dark:text-primary-300; }
+            & > svg:last-child { grid-column: -2; grid-row: 1 / 3; }
+        }
+        & .retention-band {
+            grid-template-columns: 1fr auto auto auto;
+            & .retention-track {
+                @apply col-span-3 row-start-2 h-2 overflow-hidden rounded-full;
+                background: var(--send-table-head);
+                & span { @apply block h-full rounded-full bg-primary-500 dark:bg-primary-300; }
+            }
+            & .retention-share { @apply text-right font-medium text-gray-600 tabular-nums dark:text-gray-300; }
+        }
+        & .retention-cards { @apply mt-3 grid gap-3; }
+        & .retention-card {
+            grid-template-columns: auto 1fr auto auto;
+            & > svg:first-child, & strong { grid-row: 1 / 3; }
+            & strong { grid-column: 3; }
+            & .retention-description { @apply col-start-2 text-xs leading-4 text-gray-600 dark:text-gray-300; }
+        }
+    }
+
+    @container retention (width >= 40rem) {
+        .customer-retention .retention-band {
+            grid-template-columns: 12rem 1fr minmax(4rem, auto) 4rem auto;
+            & .retention-track { grid-column: 2; grid-row: 1; }
+            & strong { text-align: right; }
+            & > svg:last-child { grid-row: 1; }
+        }
+    }
+
+    @container retention (width >= 45rem) {
+        .customer-retention {
+            & .retention-cards { @apply grid-cols-5; }
+            & .retention-card {
+                @apply relative flex flex-col gap-1 px-2 pt-5 text-center;
+                & > svg { @apply absolute top-3 size-4; }
+                & > svg:first-child { @apply left-3; }
+                & > svg:last-child { @apply right-3; }
+                & strong { @apply order-first max-w-full px-4 text-3xl; }
+                & span { @apply text-balance; }
+            }
+        }
+    }
+}

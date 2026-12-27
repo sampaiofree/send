@@ -3,7 +3,8 @@
 [Módulos](../README.md) · [Estado atual](../../planejamento/estado-atual.md) · [Evidências locais](../../evidencias/Execucao-de-servicos/README.md) · [Pendências](../../planejamento/pendencias.md)
 
 **PRD funcional e técnico · v1.0 · 24/12/2026**  
-**Situação** — Implementação local em demonstração. O roteiro de homologação preserva os critérios ainda sem aceite.  
+**Situação** — Disponível às empresas ativas conforme permissões e liberação da OS. O roteiro de homologação preserva os critérios ainda sem aceite.
+
 **Base inspecionada** — [sampaiofree/send · main · ed2bfbd](https://github.com/sampaiofree/send/tree/ed2bfbdc2b493e59a7e2086c922f76835e073495)  
 **Escopo** — Atendimento → Execução → ficha individual → conclusão. A elaboração segue [Execução e Certificados e laudos no Atendimento](../atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md).
 

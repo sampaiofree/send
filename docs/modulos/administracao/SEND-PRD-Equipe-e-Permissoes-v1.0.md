@@ -7,9 +7,11 @@
 **PRD complementar • Equipe e permissões • v1.0 • 21/12/2026**
 **Destino** Codex · **Área** CFG-04 e administração SaaS · **Base** DEV-004, DEV-006 e DEV-040
 
-**Primeiro acesso · 24/12/2026.** [Cadastro pelo Super Admin](../../planejamento/primeiro-deploy.md) · [Verificações locais](../../evidencias/Primeiro-acesso/README.md).
+**Primeiro acesso · 24/12/2026.** [Cadastro pelo Super Admin](../../operacao/primeiro-deploy.md) · [Verificações locais](../../evidencias/Primeiro-acesso/README.md).
 
-**Revisão de 24/12/2026.** O [catálogo](../../../app/Enums/PermissionKey.php) tem 40 permissões vigentes em [oito categorias](../../../app/Filament/Support/PermissionGroups.php). A lista de cada gestor depende do que ele pode delegar. As chaves `service_cases.complete` e `service_cases.cancel` são históricas e ficam fora do catálogo ativo. [Evidências da equipe](../../evidencias/Equipe-e-perfis/README.md) · [Decisões de acesso](../../planejamento/pendencias.md#decisões-prioritárias)
+**Revisão de 27/12/2026.** O [catálogo](../../../app/Enums/PermissionKey.php) tem 40 permissões vigentes em [oito categorias](../../../app/Filament/Support/PermissionGroups.php). A lista de cada gestor depende do que ele pode delegar. As chaves `service_cases.complete`, `service_cases.cancel`, `templates.manage`, `location_catalog.manage` e `sectors.create` são históricas e ficam fora do catálogo ativo. [Evidências da equipe](../../evidencias/Equipe-e-perfis/README.md) · [Decisões de acesso](../../planejamento/pendencias.md#decisões-prioritárias)
+
+Em **Cadastros**, **Consultar movimentação de equipamentos** (`assets.view_movement`) exige **Gerenciar equipamentos** (`assets.manage`). Permite consultar as etapas por equipamento. O acesso à ficha, aos documentos e ao registro de custódia depende das permissões de origem. O titular em acesso total pode demonstrar o painel. Perfis existentes mantêm as atribuições anteriores. [Verificação](../../evidencias/DEV-011/movimentacao/README.md)
 
 ## Critério de aprovação de certificados e laudos
 
@@ -27,7 +29,9 @@ Decisões de 26/12/2026. Aplicam-se RN-ACL-001/002/003/006 e RN-CER-008/009. A e
 
 [Verificação local](../../evidencias/Equipe-e-perfis/criterio-aprovacao.md)
 
-## Certificados · 26/12/2026
+## Certificados · 27/12/2026
+
+[Imprimir etiquetas de calibração](../certificados/etiqueta-de-calibracao.md) (`certificates.print_label`) permite gerar a prova para uma revisão publicada elegível. O titular define quais perfis recebem a permissão.
 
 Na importação inicial, o operador pode transcrever a próxima calibração e solicitar avisos por e-mail e WhatsApp. Pedir novo envio exige `certificates.publish` em **Certificados**. O atalho de equipamento requer `assets.manage` em **Cadastros**. Em **Configurações da empresa**, `message_templates.manage` permite editar ou restaurar os modelos comuns aos dois canais para propostas e avisos do portal. Nenhuma atribuição nova.
 

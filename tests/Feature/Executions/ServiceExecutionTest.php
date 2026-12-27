@@ -98,6 +98,19 @@ class ServiceExecutionTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $this->order->update(['direct_reason' => 'Alteração']));
     }
 
+    public function test_customer_location_requires_external_mode_and_an_active_site(): void
+    {
+        foreach ([['mode' => 'laboratory'], ['location_kind' => 'customer_location', 'customer_location_id' => null]] as $input) {
+            try {
+                $this->createVisit($input);
+                $this->fail('Invalid customer location accepted');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['Selecione a modalidade Externo e uma instalação ativa do cliente.'], $exception->errors()['customer_location_id']);
+            }
+        }
+        $this->assertSame(0, $this->order->executions()->count());
+    }
+
     public function test_access_and_dates_and_composite_constraints(): void
     {
         $actor = $this->technician->user;

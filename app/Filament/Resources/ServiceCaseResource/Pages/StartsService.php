@@ -16,6 +16,7 @@ use App\Filament\Support\RegistrationActions;
 use App\Models\CustomerLocation;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevisionItem;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -105,6 +106,9 @@ trait StartsService
                     if ($unlinked) {
                         $peers = $order->releasedRevision->items()->where('service_id', $serviceId)->with('equipmentLinks')->get();
                         $assets = $assets->except($peers->flatMap(fn ($peer) => $peer->equipmentLinks->pluck('asset_id')->push($peer->asset_id))->filter()->all());
+                        $modes = EquipmentMode::forDocument($order->releasedRevision);
+                        $inCustody = $line->planned_mode === 'field' ? EquipmentMode::inCustody($assets->keys()->all()) : [];
+                        $assets = $assets->filter(fn ($label, $id) => EquipmentMode::allows($modes[$id] ?? null, $line->planned_mode, isset($inCustody[$id])));
                     } else {
                         return $assets->only($line->equipmentLinks->pluck('asset_id')->push($line->asset_id)->filter()->all());
                     }

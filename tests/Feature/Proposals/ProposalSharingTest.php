@@ -15,6 +15,7 @@ use App\Actions\Proposals\SendProposal;
 use App\Actions\Proposals\ShareProposal;
 use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\DeliveryStatus;
+use App\Enums\FilePurpose;
 use App\Enums\IntegrationChannel as Channel;
 use App\Enums\MessageEvent;
 use App\Enums\PermissionKey;
@@ -37,6 +38,8 @@ use App\Models\TenantMembership;
 use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Documents\PdfRenderer;
+use App\Services\Files\LogoThumbnail;
+use App\Services\Files\PrivateFiles;
 use App\Services\Integrations\CommercialChait;
 use App\Services\Integrations\CommunicationQueue;
 use App\Services\Integrations\ProbeProcess;
@@ -177,6 +180,9 @@ class ProposalSharingTest extends AuthorizationTestCase
         $flow()->assertSee('Enviar ao cliente')->assertSee('subaba=enviar');
         Livewire::test(ViewProposal::class, ['record' => $this->proposal->id])->assertActionHasUrl('caseDelivery', $url);
         $this->get($url)->assertOk()->assertSee('data-proposal-delivery')->assertSee('Proposta emitida')
+            ->assertSee('data-issued-proposal')->assertSee('Visualizar proposta')->assertSee('Baixar PDF')
+            ->assertSee('data-delivery-channel="smtp"', false)->assertSee('data-delivery-channel="chait"', false)
+            ->assertSee('data-delivery-filters-toggle')
             ->assertSee('data-case-delivery')->assertSee('Canais e destinatários')->assertSee('Histórico de envios')
             ->assertSeeInOrder(['data-proposal-preview', 'data-proposal-delivery', 'data-proposal-response'], false);
         $this->activate($this->member);
@@ -253,9 +259,11 @@ class ProposalSharingTest extends AuthorizationTestCase
         };
         $as(PermissionKey::ProposalsDeliveryHistory);
         Livewire::test(CaseProposalDelivery::class, $params)->assertSee('Histórico de envios')
+            ->assertSee('data-delivery-filters-toggle')->assertDontSee('data-delivery-channel')
             ->assertDontSee('Conferir envio')->assertDontSee('Copiar link público')->call('review')->assertForbidden();
         $as(PermissionKey::ProposalsShare);
         Livewire::test(CaseProposalDelivery::class, $params)->assertDontSee('Histórico de envios')
+            ->assertDontSee('data-delivery-filters-toggle')
             ->assertSee('Configure a integração')->assertSee('Copiar link público')->call('copyProposalLink');
         $this->assertSame(1, ProposalShareLink::count());
         Livewire::withQueryParams(['reenviar' => 1])->test(CaseProposalDelivery::class, $params)->assertForbidden();
@@ -385,6 +393,41 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->get($new, ['Range' => 'bytes=0-20'])->assertNotFound();
         $this->activate($this->member);
         $this->invalid(fn () => $this->copyLink(), 'document');
+    }
+
+    public function test_proposal_smtp_preserves_the_link_in_both_formats_and_the_issued_logo_in_html(): void
+    {
+        $this->channels();
+        $actor = $this->member->user;
+        $files = app(PrivateFiles::class);
+        $this->member->tenant->update(['trade_name' => 'Mar & Sol', 'website' => 'https://original.example.org']);
+        $image = UploadedFile::fake()->image('marca.png', 120, 40);
+        $logo = $files->upload($actor, FilePurpose::CompanyLogo, $image);
+        app(CreateProposalRevision::class)->execute($actor, $this->proposal, $this->revision->id, 'Atualizar marca da proposta');
+        $this->revision = $this->issue($this->proposal->refresh())->currentRevision;
+        [$delivery] = $this->batch(['smtp' => true, 'smtp_to' => [$this->input['smtp_to'][0]]]);
+        $link = $this->copyLink();
+
+        $this->member->tenant->update(['trade_name' => 'Nova marca', 'website' => 'https://changed.example.org']);
+        $files->upload($actor, FilePurpose::CompanyLogo, UploadedFile::fake()->image('novo.png', 150, 70));
+        $this->assertSame(DeliveryStatus::Accepted, $this->runDelivery($delivery));
+        $mime = $this->process->sent[0]['message'];
+        $this->assertStringContainsString('Content-Type: multipart/alternative', $mime);
+        $this->assertStringContainsString('Content-Type: text/plain', $mime);
+        $this->assertStringContainsString('Content-Type: text/html', $mime);
+        [$text, $html] = explode('Content-Type: text/html', quoted_printable_decode($mime), 2);
+        $this->assertStringContainsString($link, $text);
+        $this->assertStringContainsString('href="'.$link.'"', $html);
+        $this->assertStringContainsString('Visualizar proposta', $html);
+        $this->assertStringContainsString('Mar &amp; Sol', $html);
+        $this->assertStringNotContainsString('Nova marca', $html);
+        $this->assertStringContainsString('https://original.example.org', $html);
+        $this->assertStringNotContainsString('https://changed.example.org', $html);
+        $this->assertStringNotContainsString('Valor total', $html);
+        $this->assertStringContainsString('src="cid:', $html);
+        $this->assertStringContainsString(base64_encode(LogoThumbnail::png($image->get(), 256, 108)), str_replace(["\r", "\n"], '', $mime));
+        $this->assertStringNotContainsString($logo->identifier, $mime);
+        $this->assertStringNotContainsString('application/pdf', $mime);
     }
 
     public function test_private_messages_partial_results_and_selective_resend(): void
@@ -520,6 +563,29 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->assertTrue($browser->isSuccessful(), $browser->getErrorOutput());
         $this->activate($this->member);
         $this->assertSame(2, CommunicationDelivery::count());
+    }
+
+    public function test_first_order_draft_blocks_stale_composition_copy_and_queued_delivery_until_issue(): void
+    {
+        $this->channels();
+        $case = $this->enableCase();
+        $data = ['smtp' => true, 'smtp_to' => [$this->input['smtp_to'][0]]];
+        $args = [$this->proposal->id, $this->revision->id, $data];
+        [$queued] = $this->batch($data);
+        $signature = $this->send->preview(...$args)['signature'];
+        $composer = Livewire::test(CaseProposalDelivery::class, ['caseId' => $case->id, 'revisionId' => $this->revision->id]);
+        app(CreateProposalRevision::class)->execute($this->member->user, $this->proposal, $this->revision->id, 'Rever preço');
+
+        $this->invalid(fn () => $this->copyLink(), 'document');
+        $this->invalid(fn () => $this->send->preview(...$args), 'document');
+        $this->invalid(fn () => $this->send->confirm(...[...$args, (string) Str::uuid(), $signature]), 'document');
+        $composer->call('review')->assertHasErrors(['delivery']);
+        $this->assertSame(DeliveryStatus::Cancelled, $this->runDelivery($queued));
+        $this->assertSame([], $this->process->sent);
+        Livewire::withQueryParams(['aba' => 'proposta', 'subaba' => 'enviar'])->test(ViewServiceCase::class, ['record' => $case->id])
+            ->assertSee(Proposal::DRAFT_DELIVERY_BLOCKER)->assertDontSee('Conferir envio')->assertSee('Revogar link');
+        $this->revision = $this->issue($this->proposal->refresh())->currentRevision;
+        $this->assertNotEmpty($this->copyLink());
     }
 
     public function test_decision_retains_link_until_local_midnight_and_draft_until_issue(): void

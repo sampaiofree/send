@@ -2,10 +2,13 @@
     $asset = $equipment ?? $getRecord();
     $assigned = $services[$asset->id] ?? [];
 @endphp
-<div class="grid max-w-64 gap-1 py-1 text-sm whitespace-normal wrap-anywhere">
+<div class="send-equipment-links">
     @if($assigned)
         <details>
-            <summary class="cursor-pointer font-medium">{{ count($assigned) }} {{ count($assigned) === 1 ? 'serviço' : 'serviços' }}</summary>
+            <summary>
+                {{ count($assigned) }} {{ count($assigned) === 1 ? 'serviço' : 'serviços' }}
+                <x-filament::icon icon="heroicon-m-chevron-down" class="size-4 shrink-0" aria-hidden="true" />
+            </summary>
             <ul class="mt-1 space-y-1 text-xs text-gray-600 dark:text-gray-300">
                 @foreach($assigned as $name)<li>{{ $name }}</li>@endforeach
             </ul>

@@ -10,6 +10,7 @@ use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Integrations\ChaitTest;
 use App\Services\Integrations\IntegrationConfiguration;
+use App\Services\Integrations\IntegrationTestLimit;
 use App\Services\Integrations\PublicDestination;
 use App\Services\Integrations\SmtpTest;
 use App\Services\Tenancy\TenantContext;
@@ -137,7 +138,7 @@ final class ManageIntegrations
                     throw ValidationException::withMessages(['test' => 'Solicite a configuração do domínio do Chait na aplicação.']);
                 }
 
-                $this->countAttempt($key.':attempts');
+                IntegrationTestLimit::countAttempt($key.':attempts');
                 $this->audit($record, 'test_started', $attempt);
 
                 return [$record->id, $record->settings(), $this->context->tenant()->getFilamentName()];
@@ -178,21 +179,6 @@ final class ManageIntegrations
             return $error;
         } finally {
             $lock->release();
-        }
-    }
-
-    // Serialized by the channel lock. A sliding window also covers minute boundaries.
-    private function countAttempt(string $key): void
-    {
-        $now = now()->getTimestampMs();
-        $recent = array_values(array_filter(Cache::get($key, []), fn ($time) => $time > $now - 60000));
-        if (count($recent) >= 3) {
-            $seconds = (int) ceil(($recent[0] + 60000 - $now) / 1000);
-            throw ValidationException::withMessages(['test' => "Limite de testes atingido. Tente novamente em {$seconds} s."]);
-        }
-        $recent[] = $now;
-        if (! Cache::put($key, $recent, 61)) {
-            throw ValidationException::withMessages(['test' => 'Teste indisponível. Aguarde e tente novamente.']);
         }
     }
 

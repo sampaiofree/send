@@ -112,9 +112,14 @@ class WorkOrderTest extends AuthorizationTestCase
             ->set("data.items.$key.service_id", $this->service->id)
             ->assertDontSee('Cadastrar tipo de equipamento')
             ->set("data.items.$key.service_id", $open->id)
-            ->callAction(TestAction::make('registerAssetType')->schemaComponent("items.$key.asset_type_id"), ['name' => 'Sensor universal'])
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent("items.$key.asset_type_id"), [
+                'name' => 'Sensor universal',
+                'fields' => [['label' => 'Conector', 'type' => 'string', 'required' => false, 'max_length' => 50]],
+            ])
             ->assertHasNoActionErrors();
-        $page->assertSet("data.items.$key.asset_type_id", AssetType::where('name', 'Sensor universal')->sole()->id);
+        $type = AssetType::where('name', 'Sensor universal')->sole();
+        $page->assertSet("data.items.$key.asset_type_id", $type->id);
+        $this->assertSame(50, $type->currentVersion->schema['fields'][0]['max_length']);
         $this->assertSame(1, $this->service->assetTypeLinks()->count());
     }
 

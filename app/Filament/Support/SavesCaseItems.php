@@ -2,7 +2,9 @@
 
 namespace App\Filament\Support;
 
+use App\Actions\ServiceCases\ReorderCaseItems;
 use App\Filament\Resources\ProposalResource\Pages\EditCaseProposal;
+use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
@@ -43,6 +45,55 @@ trait SavesCaseItems
     {
         // The embedded editor accepts only a single row, never a bulk form submission.
         abort_if($this->caseItemsOnly, 403);
+    }
+
+    public function canReorderCaseItems(): bool
+    {
+        $record = $this->getRecord();
+
+        return $this->caseItemsOnly && ! ($this instanceof EditCaseProposal)
+            && ($record instanceof CustomerRequest || $record instanceof Proposal)
+            && ReorderCaseItems::allowed(auth()->user(), $record);
+    }
+
+    #[Exposed]
+    public function moveCaseItem(int $itemId, string $direction): void
+    {
+        $ids = array_column($this->itemBaseline['items'] ?? [], 'id');
+        $index = array_search($itemId, $ids, true);
+        abort_if($index === false || ! in_array($direction, ['up', 'down'], true), 403);
+
+        $this->reorderCaseItem($itemId, $index + ($direction === 'up' ? -1 : 1));
+    }
+
+    #[Exposed]
+    public function reorderCaseItem(int $itemId, int $position): void
+    {
+        $this->authorizeCaseItems();
+        abort_unless(! $this->originalItem && $this->canReorderCaseItems(), 403);
+        $record = $this->getRecord();
+        try {
+            app(ReorderCaseItems::class)->execute(auth()->user(), $record, $itemId, $position,
+                $record instanceof Proposal ? $this->fingerprint : $this->version);
+        } catch (AuthorizationException $failure) {
+            throw $failure;
+        } catch (ValidationException $failure) {
+            Notification::make()->danger()->persistent()->title('Não foi possível reordenar os serviços')
+                ->body(e($failure->validator->errors()->first()))->send();
+            $this->refreshCaseItems();
+
+            return;
+        } catch (Throwable $failure) {
+            report($failure);
+            Notification::make()->danger()->persistent()->title('Não foi possível reordenar os serviços')
+                ->body('Atualize o atendimento e tente novamente.')->send();
+
+            return;
+        }
+
+        $this->refreshCaseItems();
+        $this->dispatch('case-items-saved');
+        Notification::make()->success()->title('Ordem dos serviços atualizada')->send();
     }
 
     public function removeCaseItemAction(): Action
@@ -142,13 +193,14 @@ trait SavesCaseItems
             }
         }
 
-        $this->originalItem = null;
-        $this->resetValidation();
-        $this->record->setRelations([])->refresh();
-        unset($this->cachedSchemas['form']);
-        $this->fillForm();
-        $this->itemBaseline = $this->data;
-        $this->rememberData();
+        if ($this instanceof EditCaseProposal && $this->getRecord()->draftRevision()->exists()) {
+            // The parent remounts EditProposal for the new draft on case-items-saved.
+            $this->originalItem = null;
+            $this->resetValidation();
+            $this->rememberData();
+        } else {
+            $this->refreshCaseItems();
+        }
 
         if ($editing) {
             $this->closeItemDrawer($key);
@@ -160,5 +212,16 @@ trait SavesCaseItems
             return;
         }
         $this->dispatch('case-items-saved');
+    }
+
+    private function refreshCaseItems(): void
+    {
+        $this->originalItem = null;
+        $this->resetValidation();
+        $this->record->setRelations([])->refresh();
+        unset($this->cachedSchemas['form']);
+        $this->fillForm();
+        $this->itemBaseline = $this->data;
+        $this->rememberData();
     }
 }

@@ -19,6 +19,24 @@
             </x-filament::dropdown.list.item>
         @endif
     </x-filament::dropdown.list>
+    @isset($moveItemId)
+        <x-filament::dropdown.list>
+            @unless($loop->first)
+                <x-filament::dropdown.list.item icon="heroicon-o-arrow-up" data-move-item="up"
+                    aria-label="Mover item {{ $number }} para cima"
+                    wire:click="moveCaseItem({{ $moveItemId }}, 'up')" wire:loading.attr="disabled">
+                    Mover para cima
+                </x-filament::dropdown.list.item>
+            @endunless
+            @unless($loop->last)
+                <x-filament::dropdown.list.item icon="heroicon-o-arrow-down" data-move-item="down"
+                    aria-label="Mover item {{ $number }} para baixo"
+                    wire:click="moveCaseItem({{ $moveItemId }}, 'down')" wire:loading.attr="disabled">
+                    Mover para baixo
+                </x-filament::dropdown.list.item>
+            @endunless
+        </x-filament::dropdown.list>
+    @endisset
     @if($remove?->isVisible())
         <x-filament::dropdown.list>
             {{ $remove->grouped()->label('Excluir') }}

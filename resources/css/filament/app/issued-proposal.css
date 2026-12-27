@@ -1,0 +1,30 @@
+@layer components {
+    .case-issued-proposal {
+        container-type: inline-size;
+
+        & .issued-proposal-details {
+            @apply mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3;
+        }
+        & .case-client-data {
+            @apply flex flex-wrap items-center gap-x-8 gap-y-2 tabular-nums;
+            & dt { @apply mb-0.5 text-xs; }
+            & .issued-proposal-total dd { @apply text-lg leading-6 font-semibold text-[#265983] dark:text-sky-300; }
+        }
+        & .issued-proposal-actions { @apply flex flex-wrap gap-2; }
+
+        @container (width < 47rem) {
+            & .case-client-data { @apply w-full justify-between gap-x-3; }
+            & .issued-proposal-actions {
+                @apply w-full;
+                & .fi-btn { @apply min-h-11 grow; }
+            }
+        }
+        @container (width < 24rem) {
+            & .case-client-data {
+                @apply text-[0.8125rem];
+                & .issued-proposal-total dd { @apply text-base; }
+            }
+            & .issued-proposal-actions .fi-btn { @apply gap-1 px-2 text-xs; }
+        }
+    }
+}

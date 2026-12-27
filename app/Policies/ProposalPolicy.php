@@ -25,7 +25,14 @@ final readonly class ProposalPolicy
 
     private function active(Proposal $proposal): bool
     {
-        return ! $proposal->serviceCase()->whereNotNull('closed_at')->exists();
+        return ! $proposal->isCancelled() && Proposal::whereKey($proposal->id)->whereNull('cancelled_at')
+            ->whereDoesntHave('serviceCase', fn ($case) => $case->whereNotNull('closed_at'))->exists();
+    }
+
+    public function cancel(User $actor, Proposal $proposal): bool
+    {
+        return $this->create($actor) && $this->view($actor, $proposal) && $this->active($proposal)
+            && ! $proposal->revisions()->where('status', 'approved')->exists();
     }
 
     public function share(User $actor, Proposal $proposal): bool
@@ -46,6 +53,15 @@ final readonly class ProposalPolicy
     public function update(User $actor, Proposal $proposal): bool
     {
         return $this->create($actor) && $this->view($actor, $proposal) && ($proposal->draft_revision_exists ?? $proposal->draftRevision()->exists()) && $this->active($proposal);
+    }
+
+    /** Assign available equipment without changing the commercial document. */
+    public function assignEquipment(User $actor, Proposal $proposal): bool
+    {
+        return $this->create($actor) && $this->view($actor, $proposal)
+            && Proposal::whereKey($proposal->id)->pendingFirstAcceptance()
+                ->whereHas('serviceCase', fn ($query) => $query->whereNull('closed_at')->whereNull('work_order_id')
+                    ->where('customer_id', $proposal->customer_id))->exists();
     }
 
     public function issue(User $actor, Proposal $proposal): bool

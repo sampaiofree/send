@@ -74,6 +74,32 @@ Organizar a navegação empresarial nesta ordem: Visão geral, Comercial (Atendi
 Nunca rodar `migrate:fresh`, `db:wipe`, apagar dados, sobrescrever histórico, mudar infraestrutura ou alterar produção sem autorização explícita. Não adicionar dependências, módulos extras ou segredos desnecessários. Usar fixtures fictícias. Não assumir que os modelos de certificado, assinatura, escopo técnico ou laudos multiativo já foram homologados. Ver PV-01 a PV-12 do BRD.
 
 
+## Padrão visual SEND para novas telas e alterações de frontend
+
+Antes de desenhar ou revisar uma tela, identificar a tarefa principal e consultar a referência mais próxima na tabela abaixo. Aplicar o padrão ao escopo solicitado. Em ajustes visuais, preservar regras de negócio, permissões, valores padrão, validações e etapas de confirmação.
+
+| Situação | Como apresentar | Referência no projeto |
+|---|---|---|
+| Mesmo registro em várias abas | Reutilizar um cabeçalho compacto com identificação, situação real e dados essenciais. Destacar o total quando relevante. Distinguir emissão, envio e aceite. | [Proposta emitida](resources/views/filament/service-cases/issued-proposal.blade.php) |
+| Poucas opções exclusivas | Preferir cartões clicáveis com `ToggleButtons`, ícone, título curto e uma linha de apoio quando ajudar a distinguir as opções. | [Externo ou Laboratório](app/Filament/Support/ItemModes.php) · [Aprovada ou Recusada](app/Filament/Support/ProposalDecisionFields.php) |
+| Opções que podem ser combinadas | Usar cartões com caixas de seleção visíveis. Explicar que é possível marcar mais de uma opção e exibir os campos de cada opção selecionada. | [E-mail e WhatsApp](resources/views/filament/service-cases/delivery.blade.php) · [Campos de envio](app/Filament/Resources/ProposalResource/Pages/SharesProposals.php) |
+| Catálogo ou lista extensa | Usar seletor com seta visível e busca quando útil. Se a regra permitir digitação livre, indicar claramente que o usuário pode escolher ou digitar. | [Tipo de instalação](resources/views/filament/customers/location-type.blade.php) |
+| Listas e históricos | Exibir um registro por linha, com identificação em destaque, dados complementares discretos e situação em texto. Recolher filtros pouco usados e indicar quantos estão ativos. | [Histórico de envios](resources/views/filament/proposals/history.blade.php) |
+
+- **Hierarquia.** Agrupar campos relacionados em seções compactas, com títulos objetivos e espaçamento consistente. Manter à vista o que orienta a decisão. Recolher detalhes opcionais, como observações, e abrir a seção quando houver erro nela.
+- **Seleção e cor.** Manter opções sem seleção em tom neutro. Usar o azul da SEND para seleção comum e reservar verde e vermelho para decisões como aprovação e recusa. Combinar cor com texto, ícone ou marca de seleção. Distinguir foco, seleção e indisponibilidade.
+- **Ações.** Destacar uma ação principal por etapa, com verbo e resultado explícitos, como **Conferir envio** ou **Registrar aprovação**. Manter **Cancelar** neutro. Em formulários longos, usar barra fixa apenas quando houver espaço para manter campos, mensagens e controles focados visíveis.
+- **Reuso.** Partir dos componentes do Filament e do [tema da aplicação](resources/css/filament/app/theme.css). Reaproveitar as variáveis `--send-*` e os estilos compartilhados, como `.send-choice` e `.send-form-actions`. Limitar estilos específicos à tela ou ao componente correspondente.
+- **Revisão.** Conferir no navegador em desktop e celular, com teclado e foco visível. Verificar textos longos, estados vazio e de consulta, seleção, erros e carregamento conforme o fluxo. Empilhar controles quando faltar espaço. Usar as [capturas de Enviar e Resposta](docs/evidencias/DEV-ATD/README.md#envio-e-resposta-da-proposta) como referência visual e registrar a validação da alteração atual.
+
+## E-mails institucionais para clientes
+
+- Reutilizar [InstitutionalEmail](app/Services/Integrations/InstitutionalEmail.php) e o [modelo institucional](resources/views/mail/institutional.blade.php). Manter fundo claro, cartão branco responsivo de até 600 px, logotipo proporcional, nome da empresa em texto, título, mensagem, resumo quando útil, uma ação principal em azul e rodapé com os dados disponíveis. A mensagem deve funcionar com imagens bloqueadas.
+- Usar o SMTP verificado e a identidade da própria empresa. Incorporar a miniatura autorizada por CID, sem publicar o arquivo. Em propostas, respeitar os dados congelados na emissão. Exibir o valor somente quando o texto autorizado pedir a variável correspondente.
+- Gerar HTML no servidor com conteúdo escapado e manter a versão em texto simples. Preservar o texto aprovado, os links oficiais e as restrições de cada fluxo. O certificado continua no portal autenticado. O WhatsApp recebe somente texto.
+- Para modelos editáveis, conferir a [prévia](resources/views/filament/messages/email.blade.php) no computador e no celular. Usar dados fictícios e botões sem destino nas amostras. A ação explícita de teste usa o modelo salvo e o e-mail do próprio operador. Validar com transporte simulado, incluindo ausência de logo, isolamento entre empresas e erros de envio.
+- Ao alterar envios em fila, conferir qual processo atende a fila específica. Em desenvolvimento, preferir `queue:listen` para recarregar o código entre tarefas. Um `queue:work` persistente pode continuar usando classes antigas mesmo com a prévia atualizada. Verificar a [operação da fila de propostas](docs/evidencias/DEV-INT-02/README.md#operação) sem reenviar mensagens reais.
+
 ## Padrões obrigatórios de UX — Formulários e listagens
 
 - Nunca apresentar formulários de cadastro ou edição permanentemente abertos junto às listagens.

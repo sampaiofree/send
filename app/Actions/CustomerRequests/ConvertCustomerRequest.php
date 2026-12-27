@@ -37,8 +37,9 @@ final readonly class ConvertCustomerRequest
         $missing = $request->items->whereNull('suggested_price')->whereNotNull('classification_hint')->pluck('service_id');
         $services->only($missing->all())->load('classificationPrices');
 
-        return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id', 'notes') + TenantSetting::proposalDefaults() + [
+        return $request->only('default_mode', 'customer_id', 'customer_contact_id', 'customer_location_id') + TenantSetting::proposalDefaults() + [
             'source_version' => $request->version,
+            'notes' => null,
             'delivery_terms' => $request->desired_date ? 'Prazo desejado pelo cliente: '.$request->desired_date->format('d/m/Y') : null,
             'items' => $request->items->map(function (CustomerRequestItem $item) use ($services, $request) {
                 $original = $services->get($item->service_id);
@@ -100,7 +101,6 @@ final readonly class ConvertCustomerRequest
                 'items.required' => 'Inclua pelo menos um item para gerar a proposta.',
             ])->validate();
 
-            // Existing rows are read in ID order. Newly inserted rows retain their input order.
             $rows = $input['items'];
             foreach ($rows as $index => $row) {
                 $input['items'][$index] = $pricing
@@ -117,11 +117,21 @@ final readonly class ConvertCustomerRequest
             }
             $draft = $this->prepare($actor, $request->id);
             $draft['issue_date'] = now($this->context->tenant()->timezone)->toDateString();
-            $indices = collect($rows)->sortBy(fn ($row) => $row['id'] ?? PHP_INT_MAX)->keys()->all();
+            // Existing rows follow the persisted request order. New ones retain their input order.
+            $existing = [];
+            $added = [];
+            foreach ($rows as $index => $row) {
+                if (isset($row['id'])) {
+                    $existing[$row['id']] = $index;
+                } else {
+                    $added[] = $index;
+                }
+            }
+            $indices = [];
             foreach ($draft['items'] as $index => &$line) {
-                $options = $rows[$indices[$index]];
+                $indices[$index] = $existing[$line['source_request_item_id']] ?? array_shift($added);
                 if ($pricing && ! $line['asset_id'] && ! $line['asset_type_id']) {
-                    $line['asset_type_id'] = $options['proposal_asset_type_id'] ?? null;
+                    $line['asset_type_id'] = $rows[$indices[$index]]['proposal_asset_type_id'] ?? null;
                 }
             }
             unset($line);

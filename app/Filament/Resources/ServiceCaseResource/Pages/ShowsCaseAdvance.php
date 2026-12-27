@@ -84,7 +84,7 @@ trait ShowsCaseAdvance
     private function caseAdvance(array $flow, string $active, bool $showProposalForm, bool $onOrderSheet): ?Action
     {
         $next = $flow['current']['advance'];
-        [, $proposal, $order] = $this->records();
+        [$request, $proposal, $order] = $this->records();
         $area = fn (string $tab, array $params = []) => ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => $tab] + $params);
         $link = fn (string $label, string $url) => Action::make('advance')->label($label)->url($url);
 
@@ -105,7 +105,7 @@ trait ShowsCaseAdvance
             CaseAdvance::ContinueExecution => Gate::allows('recordExecution', $order)
                 ? $link('Continuar execução', $active === 'execucao' ? '#execution-board' : $area('execucao')) : null,
             CaseAdvance::Certificates => $link('Regularizar documentação', $active === 'certificados' ? '#case-certificates' : $area('certificados')),
-            CaseAdvance::Returns => Gate::allows('recordCustody', $order)
+            CaseAdvance::Returns => ($order || $request) && Gate::allows('recordCustody', $order ?? $request)
                 ? $link('Registrar devolução', $active === 'recebimento' ? '#case-custody' : ServiceCaseResource::itemsUrl($this->record, 'recebimento')) : null,
             CaseAdvance::CheckClosure, CaseAdvance::CloseOrder => Gate::allows('close', $order)
                 ? $link($next === CaseAdvance::CloseOrder ? 'Concluir OS' : 'Conferir pendências da OS',
@@ -138,7 +138,9 @@ trait ShowsCaseAdvance
             CaseAdvance::StartExecution => 'A OS está liberada. Abra o formulário para registrar o primeiro serviço.',
             CaseAdvance::ContinueExecution => 'A execução está em andamento. Abra os registros da OS para continuar os serviços.',
             CaseAdvance::Certificates => 'Há serviços sem documento publicado. Consulte os certificados e laudos pendentes.',
-            CaseAdvance::Returns => 'Há equipamentos com devolução pendente. Abra a lista para registrar a saída de cada equipamento.',
+            CaseAdvance::Returns => $this->records()[1]?->isCancelled()
+                ? 'A proposta foi cancelada. Registre a devolução dos equipamentos que ainda estão sob custódia.'
+                : 'Há equipamentos com devolução pendente. Abra a lista para registrar a saída de cada equipamento.',
             CaseAdvance::CheckClosure => 'Abra a conferência da OS para identificar o que impede a conclusão.',
             CaseAdvance::CloseOrder => 'A OS está pronta para conclusão. Abra a conferência final para confirmar o encerramento.',
         };

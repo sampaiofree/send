@@ -27,9 +27,8 @@ trait BelongsToProposal
     protected function setKeysForSaveQuery($query)
     {
         throw_if($this instanceof Proposal || ($this instanceof ProposalRevision && $this->getRawOriginal('status') !== 'draft'), AuthorizationException::class);
-        if ($this instanceof ProposalItem) {
-            throw_unless(ProposalRevision::query()->whereKey($this->getRawOriginal('proposal_revision_id'))->where('status', 'draft')->exists(), AuthorizationException::class);
-        }
+        $revision = $this instanceof ProposalItem ? $this->getRawOriginal('proposal_revision_id') : $this->getRawOriginal('id');
+        throw_unless(ProposalRevision::query()->whereKey($revision)->editableDraft()->exists(), AuthorizationException::class);
 
         return $this->tenantKeys($query);
     }

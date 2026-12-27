@@ -30,7 +30,7 @@ final readonly class SharedProposalPdf
         $row = DB::table('proposal_share_links as l')->where('l.digest', hash('sha256', $token))->whereNull('l.revoked_at')
             ->join('tenants as t', 't.id', '=', 'l.tenant_id')->where('t.status', 'active')
             ->join('customers as c', 'c.id', '=', 'l.customer_id')->whereColumn('c.tenant_id', 'l.tenant_id')
-            ->join('proposals as p', 'p.id', '=', 'l.proposal_id')->whereColumn('p.tenant_id', 'l.tenant_id')->whereColumn('p.customer_id', 'l.customer_id')
+            ->join('proposals as p', 'p.id', '=', 'l.proposal_id')->whereColumn('p.tenant_id', 'l.tenant_id')->whereColumn('p.customer_id', 'l.customer_id')->whereNull('p.cancelled_at')
             ->whereColumn('p.current_revision_id', 'l.revision_id')
             ->join('proposal_revisions as r', 'r.id', '=', 'l.revision_id')->whereColumn('r.tenant_id', 'l.tenant_id')
             ->whereColumn('r.customer_id', 'l.customer_id')->whereColumn('r.proposal_id', 'l.proposal_id')

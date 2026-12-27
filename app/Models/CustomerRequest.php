@@ -64,7 +64,8 @@ class CustomerRequest extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(CustomerRequestItem::class)->orderBy('id');
+        return $this->hasMany(CustomerRequestItem::class)
+            ->orderByRaw('customer_request_items.sort_order IS NULL')->orderBy('sort_order')->orderBy('id');
     }
 
     public function files(): BelongsToMany

@@ -98,7 +98,7 @@ final readonly class IssueProposalRevision
         $snapshot = $this->transaction->run(function () use ($actor, $record, $revisionId) {
             $proposal = Proposal::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('view', $proposal);
-            $revision = $proposal->revisions()->where('status', 'draft')->lockForUpdate()->findOrFail($revisionId);
+            $revision = $proposal->revisions()->editableDraft()->lockForUpdate()->findOrFail($revisionId);
             $this->assertReviewed($revision);
 
             return $this->snapshots->capture($revision, $proposal->number);

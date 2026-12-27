@@ -20,7 +20,7 @@ Manter empresa, atendimento e área selecionada nas páginas dedicadas abertas p
 
 ```text
 Atendimento #123
-  Equipamentos e serviços → Equipamentos → Especificações técnicas
+  Equipamentos e serviços → Equipamentos → Editar equipamento → Especificações técnicas
   Execução → Tabela de serviços → Ficha individual
   Certificados e laudos → Lista por situação → Editor → Revisões
   Documentos → Acervo e atalhos
@@ -72,7 +72,7 @@ Alternar entre as seções do editor mantém as alterações. A saída para a fi
 | D06 | Corrigir sem perder autoria | O responsável documental corrige o rascunho ou pede correção técnica motivada. Sinalizar a pendência ao técnico. O executor autorizado registra nova versão justificada e preserva as anteriores. Atualizar o rascunho inicial em edição sem perder campos complementares. Bloquear o envio com pendência ou referência técnica desatualizada. Documento devolvido exige reabertura. Após publicação, aplicar revisão formal. Repetir trabalho físico gera outra ocorrência vinculada. |
 | D07 | Certificados e laudos | Manter área própria imediatamente após Execução, sujeita a acesso à OS e aos documentos. Indicar quantos serviços aguardam início documental. Usar o tipo aplicável do catálogo. |
 | D08 | Acervo | Documentos concentra consulta e atalhos para propostas, OS, arquivos e documentos técnicos disponíveis. Não duplicar cadastros nem criar nova fila no acervo. |
-| D09 | Cadastro permanente | A mesma edição de especificações atende cadastro, atendimento, execução e documento. Retornar à origem autorizada após salvar ou cancelar. Validar empresa, cliente, equipamento e vínculo. Preservar dados históricos e atualizar cópias de rascunho apenas pelo fluxo autorizado. |
+| D09 | Cadastro permanente | Os mesmos campos técnicos aparecem na edição unificada em Cadastros e Atendimento e na complementação específica para execução e documento. Retornar à origem autorizada após salvar ou cancelar. Validar empresa, cliente, equipamento e vínculo. Preservar dados históricos e atualizar cópias de rascunho apenas pelo fluxo autorizado. |
 | D10 | Entregar em quatro etapas | Centralizar navegação, separar a conclusão, organizar o trabalho documental e consolidar testes, permissões e documentação. |
 
 ## Estados e limites

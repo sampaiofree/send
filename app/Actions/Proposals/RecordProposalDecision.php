@@ -51,6 +51,10 @@ final readonly class RecordProposalDecision
         if ($revision->decision) {
             return $this->existing($revision->decision, $data, $evidence);
         }
+        // Avoid staging evidence for a blocked acceptance. The transaction rechecks under the proposal lock.
+        if ($evidence) {
+            $this->assertEligible($revision->proposal, $revision, $data);
+        }
         $file = $revision->pdfFile;
         $this->contents->read($file->tenant_id, $file->identifier, $file->disk, $file->storage_key, $file->size_bytes, $file->sha256);
 
@@ -80,18 +84,7 @@ final readonly class RecordProposalDecision
         Gate::forUser($actor)->authorize('recordDecision', $proposal);
         $revision = $proposal->revisions()->with('pdfFile')->lockForUpdate()->findOrFail($revisionId);
         $this->assertContent($revision, $expectedHash);
-        if ($revision->status !== 'awaiting_approval' || $proposal->current_revision_id !== $revision->id) {
-            $this->invalid('decision', 'Registre a resposta do cliente sobre a revisão comercial vigente que aguarda aprovação.');
-        }
-        if ($data['decided_at']->format('Y-m-d H:i:s') < $revision->formalized_at->format('Y-m-d H:i:s')) {
-            $this->invalid('decided_at', 'A resposta precisa ocorrer após a emissão da revisão informada.');
-        }
-        if ($data['decision'] === 'approved') {
-            $timezone = $this->context->tenant()->timezone;
-            if ($data['decided_at']->setTimezone($timezone)->toDateString() > $revision->valid_until->toDateString() || now($timezone)->toDateString() > $revision->valid_until->toDateString()) {
-                $this->invalid('decided_at', 'A validade da proposta terminou. Emita uma nova revisão antes de registrar o aceite.');
-            }
-        }
+        $this->assertEligible($proposal, $revision, $data);
         $decision = ProposalDecision::query()->create($data + [
             'customer_id' => $proposal->customer_id, 'proposal_id' => $proposal->id, 'proposal_revision_id' => $revision->id,
             'recorded_by_membership_id' => $this->context->membership()->id, 'content_hash' => $revision->content_hash,
@@ -105,6 +98,25 @@ final readonly class RecordProposalDecision
             ['revision_id' => $revision->id, 'decision_id' => $decision->id, 'decision' => $decision->decision, 'content_hash' => $decision->content_hash, 'pdf_sha256' => $decision->pdf_sha256], customerId: $proposal->customer_id);
 
         return $decision;
+    }
+
+    private function assertEligible(Proposal $proposal, ProposalRevision $revision, array $data): void
+    {
+        if ($revision->status !== 'awaiting_approval' || $proposal->current_revision_id !== $revision->id) {
+            $this->invalid('decision', 'Registre a resposta do cliente sobre a revisão comercial vigente que aguarda aprovação.');
+        }
+        if ($data['decided_at']->format('Y-m-d H:i:s') < $revision->formalized_at->format('Y-m-d H:i:s')) {
+            $this->invalid('decided_at', 'A resposta precisa ocorrer após a emissão da revisão informada.');
+        }
+        if ($data['decision'] === 'approved') {
+            $timezone = $this->context->tenant()->timezone;
+            if ($data['decided_at']->setTimezone($timezone)->toDateString() > $revision->valid_until->toDateString() || now($timezone)->toDateString() > $revision->valid_until->toDateString()) {
+                $this->invalid('decided_at', 'A validade da proposta terminou. Emita uma nova revisão antes de registrar o aceite.');
+            }
+            if ($proposal->draftBlocksApproval()) {
+                $this->invalid('decision', Proposal::DRAFT_APPROVAL_BLOCKER);
+            }
+        }
     }
 
     private function assertContent(ProposalRevision $revision, string $expectedHash): void

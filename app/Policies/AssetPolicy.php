@@ -20,6 +20,11 @@ class AssetPolicy
         return $this->permissions->allows($actor, PermissionKey::AssetsManage);
     }
 
+    public function viewMovement(User $actor): bool
+    {
+        return $this->viewAny($actor) && $this->permissions->allows($actor, PermissionKey::AssetsViewMovement);
+    }
+
     public function view(User $actor, Asset $asset): bool
     {
         $membership = $this->permissions->activeMembership($actor);

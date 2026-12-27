@@ -1,9 +1,16 @@
 <x-filament-panels::page>
-    @if($snapshot === null)
-        <x-filament::callout color="warning" heading="Proposta em rascunho" :description="$revision->reviewWarning()" />
-    @else
     @php
         $money = fn ($amount) => \App\Services\Proposals\ProposalTotals::format($amount);
+    @endphp
+    @include('filament.proposals.cancellation')
+    @if($snapshot === null)
+        @if($proposal->isCancelled())
+            <x-filament::badge class="w-fit" color="gray">Proposta cancelada · Revisão {{ $revision->displayNumber() }}</x-filament::badge>
+        @else
+            <x-filament::callout color="warning" heading="Proposta em rascunho" :description="$revision->reviewWarning()" />
+        @endif
+    @else
+    @php
         $quantity = fn ($value) => str_replace('.', ',', rtrim(rtrim($value, '0'), '.'));
         $date = fn ($value) => $value ? \Carbon\CarbonImmutable::parse($value)->format('d/m/Y') : 'A definir';
         $terms = \App\Models\ProposalRevision::snapshotTerms($snapshot);
@@ -20,22 +27,28 @@
     <div class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-gray-900">
         <strong class="wrap-anywhere">{{ $snapshot['customer']['legal_name'] }}</strong>
         <strong class="ms-auto tabular-nums text-primary-600 dark:text-primary-300">{{ $money($snapshot['totals']['grand_total']) }}</strong>
-        <x-filament::badge :color="$revision->statusColor()">{{ $revision->statusLabel() }}</x-filament::badge>
+        @if($proposal->isCancelled())
+            <x-filament::badge color="gray">Proposta cancelada</x-filament::badge>
+        @else
+            <x-filament::badge :color="$revision->statusColor()">{{ $revision->statusLabel() }}</x-filament::badge>
+        @endif
         <span class="text-sm text-gray-500 dark:text-gray-400">{{ \App\Enums\ProposalModelType::from($terms['model_type'])->getLabel() }} · Revisão {{ $revision->displayNumber() }}</span>
-        @if($proposal->current_revision_id === $revision->id)
+        @if($proposal->isCancelled())
+            <x-filament::badge color="gray">{{ $draft ? 'Rascunho arquivado' : 'Revisão arquivada' }}</x-filament::badge>
+        @elseif($proposal->current_revision_id === $revision->id)
             <x-filament::badge color="success">Revisão vigente</x-filament::badge>
         @elseif(!$draft)
             <x-filament::badge color="gray">Revisão anterior</x-filament::badge>
         @endif
     </div>
-    @if($warning = $revision->reviewWarning())
+    @if(!$proposal->isCancelled() && ($warning = $revision->reviewWarning()))
         <div role="alert" class="rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
             {{ $warning }}
         </div>
     @elseif($draft && $this->issueAction->isVisible() && $this->issueAction->isDisabled())
         <x-filament::callout color="warning" heading="Dados obrigatórios pendentes" :description="$this->issueAction->getTooltip()" />
     @endif
-    @if($draft && $proposal->current_revision_id)
+    @if(!$proposal->isCancelled() && $draft && $proposal->current_revision_id)
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
             <div><p class="font-medium">Revisão {{ $revision->displayNumber() }} em elaboração</p><p class="text-gray-600 dark:text-gray-300">{{ $revision->change_reason }}</p></div>
             <x-filament::link :href="\App\Filament\Resources\ProposalResource::getUrl('view', ['record' => $proposal, 'revision' => $proposal->current_revision_id])">Consultar revisão vigente</x-filament::link>
@@ -116,6 +129,7 @@
             </div>
         </x-filament::section>
     @endforeach
+    @endif
     <x-filament::section heading="Histórico de revisões" icon="heroicon-o-clock" collapsible collapsed>
         <div class="divide-y divide-gray-200 dark:divide-white/10">
             @foreach($revisions as $version)
@@ -126,7 +140,11 @@
                             <span class="text-gray-500 dark:text-gray-400">{{ $version->model_type->getLabel() }}</span>
                             @if($version->decision)<x-filament::badge :color="$version->statusColor()">{{ $version->statusLabel() }}</x-filament::badge>@endif
                             @if($version->id === $revision->id)<x-filament::badge color="primary">Em consulta</x-filament::badge>@endif
-                            <x-filament::badge :color="$version->status === 'draft' ? 'warning' : ($proposal->current_revision_id === $version->id ? 'success' : 'gray')">{{ $version->status === 'draft' ? 'Rascunho' : ($proposal->current_revision_id === $version->id ? 'Vigente' : 'Anterior') }}</x-filament::badge>
+                            @if($proposal->isCancelled())
+                                <x-filament::badge color="gray">{{ $version->status === 'draft' ? 'Rascunho arquivado' : 'Arquivada' }}</x-filament::badge>
+                            @else
+                                <x-filament::badge :color="$version->status === 'draft' ? 'warning' : ($proposal->current_revision_id === $version->id ? 'success' : 'gray')">{{ $version->status === 'draft' ? 'Rascunho' : ($proposal->current_revision_id === $version->id ? 'Vigente' : 'Anterior') }}</x-filament::badge>
+                            @endif
                         </div>
                         <p class="text-sm text-gray-500 dark:text-gray-400">{{ $money($version->grand_total) }} · {{ $version->formalized_at?->setTimezone(app(\App\Services\Tenancy\TenantContext::class)->tenant()->timezone)->format('d/m/Y H:i') ?? $version->created_at->format('d/m/Y') }} · {{ $version->formalizer?->user->name ?? $version->creator->user->name }}</p>
                         @if($version->change_reason)<p class="text-sm mt-1">{{ $version->change_reason }}</p>@endif
@@ -151,5 +169,4 @@
     @can('deliveryHistory', $proposal)
         @include('filament.proposals.history')
     @endcan
-    @endif
 </x-filament-panels::page>

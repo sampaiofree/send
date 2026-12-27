@@ -183,6 +183,40 @@ async function check(browser, html, width) {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
         await capture('modelos');
+        const preview = '[data-email-preview]';
+        const openPreview = await page.waitForSelector('button::-p-text(Prévia e teste)', {visible:true});
+        await openPreview.focus();
+        await page.keyboard.press('Enter');
+        const iframe = await page.waitForSelector(preview + ' iframe', {visible:true});
+        const email = await iframe.contentFrame();
+        await email.waitForSelector('.mail-action');
+        assert(await email.evaluate(() => !document.querySelector('[href]') && document.documentElement.scrollWidth <= innerWidth));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        await email.waitForFunction(() => document.querySelector('.mail-logo')?.naturalWidth > 0);
+        assert(await email.evaluate(() => document.body.innerText.includes('contato@example.org')));
+        assert(await email.evaluate(() => document.body.innerText.includes('CNPJ 00.000.000/0000-00')));
+        await capture('previa');
+        if (process.env.SEND_INTEGRATION_SCREENSHOTS) {
+            const sample = await browser.newPage();
+            await sample.setViewport({width: Math.min(width, 760), height: 600});
+            await sample.setJavaScriptEnabled(false);
+            await sample.setOfflineMode(true);
+            await sample.setContent(await iframe.evaluate(el => el.srcdoc));
+            await sample.screenshot({path: path.join(process.env.SEND_INTEGRATION_SCREENSHOTS, 'email-'+width+'.png'), fullPage:true});
+            await sample.close();
+        }
+        await page.focus(preview + ' button:first-child');
+        await page.keyboard.press('Space');
+        await page.waitForFunction(() => document.querySelector('[data-email-preview] iframe').clientWidth >= 630);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.focus(preview + ' button:last-child');
+        await page.keyboard.press('Space');
+        await page.waitForSelector(preview + ' button:last-child[aria-pressed="true"]');
+        await page.waitForFunction(() => document.querySelector('[data-email-preview] iframe').clientWidth <= 390);
+        await capture('previa-celular');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(preview, {hidden:true});
         const editor = await page.waitForSelector('button::-p-text(Editar)', {visible:true});
         await editor.focus();
         await page.keyboard.press('Enter');
@@ -201,6 +235,7 @@ async function check(browser, html, width) {
         await capture('modelo-certificado');
         await page.focus('[data-template-body]');
         await page.keyboard.type(' Atendimento');
+        await page.waitForFunction(() => document.querySelector('[data-email-preview] iframe')?.srcdoc.includes(' Atendimento'));
         await page.keyboard.press('Escape');
         await page.waitForSelector(discard, {visible:true});
         await page.keyboard.press('Escape');

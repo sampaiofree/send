@@ -47,7 +47,7 @@ final class CaseNavigation
         if ($proposal || ($request && Gate::allows('generateProposal', CustomerRequest::class))) {
             $areas['proposta'] = 'Proposta';
         }
-        if ($order || (($proposal || $request) && Gate::allows('canViewDrafts', WorkOrder::class))) {
+        if ($order || (! $proposal?->isCancelled() && ($proposal || $request) && Gate::allows('canViewDrafts', WorkOrder::class))) {
             $areas['os'] = 'Ordem de serviço';
         }
 
@@ -178,8 +178,9 @@ final class CaseNavigation
             ->extraAttributes(['data-proposal-preview' => true])
             ->url($url('visualizar'));
         if ($showDelivery) {
-            $pages[] = NavigationItem::make('Enviar ao cliente')
-                ->icon('heroicon-o-paper-airplane')
+            $cancelled = $case->proposal->isCancelled();
+            $pages[] = NavigationItem::make($cancelled ? 'Histórico de envios' : 'Enviar ao cliente')
+                ->icon($cancelled ? 'heroicon-o-clock' : 'heroicon-o-paper-airplane')
                 ->activeWhen(fn (): bool => $active === 'enviar')
                 ->extraAttributes(['data-proposal-delivery' => true])
                 ->url($url('enviar'));

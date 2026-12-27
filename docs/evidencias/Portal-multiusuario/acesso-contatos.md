@@ -17,7 +17,7 @@ Corrigir o e-mail preserva acesso total, concessões individuais e bloqueios ant
 
 ## Permissões e implantação
 
-A gestão usa `customers.manage` em **Cadastros** e a autorização `managePortal`. Em **Certificados**, o envio de certificado e a primeira entrega da importação continuam usando respectivamente `certificates.publish` e `certificates.import_existing`. Sem migration, pacote ou permissão nova. Para homologar os transportes, seguir o [roteiro de deploy](../../planejamento/primeiro-deploy.md) e o [roteiro de homologação](../../planejamento/homologacao.md).
+A gestão usa `customers.manage` em **Cadastros** e a autorização `managePortal`. Em **Certificados**, o envio de certificado e a primeira entrega da importação continuam usando respectivamente `certificates.publish` e `certificates.import_existing`. Sem migration, pacote ou permissão nova. Para homologar os transportes, seguir o [roteiro de deploy](../../operacao/primeiro-deploy.md) e o [roteiro de homologação](../../planejamento/homologacao.md).
 
 ## Evidência automatizada
 

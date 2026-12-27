@@ -28,6 +28,9 @@ final readonly class ShareProposal
         if ($proposal->current_revision_id !== $revisionId || $revision->displayStatus() !== 'awaiting_approval' || $revision->customer_id !== $proposal->customer_id) {
             throw ValidationException::withMessages(['document' => 'Confira a revisão vigente, a situação e a validade da proposta.']);
         }
+        if ($proposal->draftBlocksApproval()) {
+            throw ValidationException::withMessages(['document' => Proposal::DRAFT_DELIVERY_BLOCKER]);
+        }
         $revision->setRelation('proposal', $proposal);
         SharedProposalPdf::origin();
         $this->pdf->verify($revision, $verified);
@@ -91,6 +94,15 @@ final readonly class ShareProposal
         $link = ProposalShareLink::query()->where('proposal_id', $proposal->id)->where('revision_id', $proposal->current_revision_id)->whereNull('revoked_at')->lockForUpdate()->first();
         if ($link) {
             $this->close($actor, $link, 'Revisão substituída.');
+        }
+    }
+
+    public function revokeForCancellation(User $actor, Proposal $proposal): void
+    {
+        Gate::forUser($actor)->authorize('cancel', $proposal);
+        $links = ProposalShareLink::query()->where('proposal_id', $proposal->id)->whereNull('revoked_at')->lockForUpdate()->get();
+        foreach ($links as $link) {
+            $this->close($actor, $link, 'Proposta cancelada.');
         }
     }
 

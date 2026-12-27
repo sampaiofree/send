@@ -46,6 +46,8 @@ use Illuminate\Support\Facades\Gate;
 
 class WorkOrderResource extends Resource
 {
+    public const AWAITING_EXECUTION = [WorkOrderStatus::AwaitingOpening, WorkOrderStatus::Planning, WorkOrderStatus::Open];
+
     protected static ?string $model = WorkOrder::class;
 
     protected static ?string $modelLabel = 'ordem de serviço';
@@ -247,6 +249,27 @@ class WorkOrderResource extends Resource
         return $query->whereIn('operational_status', [WorkOrderStatus::Open, WorkOrderStatus::InProgress]);
     }
 
+    public static function statusOptions(bool $drafts): array
+    {
+        $options = ['awaiting_execution' => 'Aguardando execução'];
+        foreach (WorkOrderStatus::cases() as $status) {
+            if ($drafts || ! $status->isBeforeRelease()) {
+                $options[$status->value] = $status->getLabel();
+            }
+        }
+
+        return $options;
+    }
+
+    public static function filterStatus(Builder $query, string $status): Builder
+    {
+        return match ($status) {
+            'awaiting_execution' => $query->whereIn('operational_status', self::AWAITING_EXECUTION),
+            'active' => self::activeOrders($query),
+            default => $query->where('operational_status', $status),
+        };
+    }
+
     public static function withPendingDiscrepancies(Builder $query): Builder
     {
         return $query->whereHas('executionDiscrepancies', fn (Builder $discrepancy) => $discrepancy->where('status', '<>', 'resolved'));
@@ -265,7 +288,9 @@ class WorkOrderResource extends Resource
                 TextColumn::make('currentPlanningRevision.expected_delivery_date')->label('Entrega')->date('d/m/Y')->placeholder('—')->visibleFrom('md'),
                 TextColumn::make('operational_status')->label('Situação')->badge()->sortable(),
             ])->filters([
-                SelectFilter::make('operational_status')->label('Situação')->options(WorkOrderStatus::class),
+                SelectFilter::make('operational_status')->label('Situação')
+                    ->options(fn () => self::statusOptions(Gate::allows('canViewDrafts', WorkOrder::class)))
+                    ->query(fn (Builder $query, array $data) => $query->when($data['value'] ?? null, self::filterStatus(...))),
                 Filter::make('active_orders')->label('OS liberadas ou em execução')->query(self::activeOrders(...)),
                 Filter::make('pending_discrepancies')->label('Com divergências pendentes')->visible(fn () => Gate::allows(PermissionKey::WorkOrdersReconcile->value))
                     ->query(fn (Builder $query) => Gate::allows(PermissionKey::WorkOrdersReconcile->value) ? self::withPendingDiscrepancies($query) : $query),

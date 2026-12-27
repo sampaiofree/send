@@ -1,6 +1,15 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 @import "./proposal-sheet.css";
+@import "./issued-proposal.css";
+@import "./proposal-delivery.css";
+@import "./proposal-response.css";
 @import "./case-flow.css";
+@import "./operation-overview.css";
+@import "./customer-retention.css";
+@import "./asset-movement.css";
+@import "./case-custody.css";
+@import "./asset-type-editor.css";
+@import "./case-items-totals.css";
 
 @source '../../../../app/Filament';
 @source '../../../../resources/views/filament';
@@ -290,6 +299,35 @@
     width: 1.125rem;
     height: 1.125rem;
     color: light-dark(#526d86, var(--primary-300));
+}
+
+.fi-panel-app .send-type-fields {
+    container-type: inline-size;
+}
+
+.fi-panel-app .fi-fieldset.send-numeric-range {
+    min-width: 0;
+    padding-top: .5rem;
+
+    & > legend { max-width: 100%; overflow-wrap: anywhere; }
+    & > .fi-sc { gap: .5rem .875rem; }
+    & .fi-input-wrp-suffix { max-width: 48%; padding-inline: .5rem; }
+    & .fi-input-wrp-label { white-space: normal; overflow-wrap: anywhere; }
+}
+
+@container (max-width: 34rem) {
+    .fi-panel-app .send-type-fields .fi-fo-repeater-item-header {
+        flex-wrap: wrap;
+        row-gap: .25rem;
+        padding-block: .625rem .25rem;
+    }
+
+    .fi-panel-app .send-type-fields .fi-fo-repeater-item-header-label {
+        order: -1;
+        flex-basis: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
 }
 
 .fi-panel-app .fi-sidebar-nav { overflow-y: auto; }
@@ -625,9 +663,80 @@
         }
     }
     .fi-panel-app .fi-resource-atendimentos.fi-resource-list-records-page {
+        & .fi-ta-header-toolbar {
+            @apply gap-x-2 border-[var(--send-line)] px-3 md:px-4 md:py-3.5;
+            & > div:has(> .fi-ta-search-field) { @apply gap-x-2; }
+        }
+        & .send-case-filters {
+            @apply min-h-[2.375rem] font-semibold;
+            & > .fi-icon { @apply size-[1.0625rem] text-current; }
+            &[data-count="0"] .fi-btn-badge-ctn { display: none; }
+        }
         & .fi-ta-table { font-variant-numeric: tabular-nums; }
-        & .fi-ta-cell-customer\.legal-name .fi-ta-text-item { font-weight: 600; }
-        & .fi-ta-cell-last-activity .fi-ta-text-item { color: var(--send-muted); }
+        & .fi-ta-table > thead > tr { background: light-dark(#f1f5f9, var(--gray-800)); }
+        & .fi-ta-header-cell {
+            @apply py-2.5 text-[0.78125rem] text-[#38526e] dark:text-gray-200;
+            & .fi-icon { @apply size-3.5 text-current; }
+        }
+        & .fi-ta-table > tbody, & .fi-ta-row { border-color: var(--send-line); }
+        & .fi-ta-row:is(:hover, :focus-within) { background: light-dark(#f6faff, rgb(255 255 255 / 5%)); }
+        & .fi-ta-cell .fi-ta-text { @apply py-3.5; }
+        & .fi-ta-cell .fi-ta-text-item { @apply text-[0.84375rem] leading-5; }
+        & .fi-ta-cell-customer\.legal-name .fi-ta-text-item { @apply font-semibold; }
+        & .fi-ta-header-cell-quantity, & .fi-ta-cell-quantity .fi-ta-text { @apply pe-5 text-end; }
+        & .fi-ta-cell-last-activity .fi-ta-text {
+            @apply gap-0;
+            & .fi-ta-text-item { @apply text-slate-600 dark:text-gray-300; }
+            & .fi-ta-text-description { @apply text-xs leading-5; color: var(--send-muted); }
+        }
+        & .fi-ta-cell .fi-badge, & .fi-ta-cell .fi-badge-label {
+            @apply max-w-full whitespace-normal text-start;
+            overflow-wrap: normal;
+        }
+        & .fi-ta-cell .fi-badge { @apply px-2 py-1 text-xs font-semibold; }
+        & .fi-ta-cell .send-case-pending {
+            @apply flex items-center gap-1.5 text-[0.8125rem] leading-5 text-[#354b65] dark:text-gray-300;
+            & > .fi-icon { @apply size-4 shrink-0 text-current; }
+            &.fi-color-warning { @apply font-semibold text-[#925600] dark:text-warning-300; }
+            &.is-empty { @apply text-slate-400 dark:text-gray-500; }
+        }
+        & .send-case-open {
+            @apply gap-1 text-[0.84375rem] font-semibold text-[#254c73] dark:text-blue-300;
+            & > .fi-link-label { @apply self-center; }
+            & > .fi-icon { @apply size-4 text-current; }
+        }
+        @media (width >= 80rem) {
+            & .fi-ta-cell-customer\.legal-name { width: 19%; }
+            & .fi-ta-cell-customer\.legal-name .fi-ta-text-description { display: none; }
+            & .fi-ta-cell-pending .fi-ta-text-item { overflow-wrap: normal; }
+        }
+        @media (64rem <= width < 84rem) {
+            & .fi-ta-header-cell, & .fi-ta-cell .fi-ta-text, & .fi-ta-cell:has(.fi-ta-actions) { @apply px-2; }
+            & .fi-ta-header-cell:first-child { @apply ps-4; }
+            & .fi-ta-header-cell-quantity { @apply whitespace-normal; }
+        }
+        @media (width < 48rem) {
+            & .fi-header-actions-ctn {
+                &, & .fi-ac, & .fi-btn { width: 100%; }
+            }
+            & .fi-ta-header-toolbar .fi-ta-search-field { flex-basis: 0; }
+            & .fi-ta-header-toolbar .fi-ta-search-field .fi-input::placeholder { font-size: .8125rem; }
+            & .send-case-filters {
+                /* Filament renders the accessible label as a direct text node. */
+                @apply size-11 gap-0 p-0 text-[0px];
+            }
+            & .fi-ta-table, & .fi-ta-table > tbody { @apply block; }
+            & .fi-ta-table > thead { @apply sr-only; }
+            & .fi-ta-row { @apply relative block; }
+            & .fi-ta-cell-customer\.legal-name {
+                @apply block;
+                & .fi-ta-text { @apply gap-2 px-3.5 py-4; }
+                & .fi-ta-text-item { @apply pe-16 text-sm; }
+            }
+            & .fi-ta-cell:has(.send-case-open) {
+                @apply absolute end-3 top-1 block p-0;
+            }
+        }
     }
     .fi-panel-app .send-team-tabs {
         & .fi-tabs-item.fi-active { @apply bg-primary-50 font-semibold dark:bg-primary-800; }
@@ -862,9 +971,52 @@
         row-gap: .875rem;
     }
     .proposal-items-summary {
-        @apply min-w-0 rounded-xl bg-white px-4 py-3 text-gray-700 ring-1 ring-gray-950/10 dark:bg-gray-900 dark:text-gray-300 dark:ring-white/10;
+        @apply min-w-0 rounded-xl bg-white p-4 text-gray-700 shadow-xs ring-1 ring-gray-950/10 dark:bg-gray-900 dark:text-gray-300 dark:ring-white/10;
+        container-type: inline-size;
+        & .case-items-totals > div:first-child {
+            @apply justify-start;
+            & dd { @apply ms-0; }
+        }
+    }
+    .proposal-services {
+        @apply mt-3 w-full text-end text-sm tabular-nums;
+        & tr { @apply border-b border-gray-200 dark:border-white/10; }
+        & th, & td { @apply px-3 py-2 text-end; }
+        & th:first-child { @apply w-full text-start wrap-anywhere; }
+        & thead th { @apply bg-gray-50 text-xs font-semibold whitespace-nowrap text-gray-600 dark:bg-white/5 dark:text-gray-300; }
+        & tbody th { @apply font-normal; }
+        & td { @apply font-medium whitespace-nowrap text-gray-950 dark:text-white; }
+        @container (width < 32rem) {
+            & thead { @apply sr-only; }
+            &, & tbody { @apply block; }
+            & tr { @apply grid grid-cols-2 gap-x-2 gap-y-1 py-3; }
+            & th, & td { @apply p-0 whitespace-normal wrap-anywhere; }
+            & th:first-child { @apply col-span-full; }
+            & td:nth-child(2) { @apply text-start text-gray-600 dark:text-gray-400; }
+            & td:nth-child(2)::before { content: "Qtd. "; }
+        }
+    }
+    [data-proposal-editor] .fi-sc-form > .fi-sc:has([data-proposal-readiness], [id="content.form-actions"]) {
+        @media (min-height: 501px) { @apply sticky bottom-0 z-5; }
+        @apply rounded-xl bg-white shadow-[0_-4px_16px_rgb(15_23_42/0.06)] dark:bg-gray-900;
+        &:not(:has([data-proposal-readiness])) { @apply border border-gray-200 p-3 dark:border-white/10; }
+    }
+    [data-proposal-editor] :is(input, textarea, button, a) {
+        scroll-margin-bottom: min(13rem, 35dvh);
     }
     .proposal-readiness {
+        @apply py-2;
+        & .proposal-actions { @apply ms-auto flex items-center gap-2; }
+        & .fi-btn { @apply min-h-11; }
+        & [data-proposal-pending] { @apply max-h-24 overflow-y-auto py-1; }
+        @media (width < 48rem) {
+            @apply gap-2 px-3 py-2;
+            & h2 { @apply text-sm; }
+            & [data-proposal-pending] { @apply gap-x-3 text-[0.8125rem]; }
+            & .proposal-actions { @apply grid w-full grid-cols-2; }
+            & .fi-btn { @apply w-full gap-1 px-1.5 text-xs; }
+            & .fi-btn-icon { @apply hidden; }
+        }
         &[data-tone="done"] {
             @apply border-emerald-200 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/30;
         }
@@ -880,11 +1032,12 @@
         overflow-x: auto;
         border: 1px solid var(--send-line);
         border-radius: .625rem;
+        &[inert] { opacity: .65; }
         /* Reserve room for the sticky column only when focusing controls behind it. */
         & td:not(.ci-actions) :is(button, a) { scroll-margin-inline-end: 7rem; }
     }
     .case-items-table {
-        & .ci-mobile-links { display: none; }
+        & .ci-mobile-mode, & .ci-mobile-links { display: none; }
         width: 100%;
         table-layout: fixed;
         min-width: 35rem;
@@ -892,23 +1045,27 @@
         text-align: left;
         font-variant-numeric: tabular-nums;
         &:has(.ci-price) { min-width: 45rem; }
-        & .ci-links { width: 9rem; text-align: center; overflow-wrap: anywhere; }
+        & .ci-links { width: 8rem; text-align: center; overflow-wrap: anywhere; }
         & th, & td { padding: .625rem .5rem; vertical-align: middle; }
         /* The sticky actions must cover the columns scrolling underneath. */
         & th { @apply bg-[#f2f6fb] text-[0.8125rem] font-semibold text-[#34506b] dark:bg-gray-800 dark:text-gray-200; }
         & td { @apply border-t border-[#dce4ed] bg-white dark:border-gray-700 dark:bg-gray-900; }
         & tr > :first-child { width: 3rem; text-align: center; color: var(--send-muted); }
-        &:has(.ci-actions) .ci-label .ci-item-name { max-width: calc(100cqw - 11rem); }
-        & .ci-qty { width: 5.5rem; text-align: center; }
-        & .ci-price { width: 9.25rem; text-align: right; }
+        & tr > .ci-sort-number:first-child {
+            position: relative;
+            width: 5.25rem;
+            padding-inline-start: 2.75rem;
+        }
+        & [data-reorder-handle] {
+            @apply absolute start-0 top-1/2 inline-flex size-11 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-md text-gray-500 select-none hover:bg-gray-100 hover:text-primary-700 active:cursor-grabbing dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-primary-300;
+            & .fi-icon { @apply size-5; }
+        }
+        &:has(.ci-actions) .ci-label :is(.ci-item-name, .ci-mobile-mode, [data-item-place]) { max-width: calc(100cqw - 11rem); }
+        & .ci-mode { width: 7.5rem; }
+        & .ci-qty { width: 4.25rem; text-align: center; }
+        & .ci-price { width: 8.75rem; text-align: right; }
         & .ci-total { width: 8rem; text-align: right; }
         & :is(.ci-qty, .ci-price, .ci-total) { overflow-wrap: anywhere; }
-        @container (width < 50rem) {
-            & .ci-qty { width: 3.75rem; }
-            & .ci-links { width: 7.5rem; }
-            & .ci-price { width: 8.25rem; }
-            & .ci-total { width: 7.5rem; }
-        }
         & .ci-actions {
             position: sticky;
             right: 0;
@@ -917,9 +1074,30 @@
             box-shadow: -1px 0 var(--send-line);
             &:has([data-item-actions][aria-expanded="true"]) { z-index: 1; }
         }
+        @container (width < 60rem) {
+            & .ci-mode { width: 7rem; }
+            & .ci-qty { width: 3.5rem; }
+            & .ci-links { width: 7.25rem; }
+            & .ci-price { width: 7.5rem; }
+            & .ci-total { width: 7rem; }
+        }
+        @container (width < 51rem) {
+            & th, & td { padding-inline: .25rem; }
+            & tr > :first-child { width: 2.25rem; }
+            & tr > .ci-sort-number:first-child { width: 4.75rem; }
+            & .ci-mode { width: 6.5rem; }
+            & .ci-qty { width: 3rem; }
+            & .ci-links { width: 6.75rem; }
+            & .ci-price, & .ci-total { width: 5.875rem; }
+            & .ci-actions { width: 6.25rem; }
+        }
         @media(max-width: 640px) {
+            min-width: 25rem;
+            &:has(.ci-price) { min-width: 35rem; }
+            &:has(.ci-sort-number) .ci-label :is(.ci-item-name, .ci-mobile-mode, [data-item-place]) { max-width: calc(100cqw - 11.75rem); }
+            & .ci-mobile-mode { display: block; }
             & .ci-mobile-links { display: flex; align-items: center; min-height: 2.75rem; }
-            & .ci-links { display: none; }
+            & .ci-mode, & .ci-links { display: none; }
             & .ci-actions { box-shadow: -3px 0 5px -3px light-dark(#9aacc0, var(--gray-950)); }
         }
     }
@@ -968,4 +1146,31 @@
 }
 @container items (width < 36rem) {
     .compact-items .send-item-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.fi-panel-app [data-proposal-view="informacoes"] [data-proposal-editor] {
+    & #case-proposal-data .fi-sc:has(> .fi-grid-col) { @apply gap-y-3.5; }
+    & :is(#case-proposal-data, .send-optional) > .fi-section > .fi-section-header {
+        @apply items-center gap-3 px-4 py-3;
+        & > .fi-icon { @apply m-0 size-5 text-[#365c81] dark:text-sky-300; }
+        & .fi-section-header-heading { @apply font-semibold text-[#203b56] dark:text-primary-100; }
+    }
+    & .proposal-condition-heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        & [data-condition-status] { @apply flex min-w-0; }
+        & .fi-badge-label { @apply whitespace-normal; }
+    }
+    & .proposal-public-note {
+        @apply max-w-full justify-start gap-2 px-2.5 py-2 text-start text-[0.8125rem] leading-5 whitespace-normal;
+        & .fi-badge-label { @apply whitespace-normal; }
+        & .fi-icon { @apply size-4; }
+    }
+    @media (width < 40rem) {
+        & .proposal-condition-heading { grid-template-columns: minmax(0, 1fr); }
+        & .send-optional > .fi-section > .fi-section-header {
+            @apply items-start gap-2.5 px-3.5;
+            & > .fi-icon { @apply mt-0.5; }
+        }
+    }
 }

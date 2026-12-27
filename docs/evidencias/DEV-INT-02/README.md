@@ -2,6 +2,17 @@
 
 Implementação local de 20/12/2026. [PRD e critérios](../../modulos/integracoes/DEV-INT-02-envio-de-propostas.md). A homologação com provedores reais e a liberação produtiva continuam pendentes.
 
+## E-mails institucionais
+
+**27/12/2026 · RF-COM-05, RN-COM-01/02/03 e RN-POR-007.** Em **Configurações → Comunicações → Modelos de mensagens**, **Editar** atualiza a prévia durante a edição. **Prévia e teste** usa o modelo salvo. **Enviar teste para mim** exige SMTP verificado e entrega a amostra somente à conta do operador. A permissão é `message_templates.manage`, em **Configurações da empresa**. Não há permissão nova. A amostra tem botão inativo e não abre acesso a proposta, portal ou certificado.
+
+- [E-mail completo no computador](institucional/email-1440.png) · [E-mail no celular](institucional/email-390.png)
+- [Modelos](institucional/modelos-390.png) · [Prévia no painel](institucional/previa-1440.png) · [Simulação de celular](institucional/previa-celular-1440.png) · [Painel no celular](institucional/previa-390.png)
+
+**Validação local.** A seleção de 89 testes passou com 1.348 asserções em PHP 8.5.1 e MySQL. Inclui `IntegrationSettingsTest`, `MessageTemplatesTest`, `PermissionGroupsTest`, testes de portal e acervo, além de cenários de arquivos privados, emissão e compartilhamento. A cobertura inclui autorização, limite de tentativas, destino fixo, falha de transporte, isolamento por empresa, versões de mensagem, preservação do logotipo da proposta emitida e acesso ao portal. O [roteiro em Chrome](../../../tests/Browser/integrations.cjs) usa dados fictícios e confere a prévia isolada, logotipo, controles de largura, teclado, atualização durante a edição e descarte. O roteiro passou novamente com 77 asserções após a inclusão do CNPJ fictício no rodapé. Build do Vite, Pint nos arquivos modificados e sintaxe do roteiro passaram.
+
+O [modelo institucional](../../../resources/views/mail/institutional.blade.php) atende propostas, avisos de certificado, convite, acesso e recuperação do portal. O SMTP foi simulado. Conferir a renderização do logotipo incorporado, a alternativa em texto e os botões em caixas reais na homologação da SEND.
+
 ## Roteiro de uso
 
 1. Em **Configurações → Comunicações → Modelos de mensagens**, confira **Edição antes do envio**. A preferência fica em **Integrações** para quem tem apenas `company.manage`. Por padrão só o modelo vigente é usado. Em **Modelos de mensagens**, edite o assunto e o corpo, confira a prévia fictícia e salve. Restaurar o padrão preserva as versões anteriores.
@@ -23,6 +34,10 @@ Implementação local de 20/12/2026. [PRD e critérios](../../modulos/integracoe
 - A demonstração permanece limitada a ambiente local, `UI_PREVIEW_ENABLED=true` e empresas `ui-preview-*`. A exceção de testes usa a base isolada. Nenhum painel produtivo foi liberado.
 
 ## Operação
+
+**Desenvolvimento local.** Para atualizar o código entre tarefas, usar `php artisan queue:listen redis --queue=communications --tries=1 --timeout=60` em uma sessão dedicada. A fila padrão e a prévia do painel são independentes desse processo. Se um e-mail sair com o modelo anterior, conferir a hora de início do processador e o diretório da aplicação. Um sinal recente confirma que o processo consulta a fila, mas não identifica a versão carregada. Evitar processadores antigos concorrentes. Em ambiente supervisionado, seguir o [procedimento de implantação](../../operacao/deploy-pdf.md).
+
+**Conferência local de 27/12/2026.** O processador persistente já havia enviado uma proposta antes da alteração do modelo. Após a troca pelo listener, verificamos a renovação dos processos, sinal recente e fila vazia. A montagem em memória da revisão, com texto fictício e endereço inativo, gerou HTML, logotipo incorporado, botão e alternativa em texto simples. Quatro testes com transporte simulado passaram com 68 asserções. Nenhuma entrega foi repetida. A verificação não inspecionou a mensagem recebida na caixa postal.
 
 Definir `PROPOSAL_PUBLIC_ORIGIN` com origem HTTPS confiável, sem caminho. O endereço local do Herd é `https://send.test`. O endereço local não é acessível a clientes externos. Conferir DNS, certificado e origem antes da homologação autorizada. Limitar GET e HEAD a 30 solicitações por minuto por IP. O servidor lê o arquivo original em disco privado, verifica tamanho e SHA-256 e devolve o PDF inline. Um pedido parcial passa pelas mesmas validações e recebe o arquivo completo. A rota de certificados permanece separada.
 

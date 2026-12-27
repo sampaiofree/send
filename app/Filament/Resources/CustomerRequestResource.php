@@ -14,6 +14,7 @@ use App\Filament\Support\ItemModes;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
+use App\Models\AssetTypeVersion;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
@@ -36,6 +37,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -53,6 +55,10 @@ use Illuminate\Support\Facades\Gate;
 
 class CustomerRequestResource extends Resource
 {
+    public const INTERNAL_NOTES_LABEL = 'Observações internas do atendimento';
+
+    public const INTERNAL_NOTES_HELP = 'Este texto é de uso interno e não aparece na proposta do cliente.';
+
     protected static ?string $model = CustomerRequest::class;
 
     protected static ?string $modelLabel = 'solicitação';
@@ -138,6 +144,7 @@ class CustomerRequestResource extends Resource
                                 ->visible($needsProposalType)
                                 ->options(fn () => $options->compatibleTypes(null))->helperText('Usado apenas ao gerar a proposta agora.'),
                         ] : []),
+                        self::equipmentSection($fields, $pricing),
                         TextInput::make('quantity')->label('Quantidade')->required()->default('1')->inputMode('decimal')->live(debounce: 350, condition: $commercial)
                             ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
@@ -167,33 +174,43 @@ class CustomerRequestResource extends Resource
                             ->visible(fn (Get $get) => PlannedMode::resolve($services->get($get('service_id'))?->execution_modes, $get('../../default_mode'), $get('planned_mode')) === 'field'),
                         ...($commercial ? self::itemPrices($suggestion, $caseItems) : []),
                         Textarea::make('notes')->label('Observação')->disabled($pricing)->maxLength(5000)->autosize()
+                            ->helperText('Este texto vai para as instruções técnicas da proposta e pode ser visto pelo cliente.')
                             ->rows($caseItems ? 2 : 1)->columnSpan(['default' => $caseItems ? 'full' : 1]),
-                        Group::make([
-                            OptionalSection::make('Dados do equipamento', 'heroicon-o-clipboard-document-list', ['equipment_data'])->disabled($pricing)->columnSpanFull()->columns(2)
-                                ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
-                                ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
-                                ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
-                                    $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
-                                    $suggestions = $livewire->suggestedItems[$key] ?? [];
-                                    $definitions = $fields($get, $livewire);
-                                    $inputs = AssetResource::technicalFields($definitions, 'equipment_data');
-                                    foreach ($inputs as $index => $input) {
-                                        if (in_array($definitions[$index]['key'], $suggestions, true)) {
-                                            $input->hint('Sugestão do cadastro');
-                                        }
-                                    }
-
-                                    return $inputs;
-                                }),
-                            $instructions->disabled($pricing)->columnSpanFull()->schema([
-                                TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
-                                    ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
-                                Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
-                            ]),
-                        ])->columns(2)->columnSpanFull(),
+                        $instructions->disabled($pricing)->columnSpanFull()->schema([
+                            TextInput::make('measurement_range')->label('Faixa informada na solicitação original')->maxLength(255)
+                                ->visible(fn (Get $get, $livewire) => in_array((int) $get('id'), $livewire->legacyRanges, true)),
+                            Textarea::make('calibration_points')->label('Pontos de calibração')->placeholder('Inclua a faixa solicitada, se houver.')->maxLength(2000)->rows(2)->columnSpanFull(),
+                        ]),
                     ], ['quantity' => 'Qtd.', ...($commercial ? ['negotiated_price' => 'Valor negociado', 'line_total' => 'Valor total'] : [])], $caseItems ? $options : null),
             ]),
         ]);
+    }
+
+    private static function equipmentSection(Closure $fields, bool $pricing): Section
+    {
+        return Section::make('Dados do equipamento')->icon('heroicon-o-clipboard-document-list')->compact()
+            ->disabled($pricing)->columnSpanFull()->columns(2)
+            ->visible(fn (Get $get, $livewire) => filled($fields($get, $livewire)))
+            ->description('Dados opcionais deste pedido. O cadastro do equipamento será mantido.')
+            ->schema(function (Section $component, Get $get, $livewire) use ($fields) {
+                $key = str($component->getStatePath())->after('data.items.')->before('.')->toString();
+                $suggestions = $livewire->suggestedItems[$key] ?? [];
+                $definitions = $fields($get, $livewire);
+                $basic = $technical = [];
+                foreach (AssetResource::technicalFields($definitions, 'equipment_data', $suggestions) as $index => $input) {
+                    $field = $definitions[$index]['key'];
+                    if (isset(AssetTypeVersion::REQUEST_ATTRIBUTES[$field])) {
+                        $basic[] = $input;
+                    } else {
+                        $technical[] = $input;
+                    }
+                }
+                if ($technical) {
+                    $basic[] = Fieldset::make('Especificações técnicas')->contained(false)->columnSpanFull()->schema($technical);
+                }
+
+                return $basic;
+            });
     }
 
     private static function itemPrices(Closure $suggestion, bool $caseItems): array
@@ -230,7 +247,8 @@ class CustomerRequestResource extends Resource
         $location = Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
             ->options(fn (Get $get) => $options->locations($get('customer_id')))->belowContent($options->location()->hidden($pricing));
         $mode = ItemModes::header($services, 'request', openingRequest: $record === null);
-        $notes = Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull();
+        $notes = Textarea::make('notes')->label(self::INTERNAL_NOTES_LABEL)->helperText(self::INTERNAL_NOTES_HELP)
+            ->rows(2)->maxLength(10000)->columnSpanFull();
         $inCase = ServiceCase::navigation();
         if ($inCase && ! $pricing) {
             $contact->required(fn ($livewire) => empty($livewire->caseItemsOnly))

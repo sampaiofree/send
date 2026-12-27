@@ -14,15 +14,24 @@ const puppeteer = require('puppeteer');
     const sheet = order || stage.startsWith('proposta');
     const receiptSelection = stage === 'recibos-emissao';
     const receiptList = stage === 'recibos-lista';
-    const rendersNavigation = stage === 'proposta-retorno' || receiptSelection;
+    const rendersNavigation = stage === 'proposta-retorno' || receiptSelection || stage === 'editar-equipamento';
     const operations = ['recebimento', 'certificados', 'recibos-emissao', 'recibos-lista'].includes(stage);
-    const output = process.env.CASE_CAPTURE_DIR || (stage.startsWith('execucao-') ? 'docs/evidencias/Execucao-de-servicos' : 'docs/evidencias/DEV-ATD/' + (operations ? 'operacao' : order ? 'os' : sheet ? 'abas-proposta' : 'proposta'));
+    const output = process.env.CASE_CAPTURE_DIR || (stage === 'itens-tipo' ? 'docs/evidencias/DEV-029A.2/cadastro-rapido'
+        : stage === 'modalidade-equipamentos' ? 'docs/evidencias/Servicos-e-equipamentos/modalidade-equipamentos'
+        : stage === 'adicionar-equipamento' ? 'docs/evidencias/Servicos-e-equipamentos/adicionar'
+        : stage === 'vinculo-sem-entrada' ? 'docs/evidencias/Servicos-e-equipamentos/vinculo-sem-entrada'
+        : stage === 'receber-servico' ? 'docs/evidencias/Servicos-e-equipamentos/recebimento'
+        : stage === 'itens-cadastro-tecnico' ? 'docs/evidencias/DEV-011/cadastro-tecnico'
+        : stage === 'editar-equipamento' ? 'docs/evidencias/DEV-011/edicao-atendimento'
+        : stage.startsWith('execucao-') ? 'docs/evidencias/Execucao-de-servicos'
+        : 'docs/evidencias/DEV-ATD/' + (operations ? 'operacao' : order ? 'os' : sheet ? 'abas-proposta' : 'proposta'));
     fs.mkdirSync(output, {recursive: true});
     const browser = await puppeteer.launch({ headless: true });
     try {
         const sizes = [[1366,768],[820,1024],[390,844]];
+        if (stage === 'lista-etapas') sizes.push([1280,800], [1024,768], [360,800]);
         // Only the desktop editor saves changes. Use the shared initial revision before that save.
-        if (stage === 'editor') sizes.push(sizes.shift());
+        if (stage === 'editor' || stage === 'itens-preco-revisao') sizes.push(sizes.shift());
         if (stage === 'proposta' || stage === 'os-liberada') sizes.push([1920,1080]);
         const selectedSizes = sizes.filter(([width]) =>
             !process.env.CASE_CAPTURE_WIDTH || width === Number(process.env.CASE_CAPTURE_WIDTH));
@@ -32,7 +41,7 @@ const puppeteer = require('puppeteer');
             page.setDefaultTimeout(stage === 'proposta-retorno' ? 15000 : 8000);
             const nativeDialogs = [];
             const editorErrors = [];
-            if (stage === 'editor') page.on('pageerror', error => editorErrors.push(error.message));
+            if (['editor', 'proposta-cancelar', 'proposta-cancelada', 'resposta', 'resposta-revisao', 'itens-preco-revisao', 'proposta-revisao-preco'].includes(stage)) page.on('pageerror', error => editorErrors.push(error.message));
             let delayReceiptExit = false;
             let draftHtml;
             let simulateChangedDraft = width === 820;
@@ -150,6 +159,71 @@ const puppeteer = require('puppeteer');
                     // Let Chrome paint the final state of the fixed sidebar before a full-page capture.
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 });
+            }
+            if (stage === 'editar-equipamento') {
+                await settleMenu();
+                const menu = await rowMenu('PRESS-23');
+                const content = await page.$eval(menu, el => el.innerText);
+                assert(content.includes('Editar equipamento') && content.includes('Remover do atendimento'));
+                assert(!content.includes('Especificações técnicas'));
+                await page.screenshot({path:output+'/menu-'+width+'.png'});
+                await page.locator(menu+' ::-p-text(Editar equipamento)').click();
+                const upper = '.send-numeric-range input[id$=".to"]';
+                await page.waitForSelector(upper, {visible:true});
+                await page.waitForNetworkIdle();
+                assert.equal(await page.$eval(upper, el => el.value), '300');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/editar-'+width+'.png'});
+                await page.$eval(upper, el => el.closest('.fi-section').scrollIntoView({block:'center',behavior:'instant'}));
+                await page.screenshot({path:output+'/tecnica-'+width+'.png'});
+                const cancel = 'a.fi-btn[href*="subaba=recebimento"]';
+                const discard = '[data-discard-changes].fi-modal-open .fi-modal-window';
+                assert.equal((await page.$$('[data-discard-changes]')).length, 1);
+                if (width === 1366) {
+                    await page.locator(cancel).click();
+                } else {
+                    await page.locator(upper).fill('280');
+                    for (const action of ['continue', 'escape']) {
+                        await page.locator(cancel).click();
+                        await page.waitForSelector(discard, {visible:true});
+                        if (action === 'escape') await page.keyboard.press('Escape');
+                        else await page.locator(discard+' .fi-modal-footer button:not(.fi-color-danger)').click();
+                        await page.waitForSelector(discard, {hidden:true});
+                        assert.equal(await page.$eval(upper, el => el.value), '280');
+                    }
+                    if (width === 820) {
+                        delayReceiptExit = true;
+                        await page.locator(cancel).click();
+                        await page.locator(discard+' .fi-btn.fi-color-danger').click();
+                    } else {
+                        await page.locator('button ::-p-text(Salvar alterações)').click();
+                    }
+                }
+                await page.waitForSelector('[data-equipment-actions]', {visible:true});
+                await page.waitForNetworkIdle();
+                assert(page.url().includes('subaba=recebimento'));
+                await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                const openRemoval = async () => {
+                    const actions = await rowMenu('PRESS-23');
+                    await page.locator(actions+' ::-p-text(Remover do atendimento)').click();
+                    await page.waitForSelector('.fi-modal-open .fi-modal-footer .fi-btn.fi-color-danger', {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('serviço continuará')));
+                };
+                await openRemoval();
+                await page.screenshot({path:output+'/remover-'+width+'.png'});
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('.fi-modal-open', {hidden:true});
+                await page.waitForNetworkIdle();
+                assert(await page.$('[data-equipment-actions]'));
+                if (width === selectedSizes.at(-1)[0]) {
+                    await openRemoval();
+                    await page.locator('.fi-modal-open .fi-modal-footer .fi-btn.fi-color-danger').click();
+                    await page.waitForFunction(() => !document.body.innerText.includes('PRESS-23') && document.body.innerText.includes('Equipamento removido do atendimento'));
+                }
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
             }
             if (stage === 'documentos-servico') {
                 await settleMenu();
@@ -446,7 +520,11 @@ const puppeteer = require('puppeteer');
                 await page.evaluate(() => document.fonts.ready);
                 await settleMenu();
                 assert.deepEqual(await page.$$eval('[data-item-place]', nodes => nodes.map(node => node.innerText.trim())),
-                    ['Externo · Navio I', 'Externo · Navio II', 'Laboratório']);
+                    stage === 'os-locais' ? ['Externo · Navio I', 'Externo · Navio II', 'Laboratório'] : ['Navio I', 'Navio II']);
+                if (stage === 'os-locais-itens') {
+                    assert.deepEqual(await page.$$eval('td.ci-mode, .ci-mobile-mode', nodes =>
+                        nodes.filter(el => el.offsetWidth).map(el => el.innerText.trim())), ['Externo', 'Externo', 'Laboratório']);
+                }
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
                 const trigger = '[aria-label="Ver detalhes do item 02"]';
@@ -579,7 +657,7 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
-            if (stage === 'resposta') {
+            if (stage === 'resposta' || stage === 'resposta-revisao') {
                 const root = '[data-proposal-view="resposta"]';
                 const name = root+' input[id$=".authorized_by_name"]';
                 const cancel = root+' a[href*="subaba=visualizar"]';
@@ -588,10 +666,37 @@ const puppeteer = require('puppeteer');
                 await page.waitForNetworkIdle();
                 await page.evaluate(() => document.fonts.ready);
                 assert.equal(await page.$$eval('[data-discard-changes]', nodes => nodes.length), 1);
-                assert.equal(await page.$$eval(root+' .fi-section', nodes => nodes.length), 2);
+                assert(await page.$(root+' [data-issued-proposal]'));
+                assert(await page.$(root+' .case-decision-evidence'));
+                const choices = root+' .case-decision-choices';
+                const action = root+' .case-decision-actions button[type=submit]';
+                assert.equal(await page.$(choices+' input:checked'), null);
+                assert.equal(await page.$eval(action, el => el.innerText.trim()), 'Registrar resposta');
+                assert.equal(await page.$$eval(root+' .case-decision-methods input[type=radio]', nodes => nodes.length), 5);
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 assert(await page.$(areas+' [data-proposal-response].fi-active'));
-                await page.screenshot({path:output+'/resposta-'+width+'.png',fullPage:true});
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                if (stage === 'resposta-revisao') {
+                    const notice = await page.$eval(root+' [data-draft-approval-block]', el => el.innerText);
+                    assert(notice.includes('A revisão 01 está em rascunho'));
+                    assert(notice.includes('A revisão 00 só pode receber uma recusa'));
+                    assert.equal(await page.$(choices+' input[value="approved"]'), null);
+                    await page.focus(choices+' input[value="rejected"]');
+                    await page.keyboard.press('Space');
+                } else {
+                    await page.focus(choices+' input[value="approved"]');
+                    await page.keyboard.press('Space');
+                    await page.waitForFunction(sel => document.querySelector(sel).innerText.includes('Registrar aprovação'), {}, action);
+                    assert(await page.$eval(root, el => el.innerText.includes('Aguardando abertura')));
+                    await page.locator(root+' .case-decision-methods input[value="email"] + label').click();
+                    await page.$eval(root+' .case-decision-evidence', el => el.scrollIntoView({block:'center',behavior:'instant'}));
+                    await page.screenshot({path:output+'/evidencia-'+width+'.png'});
+                    await page.locator(choices+' input[value="rejected"] + label').click();
+                    assert(await page.$(root+' .case-decision-methods input[value="email"]:checked'));
+                }
+                await page.waitForFunction(sel => document.querySelector(sel).innerText.includes('Registrar recusa'), {}, action);
+                assert(await page.$eval(root, el => !el.innerText.includes('Aguardando abertura')));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await page.focus(name);
                 await page.keyboard.type('Cliente de teste');
                 await page.locator(cancel).click();
@@ -599,6 +704,7 @@ const puppeteer = require('puppeteer');
                 await page.keyboard.press('Escape');
                 await page.waitForSelector(modal, {hidden:true});
                 assert.equal(await page.$eval(name, el => el.value), 'Cliente de teste');
+                assert(await page.$(choices+' input[value="rejected"]:checked'));
                 await page.locator(cancel).click();
                 await page.locator(modal+' button.fi-btn:not(.fi-color-danger)').click();
                 await page.waitForSelector(modal, {hidden:true});
@@ -609,8 +715,92 @@ const puppeteer = require('puppeteer');
                 await Promise.all([page.waitForNavigation(), page.locator(modal+' button.fi-color-danger').click()]);
                 assert.equal(new URL(page.url()).searchParams.get('subaba'), 'visualizar');
                 assert.deepEqual(nativeDialogs, []);
+                assert.deepEqual(editorErrors, []);
                 await page.close();
                 continue;
+            }
+            if (stage === 'itens-preco-revisao') {
+                const drawer = '#case-item-drawer.fi-modal-open';
+                const price = drawer+' input[id$=".unit_price"]';
+                const dialog = '.case-items-editor .fi-modal-open:not(#case-item-drawer) .fi-modal-window';
+                const reason = dialog+' textarea[id$=".reason"]';
+                const changePrice = async value => {
+                    await editFirstItem();
+                    await page.waitForSelector(price, {visible:true});
+                    await page.waitForNetworkIdle();
+                    await page.$eval(price, el => { el.focus(); el.select(); });
+                    await page.keyboard.type(value);
+                    await page.keyboard.press('Tab');
+                    await page.waitForNetworkIdle();
+                    await page.locator(drawer+' .fi-modal-footer .fi-btn.fi-color-primary').click();
+                };
+                await changePrice('200');
+                await page.waitForSelector(reason, {visible:true});
+                await page.waitForNetworkIdle();
+                const content = await page.$eval(dialog, el => el.innerText);
+                assert(content.includes('Salvar e criar revisão') && content.includes('Motivo da revisão'));
+                assert(content.includes('R$ 165,50') && content.includes('R$ 200,00'));
+                assert(await page.$eval(dialog, el => el.scrollWidth <= el.clientWidth));
+                await page.focus(reason);
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                if (width !== selectedSizes.at(-1)[0]) {
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector(dialog, {hidden:true});
+                    assert.equal(await page.$eval(price, el => parseFloat(el.value)), 200);
+                } else {
+                    await page.keyboard.type('Ajuste comercial');
+                    await page.locator(dialog+' .fi-modal-footer .fi-btn.fi-color-primary').click();
+                    await page.waitForSelector(drawer, {hidden:true});
+                    await page.waitForFunction(() => document.querySelector('.case-advance')?.innerText.includes('Gerar proposta'));
+                    await page.waitForNetworkIdle();
+                    assert(await page.evaluate(() => document.body.innerText.includes('Proposta em rascunho')
+                        && !document.body.innerText.includes('A proposta precisa de revisão')));
+                    assert.equal(await page.$eval('td.ci-price', el => el.innerText.trim()), 'R$ 200,00');
+                    await page.screenshot({path:output+'/itens-apos-revisao-'+width+'.png'});
+                    await changePrice('201');
+                    await page.waitForSelector(drawer, {hidden:true});
+                    await page.waitForNetworkIdle();
+                    assert.equal(await page.$(dialog), null);
+                    assert.equal(await page.$eval('td.ci-price', el => el.innerText.trim()), 'R$ 201,00');
+                }
+                assert.deepEqual(nativeDialogs, []);
+                assert.deepEqual(editorErrors, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'proposta-revisao-preco') {
+                const details = '[data-proposal-view="visualizar"] [data-revision-changes]';
+                assert(await page.$eval(details, el => !el.open));
+                assert(await page.evaluate(() => {
+                    const text = document.body.innerText;
+                    return text.includes('Revisão 01 · Rascunho') && !text.includes('A proposta precisa de revisão')
+                        && !text.includes('Conferir rascunho') && text.includes('Gerar proposta');
+                }));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                await page.focus(details+' summary');
+                await page.keyboard.press('Enter');
+                assert(await page.$eval(details, el => el.open && el.innerText.includes('R$ 165,50') && el.innerText.includes('R$ 200,00')));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/alteracoes-proposta-'+width+'.png'});
+                assert.deepEqual(editorErrors, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'itens-precos' || stage === 'itens-servicos') {
+                await settleMenu();
+                const discounted = stage === 'itens-precos';
+                const totals = await page.$eval('[data-case-items-totals]', el => ({
+                    quantity: el.querySelector('[data-case-items-quantity]').innerText.trim(),
+                    total: el.querySelector('[data-case-items-total]').innerText.trim(),
+                    detail: el.innerText,
+                    fits: !el.closest('.case-items-scroll') && el.scrollWidth <= el.clientWidth &&
+                        el.getBoundingClientRect().right <= innerWidth && el.getBoundingClientRect().left >= 0,
+                }));
+                assert(totals.fits);
+                assert.equal(totals.quantity, discounted ? '20' : '12');
+                assert.equal(totals.total, discounted ? 'R$ 2.700,00' : 'R$ 1.700,00');
+                assert.equal(totals.detail.includes('Desconto'), discounted);
+                if (discounted) await page.screenshot({path:output+'/totais-desconto-'+width+'.png', fullPage:true});
             }
             if (stage === 'itens-precos' || stage === 'itens-classificacao') {
                 const drawer = '#case-item-drawer.fi-modal-open';
@@ -714,7 +904,7 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
-            if (stage === 'itens-inclusao') {
+            if (['itens-inclusao', 'itens-tipo', 'itens-cadastro-tecnico'].includes(stage)) {
                 const drawer = '#case-item-drawer.fi-modal-open';
                 await page.locator(() => [...document.querySelectorAll('.case-items-editor button')]
                     .find(button => button.innerText.trim() === 'Adicionar serviço')).click();
@@ -729,11 +919,153 @@ const puppeteer = require('puppeteer');
                     buttons.map(el => [el.clientWidth, el.clientHeight, !!el.querySelector('svg'), el.scrollWidth]));
                 assert.equal(choices.length, 3);
                 assert(choices.every(([w, h, icon, text]) => icon && text <= w + 1 && h >= 44 && Math.abs(w - choices[0][0]) <= 1));
-                await page.screenshot({path:output+'/inicial-'+width+'.png'});
+                if (stage === 'itens-inclusao') await page.screenshot({path:output+'/inicial-'+width+'.png'});
+                if (stage === 'itens-cadastro-tecnico') {
+                    const errors = [];
+                    page.on('pageerror', e => errors.push(e.message));
+                    await page.locator(drawer+' .fi-fo-toggle-buttons-btn-ctn ::-p-text(Equipamento do cliente)').click();
+                    await page.locator(drawer+' ::-p-text(Cadastrar equipamento do cliente)').click();
+                    const panel = '.fi-modal-open.fi-modal-slide-over:has(input[id$=".tag"])';
+                    const type = panel+' [wire\\:key*=".asset_type_id"] .fi-select-input-btn';
+                    const field = panel+' input[id*=".specifications.field_"]';
+                    const select = async name => {
+                        await page.$eval(type, el => el.scrollIntoView({block:'center',behavior:'instant'}));
+                        await page.locator(type).click();
+                        await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
+                        await page.keyboard.type(name.split(' ')[0]);
+                        await page.locator('.fi-select-input-option ::-p-text('+name+')').click().catch(async error => {
+                            await page.screenshot({path:output+'/erro-tipo-'+width+'.png'});
+                            throw error;
+                        });
+                        await page.waitForNetworkIdle();
+                    };
+                    const capture = async (name, selector) => {
+                        await page.waitForNetworkIdle();
+                        assert(await page.$eval(selector, el => {
+                            const content = el.closest('.fi-modal-content');
+                            return content.scrollWidth <= content.clientWidth + 1;
+                        }));
+                        assert(!await page.evaluate(() => document.body.innerText.includes('Não foi possível concluir')));
+                        await page.$eval(selector, el => el.scrollIntoView({block:'center',behavior:'instant'}));
+                        await page.screenshot({path:output+'/'+name+'-'+width+'.png'});
+                    };
+                    await page.waitForSelector(type, {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert.equal(await page.$(field), null);
+                    await select('Transmissor de pressão');
+                    await page.waitForSelector(field, {visible:true});
+                    assert(await page.$eval(panel, el => ['Especificações técnicas','Limite superior','bar','Digital','Conexão'].every(text => el.innerText.includes(text))));
+                    await page.type(panel+' input[id$=".tag"]', 'PRE-'+width);
+                    await page.keyboard.press('Tab');
+                    await page.waitForNetworkIdle({idleTime:700});
+                    await page.type(field, '75,5');
+                    if (width === 1366) {
+                        await select('Manômetro fictício CT-03');
+                        const confirm = panel+' input[id$=".discard_specifications"]';
+                        await page.waitForSelector(confirm, {visible:true});
+                        await capture('troca', confirm);
+                        await select('Transmissor de pressão');
+                        assert.equal(await page.$eval(field, el => el.value), '75,5');
+                    }
+                    await capture('equipamento', field);
+                    const range = ' .send-numeric-range';
+                    const start = range+' input[id$=".from"]';
+                    const end = range+' input[id$=".to"]';
+                    await page.type(panel+start, '-50');
+                    await page.type(panel+end, '300');
+                    assert(await page.$eval(panel+range, el => {
+                        const [from, to] = [...el.querySelectorAll('input')].map(input => input.getBoundingClientRect());
+                        return Math.abs(from.top - to.top) < 2 && from.right < to.left && to.right <= window.innerWidth;
+                    }));
+                    await capture('faixa', panel+start);
+                    await page.locator(panel+' .fi-modal-footer ::-p-text(Cadastrar e adicionar ao atendimento)').click();
+                    const suggestion = drawer+' input[id*=".equipment_data.field_"]';
+                    await page.waitForSelector(suggestion, {visible:true});
+                    assert.equal(await page.$eval(suggestion, el => el.value.replace(',', '.')), '75.5');
+                    assert(await page.$eval(drawer, el => el.innerText.includes('Sugestão do cadastro')));
+                    await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                    await capture('sugestao', suggestion);
+                    assert.equal(await page.$eval(drawer+start, el => el.value), '-50');
+                    assert.equal(await page.$eval(drawer+end, el => el.value), '300');
+                    await capture('pedido', drawer+start);
+                    assert.deepEqual(nativeDialogs, []);
+                    assert.deepEqual(errors, []);
+                    await page.close();
+                    continue;
+                }
                 await page.locator(() => [...document.querySelectorAll('#case-item-drawer .fi-fo-toggle-buttons-btn-ctn :is(label,button)')].find(el => el.innerText.trim() === 'Por tipo')).click();
                 await page.waitForSelector(drawer+' [wire\\:key*=".asset_type_id"]', {visible:true});
                 await page.waitForNetworkIdle();
                 assert.equal(await page.$$eval(drawer+' [wire\\:key*=".service_id"]', nodes => nodes.some(el => el.offsetWidth > 0)), true);
+                if (stage === 'itens-tipo') {
+                    const errors = [];
+                    page.on('pageerror', e => errors.push(e.message));
+                    const description = drawer+' textarea[id$=".description"]';
+                    const panel = '.fi-modal-open.fi-modal-slide-over:has(input[id$=".name"])';
+                    const input = key => panel+' input[id$=".'+key+'"]';
+                    const footer = text => page.locator('.fi-modal-open .fi-modal-footer ::-p-text('+text+')').click();
+                    const typeName = {1366:'Transmissor de pressão', 820:'Vacuômetro', 390:'Pressostato'}[width];
+                    const capture = async (name, selector) => {
+                        await page.waitForNetworkIdle();
+                        assert(await page.$eval(selector+' .fi-modal-content', el => el.scrollWidth <= el.clientWidth + 1));
+                        assert(!await page.evaluate(() => document.body.innerText.includes('Não foi possível concluir')));
+                        await page.screenshot({path:output+'/'+name+'-'+width+'.png'});
+                    };
+                    await page.type(description, 'Calibrar na bancada');
+                    await page.keyboard.press('Tab');
+                    await page.waitForNetworkIdle();
+                    await page.locator(drawer+' ::-p-text(Cadastrar tipo de equipamento)').click();
+                    await page.waitForSelector(input('name'), {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(!await page.$eval(panel, el => el.innerText.includes('Adicionar campo')));
+                    await page.type(input('name'), typeName);
+                    await page.waitForFunction(selector => document.querySelector(selector)?.innerText.includes('Adicionar campo'), {}, panel);
+                    await capture('cadastro', panel);
+                    await page.locator(panel+' ::-p-text(Adicionar campo)').click();
+                    await page.waitForSelector(input('label'), {visible:true});
+                    await page.type(input('label'), 'Limite superior');
+                    await page.keyboard.press('Tab');
+                    await page.waitForNetworkIdle();
+                    await page.select(panel+' select[id$=".type"]', 'decimal');
+                    await page.waitForSelector(input('unit'), {visible:true});
+                    await page.type(input('unit'), 'bar');
+                    await page.type(input('min'), '0');
+                    await page.type(input('max'), '100');
+                    assert.equal(await page.$(panel+' [id$=".show_in_customer_request"]'), null);
+                    await page.locator(panel+' button[id$=".required"]').click();
+                    await page.waitForNetworkIdle();
+                    await page.$eval(input('max'), el => el.scrollIntoView({block:'center'}));
+                    await capture('campo', panel);
+                    if (width === 1366) {
+                        await page.keyboard.press('Escape');
+                        await footer('Continuar editando');
+                        await page.waitForSelector(input('max'), {visible:true});
+                    }
+                    await page.$eval(input('max'), el => { el.focus(); el.select(); });
+                    await page.keyboard.type('-1');
+                    await footer('Salvar e selecionar');
+                    await page.waitForFunction(() => document.body.innerText.includes('O máximo deve ser maior ou igual ao mínimo.'));
+                    assert.equal(await page.$eval(input('label'), el => el.value), 'Limite superior');
+                    await page.$eval(input('max'), el => { el.focus(); el.select(); });
+                    await page.keyboard.type('100');
+                    await footer('Salvar e selecionar');
+                    await page.waitForFunction((selector, text) => document.querySelector(selector)?.innerText.includes(text), {}, drawer, typeName);
+                    assert.equal(await page.$eval(description, el => el.value), 'Calibrar na bancada');
+
+                    const field = drawer+' fieldset input[id*=".equipment_data.field_"]';
+                    await page.waitForSelector(field, {visible:true});
+                    assert.equal(await page.$eval(field, el => el.required || el.disabled), false);
+                    assert.equal(await page.$eval(field, el => el.closest('fieldset').querySelector('legend').innerText.trim()), 'Especificações técnicas');
+                    await page.type(field, '75');
+                    await page.$eval(field, el => el.scrollIntoView({block:'center'}));
+                    assert(await page.$eval(drawer, el => ['Fabricante','Modelo','Limite superior','bar'].every(text => el.innerText.includes(text))));
+                    await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                    await capture('retorno', drawer);
+                    assert.deepEqual(nativeDialogs, []);
+                    assert.deepEqual(errors, []);
+                    await page.close();
+                    continue;
+                }
                 await page.locator(() => [...document.querySelectorAll('#case-item-drawer .fi-fo-toggle-buttons-btn-ctn :is(label,button)')].find(el => el.innerText.trim() === 'Identificar depois')).click();
                 await page.waitForSelector(drawer+' textarea[id$=".description"]', {visible:true});
                 await page.waitForNetworkIdle();
@@ -769,7 +1101,7 @@ const puppeteer = require('puppeteer');
                 await page.screenshot({path:output+'/equipamento-'+width+'.png'});
                 const manufacturer = drawer+' input[id$=".equipment_data.manufacturer"]';
                 const model = drawer+' input[id$=".equipment_data.model"]';
-                await page.locator(drawer+' ::-p-text(Dados do equipamento)').click();
+
                 await page.waitForSelector(manufacturer, {visible:true});
                 await page.waitForSelector(model, {visible:true});
                 for (const selector of [manufacturer, model]) {
@@ -850,12 +1182,8 @@ const puppeteer = require('puppeteer');
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
                 if (empty) {
-                    await page.locator('button::-p-text(Adicionar equipamento)').click();
-                    const addOnly = '.fi-dropdown-panel ::-p-text(Apenas adicionar)';
-                    await page.waitForSelector(addOnly, {visible:true});
-                    await page.waitForNetworkIdle();
-                    await page.screenshot({path:output+'/opcoes-'+width+'.png'});
-                    await page.locator(addOnly).click();
+                    await page.focus('[data-add-equipment]');
+                    await page.keyboard.press('Enter');
                 } else {
                     const menu = await rowMenu('CAMPO-02');
                     await page.screenshot({path:output+'/acoes-equipamento-'+width+'.png'});
@@ -864,8 +1192,8 @@ const puppeteer = require('puppeteer');
                 }
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
                 await page.waitForNetworkIdle();
-                assert(await page.$eval('.fi-modal-open', (el, text) => el.innerText.includes(text), empty ? 'sem recebimento' : 'CAMPO-02'));
-                await page.screenshot({path:output+'/'+(empty ? 'apenas-adicionar' : 'vincular-servico')+'-'+width+'.png'});
+                assert(await page.$eval('.fi-modal-open', (el, text) => el.innerText.includes(text), empty ? 'Adicionar equipamento' : 'CAMPO-02'));
+                await page.screenshot({path:output+'/'+(empty ? 'adicionar' : 'vincular-servico')+'-'+width+'.png'});
                 if (empty) {
                     const register = '.fi-modal-open ::-p-text(Cadastrar novo equipamento)';
                     const name = '.fi-modal-open input[id$=".name"]';
@@ -905,23 +1233,228 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
+            if (stage === 'itens-ordem') {
+                await settleMenu();
+                const handles = '.case-items-table [data-reorder-handle]';
+                const rows = '.case-items-table tbody tr';
+                const labels = () => page.$$eval(rows+' .ci-item-name', cells => cells.map(el => el.innerText.trim()));
+                const before = await labels();
+                assert.equal(new Set(before).size, 3);
+                assert.equal((await page.$$(handles)).length, 3);
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                if (width >= 820) assert(await page.$eval('.case-items-scroll', el => el.scrollWidth <= el.clientWidth));
+                await page.screenshot({path:output+'/ordem-'+width+'.png', fullPage:true});
+                const menu = await rowMenu();
+                assert.equal(await page.$(menu+' [data-move-item="up"]'), null);
+                await page.focus(menu+' [data-move-item="down"]');
+                await page.screenshot({path:output+'/mover-'+width+'.png'});
+                // Only one viewport can submit against the shared initial version.
+                if (width === 390 && selectedSizes.length === 1) {
+                    await page.locator(menu+' [data-move-item="down"]').click();
+                    await page.waitForNetworkIdle();
+                    assert.deepEqual(await labels(), [before[1],before[0],before[2]]);
+                }
+                if (width === 1366) {
+                    const check = async expected => {
+                        await page.waitForNetworkIdle();
+                        assert.deepEqual(await labels(), expected);
+                        assert.deepEqual(await page.$$eval(rows+' .ci-sort-number', cells => cells.map(el => el.innerText.trim())), ['01','02','03']);
+                    };
+                    await page.keyboard.press('Enter');
+                    await check([before[1],before[0],before[2]]);
+                    await page.$eval('.case-items-table', el => el.scrollIntoView({block:'center',behavior:'instant'}));
+                    const [start,,end] = await page.$$eval(handles, nodes => nodes.map(el => {
+                        const rect = el.getBoundingClientRect();
+                        return {x:rect.x + rect.width/2, y:rect.y + rect.height/2};
+                    }));
+                    await page.mouse.move(start.x,start.y);
+                    await page.mouse.down();
+                    await page.mouse.move(start.x,start.y+12,{steps:4});
+                    await page.mouse.move(end.x,end.y,{steps:20});
+                    // Keep the pointer over the destination until the previous swap has animated.
+                    for (let offset = 1; offset <= 20; offset++) {
+                        await page.mouse.move(end.x,end.y+offset);
+                        if (await page.$('.case-items-table tbody tr:last-child.sortable-ghost')) break;
+                        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+                    }
+                    await page.waitForSelector('.case-items-table tbody tr:last-child.sortable-ghost', {timeout:3000});
+                    await page.mouse.up();
+                    await check([before[0],before[2],before[1]]);
+                    await page.locator(rows+':last-child [data-item-actions]').click();
+                    const last = '#'+await page.$eval(rows+':last-child [data-item-actions]', el => el.getAttribute('aria-controls'));
+                    await page.locator(last+' [data-move-item="up"]').click();
+                    await check(before);
+                }
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'modalidade-equipamentos') {
+                await settleMenu();
+                const rows = await page.$$eval('tr.fi-ta-row', rows => rows.map(row => row.innerText));
+                assert.equal(rows.length, 3);
+                for (const [tag, mode, status] of [
+                    ['CAMPO-01', 'Externo', 'Não se aplica'],
+                    ['LAB-02', 'Laboratório', 'Não recebido'],
+                    ['LIVRE-03', 'A definir', 'Não recebido'],
+                ]) {
+                    const row = rows.find(text => text.includes(tag));
+                    assert(row && row.includes(mode) && row.includes(status), JSON.stringify(rows));
+                }
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/modalidade-'+width+'.png', fullPage:true});
+                const menu = await rowMenu('CAMPO-01');
+                assert(!await page.$eval(menu, el => el.innerText.includes('Receber')));
+                await page.keyboard.press('Escape');
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'adicionar-equipamento' || stage === 'vinculo-sem-entrada') {
+                await settleMenu();
+                const drawer = '.fi-modal-open .send-add-equipment';
+                const equipment = drawer + ' .fi-select-input-btn[id$=".asset_id"]';
+                const toggle = drawer + ' [role="switch"][id$=".receive_now"]';
+                const service = drawer + ' .fi-select-input-btn[id*="service-lines-"]';
+                const delivery = drawer + ' input[id$=".external_person_name"]';
+                const open = async () => {
+                    await page.focus('[data-add-equipment]');
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(equipment, {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-checked')), 'false');
+                    assert(!await page.$(delivery));
+                };
+                await open();
+                await page.keyboard.press('Escape');
+                await page.waitForSelector(drawer, {hidden:true});
+                await open();
+                await page.locator(equipment).click();
+                await page.keyboard.type('MAN-001');
+                await page.locator('.fi-select-input-option ::-p-text(MAN-001)').click();
+                await page.waitForSelector(service, {visible:true});
+                await page.waitForNetworkIdle();
+                const assignment = stage === 'vinculo-sem-entrada';
+                if (!assignment) await page.screenshot({path:output+'/adicionar-'+width+'.png'});
+                await page.locator(service).click();
+                await page.locator('.fi-select-input-option ::-p-text(Saldo '+(assignment ? 20 : 3)+')').click();
+                if (await page.$eval(service, el => el.getAttribute('aria-expanded') === 'true')) {
+                    await page.keyboard.press('Escape');
+                }
+                if (assignment) {
+                    await page.waitForNetworkIdle();
+                    assert(await page.$eval(service, el => el.innerText.includes('Calibração de manômetro')));
+                    assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-checked')), 'false');
+                    assert(!await page.$(delivery));
+                    assert(await page.$eval(drawer, el => el.scrollWidth <= el.clientWidth));
+                    await page.screenshot({path:output+'/vinculo-'+width+'.png'});
+                    assert.deepEqual(nativeDialogs, []);
+                    await page.close();
+                    continue;
+                }
+                await page.locator(toggle).click();
+                await page.waitForSelector(delivery, {visible:true});
+                await page.waitForNetworkIdle();
+                assert(await page.$eval(service, el => el.innerText.includes('Calibração de manômetro')));
+                assert(await page.$eval(drawer, el => el.innerText.includes('Adicionar e receber') && el.scrollWidth <= el.clientWidth));
+                await page.screenshot({path:output+'/entrada-'+width+'.png'});
+                await page.type(delivery, 'Pessoa de teste');
+                await page.keyboard.press('Escape');
+                await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Continuar editando)').click();
+                await page.waitForSelector(delivery, {visible:true});
+                assert.equal(await page.$eval(delivery, el => el.value), 'Pessoa de teste');
+                if (width === selectedSizes.at(-1)[0]) {
+                    await page.locator(drawer+' .fi-modal-footer ::-p-text(Salvar e adicionar outro)').click();
+                    await page.waitForSelector(delivery, {hidden:true});
+                    await page.waitForNetworkIdle();
+                    assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-checked')), 'false');
+                    assert(!await page.$(service));
+                    assert(!await page.$eval(equipment, el => el.innerText.includes('MAN-001')));
+                    await page.focus(equipment);
+                    await page.keyboard.press('Escape');
+                    await page.waitForFunction(() => document.querySelector('tr.fi-ta-row')?.innerText.includes('MAN-001'));
+                } else {
+                    await page.focus(delivery);
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Descartar)').click();
+                }
+                await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'receber-servico') {
+                await settleMenu();
+                const menu = await rowMenu('MAN-001');
+                await page.$eval(menu, el => [...el.querySelectorAll('[role="menuitem"]')].find(item => item.innerText.trim() === 'Receber').focus());
+                await page.keyboard.press('Enter');
+                const drawer = '.fi-modal-open .fi-modal-window';
+                const field = drawer + ' [wire\\:key*=".services_by_asset."] .fi-select-input-btn';
+                await page.waitForSelector(field, {visible:true});
+                await page.waitForNetworkIdle();
+                assert.equal((await page.$$(field)).length, 1);
+                assert(await page.$eval(drawer, el => el.innerText.includes('Serviço para MAN-001 (opcional)') &&
+                    !el.innerText.includes('Vincular ao serviço ·') && el.scrollWidth <= el.clientWidth));
+                await page.screenshot({path:output+'/receber-servico-'+width+'.png'});
+                await page.focus(field);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('.fi-select-input-option', {visible:true});
+                const options = await page.$$eval('.fi-select-input-option', els => els.filter(el => el.offsetWidth).map(el => el.innerText));
+                assert.equal(options.length, 2);
+                assert(options.some(text => text.includes('Calibração de Manômetro') && text.includes('Saldo 2')));
+                assert(options.some(text => text.includes('Manutenção de Manômetro') && text.includes('Saldo 1')));
+                await page.waitForFunction(() => [...document.querySelectorAll('.fi-dropdown-panel')].some(panel =>
+                    panel.offsetWidth && panel.querySelector('.fi-select-input-option') && getComputedStyle(panel).opacity === '1'));
+                await page.screenshot({path:output+'/opcoes-servico-'+width+'.png'});
+                await page.keyboard.type('Calibra');
+                await page.waitForFunction(() => [...document.querySelectorAll('.fi-select-input-option')].filter(el => el.offsetWidth).length === 1);
+                await page.locator('.fi-select-input-option ::-p-text(Calibração de Manômetro)').click();
+                await page.waitForFunction(field => document.querySelector(field)?.innerText.includes('Calibração de Manômetro'), {}, field);
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
             if (stage === 'equipamentos') {
                 await settleMenu();
+                const additions = await page.$$eval('.send-custody-action', buttons => buttons.map(button => button.innerText.trim()));
+                assert.deepEqual(additions, ['Adicionar equipamento']);
                 assert.equal(await page.$eval(areas + ' [aria-current="page"]', el => el.textContent.trim()), 'Equipamentos');
                 assert.deepEqual(await page.$$eval('#case-custody .fi-tabs a', links => links.map(el => el.textContent.trim())),
                     ['Equipamentos', 'Recibos de entrega']);
                 const rows = await page.$$('tr.fi-ta-row');
-                assert.equal(rows.length, 3);
+                assert.equal(rows.length, 4);
                 assert.equal(await page.$$eval('tr.fi-ta-row', rows => rows.filter(row => row.innerText.includes('Não recebido')).length), 2);
+                const equipment = await page.$$eval('tr.fi-ta-row', rows => rows.map(row => row.innerText));
+                assert(equipment.some(row => row.includes('RECEBIDO-03') && row.includes('Emitido')));
+                assert(equipment.some(row => row.includes('SEM-RECIBO-05') && row.includes('Não emitido')));
+                assert(!equipment.some(row => row.includes('02/01/2026')));
+                assert(!await page.$eval('table.fi-ta-table', table => table.innerText.includes('Data da última movimentação')));
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await page.waitForFunction(() => !document.body.innerText.includes('Vínculos atualizados'));
                 await page.screenshot({path:output+'/equipamentos-'+width+'.png', fullPage:true});
+                const summary = await page.evaluateHandle(() => [...document.querySelectorAll('.send-equipment-links summary')].find(el => el.offsetWidth));
+                await summary.asElement().focus();
+                await page.keyboard.press('Enter');
+                assert(await summary.evaluate(el => el.parentElement.open && el.nextElementSibling.offsetWidth > 0));
+                await page.keyboard.press('Enter');
+                if (width === 1366) {
+                    for (const show of [true, false]) {
+                        await page.locator('.send-custody-columns').click();
+                        const date = '.fi-ta-col-manager-label input[id$="movement.occurred_at"]';
+                        await page.waitForSelector(date, {visible:true});
+                        assert.equal(await page.$eval(date, el => el.checked), !show);
+                        await page.locator(date).click();
+                        await page.locator('.fi-ta-col-manager-actions-ctn button').click();
+                        await page.waitForFunction(show => document.querySelector('table.fi-ta-table').innerText.includes('02/01/2026') === show, {}, show);
+                        assert(await page.$eval('table.fi-ta-table', table => table.innerText.includes('Não emitido')));
+                    }
+                }
                 const menu = await rowMenu('VINCULADO-01');
                 await page.$eval(menu, el => [...el.querySelectorAll('[role="menuitem"]')].find(item => item.innerText.trim() === 'Receber').focus());
                 await page.keyboard.press('Enter');
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
                 await page.waitForNetworkIdle();
-                assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('VINCULADO-01') && el.innerText.includes('1 selecionado')));
+                assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('VINCULADO-01') && !el.innerText.includes('Cadastrar novo equipamento')));
                 await page.screenshot({path:output+'/receber-'+width+'.png'});
                 await page.keyboard.press('Escape');
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
@@ -955,6 +1488,7 @@ const puppeteer = require('puppeteer');
                     assert.equal(await page.$eval('.case-items-scroll', el => el.scrollLeft), 0);
                     const labels = await page.$$eval(menu+' [role="menuitem"]', nodes => nodes.map(el => el.innerText.trim()));
                     assert.deepEqual(labels, ['Editar', stage === 'itens-vincular' ? 'Gerenciar vínculos' : 'Ver equipamentos', 'Excluir']);
+                    assert.equal(await page.$('[data-reorder-handle]'), null);
                     if (stage === 'itens-vincular') await page.screenshot({path:output+'/acoes-servico-'+width+'.png'});
                     await page.keyboard.press('ArrowDown');
                     assert(await page.evaluate(() => document.activeElement.matches('[data-equipment-counter]')));
@@ -970,6 +1504,18 @@ const puppeteer = require('puppeteer');
                         await page.locator(register).click();
                         await page.waitForSelector('.fi-modal-open input[id$=".name"]', {visible:true});
                         await page.waitForNetworkIdle();
+                        const manufacturer = '.fi-modal-open .fi-section:has(input[id$=".manufacturer"])';
+                        assert.equal(await page.$eval(manufacturer, section => {
+                            if (section.parentElement.closest('.fi-section')) return null;
+                            return section.querySelector('.fi-section-header-heading').innerText.trim();
+                        }), 'Fabricante e modelo');
+                        await page.locator(manufacturer+' .fi-section-header').click();
+                        await page.waitForSelector(manufacturer+' input[id$=".manufacturer"]', {visible:true});
+                        await page.waitForSelector(manufacturer+' input[id$=".model"]', {visible:true});
+                        await page.waitForNetworkIdle();
+                        await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                        if (width === 390) await page.$eval(manufacturer, el => el.scrollIntoView({block:'center',behavior:'instant'}));
+                        await page.screenshot({path:output+'/fabricante-modelo-'+width+'.png'});
                         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                         await page.keyboard.press('Escape');
                         await page.waitForSelector(register, {visible:true});
@@ -1025,8 +1571,7 @@ const puppeteer = require('puppeteer');
                 }
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
                 if (stage === 'recebimento') {
-                    await page.locator('button::-p-text(Adicionar equipamento)').click();
-                    await page.locator('.fi-dropdown-panel ::-p-text(Adicionar e receber)').click();
+                    await page.locator('[data-add-equipment]').click();
                     await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
                     assert(!await page.evaluate(() => document.body.innerText.includes('Vincular recebimento a')));
                     await page.keyboard.press('Escape');
@@ -1057,14 +1602,32 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$$eval('.flow-step[aria-current="step"]', nodes => nodes.length), 1);
                 assert.equal(await page.$eval(areas + ' [aria-current="page"]', e => e.textContent.trim()), 'Fluxo');
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-                const cards = await page.$$eval('.flow-step', nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-                for (const [index, card] of cards.entries()) {
-                    if (!index) continue;
-                    const previous = cards[index - 1];
-                    assert(card.y >= previous.bottom || card.x >= previous.right || previous.x >= card.right);
-                    if (width === 390) assert(card.y >= previous.bottom);
-                }
-                if (!mobile) await openMenu();
+                const toggle = '.flow-toggle button[aria-controls="case-flow-steps"]';
+                const visibleSteps = () => page.$$eval('.flow-step', nodes => nodes.filter(node => node.offsetWidth).map(node => ({
+                    ...node.getBoundingClientRect().toJSON(),
+                    current: node.hasAttribute('aria-current'),
+                    index: Number(node.querySelector('.flow-number').textContent),
+                    arrow: Boolean(node.querySelector('.flow-arrow')?.offsetHeight),
+                })));
+                const preview = await visibleSteps();
+                assert.equal(preview.length, 3);
+                assert(preview[1].current);
+                assert.deepEqual(preview.map(step => step.arrow), [true, true, false]);
+                assert(await page.$eval(toggle, el => el.getAttribute('aria-expanded') === 'false'));
+                assert(await page.$$eval('.flow-metrics a', nodes => nodes.every(node => node.href && node.querySelector('svg'))));
+                await settleMenu();
+                const captureFlow = async (suffix = '') => {
+                    await page.evaluate(async () => {
+                        document.activeElement.blur();
+                        window.scrollTo({top:0, behavior:'instant'});
+                        await document.fonts.ready;
+                        await Promise.allSettled(document.getAnimations()
+                            .filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime))
+                            .map(animation => animation.finished));
+                    });
+                    await page.screenshot({path:output+'/'+stage+suffix+'-'+width+'.png', fullPage:true});
+                };
+                await captureFlow();
                 assert.equal(await page.$('.case-flow a[href="#etapa-atual"], .case-flow a[href*="aba=historico"]'), null);
                 assert(await page.$(areas + ' a[href*="aba=historico"]'));
                 assert(await page.$eval('.flow-head [data-advance-description]', e => e.innerText.trim().length > 0));
@@ -1073,26 +1636,86 @@ const puppeteer = require('puppeteer');
                     assert.equal(await page.$eval('.flow-step[data-tone="done"]:nth-child(2) h3', e => e.innerText), 'Solicitação concluída');
                     assert.equal(await page.$eval('#etapa-atual h3', e => e.innerText), 'Aguardando proposta');
                     assert.equal(await page.$eval('.flow-head button.fi-btn', e => e.innerText.trim()), 'Iniciar proposta');
-                } else {
-                    await page.keyboard.press('Tab');
-                    assert(await page.evaluate(() => document.activeElement.matches('.flow-metrics a')));
                 }
+                await page.keyboard.press('Tab');
+                assert(await page.evaluate(() => document.activeElement === document.querySelector(
+                    '.flow-metrics a, .flow-pending a, [aria-controls="case-flow-guide"]'
+                )));
                 if (stage === 'fluxo-execucao') {
-                    await page.focus('.case-flow summary');
+                    assert.equal(await page.$$eval('.flow-metrics a', nodes => nodes.length), 4);
+                    assert(await page.evaluate(() => document.querySelector('.flow-pending').getBoundingClientRect().bottom
+                        <= document.querySelector('.flow-steps').getBoundingClientRect().top));
+                    await page.focus('.flow-parallel summary');
                     await page.keyboard.press('Enter');
-                    assert(await page.$('.case-flow details[open]'));
+                    assert(await page.$('.flow-parallel details[open]'));
+                    await page.keyboard.press('Enter');
                 }
-                await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0,0); });
-                await page.waitForNetworkIdle();
-                await page.evaluate(async () => {
-                    await document.fonts.ready;
-                    await Promise.allSettled(document.getAnimations()
-                        .filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime))
-                        .map(animation => animation.finished));
-                });
-                if (!mobile) await openMenu();
-                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                await page.focus(toggle);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector(toggle + '[aria-expanded="true"]');
+                await page.waitForSelector('#case-flow-steps:focus');
+                const cards = await visibleSteps();
+                assert.equal(cards.length, await page.$$eval('.flow-step', nodes => nodes.length));
+                assert(cards.length > 3);
+                for (const [index, card] of cards.entries()) {
+                    assert.equal(card.index, index + 1);
+                    if (!index) continue;
+                    const previous = cards[index - 1];
+                    assert(card.y >= previous.bottom || card.x >= previous.right || previous.x >= card.right);
+                    if (width === 390) assert(card.y >= previous.bottom);
+                }
+                if (stage === 'fluxo-execucao') await captureFlow('-expandido');
+                await page.focus(toggle);
+                await page.keyboard.press('Space');
+                await page.waitForSelector(toggle + '[aria-expanded="false"]');
+                await page.waitForSelector('#case-flow-steps:focus');
+                assert.deepEqual((await visibleSteps()).map(step => step.index), preview.map(step => step.index));
+                assert(await page.$eval('#etapa-atual', el => el.getBoundingClientRect().top < innerHeight));
                 assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (['proposta-cancelar', 'proposta-cancelada'].includes(stage)) {
+                const options = '[aria-label="Mais opções da proposta"]';
+                const cancel = '[data-cancel-proposal]';
+                const reason = '.fi-modal-open textarea[id$=".reason"]';
+                const summary = '[data-proposal-cancellation]';
+                await page.waitForSelector('[data-proposal-view="visualizar"]', {visible:true});
+                if (stage === 'proposta-cancelar') {
+                    assert.equal(await page.$(summary), null);
+                    await page.focus(options);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(cancel, {visible:true});
+                    await page.focus(cancel);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(reason, {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('encerrar a negociação?')
+                        && el.innerText.includes('links públicos') && el.innerText.includes('devoluções')));
+                    await page.focus(reason);
+                    assert(await page.$eval(reason, el => el === document.activeElement && el.required));
+                    await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                    await page.keyboard.type('  ');
+                    await page.locator('.fi-modal-open button[type="submit"]').click();
+                    await page.waitForSelector('.fi-modal-open .fi-fo-field-wrp-error-message', {visible:true});
+                    assert(await page.$eval('.fi-modal-open', el => el.scrollWidth <= el.clientWidth + 1));
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector(reason, {hidden:true});
+                    assert.equal(await page.$(summary), null);
+                } else {
+                    await page.waitForSelector(summary, {visible:true});
+                    assert(await page.$eval(summary, el => el.innerText.includes('Dados do cancelamento')
+                        && el.innerText.includes('Justificativa') && el.innerText.includes('Cancelada por')
+                        && el.scrollWidth <= el.clientWidth + 1));
+                    assert.equal(await page.$(options), null);
+                    assert.equal(await page.$(cancel), null);
+                    assert.equal(await page.$('[data-proposal-information]'), null);
+                    assert(!(await page.$$eval('.case-advance h2', headings => headings.some(el => el.textContent.trim() === 'Proposta cancelada'))));
+                    await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                }
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                assert.deepEqual(nativeDialogs, []);
+                assert.deepEqual(editorErrors, []);
                 await page.close();
                 continue;
             }
@@ -1128,6 +1751,7 @@ const puppeteer = require('puppeteer');
             }
             if (stage.startsWith('proposta')) {
                 const editing = !!(await page.$('[data-proposal-editor]'));
+                if (editing) await page.screenshot({path:output+'/'+stage+'-inicio-'+width+'.png'});
                 assert.equal(await page.$('.case-proposal .fi-tabs'), null);
                 assert(await page.$(areas+' [data-proposal-information] > a[href*="subaba=informacoes"]'));
                 assert(await page.$(areas+' [data-proposal-preview] > a[href*="subaba=visualizar"]'));
@@ -1147,7 +1771,9 @@ const puppeteer = require('puppeteer');
                         const next = fields[fields.indexOf(choice) + 1];
                         return next?.innerText.startsWith(label) && next.getBoundingClientRect().top >= choice.getBoundingClientRect().bottom;
                     }, label), 'Equipamentos deve vir imediatamente antes de '+label);
-                    assert.equal(await page.$eval(drawer, el => el.querySelector('select[id$=".classification_hint"]')?.value === 'accredited'), kind === 'type');
+                    // Switching the equipment selector keeps the compatible service and its classification.
+                    assert(await page.$eval(drawer, el => el.querySelector('.fi-select-input-value-ctn')?.innerText.includes('Serviço fictício')));
+                    assert.equal(await page.$eval(drawer+' select[id$=".classification_hint"]', el => el.value), 'accredited');
                     await page.screenshot({path:output+'/equipamentos-'+kind+'-'+width+'.png'});
                 }
                 assert.deepEqual(nativeDialogs, []);
@@ -1261,11 +1887,11 @@ const puppeteer = require('puppeteer');
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
                 assert.equal(await statuses('#case-general'), 'Padrão da empresa');
                 assert.equal(await statuses('#case-scope'), 'Padrão da empresa');
-                const fields = ['delivery_terms', 'payment_terms', 'valid_until'];
-                assert.deepEqual(await page.$$eval('#case-terms :is(input, textarea)[id]', els => els.map(el => el.id)), fields.map(field => 'form.' + field));
+                const fields = ['issue_date', 'valid_until', 'reviewer_name', 'delivery_terms', 'payment_terms'];
+                assert.deepEqual(await page.$$eval('#case-proposal-data :is(input, textarea)[id]', els => els.map(el => el.id)), fields.map(field => 'form.' + field));
                 await page.$eval('#case-terms', el => el.scrollIntoView({block:'start'}));
                 await page.waitForNetworkIdle();
-                assert(await page.$eval('#case-terms', el => el.innerText.includes('Condições comerciais')
+                assert(await page.$eval('#case-terms', el => el.innerText.includes('Prazo de entrega')
                     && el.getBoundingClientRect().top >= document.querySelector('.fi-page .fi-header').getBoundingClientRect().bottom));
                 await page.screenshot({path:output+'/comerciais-'+width+'.png'});
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -1273,7 +1899,7 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
-            if (stage === 'proposta-informacoes' || stage === 'proposta-retorno') {
+            if (['proposta-informacoes', 'proposta-retorno', 'proposta-observacoes'].includes(stage)) {
                 const preview = areas+' [data-proposal-preview] > a';
                 const modal = '[data-discard-changes].fi-modal-open .fi-modal-window';
                 const contact = areas+' [data-proposal-destination="atendimento"] > a';
@@ -1317,7 +1943,7 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$('[data-proposal-editor] :is([aria-label="Dados do atendimento"], [data-proposal-destination="atendimento"])'), null);
                 assert(await page.$eval(table, el => el.scrollWidth <= el.clientWidth), 'Resumo de itens ultrapassa o cartão');
                 await openMenu();
-                assert.equal(await page.$eval('[data-proposal-items] h2', el => el.innerText.trim()), 'Serviços');
+                assert.equal(await page.$eval('[data-proposal-items] h2', el => el.innerText.trim()), 'Serviços da proposta');
                 const caption = tab+' .fi-sidebar-item-label';
                 assert(await page.$eval(caption, el => el.innerText.trim() === 'Equipamentos e serviços'
                     && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
@@ -1330,14 +1956,64 @@ const puppeteer = require('puppeteer');
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 assert(await page.$eval(table, el => {
                     const items = el.getBoundingClientRect();
-                    const totals = document.querySelector('.send-proposal-totals').getBoundingClientRect();
+                    const totals = el.querySelector('[data-case-items-totals]').getBoundingClientRect();
                     const terms = document.querySelector('#case-scope').getBoundingClientRect();
-                    return items.bottom <= totals.top && totals.bottom <= terms.top;
-                }), 'Resumo financeiro deve ficar entre Serviços e Escopo e condições');
+                    return el.querySelector('table').getBoundingClientRect().bottom <= totals.top
+                        && totals.bottom <= items.bottom && items.bottom <= terms.top;
+                }), 'Totais no rodapé da tabela de serviços');
+                const checkBar = () => page.$eval('[data-proposal-readiness]', el => {
+                    const rect = el.getBoundingClientRect();
+                    return rect.top > 0 && rect.bottom <= innerHeight + 1 && el.scrollWidth <= el.clientWidth
+                        && el.querySelector('button[type=submit]').innerText.trim() === 'Salvar rascunho'
+                        && el.querySelector('a[data-proposal-preview]').innerText.trim() === 'Conferir proposta';
+                });
+                assert(await checkBar(), 'Barra de ações visível ao abrir o editor');
                 assert.equal(await page.$('.proposal-paper'), null);
                 assert.equal(await page.$$eval('[data-discard-changes]', els => els.length), 1);
                 assert.equal(await page.$(table+' :is(input,select,textarea), #case-item-drawer, [aria-label="Editar item 01"]'), null);
                 assert.equal(await page.$('[id="form.customer_id"],[id="form.customer_contact_id"],[id="form.default_mode"]'), null);
+                if (stage === 'proposta-observacoes') {
+                    const confer = '[data-proposal-readiness] a[data-proposal-preview]';
+                    await page.$eval(table, el => el.scrollIntoView({block:'center', behavior:'instant'}));
+                    await settleLayout();
+                    await page.screenshot({path:output+'/servicos-proposta-'+width+'.png'});
+                    const notes = '#case-notes textarea';
+                    await page.waitForSelector(notes, {visible:true});
+                    assert.equal(await page.$$eval(notes, fields => fields.length), 1);
+                    assert.equal(await page.$eval(notes, field => field.value), '');
+                    const block = await page.$eval('#case-notes', el => el.innerText);
+                    for (const label of ['Observações internas do atendimento', 'Conferir o pedido de compra', 'Observações da proposta', 'PDF da proposta']) {
+                        assert(block.includes(label), label);
+                    }
+                    await page.focus(notes);
+                    await page.keyboard.type('Agende a entrega com antecedência.');
+                    await page.$eval('#case-notes', el => el.scrollIntoView({block:'center', behavior:'instant'}));
+                    await settleLayout();
+                    assert(await checkBar(), 'Barra de ações visível durante a edição');
+                    await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
+                    for (const action of ['escape', 'continue', 'discard']) {
+                        await page.focus(confer);
+                        await page.keyboard.press('Enter');
+                        await page.waitForSelector(modal, {visible:true});
+                        await settleLayout();
+                        assert(await page.$eval(modal, el => el.innerText.includes('Salvar e visualizar')));
+                        if (action === 'discard') {
+                            await navigate(modal+' button.fi-color-danger');
+                            assert.equal(new URL(page.url()).searchParams.get('subaba'), 'visualizar');
+                            break;
+                        }
+                        if (action === 'escape') await page.keyboard.press('Escape');
+                        else await page.locator(modal+' ::-p-text(Continuar editando)').click();
+                        await page.waitForSelector(modal, {hidden:true});
+                        assert.equal(await page.$eval(notes, field => field.value), 'Agende a entrega com antecedência.');
+                    }
+                    await page.goto('https://localhost/fixture?aba=proposta', {waitUntil:'networkidle0'});
+                    await navigate(confer);
+                    assert.equal(new URL(page.url()).searchParams.get('subaba'), 'visualizar');
+                    assert.deepEqual(nativeDialogs, []);
+                    await page.close();
+                    continue;
+                }
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png',fullPage:true});
                 const reviewer = 'input[id="form.reviewer_name"]';
                 await page.waitForSelector(reviewer, {visible:true});
@@ -1497,6 +2173,12 @@ const puppeteer = require('puppeteer');
                 const rowCount = (await page.$$('.proposal-paper tbody tr')).length;
                 if (order) {
                     assert.equal(rowCount, count * 20);
+                    if (stage === 'os-revisao') {
+                        assert(await page.$eval('[data-order-draft]', badge =>
+                            badge.textContent.trim() === 'Revisão 01 · Rascunho' && badge.getBoundingClientRect().width > 0 &&
+                            badge.scrollWidth <= badge.clientWidth));
+                        assert(await page.$eval('.order-paper', paper => paper.textContent.includes('Revisão 00')));
+                    }
                     if (['os-rascunho', 'os-liberada'].includes(stage)) {
                         const reviewers = await page.$$eval('.order-paper .pp-client b:last-child', nodes => nodes.map(node => node.textContent.trim()));
                         assert.deepEqual(reviewers, Array(count).fill('Ana Farias'));
@@ -1552,6 +2234,42 @@ const puppeteer = require('puppeteer');
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
                 await page.keyboard.press('Escape');
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'resumo-servicos') {
+                await settleMenu();
+                const block = '[data-case-summary]';
+                const table = block+' .case-items-table';
+                assert.equal((await page.$$(table+' tbody tr')).length, 3);
+                assert.deepEqual(await page.$$eval(table+' .ci-item-name', cells =>
+                    cells.map(el => el.innerText.trim().split(' ').at(-1))), ['Dimensional', 'Temperatura', 'Pressão']);
+                assert.equal(await page.$(table+' :is([data-item-actions],[data-equipment-counter],[data-reorder-handle],input,select,textarea)'), null);
+                assert.equal(await page.$eval(block+' [data-case-items-total]', el => el.innerText.trim()), 'R$ 33,00');
+                const link = block+' a[href*="subaba=servicos"]';
+                assert.equal(await page.$eval(link, el => el.innerText.trim()), 'Editar serviços');
+                assert(await page.$eval(link, el => el.getBoundingClientRect().right <= innerWidth));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                if (width >= 820) assert(await page.$eval(block+' .case-items-scroll', el => el.scrollWidth <= el.clientWidth));
+                await page.waitForFunction(() => !document.body.innerText.includes('Ordem dos serviços atualizada'));
+                await page.screenshot({path:output+'/servicos-'+width+'.png',fullPage:true});
+                if (width === 390) {
+                    await page.$eval(block+' .case-items-scroll', el => el.scrollLeft = el.scrollWidth);
+                    assert(await page.$eval(table+' td.ci-total', el =>
+                        el.getBoundingClientRect().right <= innerWidth && el.innerText.trim() === 'R$ 12,00'));
+                    await page.$eval(block+' .case-items-scroll', el => el.scrollLeft = 0);
+                }
+                const trigger = table+' [aria-label="Ver detalhes do item 01"]';
+                await page.focus(trigger);
+                await page.keyboard.press('Enter');
+                const dialog = '#case-item-details.fi-modal-open .fi-modal-window';
+                await page.waitForSelector(dialog, {visible:true});
+                await page.waitForFunction(selector => document.querySelector(selector)?.contains(document.activeElement), {}, dialog);
+                assert(await page.$eval(dialog, el => el.innerText.includes('Dimensional')));
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('#case-item-details', {hidden:true});
+                await page.waitForFunction(selector => document.activeElement.matches(selector), {}, trigger);
                 assert.deepEqual(nativeDialogs, []);
                 await page.close();
                 continue;
@@ -1664,7 +2382,7 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
-            if (stage === 'lista') {
+            if (stage === 'lista' || stage === 'lista-etapas') {
                 await page.waitForSelector('.fi-ta', {visible: true});
                 assert(await page.evaluate(() => document.body.innerText.includes('14757') && /OS ·|Proposta ·|Solicitação ·/.test(document.body.innerText)));
                 assert.equal(await page.$(areas), null);
@@ -1676,6 +2394,12 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$eval(areas + ' [aria-current="page"]', e => e.innerText.trim()), itemsTab ? 'Serviços' : 'Resumo');
                 if (itemsTab) {
                     assert.equal(await page.$$eval('.case-items-table tbody tr', rows => rows.length), stage === 'itens' ? 1 : 2);
+                    assert.equal(await page.$eval('th.ci-mode', el => el.textContent.trim()), 'Modalidade');
+                    assert(await page.$$eval('.case-items-table tbody tr', rows => rows.every(row => {
+                        const modes = [...row.querySelectorAll('td.ci-mode, .ci-mobile-mode')].filter(el => el.offsetWidth);
+                        return modes.length === 1 && modes[0].scrollWidth <= modes[0].clientWidth + 1
+                            && ['Externo', 'Laboratório', 'A definir'].includes(modes[0].innerText.trim());
+                    })));
                     assert(await page.$$eval('.ci-item-name', labels => labels.every(label => label.offsetHeight <= 24)));
                     assert.equal(await page.$('.case-items-table :is(input, select, textarea, [contenteditable], [aria-label^="Salvar item"])'), null);
                     if (width >= 820) {
@@ -1685,7 +2409,9 @@ const puppeteer = require('puppeteer');
                     assert.equal((await page.$$('[data-discard-changes]')).length, 1);
                     if (stage === 'itens') assert(await page.$eval('.case-items-table', e => e.innerText.includes('R$ 120,00')));
                 } else {
-                    assert.equal(await page.$('.case-items-table'), null);
+                    const table = '[data-case-summary] .case-items-table';
+                    assert(await page.$(table+' [data-item-details]'));
+                    assert.equal(await page.$(table+' :is([data-item-actions],[data-reorder-handle],[data-equipment-counter])'), null);
                 }
                 assert.equal(await page.$('.case-tabs'), null);
                 assert.equal(await page.$('.case-actions'), null);
@@ -1728,7 +2454,7 @@ const puppeteer = require('puppeteer');
             }
             if (['pedido', 'liberada'].includes(stage)) {
                 const blocks = ['Informações do atendimento', 'Serviços'];
-                if (stage === 'pedido') blocks.push('Observações gerais');
+                if (stage === 'pedido') blocks.push('Observações internas do atendimento');
                 if (stage === 'liberada') blocks.push('Proposta comercial', 'Ordem de serviço');
                 assert.deepEqual(await page.$$eval('[data-case-summary] .fi-section-header-heading', nodes => nodes.map(n => n.innerText.trim())), blocks);
                 assert(await page.$$eval('[data-case-summary] .fi-section, [data-case-summary] .fi-section-header-after-ctn', nodes =>
@@ -1738,7 +2464,28 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$('.fi-main .fi-collapsed'), null);
                 assert(!await page.evaluate(() => document.body.innerText.includes('Pedido e anexos')));
             }
-            await page.screenshot({path:output+'/'+stage+'-'+width+'.png',fullPage:['liberada','pedido'].includes(stage) || mobile});
+            await page.screenshot({path:output+'/'+stage+'-'+width+'.png',fullPage:['liberada','pedido','lista-etapas'].includes(stage) || mobile});
+            if (stage === 'lista-etapas') {
+                const rows = await page.$$eval('.fi-ta-table tbody tr.fi-ta-row', records => records.map(row => ({
+                    badges: [...row.querySelectorAll('.fi-badge')].filter(b => b.offsetWidth).map(b => b.innerText.trim()),
+                    open: [...row.querySelectorAll('a')].some(a => a.innerText.trim() === 'Abrir'
+                        && a.querySelector('svg') && /\/atendimentos\/\d+$/.test(a.pathname)),
+                    text: row.innerText,
+                })));
+                assert.equal(rows.length, 5);
+                assert(rows.every(row => row.open && row.badges.length === 1), JSON.stringify(rows));
+                assert(rows.some(row => row.badges[0] === 'Proposta · Rascunho' && row.text.includes('Conferir proposta')));
+                assert(rows.some(row => row.badges[0] === 'Solicitação · Concluída' && row.text.includes('Aguardando proposta')));
+                assert(await page.$eval('.fi-ta-table', el => el.getBoundingClientRect().right <= innerWidth), 'Tabela cortada em '+width);
+                const filters = '.fi-ta-filters-dropdown .fi-dropdown-trigger button';
+                assert(await page.$eval(filters, el => !el.innerText.includes('0') && el.querySelector('svg') !== null));
+                await page.focus(filters);
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('.fi-ta-filters', { visible:true });
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('.fi-ta-filters', { hidden:true });
+                assert.deepEqual(nativeDialogs, []);
+            }
             if (stage === 'pedido') {
                 assert.equal(await page.$('[data-request-editor]'), null);
                 assert.equal(await page.$('[data-customer-details]'), null);
@@ -1883,7 +2630,7 @@ const puppeteer = require('puppeteer');
                     await page.waitForSelector(dialog, {visible:true});
                     await page.waitForNetworkIdle();
                     const content = await page.$eval(dialog, e => e.innerText);
-                    assert(content.includes('A proposta precisará de revisão') && content.includes('R$ 120,00') && content.includes('R$ 150,00'));
+                    assert(content.includes('Esta alteração exige uma nova revisão da proposta') && content.includes('Motivo da revisão') && content.includes('R$ 120,00') && content.includes('R$ 150,00'));
                     assert(!content.includes('revisão da OS'));
                     await page.screenshot({path:output+'/confirmar-preco-'+width+'.png'});
                     await page.keyboard.press('Escape');
@@ -1917,7 +2664,7 @@ const puppeteer = require('puppeteer');
                 const modal = '#discard-changes.fi-modal-open .fi-modal-window';
                 const input = '[data-request-editor] textarea[id$=".notes"]';
                 assert(await page.$('[data-case-summary] a[href*="subaba=servicos"]'));
-                await page.locator('[aria-label="Editar observações gerais"]').click();
+                await page.locator('[aria-label="Editar observações internas do atendimento"]').click();
                 await page.waitForFunction(selector => document.activeElement.matches(selector), {}, input);
                 await page.waitForNetworkIdle();
                 await page.screenshot({path:output+'/informacoes-'+width+'.png'});

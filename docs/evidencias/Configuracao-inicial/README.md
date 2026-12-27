@@ -1,6 +1,6 @@
 # Configuração inicial e primeira proposta
 
-Verificação local de 26/12/2026 em PHP 8.5.1, MySQL de testes e Chrome. A [configuração inicial](../../planejamento/primeiro-deploy.md#3-cadastro-da-empresa-e-primeiro-acesso) complementa DEV-006, DEV-044 e DEV-ATD, com RN-ACL, RN-NUM-001 a 008, RN-PRO-004/005 e CA-01 de Equipe e permissões.
+Verificação local de 26/12/2026 em PHP 8.5.1, MySQL de testes e Chrome. A [configuração inicial](../../operacao/primeiro-deploy.md#3-cadastro-da-empresa-e-primeiro-acesso) complementa DEV-006, DEV-044 e DEV-ATD, com RN-ACL, RN-NUM-001 a 008, RN-PRO-004/005 e CA-01 de Equipe e permissões.
 
 ## Experiência por perfil
 

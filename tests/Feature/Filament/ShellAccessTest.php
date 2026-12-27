@@ -2,6 +2,12 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Custody\RecordAssetCustody;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
+use App\Actions\Customers\ManageCustomers;
+use App\Actions\Platform\DefineTenantOwner;
+use App\Enums\AssetCustodyEventType;
 use App\Enums\PermissionKey;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Models\Permission;
@@ -19,10 +25,12 @@ use DOMXPath;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Vite;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
+use Tests\Fixtures\AssetFixture;
 use Tests\TestCase;
 
 class ShellAccessTest extends TestCase
@@ -43,12 +51,14 @@ class ShellAccessTest extends TestCase
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         if ($panel === 'app') {
             $member = $this->membership('tema', User::factory()->create(['name' => 'Operadora de teste']));
-            $member->tenant->service_case_format = NumberingDefaults::SERVICE_CASE;
+            $member->tenant->service_case_format = ['initial_counter' => 14756] + NumberingDefaults::SERVICE_CASE;
             $member->tenant->update(['trade_name' => 'Laboratório de Metrologia e Engenharia de Instrumentos Ltda.']);
             $this->membership('segunda', $member->user);
-            $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CertificatesDraft,
+            $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsCancel,
+                PermissionKey::ProposalsManage, PermissionKey::ProposalsRecordDecision, PermissionKey::WorkOrdersManage, PermissionKey::CertificatesDraft,
                 PermissionKey::CustomersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::ServicesManage,
                 PermissionKey::CompanyManage, PermissionKey::NumberingManage, PermissionKey::UsersManage, PermissionKey::AuditView);
+            $this->overviewRequests($member);
             $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug);
         } else {
             $page = $this->actingAs(User::factory()->platformAdmin()->create(['name' => 'Administrador de teste']), 'platform')
@@ -58,8 +68,75 @@ class ShellAccessTest extends TestCase
         $page->assertOk()->assertSee('--default-theme-mode: light', false)
             ->assertSeeInOrder(['Mudar para tema claro', 'Mudar para tema escuro', 'Mudar para tema do sistema']);
 
+        $this->runBrowser($panel, $page->getContent());
+    }
+
+    public function test_overview_demonstration_toggles_in_the_browser_and_resets_on_reload(): void
+    {
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+        $member = $this->membership('apresentacao', User::factory()->create(['name' => 'Marina Silva']));
+        $member->tenant->service_case_format = ['initial_counter' => 14756] + NumberingDefaults::SERVICE_CASE;
+        $member->tenant->update(['trade_name' => 'Laboratório de Metrologia e Engenharia de Instrumentos Ltda.']);
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $member->tenant, $member->id, 'Apresentação', 'password');
+        $member->refresh();
+        $this->overviewRequests($member);
+        $this->withCredentials()->withCookie(session()->getName(), session()->getId());
+        $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug)
+            ->assertOk()->assertSee('Ver demonstração')->assertSee('8 dias e 3h')->assertDontSee('5h e 32min');
+
+        $this->runBrowser('demonstration', $page->getContent());
+    }
+
+    public function test_customer_retention_demonstration_shows_every_segment_and_resets_on_reload(): void
+    {
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+        $member = $this->membership('retencao', User::factory()->create(['name' => 'Marina Silva']));
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $member->tenant, $member->id, 'Apresentação', 'password');
+        $this->withCredentials()->withCookie(session()->getName(), session()->getId());
+        $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug.'/customers/retention')
+            ->assertOk()->assertSee('Ver demonstração')->assertSee('Nenhum cliente cadastrado');
+
+        $this->runBrowser('retention', $page->getContent());
+    }
+
+    public function test_equipment_movement_filter_search_and_mobile_layout_in_browser(): void
+    {
+        Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
+        $this->travelTo(now('America/Sao_Paulo')->setDate(2026, 12, 27)->setTime(14, 0));
+        $member = $this->membership('laboratorio', User::factory()->create(['name' => 'Marina Silva']));
+        $member->tenant->service_case_format = ['initial_counter' => 14756] + NumberingDefaults::SERVICE_CASE;
+        $member->tenant->save();
+        app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $member->tenant, $member->id, 'Apresentação', 'password');
+        $member->refresh();
+        $actor = $member->user;
+        $context = app(TenantContext::class);
+        $context->activate($actor, $member->tenant);
+        $customer = app(ManageCustomers::class)->save($actor, null, [
+            'person_type' => 'company', 'legal_name' => 'Indústria Horizonte de Equipamentos e Componentes Ltda.',
+        ]);
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
+        $request = app(ManageCustomerRequests::class)->save($actor, ['customer_id' => $customer->id, 'items' => []]);
+        $ids = [];
+        foreach (['Pressão de linha', 'Manômetro digital de alta precisão', 'Pressão diferencial', 'Pressão de entrada'] as $index => $name) {
+            $ids[] = AssetFixture::existing(['customer_id' => $customer->id, 'asset_type_id' => $type->id,
+                'tag' => 'MAN-10'.$index, 'serial_number' => 'P54-B8'.$index, 'name' => $name])->id;
+        }
+        $record = fn ($type, $assets, $date) => app(RecordAssetCustody::class)->execute($actor, $request, (string) Str::uuid(), $type,
+            ['asset_ids' => $assets, 'occurred_at' => $date]);
+        $record(AssetCustodyEventType::Received, [$ids[0]], '2026-12-23 12:30:00');
+        $record(AssetCustodyEventType::Received, [$ids[1], $ids[2]], '2026-12-27 08:00:00');
+        $record(AssetCustodyEventType::Released, [$ids[0]], '2026-12-27 09:00:00');
+        $record(AssetCustodyEventType::Returned, [$ids[2]], '2026-12-27 10:00:00');
+        $context->clear();
+        $this->withCredentials()->withCookie(session()->getName(), session()->getId());
+        $page = $this->actingAs($actor)->get('/app/'.$member->tenant->slug.'/assets/movement')->assertOk();
+        $this->runBrowser('movement', $page->getContent());
+    }
+
+    private function runBrowser(string $panel, string $html): void
+    {
         $input = new InputStream;
-        $input->write(json_encode($page->getContent(), JSON_THROW_ON_ERROR)."\n");
+        $input->write(json_encode($html, JSON_THROW_ON_ERROR)."\n");
         $browser = new Process(
             ['node', base_path('tests/Browser/theme.cjs'), $panel],
             base_path(),
@@ -81,6 +158,26 @@ class ShellAccessTest extends TestCase
             }
         });
         $this->assertTrue($browser->isSuccessful(), $browser->getErrorOutput());
+    }
+
+    private function overviewRequests(TenantMembership $member): void
+    {
+        $context = app(TenantContext::class);
+        $context->activate($member->user, $member->tenant);
+        $customer = app(ManageCustomers::class)->save($member->user, null, [
+            'person_type' => 'company', 'legal_name' => 'Cliente fictício', 'new_locations' => [],
+        ]);
+        $requests = app(ManageCustomerRequests::class);
+        $save = fn () => $requests->save($member->user, ['customer_id' => $customer->id, 'items' => []]);
+        $now = now()->startOfMinute();
+        $this->travelTo($now->copy()->subDays(10));
+        $closed = $save();
+        $this->travelTo($now->copy()->subDays(8)->subHours(3));
+        $save();
+        $this->travelTo($now->copy()->subDays(7)->addHours(5));
+        $requests->cancel($member->user, $closed, $closed->version, 'Retirada pelo cliente');
+        $this->travelBack();
+        $context->clear();
     }
 
     public function test_shell_navigation_and_direct_page_access_follow_the_selected_memberships_permissions(): void

@@ -13,7 +13,7 @@ Para adicionar **Salvar e selecionar** em um formulário, consulte o [guia de ca
 
 Na primeira instalação, copie `.env.example` para `.env` e `.env.testing.example` para `.env.testing`. Preencha `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD` e `MYSQL_TEST_PASSWORD` em `.env` com três valores aleatórios distintos de 48 caracteres hexadecimais (por exemplo, gerados com `openssl rand -hex 24`). Em `.env.testing`, preencha `DB_PASSWORD` com o valor de `MYSQL_TEST_PASSWORD`. Esses arquivos são ignorados pelo Git.
 
-O acervo privado usa disco local por padrão. Para ativar o Cloudflare R2, siga o [guia de buckets privados por empresa](docs/planejamento/cloudflare-r2.md). Preserve o disco e as credenciais de origem dos arquivos anteriores.
+O acervo privado usa disco local por padrão. Para ativar o Cloudflare R2, siga o [guia de buckets privados por empresa](docs/operacao/cloudflare-r2.md). Preserve o disco e as credenciais de origem dos arquivos anteriores.
 
 Execute na raiz do projeto:
 
@@ -30,7 +30,7 @@ Os comandos de geração de chave se destinam a instalações novas. Em uma inst
 
 ## Verificações
 
-Para importar PDFs modernos no acervo e executar os testes de documentos, instale o [qpdf no ambiente de execução](docs/planejamento/deploy-pdf.md#leitor-do-acervo). Confira `qpdf --version`. Se necessário, informe o caminho absoluto em `PDF_QPDF_PATH` e execute o [teste do leitor](docs/planejamento/deploy-pdf.md#teste-do-leitor-do-acervo).
+Para importar PDFs modernos no acervo e executar os testes de documentos, instale o [qpdf no ambiente de execução](docs/operacao/deploy-pdf.md#leitor-do-acervo). Confira `qpdf --version`. Se necessário, informe o caminho absoluto em `PDF_QPDF_PATH` e execute o [teste do leitor](docs/operacao/deploy-pdf.md#teste-do-leitor-do-acervo).
 
 ```bash
 composer validate --strict
@@ -42,19 +42,19 @@ npm ci
 npm run build
 ```
 
-Se o Chrome do Puppeteer não estiver instalado, defina `PDF_CHROME_PATH` e `PUPPETEER_EXECUTABLE_PATH` com o caminho do executável local. Execute uma suíte por vez no banco de testes. Para produção, siga o [guia de instalação e validação do gerador de PDFs](docs/planejamento/deploy-pdf.md).
+Se o Chrome do Puppeteer não estiver instalado, defina `PDF_CHROME_PATH` e `PUPPETEER_EXECUTABLE_PATH` com o caminho do executável local. Execute uma suíte por vez no banco de testes. Para produção, siga o [guia de instalação e validação do gerador de PDFs](docs/operacao/deploy-pdf.md).
 
 A suíte Feature usa MySQL 8.4 em `send_test`. O teste base verifica servidor, base e usuário e aplica migrations pendentes de teste. Há testes transacionais e cenários de concorrência em conexões independentes com dados fictícios. A CI usa MySQL e Redis isolados e os lockfiles. Confira os requisitos de [validação local](docs/planejamento/estado-atual.md#verificação-local).
 
 ## Operação empresarial
 
-Acesse o [painel empresarial local](https://send.test/app). Empresas novas começam com Atendimentos ativo, numeração contínua desde 1 e os perfis Atendimento, Comercial e Laboratório. A empresa pode editar a série em **Configurações → Numeração de documentos** antes do primeiro atendimento. Empresas antigas com histórico seguem o procedimento de conciliação do [primeiro deploy](docs/planejamento/primeiro-deploy.md).
+Acesse o [painel empresarial local](https://send.test/app). Empresas novas começam com Atendimentos ativo, numeração contínua desde 1 e sem perfis pré-cadastrados. O proprietário pode importar os modelos Atendimento, Comercial e Laboratório em **Equipe e permissões → Perfis**. A empresa pode editar a série em **Configurações → Numeração de documentos** antes do primeiro atendimento. Empresas antigas com histórico seguem o procedimento de conciliação do [primeiro deploy](docs/operacao/primeiro-deploy.md).
 
 Configure HTTPS no Herd e use a origem HTTPS da instalação em produção. Para enviar mensagens, configure e verifique o SMTP e, quando utilizado, o Chait da empresa em **Comunicações → Integrações**. O primeiro acesso do proprietário usa senha temporária.
 
 ## Administração SaaS (DEV-006)
 
-Consulte o [roteiro do primeiro deploy e da primeira empresa](docs/planejamento/primeiro-deploy.md) para conferir a instalação, a senha temporária e os perfis iniciais. O checklist da Visão geral permanece no planejamento.
+Consulte o [roteiro do primeiro deploy e da primeira empresa](docs/operacao/primeiro-deploy.md) para conferir a instalação, a senha temporária e os perfis iniciais. A [configuração inicial](docs/evidencias/Configuracao-inicial/README.md) está disponível na Visão geral.
 
 Aplique as migrations pendentes no banco local e inicialize a primeira identidade global pelo console confiável:
 

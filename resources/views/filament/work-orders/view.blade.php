@@ -53,7 +53,7 @@
         @endif
         @if($draftRevision)
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-200 bg-warning-50 p-3 text-sm dark:border-warning-500/30 dark:bg-warning-500/10">
-                <div><p class="font-medium">Revisão {{ $draftRevision->displayNumber() }} em elaboração</p><p class="text-gray-600 dark:text-gray-300">{{ $draftRevision->change_reason }}</p></div>
+                <div><p class="font-medium">Revisão {{ $draftRevision->displayNumber() }} · {{ $draftRevision->state()->getLabel() }}</p><p class="text-gray-600 dark:text-gray-300">{{ $draftRevision->change_reason }}</p></div>
                 <div class="flex flex-wrap gap-2">
                     @can('revise', $this->record)<x-filament::button tag="a" size="sm" :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $draftRevision->id])">Continuar revisão</x-filament::button>@endcan
                     <x-filament::button tag="a" size="sm" color="gray" :href="\App\Filament\Resources\WorkOrderResource::getUrl('revision', ['record' => $this->record, 'revision' => $draftRevision->id, 'tab' => 'comparison'])">Comparar revisões</x-filament::button>

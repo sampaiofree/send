@@ -1,8 +1,6 @@
 # Modelagem lógica de dados — Gestão de Serviços de Inspeção e Certificados
 
-**Operação empresarial · 24/12/2026.** A criação empresarial inicializa o JSON `tenants.service_case_format`. O primeiro atendimento cria o contador na mesma transação. Os registros históricos com finalidade `demo_pdf` e as atribuições antigas de `templates.manage` permanecem legíveis para compatibilidade, sem conceder acesso operacional.
-
-**Base v0.1 de 16/12/2026** · Revisão documental de 24/12/2026 · Modelo lógico e decisões de integridade. Para os nomes físicos, consulte o [inventário do MySQL](schema.md).
+**Base v0.1 de 16/12/2026** · Revisão documental de 27/12/2026 · Modelo lógico e decisões de integridade. Para os nomes físicos, consulte o [inventário do MySQL](schema.md).
 
 [Índice](../README.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
 
@@ -32,11 +30,13 @@
 
 A identificação explícita em `service_case_assets` independe dos movimentos de custódia e das linhas contratadas. Ela acompanha a ficha na conversão e permanece quando se remove um vínculo de serviço.
 
-Em RN-ATV-008, a criação operacional grava `assets`, `service_case_assets` e a auditoria em uma única transação. A relação permite reutilizar o ativo em vários atendimentos. O acervo e os registros anteriores podem existir sem essa relação. O ajuste usa as chaves compostas e a unicidade existentes.
+Em RN-ATV-008, a criação operacional grava `assets`, `service_case_assets` e a auditoria em uma única transação. A relação permite reutilizar o ativo em vários atendimentos. O acervo e os registros anteriores podem existir sem essa relação. A remoção explícita preenche `removed_at` e `removed_by_membership_id` com FK composta. Uma chave única por empresa, atendimento, equipamento e `active_slot` (1 se ativo, NULL se removido) permite nova inclusão em outra linha. A auditoria também registra os itens diretos e os vínculos múltiplos atingidos, inclusive quando não havia uma identificação explícita.
 
-A quantidade inteira positiva de um serviço com equipamento independe do tipo informado. O campo legado asset_id indica uma unidade específica. A relação [service_item_assets](schema.md#vínculos-de-equipamentos--24122026) representa a identificação progressiva das demais linhas e preserva a origem entre etapas.
+A quantidade inteira positiva de um serviço com equipamento independe do tipo informado. O campo legado asset_id indica uma unidade específica. A relação [service_item_assets](schema.md#vínculos-de-equipamentos--24122026) representa a identificação progressiva das demais linhas e preserva a origem entre etapas. No painel de inclusão, um vínculo sem entrada usa `origin=assignment` na linha vigente, inclusive em proposta emitida. Não grava evento em `asset_custody_events` nem modifica a linha comercial congelada.
 
 ## Atendimento centralizado · 23/12/2026
+
+**Operação empresarial · 24/12/2026.** A criação empresarial inicializa o JSON `tenants.service_case_format`. O primeiro atendimento cria o contador na mesma transação. Os registros históricos com finalidade `demo_pdf` e as atribuições antigas de `templates.manage` permanecem legíveis para compatibilidade, sem conceder acesso operacional.
 
 As migrations 000061 e 000062 acrescentam a configuração opcional em `tenants.service_case_format`, contador em `service_case_counters` por empresa e período, `service_cases` e `work_order_documents`. O atendimento tem unicidade por empresa e número normalizado, chave de origem e cada vínculo. As referências opcionais à solicitação, proposta e OS incluem empresa e cliente. Ao menos uma origem é obrigatória. O responsável pela abertura referencia o vínculo empresarial.
 
@@ -46,7 +46,7 @@ A migration 000065 acrescentou `service_cases.status` (aberto por padrão), `clo
 
 A migração 000064 acrescenta dois campos opcionais a `service_cases`. A chave estrangeira composta de `tenant_id` e `internal_assignee_id` referencia o vínculo em `tenant_user`. A data `internal_delivery_date` é uma previsão interna. Ambos usam a versão da ficha e o evento `service_case.follow_up`, sem integrar os dados impressos ou os snapshots. Nenhum valor anterior foi copiado.
 
-`commercial_changes` e `planning_changes` guardam alterações validadas com referência à revisão base e versão otimista. O rascunho documental existente continua sendo o conteúdo de trabalho na sua etapa. O número documental de origem `inherited` tem contador nulo e referência ao atendimento em `format_snapshot`. A saída privada `work_order_pdf` tem vínculo único à revisão, hash do snapshot e identificação e hash do modelo. A ausência do arquivo em uma linha de saída indica geração pendente. Revisões legadas sem linha continuam em consulta.
+O campo `commercial_changes` preserva pendências comerciais anteriores à criação do rascunho na própria confirmação. As novas alterações comerciais passam diretamente à revisão em rascunho, com referência à base e motivo. O campo `planning_changes` mantém a preparação operacional separada com versão otimista. O rascunho documental existente continua sendo o conteúdo de trabalho na sua etapa. O número documental de origem `inherited` tem contador nulo e referência ao atendimento em `format_snapshot`. A saída privada `work_order_pdf` tem vínculo único à revisão, hash do snapshot e identificação e hash do modelo. A ausência do arquivo em uma linha de saída indica geração pendente. Revisões legadas sem linha continuam em consulta.
 
 [Especificação DEV-ATD](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
@@ -79,7 +79,10 @@ erDiagram
     TENANTS ||--o{ TENANT_USER : memberships
     USERS ||--o{ TENANT_USER : joins
     TENANTS ||--o{ CUSTOMERS : serves
+    CUSTOMERS ||--o{ CUSTOMER_CONTACTS : contacts
     CUSTOMERS ||--o{ CUSTOMER_PORTAL_USERS : accesses
+    CUSTOMER_CONTACTS o|--o{ CUSTOMER_PORTAL_USERS : identifies
+    CUSTOMER_CONTACTS ||--o{ PORTAL_CERTIFICATE_GRANTS : receives
     USERS ||--o{ CUSTOMER_PORTAL_USERS : authenticates
     CUSTOMERS ||--o{ CUSTOMER_LOCATIONS : owns
     CUSTOMERS ||--o{ ASSETS : owns
@@ -89,6 +92,8 @@ erDiagram
     SERVICES ||--o{ ASSET_TYPE_SERVICE : accepts
     SERVICES ||--o{ SERVICE_CLASSIFICATION_PRICES : suggests
     CUSTOMERS ||--o{ SERVICE_CASES : requests
+    SERVICE_CASES ||--o{ SERVICE_CASE_ASSETS : includes
+    ASSETS ||--o{ SERVICE_CASE_ASSETS : identified
     SERVICE_CASES o|--o| CUSTOMER_REQUESTS : tracks
     SERVICE_CASES o|--o| PROPOSALS : tracks
     SERVICE_CASES o|--o| WORK_ORDERS : tracks
@@ -114,7 +119,11 @@ erDiagram
     SERVICE_EXECUTION_ITEMS ||--o{ TECHNICAL_RECORDS : versions
     WORK_ORDERS ||--o{ EXECUTION_DISCREPANCIES : flags
     EXECUTION_DISCREPANCIES ||--o{ DISCREPANCY_AFFECTED_ITEMS : impacts
-    SERVICE_EXECUTION_ITEMS ||--o{ CERTIFICATES : produces
+    SERVICE_EXECUTION_ITEMS o|--o{ CERTIFICATES : produces
+    CUSTOMERS ||--o{ CERTIFICATES : receives
+    CERTIFICATES ||--o| PORTAL_CERTIFICATE_POLICIES : controls
+    CERTIFICATES ||--o{ PORTAL_CERTIFICATE_GRANTS : grants
+    CERTIFICATE_REVISIONS o|--o| ARCHIVE_QR_RESERVATIONS : links
     CERTIFICATES ||--o{ CERTIFICATE_REVISIONS : versions
     CERTIFICATE_TEMPLATE_VERSIONS o|--o{ CERTIFICATE_REVISIONS : renders
     CERTIFICATE_REVISIONS ||--o{ CERTIFICATE_REVIEW_EVENTS : reviews
@@ -141,6 +150,8 @@ O diagrama mostra as relações principais, sem todos os vínculos auxiliares. R
 | `address` | json? endereço estruturado. Em CFG-03, novas seleções gravam o nome do país em `country`, a sigla da UF em `state` e o município em `city`. No exterior, estado e cidade são textos livres. Códigos IBGE ficam no catálogo local. |
 | `timezone` | str(64)! |
 | `service_case_format` | json? formato que ativa a identidade centralizada do Atendimento |
+| `certificate_approval_mode` | str(16)! Critério de aprovação. A migração preservou `service` nas empresas anteriores. Novas empresas começam em `profile`. |
+| `certificate_approval_version` | bigint unsigned! Versão inicial 1. Incrementada na troca do critério para revalidar as aprovações. |
 | `setup_required_since` | timestamp? preenchido na criação da empresa. Nulo nas anteriores à migration 2026_12_26_235902. |
 | `numbering_confirmed_at` | timestamp? primeira confirmação explícita da numeração de Atendimento, sem reserva de número. O evento `service_case.numbering_confirmed` identifica o responsável. |
 | `status` | str(32)! `active`, `inactive` |
@@ -191,7 +202,7 @@ A [migration de primeiro acesso](../../database/migrations/2026_12_24_000010_own
 | `role_permission` | `role_id! FK roles`, `permission_id! FK permissions`; UQ(tenant_id,role_id,permission_id) |
 | `tenant_user_role` | `tenant_user_id! FK tenant_user`, `role_id! FK roles`; UQ(tenant_id,tenant_user_id,role_id) |
 
-Permissões de conferência, aprovação, publicação e cancelamento são distintas. Papéis iniciais são seeds configuráveis. A estrutura lógica foi ratificada para RBAC próprio no ADR-02; as tabelas permanecem a única fonte de permissões.
+Conferência, aprovação, publicação, cancelamento e prova de etiqueta têm permissões próprias. O [catálogo operacional](Arquitetura_Laravel_MVP.md#71-fundação-implementada-na-dev-004) distingue chaves vigentes de chaves retiradas. As atribuições históricas permanecem no banco. O titular pode importar perfis iniciais sem substituir os personalizados. O RBAC próprio segue o ADR-02.
 
 ### 4.6 `technical_authorizations` — autorização de signatário
 
@@ -201,7 +212,9 @@ Permissões de conferência, aprovação, publicação e cancelamento são disti
 
 ### 4.7 `customer_portal_users` — acesso externo
 
-Cada vínculo preserva a unicidade por (tenant_id, customer_id, user_id). A coluna gerada active_contact_id é única na empresa quando ativa. Vínculos e convites referenciam customer_contacts por FK composta. Contatos têm `portal_full_access`, `portal_revoked_at` e `portal_version`. A correção de e-mail incrementa a versão, preserva os dois primeiros campos e mantém `portal_certificate_grants`. O vínculo antigo passa a inativo e recebe nova `access_version`. Um vínculo inativo no histórico não representa bloqueio atual do contato. Ver [esquema físico](schema.md).
+O portal aceita vários usuários por cliente. Cada vínculo preserva a unicidade por `(tenant_id, customer_id, user_id)`. A coluna gerada `active_contact_id` garante no máximo um vínculo ativo por contato na empresa. Vínculos e convites referenciam `customer_contacts` por FK composta. Contatos têm `portal_full_access`, `portal_revoked_at` e `portal_version`. A correção de e-mail incrementa a versão, preserva os dois primeiros campos e mantém `portal_certificate_grants`. O vínculo antigo passa a inativo e recebe nova `access_version`. Um vínculo inativo no histórico não representa bloqueio atual do contato. Ver [esquema físico](schema.md).
+
+A política de cada certificado fica em `portal_certificate_policies`. As concessões por contato ficam em `portal_certificate_grants`. A entrega em `portal_certificate_deliveries` registra o canal e as versões aplicáveis. Um convite originado da importação pode apontar para a entrega por `customer_portal_invites.archive_delivery_id`. O vínculo é restrito à mesma empresa, cliente e contato. Ver [importação e comunicações](schema.md#importação-e-comunicações--26122026).
 
 ## 5. Clientes e ativos
 
@@ -226,18 +239,18 @@ As [máscaras de cadastro](../evidencias/Cadastros/edicao-cliente.md) são visua
 | `asset_types` | `code! str(80)`, `name! str(160)`, `description? text`, `active! bool`, `current_version_id? FK asset_type_versions`; UQ(tenant_id,code) |
 | `asset_type_versions` | `asset_type_id! FK asset_types`, `version_no! uint`, `schema! json`, `created_by_membership_id! FK tenant_user`, `change_reason? text`; UQ(tenant_id,asset_type_id,version_no) |
 
-O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `decimal`, `integer`, `boolean`, `date`, `select`), unidade, obrigatório na conferência/aprovação quando aplicável, opções e limites permitidos. Sem código arbitrário, HTML livre ou fórmulas executáveis. Cada versão é imutável depois de referenciada; alterar rótulo, tipo ou regra cria nova versão. A versão vigente do tipo é referência para novos registros; atualizar ativo existente de versão exige validação e mapeamento explícitos. Campos antigos não são descartados silenciosamente.
+O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `decimal`, `integer`, `range`, `boolean`, `date`, `select`), unidade, obrigatório na conferência/aprovação quando aplicável, opções e limites permitidos. Sem código arbitrário, HTML livre ou fórmulas executáveis. Cada versão é imutável depois de referenciada; alterar rótulo, tipo ou regra cria nova versão. A versão vigente do tipo é referência para novos registros; atualizar ativo existente de versão exige validação e mapeamento explícitos. Campos antigos não são descartados silenciosamente.
 
 ```json
 {
   "fields": [
-    {"key": "range_min", "label": "Faixa inicial", "type": "decimal", "required": false},
-    {"key": "range_max", "label": "Faixa final", "type": "decimal", "required": false},
-    {"key": "unit", "label": "Unidade", "type": "select", "options": ["psi", "bar", "MPa"]},
-    {"key": "resolution", "label": "Resolução", "type": "decimal"}
+    {"key": "field_abc", "label": "Faixa de medição", "type": "range", "unit": "°C", "required": false},
+    {"key": "field_def", "label": "Resolução", "type": "decimal", "unit": "°C", "required": false}
   ]
 }
 ```
+
+Com as chaves abreviadas do exemplo, `assets.specifications` e `customer_request_items.equipment_data` podem conter, de forma independente, `{"field_abc":{"from":"-50","to":"300"}}`. A versão guarda a unidade e os limites opcionais `min` e `max`. Cada extremo informado deve respeitar ambos os limites. O par vazio é omitido. Campos de versões anteriores permanecem separados conforme a definição original.
 
 **Implementação DEV-010.** A ordem dos itens no array `fields` é a ordem de apresentação. O código do tipo e as chaves de novos campos são gerados no servidor com UUID. A edição preserva as chaves presentes na versão vigente e recusa chaves externas ou descontinuadas. Os atributos declarativos suportados são `key`, `label`, `type`, `required`, `unit` (campos numéricos), `min` e `max` (limites numéricos), `max_length` (texto) e `options` (seleção). Limites e valores numéricos são strings de até 65 dígitos inteiros e, nos decimais, até 65 casas; a comparação é exata. O formulário admite até 100 campos e cada seleção até 100 opções. Versão inicial 1, contador derivado da versão vigente sob lock transacional e UQ composta. Alterações de metadados do tipo conservam sua versão se os campos permanecerem idênticos.
 
@@ -253,7 +266,7 @@ O schema é uma lista de campos com chave estável, rótulo, tipo (`string`, `de
 | `tag`, `serial_number` | str(120)? / str(120)? |
 | `manufacturer`, `model` | str(160)? / str(160)? |
 | `location_detail` | str(512)? Complemento livre e pesquisável, independente da unidade. [Conversão de registros anteriores](schema.md#localização-de-equipamentos--26122026). |
-| `specifications` | json! valores preenchidos tipados conforme versão do schema; coleção vazia admitida no cadastro |
+| `specifications` | json! valores opcionais conforme a versão vinculada, inclusive no cadastro pelo Atendimento. A coleção pode ficar vazia. Os valores do item em `customer_request_items.equipment_data` são independentes. |
 | `status` | str(32)! `active`, `inactive`, `out_of_service` |
 | `notes` | text? |
 
@@ -293,6 +306,8 @@ A [migration 000100](../../database/migrations/2026_12_23_000100_create_service_
 
 `customer_id! FK customers`, `document_number_id? FK document_numbers`, `current_revision_id? FK proposal_revisions`, `created_by_membership_id! FK tenant_user`, `archived_at? ts`. `UQ(tenant_id,document_number_id)` quando não nulo. Identificação reservada na formalização. O ponteiro indica a revisão comercial corrente utilizável, não necessariamente o último rascunho criado.
 
+**RN-PRO-010 · 27/12/2026.** A [migração de cancelamento](../../database/migrations/2026_12_27_000003_add_proposal_cancellation.php) acrescenta `cancelled_at` (UTC, microssegundos), `cancelled_by_membership_id` (FK composta com `tenant_id` para `tenant_user`) e `cancellation_reason` a `proposals`. Os três campos ficam nulos ou são preenchidos juntos, com justificativa de 1 a 2.000 caracteres após aparar espaços. A reversão é bloqueada se houver cancelamentos. O ponteiro para a revisão emitida permanece para consulta. A situação comercial considera o cancelamento antes da última revisão.
+
 ### 7.2 `proposal_revisions`
 
 | Colunas | Tipo / finalidade |
@@ -317,6 +332,8 @@ A [migration 000100](../../database/migrations/2026_12_23_000100_create_service_
 **Decisão de 19/12/2026 — RF-05, RN-PRO-001/004.** O servidor deriva `model_type` de `supplier_responsibilities` e `customer_responsibilities` ao salvar, com limite de 10.000 caracteres por campo. Mantém-se o valor original em cópias até a conferência de eventual divergência. Não há migração nem reclassificação de documentos. Os snapshots operacionais novos incluem `responsibilities` somente quando há texto impresso e aplicado. Nesse objeto cabem apenas as duas chaves de responsabilidade preenchidas. A ausência do objeto preserva o hash dos planos sem responsabilidades. Aceites, aplicações e autorizações existentes identificam a versão acordada inclusive para consulta de revisões anteriores.
 
 ### 7.3 `proposal_items`
+
+Em `proposal_items` e `customer_request_items`, `sort_order? uint` guarda a ordem manual, única por empresa e revisão ou solicitação. Os itens com posição nula vêm ao final, seguindo `line_no` na proposta e `id` na solicitação. Assim, os documentos antigos mantêm a sequência original e novas linhas entram no fim. A revisão copia a posição e mantém `line_no` para identificar a mesma linha entre revisões. A OS recebe as linhas na sequência do snapshot aceito.
 
 `classification_hint` admite nulo para preservar pendências da solicitação. Ao incluir ou editar um item na proposta, [ResolveProposalDraft](../../app/Actions/Proposals/ResolveProposalDraft.php) exige uma das três classificações do serviço. A regra de salvamento não altera o schema.
 
@@ -345,7 +362,7 @@ A migration incremental `2026_12_19_000051_add_technical_instructions_to_planned
 
 ### Implementação DEV-029A.2 — Dados informados por equipamento
 
-A versão imutável em `asset_type_versions.schema` admite `fields[].show_in_customer_request` e a lista `request_attributes` para `manufacturer` e `model`. Ausência significa oculto. Esses controles são independentes de `required`. A migration aditiva 000052 mantém nulos os novos campos nas linhas preexistentes.
+A solicitação apresenta `manufacturer` e `model` (até 160 caracteres cada) e todos os campos de `asset_type_versions.schema.fields` na ordem da versão do item. A projeção é opcional e preserva tipo, limites, opções e unidade. A exigência de `required` permanece na versão usada para conferência e aprovação. As chaves antigas `request_attributes` e `fields[].show_in_customer_request` não afetam exibição nem comparação de versões. Preservar as versões originais sem preencher pedidos anteriores. A migration aditiva 000052 mantém nulos os novos campos nas linhas preexistentes.
 
 | Campo | Uso |
 |---|---|
@@ -358,6 +375,8 @@ A versão imutável em `asset_type_versions.schema` admite `fields[].show_in_cus
 O campo legado `measurement_range` mantém o texto e o destino originais. Uma resposta de capacidade do equipamento permanece na solicitação. Cabe ao comercial conferir o texto de `technical_instructions` antes da formalização.
 
 ### Implementação DEV-029 — rascunhos
+
+**Observações · RN-PRO-001/005.** `customer_requests.notes` pertence ao atendimento interno. `proposal_revisions.notes` guarda o texto comercial opcional de cada revisão e alimenta `terms.notes`. A conversão mantém os campos independentes. A origem é o vínculo `conversion` em `customer_request_conversions`. Um vínculo de recebimento não fornece texto à proposta. Sem mudança de esquema.
 
 **Identificação na proposta · 23/12/2026.** A [migration 000111](../../database/migrations/2026_12_23_000111_add_reviewer_name_to_proposal_revisions.php) acrescenta `proposal_revisions.reviewer_name` (texto opcional, até 255 caracteres). Cada rascunho guarda o texto da folha independentemente dos vínculos do criador e do emissor. Na emissão, o snapshot preserva `terms.reviewer_name`. A OS não recebe esse dado.
 
@@ -530,21 +549,26 @@ DEV-028 implementa as destinações excepcionais `substituted`, `waived` e `not_
 
 ### 11.2 `certificates` — identidade permanente do documento
 
-`customer_id! FK customers`, `execution_item_id! FK service_execution_items`, `document_kind! str(32)` (`certificate`,`report`), `document_number_id? FK document_numbers`, `current_published_revision_id? FK certificate_revisions`, `replaces_certificate_id? FK certificates` (reemissão com outro número, excepcional), `created_by_membership_id! FK`. `UQ(tenant_id,document_number_id)`, `IDX(tenant_id,execution_item_id,document_kind)`, `IDX(tenant_id,customer_id,current_published_revision_id)`. Um item pode originar N documentos por necessidade real; controlar duplicidade da emissão principal na aplicação com trava do item. Não criar um novo documento para mera correção. Um certificado pertence a uma ocorrência individual; se no futuro houver laudos que reúnam diversos ativos/serviços em um só documento, adicionar relacionamento N:N com itens — não presumir suporte multiativo no MVP. Confirmar necessidade de laudos agregados com SEND antes de fechar migrations.
+`customer_id! FK customers`, `origin! str(16)` (`internal`, `archive`), `execution_item_id? FK service_execution_items`, `asset_id? FK assets`, `customer_location_id? FK customer_locations`, `document_kind! str(32)` (`certificate`,`report`), `document_number_id? FK document_numbers`, `current_published_revision_id? FK certificate_revisions`, `replaces_certificate_id? FK certificates` (reemissão com outro número, excepcional), `created_by_membership_id! FK`. `UQ(tenant_id,document_number_id)`, `IDX(tenant_id,execution_item_id,document_kind)`, `IDX(tenant_id,customer_id,current_published_revision_id)`. Um item pode originar N documentos por necessidade real; controlar duplicidade da emissão principal na aplicação com trava do item. Não criar um novo documento para mera correção. Um certificado interno pertence a uma ocorrência individual. O agrupamento de várias ocorrências em um único laudo depende de decisão da SEND e exigiria outro relacionamento.
+
+A [restrição por origem](../../database/migrations/2026_12_24_000006_import_existing_certificates.php) exige `execution_item_id` no documento interno. O acervo anterior exige certificado numerado, sem execução associada, e admite equipamento e [unidade](../../database/migrations/2026_12_26_235909_link_archive_certificate_location.php) opcionais do mesmo cliente e empresa.
 
 ### 11.3 `certificate_revisions` — conteúdo e estado da versão
 
-**Implementação em 22/12/2026.** O modelo lógico abaixo inclui `abandoned`. A [restrição em vigor](../../database/migrations/2026_12_19_000047_enable_certificate_cancellation.php) admite sete estados de revisão de certificado. Consulte o [catálogo de status](../produto/Catalogo_de_Status.md) para os códigos implementados e a distinção entre **Para conferir** e **Para aprovar**.
+**Estados por origem.** Os sete estados internos são distintos dos estados do acervo. A hipótese `abandoned` do modelo inicial permanece fora dos estados implementados de certificado. Consulte o [catálogo de status](../produto/Catalogo_de_Status.md) para os códigos implementados e a distinção entre **Para conferir** e **Para aprovar**.
 
 | Colunas | Tipo / finalidade |
 |---|---|
 | `certificate_id`, `customer_id` | id! / id! FKs |
+| `origin`, `execution_item_id` | Mesma origem do certificado pela FK composta. Execução obrigatória apenas na origem interna. |
+| `original_revision`, `archive_next_due_date` | Revisão impressa obrigatória no acervo e próxima intervenção opcional do original. |
+| `drafter_membership_id`, `assignment_version` | Responsável pela elaboração quando atribuído e versão de controle da atribuição. |
 | `revision_no` | uint! começa em 0 |
-| `status` | str(32)! `draft`,`awaiting_approval`,`returned`,`approved`,`published`,`superseded`,`cancelled`,`abandoned` |
-| `generation_mode`, `classification` | str(16)! (`native`,`imported`), str(32)! |
+| `status` | Interno admite `draft`, `awaiting_approval`, `returned`, `approved`, `published`, `superseded` e `cancelled`. Acervo admite `archiving`, `published` e `superseded`. |
+| `generation_mode`, `classification` | str(16)! (`native` ou `imported` para execução e `archive` para acervo), str(32)! |
 | `template_version_id` | id? FK certificate_template_versions; obrigatório se nativo |
 | `technical_record_id` | id? FK technical_records; pertence à ocorrência do certificado |
-| `public_token` | CHAR(36)? UUID aleatório v4, UQ global; reservado antes de inserir QR |
+| `public_token` | UUID aleatório da revisão interna. O acervo mantém o token em [archive_qr_reservations](schema.md#qr-do-acervo--26122026). |
 | `issuer_snapshot`, `customer_snapshot`, `asset_snapshot`, `service_snapshot` | json? cada; congelados para aprovação |
 | `technical_snapshot` | json? inclui dados técnicos e padrões manuais utilizados |
 | `performed_on`, `issue_date` | date? / date? exigidos na aprovação/publicação conforme modelo |
@@ -728,7 +752,7 @@ Não contar certificados para medir progresso de equipamentos sem distinguir ite
 
 ## 18. Evolução do esquema
 
-O [inventário por módulo](schema.md) cobre os arquivos de migration até 000106 e distingue os registros de aplicação por ambiente. A criação e atualização usam as migrations incrementais versionadas. A [sequência planejada originalmente](../historico/dados.md) fica como referência histórica.
+O [inventário por módulo](schema.md) cobre os arquivos de migration até `2026_12_27_000003` e distingue os registros de aplicação por ambiente. A criação e atualização usam as migrations incrementais versionadas. A [sequência planejada originalmente](../historico/dados.md) fica como referência histórica.
 
 ## 19. Cobertura de requisitos e testes de integridade
 
@@ -753,11 +777,11 @@ Cenário adicional: técnico registra A executado, B não localizado, C substitu
 |---|---|
 | Identificadores | BIGINT interno e UUID aleatório para QR, em vez de UUID em todas as PKs. |
 | Definição de tipos | A tabela `asset_type_versions` preserva versões para a validação dos campos técnicos. Preservar os valores das versões anteriores. |
-| Usuários | Identidade global com vínculo interno e vínculo portal separados; um acesso ativo por cliente até fase 2. |
+| Usuários | Identidade global com vínculos interno e externo separados. Vários contatos por cliente, com no máximo um vínculo ativo por contato. |
 | Autorização técnica | Critério por perfil ou por serviço e classificação. Homologação técnica continua em PV-03. |
 | Documentos multiativos | Modelo inicial 1 ocorrência → N documentos. Laudo agrupado de múltiplas ocorrências não está modelado; confirmar antes de congelar esquema. |
 | Vencimentos | Histórico relacional derivado de revisão/registro técnico e consulta atual por data real; sem dashboard ou notificações. Política de empate e ausência de prazo depende de PV-08. |
-| Numeração | Registro persistente de reservas e contador por período; formatos e sequência inicial ainda não informados (PV-09). |
+| Numeração | Atendimento contínuo desde 1 nas empresas novas. Confirmar a série e os contadores do piloto, inclusive reservas de certificados e laudos por período (PV-09). |
 | Imutabilidade | Policies + serviços de domínio transacionais + constraints e testes. Controles de banco adicionais serão avaliados; não afirmar que log é inviolável por administrador de infraestrutura. |
 | Assinatura/QR | PDF final aprovado e preservado; workflow de assinatura e documento já assinado depende de PV-04/05. |
 | Portal e validação pública | Sem PDF público; histórico interno; confirmar metadados e continuidade após desativação (PV-06/07). |

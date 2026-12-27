@@ -9,6 +9,9 @@
         $quantity = fn ($value) => str_replace('.', ',', str_contains((string) $value, '.') ? rtrim(rtrim((string) $value, '0'), '.') : (string) $value);
     @endphp
 <x-filament-panels::page>
+    @if(in_array($active, ['proposta', 'enviar', 'resposta'], true) && $proposal)
+        @include('filament.proposals.cancellation')
+    @endif
     @if($order && $active === 'fluxo' && Gate::allows('reconcile',$order))
         @foreach(app(\App\Services\Executions\CommercialNotices::class)->inbox($order->id) as $notice)
             <x-filament::section compact heading="Serviço adicional • conciliação pendente">
@@ -46,7 +49,10 @@
     @elseif($active === 'resposta')
         @include('filament.service-cases.proposal-response')
     @else
-    @if(!in_array($active, ['fluxo', 'certificados'], true) && !($active === 'execucao' && $released && in_array($current['advance'], [CaseAdvance::StartExecution, CaseAdvance::ContinueExecution], true)) && !($showProposalForm && $proposal?->draftRevision))
+    @if(!in_array($active, ['fluxo', 'certificados'], true)
+        && !($active === 'execucao' && $released && in_array($current['advance'], [CaseAdvance::StartExecution, CaseAdvance::ContinueExecution], true))
+        && !($showProposalForm && $proposal?->draftRevision)
+        && !($active === 'proposta' && $proposal?->isCancelled() && $current['advance'] === null))
         @include('filament.service-cases.advance')
     @endif
     @if(!$case->allowsChanges())
@@ -69,35 +75,32 @@
             @endif
         </x-filament::section>
     @endif
-    @if($case->allowsChanges() && !in_array($active, ['os', 'fluxo'], true) && ($commercial || $operational || $proposal?->draftRevision?->revision_no || ($plan?->status==='draft' && $plan->revision_no)))
+    @php
+        $showDifferences = $active !== 'fluxo' && $case->allowsChanges() && !$proposal?->isCancelled() && ($commercial || $operational);
+        $needsProposal = $showDifferences && $commercial && (!$proposal?->draftRevision || $case->commercial_changes);
+        $needsOrder = $showDifferences && $operational && ($plan?->status !== 'draft' || $case->planning_changes);
+        $showDraftChanges = $showDifferences && !$needsProposal && !$needsOrder;
+    @endphp
+    @if($active !== 'os' && ($needsProposal || $needsOrder))
         <x-filament::section compact icon="heroicon-o-exclamation-triangle" icon-color="warning"
-            :heading="$commercial && $operational ? 'A mudança afeta a proposta e a OS' : ($commercial ? 'A proposta precisa de revisão' : ($operational ? 'A OS precisa de revisão' : 'Revisão em preparação'))">
+            :heading="$commercial && $needsOrder ? 'A mudança afeta a proposta e a OS' : ($needsProposal ? 'A proposta precisa de revisão' : 'A OS precisa de revisão')">
             <div class="grid gap-3 text-sm">
                 @if($released && $commercial && !$operational)<p>A OS rev. {{ $released->displayNumber() }} permanece liberada sem alteração.</p>
                 @elseif($released)<p>A execução continua vinculada à OS rev. {{ $released->displayNumber() }} até nova liberação.</p>@endif
-                @if($commercial && $operational)<p>O novo escopo depende do aceite do cliente e da liberação da revisão da OS.</p>@endif
-                @if($proposal?->draftRevision)<p>Proposta rev. {{ $proposal->draftRevision->displayNumber() }} em elaboração.
-                    <x-filament::link :href="ServiceCaseResource::proposalUrl($case, 'visualizar')">Conferir rascunho</x-filament::link></p>@endif
-                @if($plan?->status==='draft' && $order->operational_status !== \App\Enums\WorkOrderStatus::AwaitingOpening)<p>OS rev. {{ $plan->displayNumber() }} em elaboração.</p>@endif
-                @if($commercial || $operational)
-                    <details>
-                        <summary class="cursor-pointer font-semibold">Ver alterações</summary>
-                        @foreach([['Proposta',$issued,$commercial],['OS',$released,$operational]] as [$title,$base,$diff])
-                            @if($diff)
-                                <h3 class="mt-3 font-semibold">{{ $title }} · revisão {{ $base->displayNumber() }}</h3>
-                                @foreach($diff as [$field,$before,$after])
-                                    <p class="mt-1 break-words">{{ $field }} · {{ filled($before)?$before: '—' }} → <strong>{{ filled($after)?$after: '—' }}</strong></p>
-                                @endforeach
-                            @endif
-                        @endforeach
-                    </details>
+                @if($commercial && $needsOrder)<p>O novo escopo depende do aceite do cliente e da liberação da revisão da OS.</p>@endif
+                @if($proposal?->draftRevision && $active !== 'proposta')
+                    <p>Proposta rev. {{ $proposal->draftRevision->displayNumber() }} em elaboração.
+                        <x-filament::link :href="ServiceCaseResource::proposalUrl($case, 'visualizar')">Conferir rascunho</x-filament::link></p>
                 @endif
+                @include('filament.service-cases.revision-changes')
                 <div class="flex flex-wrap gap-2">
                     @if($proposal && $case->commercial_changes && $advance?->getName() !== 'prepareProposal' && Gate::allows('revise',$proposal)) {{ $this->prepareProposalAction }} @endif
                     @if($order && $case->planning_changes && Gate::allows('revise',$order)) {{ $this->prepareOrderAction }} @endif
                 </div>
             </div>
         </x-filament::section>
+    @elseif($showDraftChanges && $active !== 'os' && ($active !== 'proposta' || $showProposalForm))
+        @include('filament.service-cases.revision-changes')
     @endif
     @if($active==='atendimento')
         @include('filament.service-cases.summary')
@@ -112,7 +115,7 @@
         @endif
     @elseif($active==='proposta')
         @if($working)
-            @if(($warning = $working->reviewWarning()) && ! $advance?->isDisabled())
+            @if(!$proposal->isCancelled() && ($warning = $working->reviewWarning()) && ! $advance?->isDisabled())
                 <div role="alert" class="rounded-lg bg-warning-50 p-3 text-sm text-warning-800 dark:bg-warning-500/10 dark:text-warning-200">{{ $warning }}</div>
             @endif
             @if($showProposalForm)
@@ -144,11 +147,11 @@
                 @php $canViewReceipts = Gate::allows('viewCustodyReceipts', $case); @endphp
                 @php $showReceipts = $canViewReceipts && in_array($this->custodyPage, ['recibos', 'emitir'], true); @endphp
                 @if($canViewReceipts)
-                    <x-filament::tabs label="Equipamentos">
-                        <x-filament::tabs.item tag="a" :active="!$showReceipts" :href="\App\Filament\Resources\ServiceCaseResource::itemsUrl($case, 'recebimento')">
+                    <x-filament::tabs label="Equipamentos" class="send-custody-tabs">
+                        <x-filament::tabs.item tag="a" icon="heroicon-o-cube" :active="!$showReceipts" :href="\App\Filament\Resources\ServiceCaseResource::itemsUrl($case, 'recebimento')">
                             Equipamentos
                         </x-filament::tabs.item>
-                        <x-filament::tabs.item tag="a" :active="$showReceipts" :href="\App\Filament\Resources\ServiceCaseResource::itemsUrl($case, 'recebimento', ['custodia' => 'recibos'])">
+                        <x-filament::tabs.item tag="a" icon="heroicon-o-document-text" :active="$showReceipts" :href="\App\Filament\Resources\ServiceCaseResource::itemsUrl($case, 'recebimento', ['custodia' => 'recibos'])">
                             Recibos de entrega
                         </x-filament::tabs.item>
                     </x-filament::tabs>

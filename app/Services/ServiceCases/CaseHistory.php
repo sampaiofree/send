@@ -19,15 +19,22 @@ final class CaseHistory
         Gate::authorize('view', $case);
         $subjects = [];
         $labels = [];
-        $changes = ['service_case.completed' => 'Atendimento concluído', 'service_case.cancelled' => 'Atendimento cancelado'];
+        $changes = [
+            'service_case.completed' => 'Atendimento concluído', 'service_case.cancelled' => 'Atendimento cancelado',
+            'service_case.equipment_identified' => 'Equipamento identificado no atendimento',
+            'service_case.equipment_removed' => 'Equipamento removido do atendimento',
+        ];
         if ($request) {
             Gate::authorize('view', $request);
             $subjects['customer_request'] = [$request->id];
+            $labels['customer_request.items_reordered'] = 'Serviços da solicitação reordenados';
             $labels += ['customer_request.updated' => 'Pedido atualizado', 'customer_request.submitted' => 'Encaminhado ao comercial', 'customer_request.cancelled' => 'Pedido cancelado', 'customer_request.attached' => 'Anexo registrado', 'customer_request.linked' => 'Recebimento iniciado'];
         }
         if ($proposal) {
             Gate::authorize('view', $proposal);
             $subjects['proposal'] = [$proposal->id];
+            $labels['proposal.cancelled'] = 'Proposta cancelada';
+            $labels['proposal.items_reordered'] = 'Serviços da proposta reordenados';
             $labels += ['proposal.draft_updated' => 'Rascunho da proposta atualizado'];
             $changes += ['service_case.commercial' => 'Condições da proposta atualizadas'];
         }
@@ -51,8 +58,20 @@ final class CaseHistory
                 foreach ($subjects as $type => $ids) {
                     $query->orWhere(fn ($q) => $q->where('log.subject_type', $type)->whereIn('log.subject_id', $ids));
                 }
-            })->get(['log.action', 'log.occurred_at', 'users.name'])
-            ->map(fn ($event) => [Carbon::parse($event->occurred_at, 'UTC'), $labels[$event->action], $event->name, null]);
+            })->select(['log.action', 'log.occurred_at', 'users.name', 'log.before_data->asset_code as asset_code'])
+            ->selectRaw("CASE WHEN log.action = 'service_case.equipment_removed' THEN JSON_LENGTH(log.before_data, '$.items') END AS link_count")
+            ->get()->map(function ($event) use ($labels) {
+                $detail = null;
+                if ($event->action === 'service_case.equipment_removed') {
+                    $detail = $event->asset_code.match ((int) $event->link_count) {
+                        0 => ' · Sem serviços vinculados',
+                        1 => ' · 1 vínculo de serviço removido',
+                        default => " · {$event->link_count} vínculos de serviço removidos",
+                    };
+                }
+
+                return [Carbon::parse($event->occurred_at, 'UTC'), $labels[$event->action], $event->name, $detail];
+            });
         if ($order || ($request && Gate::allows('recordCustody', $request))) {
             foreach (($order ?? $request)->custodyEvents()->with('recordedBy.user')->get() as $event) {
                 $events->push([$event->occurred_at, 'Custódia · '.$event->event_type->getLabel(), $event->recordedBy->user->name, $event->asset_snapshot['tag'] ?? null]);

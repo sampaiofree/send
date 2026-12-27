@@ -11,6 +11,7 @@ use App\Models\Proposal;
 use App\Models\ProposalCommunication;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
+use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Gate;
 
@@ -26,11 +27,17 @@ final readonly class CaseFlow
         [$request, $proposal, $order] = $access->records($case);
         $status = $order?->operational_status;
         $cancelled = $status === WorkOrderStatus::Cancelled;
-        $active = $case->allowsChanges() && ! $cancelled && $request?->status !== CustomerRequestStatus::Cancelled;
+        $cancelledProposal = $proposal?->isCancelled() && ! $order;
+        $active = $case->allowsChanges() && ! $cancelled && ! $cancelledProposal && $request?->status !== CustomerRequestStatus::Cancelled;
         $equipment = null;
         if (! $currentOnly && isset($tabs['recebimento']) && ($order || ($request && Gate::allows('recordCustody', $request)))) {
             $plan = $order?->releasedRevision ?? ($access->drafts ? $order?->draftRevision : null);
-            $lines = $plan?->items ?? $proposal?->currentRevision?->items ?? $proposal?->draftRevision?->items ?? $request?->items ?? collect();
+            $lines = $plan?->items ?? $proposal?->draftRevision?->items ?? $proposal?->currentRevision?->items;
+            if (! $lines && $request && $case->proposal_id && ! $order) {
+                $lines = CaseAccess::receiptRevision($case, $request)?->items()
+                    ->get(['id', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'planned_mode']);
+            }
+            $lines ??= $request?->items ?? collect();
             $equipment = $this->progress->equipment($order ?? $request, $lines);
         }
         $returns = $equipment ? $equipment['received'] - $equipment['returned'] : 0;
@@ -40,6 +47,9 @@ final readonly class CaseFlow
         if ($currentOnly && $order && $case->allowsChanges() && isset($tabs['recebimento']) && ($cancelled || ($execution['finished'] ?? false))) {
             Gate::authorize('view', $order);
             $returns = (int) $order->custodyEvents()->latestPerAssetAndOrder()->where('event_type', '!=', AssetCustodyEventType::Returned)->exists();
+        }
+        if ($currentOnly && $cancelledProposal && $request && isset($tabs['recebimento']) && Gate::allows('recordCustody', $request)) {
+            $returns = (int) $request->custodyEvents()->latestPerAssetAndOrder()->where('event_type', '!=', AssetCustodyEventType::Returned)->exists();
         }
         $certificates = $execution['certificates'] ?? null;
         $documents = $certificates ? $certificates['total'] - $certificates['published'] : 0;
@@ -80,7 +90,16 @@ final readonly class CaseFlow
             if ($active && ($draft || $commercial)) {
                 $pending['proposta'] = $draft ? 'Finalizar a proposta · Rev. '.$draft->displayNumber() : 'Preparar a revisão da proposta';
             }
-            if ($state === 'awaiting_approval') {
+            if ($cancelledProposal) {
+                $current = $this->step('Proposta cancelada', $proposal->cancelled_at, 'proposta',
+                    actor: $proposal->cancelledBy?->user?->name, tone: 'danger');
+                if ($returns) {
+                    $history[] = $current;
+                    $current = $this->step('Aguardando devolução', null, 'recebimento', advance: CaseAdvance::Returns);
+                }
+            } elseif (! $order && ! $draft && $case->commercial_changes) {
+                $current = $this->step('Alterações comerciais pendentes', $case->updated_at, 'proposta', advance: CaseAdvance::ReviseProposal);
+            } elseif ($state === 'awaiting_approval' && (! $draft || $order)) {
                 $send = $active && Gate::allows('share', $proposal)
                     && (! Gate::allows('recordDecision', $proposal) || ! ProposalCommunication::whereProposalId($proposal->id)->whereRevisionId($issued->id)->exists());
                 $current = $this->step('Aguardando aprovação do cliente', $issued->formalized_at, 'proposta', 'Rev. '.$issued->displayNumber().' · Válida até '.$issued->valid_until->format('d/m/Y'), advance: $send ? CaseAdvance::SendProposal : CaseAdvance::RecordDecision);
@@ -172,21 +191,29 @@ final readonly class CaseFlow
         }
         $earlier = $steps->count() > 10 ? $steps->splice(0, $steps->count() - 6) : collect();
         $steps->prepend($this->step('Atendimento iniciado', $case->created_at, actor: $case->owner->user->name));
+        $currentIndex = $steps->count();
         $steps->push($current + ['current' => true]);
         foreach ($future as $title) {
             $steps->push($this->step($title, tone: 'future'));
         }
 
-        return compact('steps', 'earlier', 'current', 'pending', 'execution', 'equipment', 'certificates');
+        $previewStart = max(0, min($currentIndex - 1, $steps->count() - 3));
+
+        return compact('steps', 'earlier', 'current', 'previewStart', 'pending', 'execution', 'equipment', 'certificates');
     }
 
     private function commercialHistory(Proposal $proposal): array
     {
         $history = [];
+        $cancelledOn = $proposal->cancelled_at?->setTimezone(app(TenantContext::class)->tenant()->timezone)->toDateString();
         $revisions = $proposal->revisions()->with('creator.user', 'decision.actor.user', 'formalizer.user')->orderBy('revision_no')->get();
         foreach ($revisions as $revision) {
             $detail = 'Rev. '.$revision->displayNumber();
             if ($revision->status === 'draft') {
+                if ($proposal->isCancelled()) {
+                    $history[] = $this->step('Rascunho da proposta', $revision->created_at, detail: $detail, actor: $revision->creator?->user?->name);
+                }
+
                 continue;
             }
             $history[] = $this->step($revision->revision_no ? 'Revisão da proposta' : 'Elaboração da proposta', $revision->created_at, detail: $detail, actor: $revision->creator?->user?->name);
@@ -194,7 +221,8 @@ final readonly class CaseFlow
             if ($decision = $revision->decision) {
                 $approved = $decision->decision === 'approved';
                 $history[] = $this->step($approved ? 'Proposta aprovada' : 'Proposta recusada', $decision->decided_at, detail: $detail, actor: $decision->actor?->user?->name, tone: $approved ? 'done' : 'danger') + ['recorded' => $decision->created_at];
-            } elseif ($revision->displayStatus() === 'expired' && $revision->id === $proposal->current_revision_id) {
+            } elseif ($revision->displayStatus() === 'expired' && $revision->id === $proposal->current_revision_id
+                && (! $cancelledOn || $revision->valid_until->toDateString() < $cancelledOn)) {
                 $history[] = $this->step('Proposta vencida', null, detail: $detail.' · Validade '.$revision->valid_until->format('d/m/Y'), tone: 'warning');
             }
         }

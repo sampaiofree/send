@@ -1,10 +1,10 @@
 # Planejamento de desenvolvimento — Gestão de Serviços de Inspeção e Certificados
 
-**Operação empresarial · 24/12/2026.** Conferir o [primeiro deploy](primeiro-deploy.md) em empresa comum. A operação depende do vínculo, das permissões e das configurações da empresa. Verificar entrega externa e aceites técnicos separadamente.
+**Operação empresarial · 24/12/2026.** Conferir o [primeiro deploy](../operacao/primeiro-deploy.md) em empresa comum. A operação depende do vínculo, das permissões e das configurações da empresa. Verificar entrega externa e aceites técnicos separadamente.
 
-**Base v0.1 de 17/12/2026** · Revisão documental de 24/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
+**Base v0.1 de 17/12/2026** · Revisão documental de 27/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
 
-[Índice](../README.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md) · [Roteiro por área](homologacao.md)
+[Índice](../README.md) · [Pauta da SEND](../planejamento/perguntas.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md) · [Roteiro por área](homologacao.md)
 
 [Marcos](#3-roadmap-e-marcos) · [Backlog](#4-backlog-executável) · [Definição de pronto](#5-definição-de-pronto-dod) · [Permissões](#verificação-de-permissões-antes-da-entrega) · [Decisões](#6-gates-de-decisão-e-riscos)
 
@@ -24,6 +24,7 @@ As etapas DEV-ATD-00 a 05 têm implementação e evidências locais. A DEV-ATD c
 |---|---|
 | DEV-ATD-00/01 · RF-14 | Simular associação por empresa, identificar colisões e reservas, preservar históricos, conferir a prévia única em Numeração e validar a série de produção em PV-09. |
 | DEV-ATD-02/03 · RF-04/05/16 | Conferir navegação, consulta, edição, cancelamento e sigilo por perfil. Fazer a jornada com itens incompletos e repetir após complementação. Testar mudanças de classificação e preço conforme CA-PRC-01 a 18. |
+| DEV-ATD · RF-05 · RN-PRO-010 | [Retomar e cancelar uma negociação](../evidencias/DEV-ATD/README.md#cancelamento-da-proposta). Conferir o rascunho da nova revisão, o bloqueio após aceite, o histórico, as filas e a devolução. |
 | DEV-ATD-04/05 · RF-06 a RF-11 | Percorrer o [exemplo 14757](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md#roteiro-prioritário-para-o-responsável-pelo-produto), imprimir a OS liberada com PDF pendente, repetir a geração sem alterar a revisão e conferir histórico, custódia, execução e certificados. |
 | DEV-042 a 045 · Operação | Repetir backup e restauração com o esquema atualizado e registrar aceite da SEND, ambiente de destino, implantação e verificações posteriores. |
 
@@ -88,8 +89,10 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | DEV-009 | Cadastro de clientes, contatos e endereços | 005/007 | CLI-01–03; PF/PJ, um endereço principal com opção de adicionar; unidades gerenciadas dentro do cliente, sem menu próprio; tenant isolado; RF-02 |
 | DEV-009 · CEP | [Consulta de endereço pelo CEP](../evidencias/Cadastros/cep.md) em Clientes, instalações e Empresa | 006/009 | RF-01/02, RN-TEN-003 e RN-INS-008 · Isolar endereços, preservar edições e permitir preenchimento manual sem o ViaCEP. |
 | DEV-009A | [Menu lateral da ficha do cliente](../modulos/cadastros/menu-do-cliente.md) · [local](../evidencias/DEV-009A/README.md) | DEV-009 | CLI-02 · Navegação contextual, acesso por seção, links antigos e retorno à lista filtrada. Verificar cenários 01 a 08. |
-| DEV-010 | Tipos e schemas técnicos versionados | 009 | CFG-01; campos tipados, chave estável, validação server-side, versão histórica; RF-03 |
-| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro em atendimento salvo com identificação imediata ou no acervo (RN-ATV-008, AC18), dados básicos sem especificações, seção técnica independente com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
+| DEV-009B | [Retenção de clientes](../evidencias/Cadastros/retencao/README.md) | DEV-009, 016, 031 | CLI-04 · Comparar faixas exclusivas pelo último serviço, consultar a lista de cada indicador e demonstrar com dados temporários em acesso total. RF-02/16, CA-01 e UX-15. |
+| DEV-010 | Tipos e schemas técnicos versionados, incluindo [Faixa numérica](../evidencias/DEV-010/faixa-numerica/README.md) | 009 | CFG-01; campos tipados, chave estável, validação server-side, versão histórica; RF-03 |
+| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro em atendimento salvo com identificação imediata ou no acervo (RN-ATV-008, AC18), [especificações opcionais na criação pelo Atendimento](../evidencias/DEV-011/cadastro-tecnico/README.md), [edição e remoção do atendimento](../evidencias/DEV-011/edicao-atendimento/README.md) com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
+| DEV-011 · ATV-04 | [Movimentação de equipamentos](../evidencias/DEV-011/movimentacao/README.md) | DEV-011, 016, 017, 034 | RF-03/07/10, CA-01/05. Conferir recebimentos, permanência e motivo por ativo, devoluções, serviços simultâneos, filtros e demonstração sem gravação. |
 | DEV-012 | Catálogo de serviços | 010 | CFG-02; categorias, compatibilidade, preços sugeridos por classificação, padrão de documento e classificação; RN-SRV |
 | DEV-013 | Numeração transacional e configuração | 003/007, G02 | Séries por tenant/período/tipo, reserva única sob concorrência MySQL, sem reutilização cancelada; CT-22, RF-14 |
 
@@ -100,7 +103,7 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | DEV-014 | Planejamento da OS e liberação inicial | 009/011/012/013, G03 | Primeiro aceite coloca a OS na fila de abertura. Exigir abertura explícita antes do planejamento e da liberação. Verificar a habilitação do coordenador no planejamento e nas revisões (RN-OS-005/006). Bloquear criação direta e vínculo manual. Permitir itens genéricos e preservar o plano liberado (CT-04). |
 | DEV-015 | Central da OS e visita técnica | 014 | OS-02/EXE-01; múltiplas visitas, indicadores de planejamento e execução; atendimento em campo não exige recebimento; CT-08 |
 | DEV-016 | Itens reais, identificação, registros e anexos | 015/007, G03 | EXE-02; registrar datas real/de lançamento, selecionar/cadastrar ativo, complementar especificações permanentes por técnico autorizado, guardar resultados metrológicos manuais na execução e evidência; preservar planejamento, sinalizar desvios; CT-06/07/09 |
-| DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar a custódia e as devoluções das OS legadas. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; custódia em campo opcional; CA-05, CT-08 |
+| DEV-017 | Custódia condicional e destinação | 016 | REC-01; receber e devolver por equipamento na solicitação antes do aceite e continuar pela OS sem duplicação. Preservar a custódia e as devoluções das OS legadas. Selecionar/cadastrar equipamento diretamente, sem exigir execução já existente; bloquear novas entradas de equipamentos com modalidade Externo e manter devoluções pendentes; CA-05, CT-08 |
 | DEV-018 | Registro estruturado de próxima intervenção | 016 | Conferir herança opcional do serviço, cálculo pela data real, ajuste manual, retirada e histórico. Testar confirmação no item sem documento e na publicação quando exigida. Preservar CT-20/21 e CA-11. |
 
 ### F04 — Primeira jornada completa (demonstração)
@@ -169,6 +172,8 @@ Referências do BRD: RN-DIV-001 a 010, RN-OS-002 e 006 a 008, RN-PRO-005 a 009, 
 
 O atendimento pode registrar e encaminhar texto livre sem acesso a valores. A permissão para criar propostas permite consultar e negociar preços dos itens. Nos dois fluxos, testar cancelamento do rascunho com consulta e `customer_requests.cancel` na categoria **Solicitações**. Negar com apenas consulta ou gestão e após encaminhamento. Na ficha centralizada, conferir também a devolução antes do cancelamento e a imutabilidade após o encaminhamento. A precificação seguinte pertence à proposta. Validar o status por etapa com acesso total e restrito (ATD-06). A geração exige também autorização de conversão. Validar **Iniciar proposta** sem edição prévia, com repetição do clique, dados incompletos, ausência de número documental da proposta antes da emissão, referência do Atendimento já atribuída e preservação do pedido.
 
+Conferir o sigilo da observação interna nas duas formas de conversão, nos rascunhos antigos e nas revisões. Validar o texto comercial na folha e no PDF com os perfis de **Solicitações** e **Propostas comerciais**. [Observações do atendimento e da proposta](../evidencias/DEV-ATD/README.md#observações-do-atendimento-e-da-proposta)
+
 Ver [escopo inicial](../historico/solicitacao-inicial.md), [cenários de atendimento](../../tests/Feature/CustomerRequests/CustomerRequestTest.php) e [salvar e gerar proposta](../../tests/Feature/CustomerRequests/SaveAndGenerateProposalTest.php).
 
 #### DEV-029A.1 — Preservação das instruções técnicas por item
@@ -181,7 +186,7 @@ Ver [cenário MAN-001 e testes](../evidencias/DEV-029A.1/README.md). Aplicam-se 
 
 #### DEV-029A.2 — Campos do equipamento na solicitação
 
-**Implementada localmente em 19/12/2026, em homologação.** Cada laboratório escolhe os atributos básicos e técnicos opcionais do primeiro contato por tipo. O pedido preserva valores e versão por item. O comercial consulta a linha original ao elaborar ou revisar a proposta. A capacidade informada permanece separada da faixa de serviço pedida. Ver [testes e evidências](../evidencias/DEV-029A.2/README.md).
+**Implementada localmente em 19/12/2026, em homologação.** Desde 27/12/2026, [Fabricante e Modelo](../evidencias/DEV-029A.2/dados-basicos/README.md) são opcionais em todos os tipos. A solicitação mostra [todos os campos técnicos do tipo](../evidencias/DEV-029A.2/campos-agrupados/README.md) com preenchimento opcional, inclusive os criados no [cadastro rápido](../evidencias/DEV-029A.2/cadastro-rapido/README.md). O pedido preserva valores e versão por item. O comercial consulta a linha original ao elaborar ou revisar a proposta. A capacidade informada permanece separada da faixa de serviço pedida. Ver [testes e evidências](../evidencias/DEV-029A.2/README.md).
 
 Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/009, RN-OS-007, RN-EXE-002, CA-01/03/13, CT-01/03/26 e UX-16.
 
@@ -206,7 +211,7 @@ Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/
 
 ### F09 — Homologação e implantação
 
-**DEV-006 e DEV-044 · 26/12/2026.** [Primeira empresa](primeiro-deploy.md) com [titular direto e senha temporária](../evidencias/Primeiro-acesso/README.md), [checklist e modelos opcionais](../evidencias/Configuracao-inicial/README.md). Permanecem pendentes a verificação da infraestrutura do piloto e o ensaio em base vazia.
+**DEV-006 e DEV-044 · 26/12/2026.** [Primeira empresa](../operacao/primeiro-deploy.md) com [titular direto e senha temporária](../evidencias/Primeiro-acesso/README.md), [checklist e modelos opcionais](../evidencias/Configuracao-inicial/README.md). Permanecem pendentes a verificação da infraestrutura do piloto e o ensaio em base vazia.
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|

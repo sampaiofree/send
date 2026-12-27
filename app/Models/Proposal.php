@@ -15,9 +15,56 @@ class Proposal extends Model
 {
     use BelongsToProposal;
 
+    public const DRAFT_APPROVAL_BLOCKER = 'Há alterações comerciais pendentes. Emita a nova revisão e registre o aceite do cliente sobre ela para gerar a OS.';
+
+    public const DRAFT_DELIVERY_BLOCKER = 'O envio desta versão está bloqueado. Emita a nova revisão para enviar a proposta atualizada.';
+
     protected $fillable = ['customer_id', 'created_by_membership_id', 'registration_key'];
 
     protected $hidden = ['registration_key'];
+
+    protected function casts(): array
+    {
+        return ['cancelled_at' => 'immutable_datetime'];
+    }
+
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(TenantMembership::class, 'cancelled_by_membership_id');
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->cancelled_at !== null;
+    }
+
+    public function draftBlocksApproval(): bool
+    {
+        // Earlier versions of the case editor stored changes separately until the draft was prepared.
+        return $this->current_revision_id !== null
+            && ($this->draftRevision()->exists() || $this->serviceCase()->whereNotNull('commercial_changes')->exists())
+            && ! $this->workOrder()->exists();
+    }
+
+    private function summaryRevision(): ?ProposalRevision
+    {
+        return $this->relationLoaded('latestRevision') ? $this->latestRevision : ($this->draftRevision ?? $this->currentRevision);
+    }
+
+    public function displayStatus(): ?string
+    {
+        return $this->isCancelled() ? 'cancelled' : $this->summaryRevision()?->displayStatus();
+    }
+
+    public function statusLabel(): string
+    {
+        return $this->isCancelled() ? 'Cancelada' : ($this->summaryRevision()?->statusLabel() ?? '—');
+    }
+
+    public function statusColor(): string
+    {
+        return $this->isCancelled() ? 'gray' : ($this->summaryRevision()?->statusColor() ?? 'gray');
+    }
 
     public function customer(): BelongsTo
     {
@@ -53,7 +100,8 @@ class Proposal extends Model
     {
         $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
 
-        return $query->whereDoesntHave('serviceCase', fn ($case) => $case->whereNotNull('closed_at'))
+        return $query->whereNull('proposals.cancelled_at')
+            ->whereDoesntHave('serviceCase', fn ($case) => $case->whereNotNull('closed_at'))
             ->whereDoesntHave('workOrder', fn ($order) => $order->where('origin', 'proposal'))
             ->where(fn ($pending) => $pending->whereHas('draftRevision', fn ($revision) => $revision->select('id'))
                 ->orWhereHas('currentRevision', fn ($revision) => $revision->select('id')->where('status', 'awaiting_approval')->where('valid_until', '>=', $today)));

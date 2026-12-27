@@ -12,12 +12,63 @@ use App\Models\Service;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
 use App\Services\PlannedMode;
+use App\Services\Proposals\ProposalTotals;
 use App\Services\ServiceCases\CaseAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
 final class CaseItemRows
 {
+    /** Use the same saved rows for the table and its totals. Never present a partial sum as the total. */
+    public static function totals(array $lines, CustomerRequest|Proposal|WorkOrder $source, ?ServiceCase $case = null): array
+    {
+        $label = match (true) {
+            $source instanceof WorkOrder || Gate::denies('view', $source) => null,
+            $source instanceof CustomerRequest => Gate::allows('create', Proposal::class) ? 'Total estimado' : null,
+            $case?->commercial_changes || $source->draftRevision => 'Total em elaboração',
+            default => 'Total da proposta',
+        };
+        $requestItems = $label !== null && $source instanceof CustomerRequest ? $source->items->keyBy('id') : null;
+        $quantity = $lines ? '0' : null;
+        $rows = $amounts = [];
+
+        foreach ($lines as $key => $line) {
+            $units = str_replace(',', '.', (string) ($line['quantity'] ?? ''));
+            if ($quantity !== null) {
+                $quantity = preg_match(ProposalTotals::QUANTITY_PATTERN, $units) && bccomp($units, '0', 3) > 0
+                    ? bcadd($quantity, $units, 3) : null;
+            }
+
+            if ($label === null) {
+                $rows[$key] = ['price' => null, 'total' => null, 'suggested' => false];
+
+                continue;
+            }
+
+            $item = $requestItems?->get($line['id'] ?? null);
+            $price = $requestItems !== null ? ($item?->negotiated_price ?? $item?->suggested_price) : ($line['unit_price'] ?? null);
+            $price = str_replace(',', '.', (string) $price);
+            $price = preg_match(ProposalTotals::MONEY_PATTERN, $price) ? $price : null;
+            $amount = ProposalTotals::previewLine(['quantity' => $units, 'unit_price' => $price, 'discount' => $line['discount'] ?? null]);
+            if ($amount !== null) {
+                $amounts[] = $amount;
+            }
+            $rows[$key] = [
+                'price' => $price,
+                'total' => $amount['line_total'] ?? null,
+                'suggested' => $item && $item->negotiated_price === null && $price !== null,
+            ];
+        }
+
+        $quantity = $quantity === null ? null : str_replace('.', ',', rtrim(rtrim($quantity, '0'), '.'));
+        $money = $amounts && count($amounts) === count($lines) ? ProposalTotals::sum($amounts) : null;
+        if ($money && bccomp($money['subtotal'], ProposalTotals::MAX_MONEY, 2) > 0) {
+            $money = null;
+        }
+
+        return compact('quantity', 'money', 'label', 'rows');
+    }
+
     /** Keys refer to the document in the table, even when the OS owns later assignments. */
     public static function equipmentCounters(?ServiceCase $case, CustomerRequest|Proposal|WorkOrder $source): array
     {
@@ -96,7 +147,8 @@ final class CaseItemRows
             $summaries[$key] = [
                 'label' => $summary ?: 'Item a definir',
                 'requiresAsset' => $type || ($snapshot['service']['requires_asset'] ?? $service?->requires_asset),
-                'place' => $sites === null ? null : self::placeLabel($mode, $site),
+                'modeLabel' => self::modeLabel($mode),
+                'siteLabel' => $mode === 'field' ? ($site ?: 'Local a definir') : null,
                 'detailGroups' => self::detailGroups($line, [
                     'name' => $equipment['name'] ?? $line['equipment_label'] ?? null,
                     'type' => $type,
@@ -132,7 +184,7 @@ final class CaseItemRows
                 'Serviço' => $plan['name'],
                 'Descrição' => ($line['description'] ?? null) !== $plan['name'] ? ($line['description'] ?? null) : null,
                 'Classificação prevista' => $plan['classification'],
-                'Modalidade' => PlannedMode::OPTIONS[$plan['mode']] ?? null,
+                'Modalidade' => self::modeLabel($plan['mode']),
                 'Local previsto' => $plan['site'] ?? ($plan['mode'] === 'field' ? 'A definir' : null),
             ],
             'Instruções técnicas' => [
@@ -166,6 +218,11 @@ final class CaseItemRows
             'field' => PlannedMode::OPTIONS[$mode].' · '.($site ?: 'Local a definir'),
             default => 'A definir',
         };
+    }
+
+    private static function modeLabel(?string $mode): string
+    {
+        return PlannedMode::OPTIONS[$mode] ?? 'A definir';
     }
 
     private static function join(array $values): string

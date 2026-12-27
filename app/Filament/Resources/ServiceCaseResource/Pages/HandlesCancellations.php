@@ -4,6 +4,8 @@ namespace App\Filament\Resources\ServiceCaseResource\Pages;
 
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\WorkOrders\CancelWorkOrder;
+use App\Filament\Resources\ServiceCaseResource;
+use App\Filament\Support\CancelProposalAction;
 use App\Filament\Support\FormErrors;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -21,6 +23,11 @@ trait HandlesCancellations
         $blocker = $request && Gate::allows('cancel', $request) ? ManageCustomerRequests::cancellationBlocker($request) : null;
 
         return $this->cancelOriginalRequest()->disabled(filled($blocker))->tooltip($blocker);
+    }
+
+    public function cancelProposalAction(): Action
+    {
+        return CancelProposalAction::make($this->records()[1], ServiceCaseResource::proposalUrl($this->record, 'visualizar'));
     }
 
     public function cancelOrderAction(): Action

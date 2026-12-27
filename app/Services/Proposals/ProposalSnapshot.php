@@ -8,6 +8,7 @@ use App\Models\ProposalRevision;
 use App\Models\Tenant;
 use App\Models\TenantSetting;
 use App\Services\Documents\DocumentLogo;
+use App\Services\PlannedMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use InvalidArgumentException;
@@ -42,9 +43,10 @@ final readonly class ProposalSnapshot
 
         return [
             'template' => $template, 'template_checksum' => self::templateChecksum($template),
+            'mode_labels' => PlannedMode::OPTIONS,
             'proposal_id' => $revision->proposal_id, 'revision_id' => $revision->id, 'revision_no' => $revision->revision_no,
             'number_id' => $number?->id, 'number' => $number?->display_number, 'case_number' => $number ? null : $revision->proposal->serviceCase?->display_number,
-            'issuer' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'address', 'timezone') + [
+            'issuer' => $tenant->only('id', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'website', 'address', 'timezone') + [
                 'logo' => DocumentLogo::reference($logo),
             ],
             'customer' => $revision->proposal->customer->only('id', 'legal_name', 'trade_name', 'tax_id', 'email', 'phones', 'phone') + ['person_type' => $revision->proposal->customer->person_type->value],

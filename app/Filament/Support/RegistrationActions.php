@@ -10,6 +10,7 @@ use App\Enums\ServiceClassification;
 use App\Enums\ServiceCompatibility;
 use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\AssetResource;
+use App\Filament\Resources\AssetResource\RegistrationSpecifications;
 use App\Filament\Resources\AssetTypeResource;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Resources\ServiceCategoryResource;
@@ -248,13 +249,13 @@ final class RegistrationActions
     {
         $serviceId = fn (Get $get) => is_string($service) ? (int) $get($service) : $service;
 
-        return $this->drawer('registerAssetType', 'Cadastrar tipo de equipamento', Width::Medium, 'Tipo de equipamento cadastrado',
+        return $this->drawer('registerAssetType', 'Cadastrar tipo de equipamento', Width::ThreeExtraLarge, 'Tipo de equipamento cadastrado',
             fn ($register, $actor, $data, Get $get) => $register->assetType($actor, $this->context, $customerId, $data, $serviceId($get)), $select)
             ->tap($this->offerExisting(AssetType::class, fn () => $customerId, $serviceId, $select))
             ->visible(fn (Get $get) => $service === null || $this->services()->get($serviceId($get))?->equipmentCompatibility() === ServiceCompatibility::All)
             ->authorize(Gate::allows('create', AssetType::class))
-            ->modalDescription('O tipo ficará disponível para toda a empresa, mesmo se você descartar o formulário. Configure os campos técnicos depois em Tipos de Equipamentos e Instrumentos.')
-            ->schema(fn (Schema $schema) => $schema->model(AssetType::class)->components(AssetTypeResource::identificationFields(quick: true)));
+            ->modalDescription('O tipo ficará disponível para toda a empresa, mesmo se você descartar o formulário anterior.')
+            ->schema(fn (Schema $schema) => AssetTypeResource::assetTypeForm($schema->model(AssetType::class), quick: true));
     }
 
     public function asset(string|Closure $customerPath = 'customer_id', int|string|null $servicePath = null, int|string|null $typePath = null): Action
@@ -267,6 +268,7 @@ final class RegistrationActions
         return $this->drawer('registerAsset', 'Cadastrar novo equipamento', Width::ThreeExtraLarge, $success,
             fn ($register, $actor, $data, Get $get) => $register->asset($actor, $this->context, (int) $customerId($get), $serviceId($get), $data))
             ->tap($this->offerExisting(Asset::class, $customerId, $serviceId))
+            ->mutateDataUsing(RegistrationSpecifications::submission(...))
             ->visible(fn (Get $get) => $customerId($get) && ($servicePath === null || $serviceId($get)))
             ->authorize($this->canRegisterAsset ??= Gate::allows('create', [Asset::class, $this->context]))
             ->modalHeading('Cadastrar equipamento')
@@ -345,6 +347,10 @@ final class RegistrationActions
                     if (isset($failure->errors()['customer_id'])) {
                         Notification::make()->danger()->persistent()->title('Cliente indisponível')->body($failure->errors()['customer_id'][0])->send();
                         $action->halt();
+                    }
+                    if (in_array($action->getName(), ['registerAssetType', 'registerAsset'], true)) {
+                        $livewire = $schema->getLivewire();
+                        $livewire->dispatch('form-validation-error', livewireId: $livewire->getId());
                     }
                     throw FormErrors::forSchema($failure, $schema);
                 }

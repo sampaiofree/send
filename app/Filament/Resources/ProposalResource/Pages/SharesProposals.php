@@ -105,7 +105,8 @@ trait SharesProposals
     protected function canSend(): bool
     {
         return Gate::allows('share', $this->record) && $this->record->current_revision_id === $this->viewRevisionId
-            && $this->selectedRevision()->displayStatus() === 'awaiting_approval';
+            && $this->selectedRevision()->displayStatus() === 'awaiting_approval'
+            && ! $this->record->draftBlocksApproval();
     }
 
     private function activeLink(): ?int
@@ -278,7 +279,9 @@ trait SharesProposals
             }
             $choice = Checkbox::make($id)->label($channel->label())->live()->disabled(fn (Get $get) => $error && ! $get($id))->helperText($error);
             if ($this->inlineDelivery()) {
-                $channels[] = $choice;
+                $channels[] = $choice->validationAttribute($channel->label())
+                    ->label(view('filament.service-cases.delivery-channel', ['channel' => $channel]))
+                    ->extraFieldWrapperAttributes(['data-delivery-channel' => $id]);
             } else {
                 $fields[] = $choice;
             }
@@ -330,7 +333,7 @@ trait SharesProposals
 
         if ($this->inlineDelivery()) {
             return [
-                Grid::make(2)->schema($channels),
+                Grid::make(['default' => count($channels)])->extraAttributes(['class' => 'delivery-channels'])->schema($channels),
                 ...$fields,
                 ...$messages,
             ];

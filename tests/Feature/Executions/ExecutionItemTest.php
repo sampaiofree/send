@@ -646,7 +646,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant);
         $page = Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->mountAction('createRevision')->fillForm(['reason' => 'Ajuste de escopo'])->callMountedAction()->assertHasNoActionErrors()->assertRedirect();
         $revision = $this->order->draftRevision()->sole();
-        Livewire::test(WorkOrderRevisionPage::class, ['record' => $this->order->id, 'revision' => $revision->id])->assertSee('Em elaboração')->fillForm(['scope' => 'Escopo revisado'])->call('save')->assertHasNoFormErrors()->assertSee('Escopo revisado')->assertSee('Comparação do planejamento');
+        Livewire::test(WorkOrderRevisionPage::class, ['record' => $this->order->id, 'revision' => $revision->id])->assertSee('Rascunho')->fillForm(['scope' => 'Escopo revisado'])->call('save')->assertHasNoFormErrors()->assertSee('Escopo revisado')->assertSee('Comparação do planejamento');
         $revision->refresh();
         $this->assertSame('Escopo revisado', $revision->scope);
         $foreign = TenantMembership::factory()->create();
@@ -1203,18 +1203,18 @@ class ExecutionItemTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         $page = Livewire::test(Overview::class)
-            ->assertSee('Liberadas ou em execução')
+            ->assertSee('Resumo da operação')
             ->assertDontSee('Com divergências pendentes')
             ->assertDontSee('Atalhos');
-        $card = collect($page->instance()->indicators())->firstWhere('label', 'Ordens de serviço');
-        $this->assertSame(['active_orders'], array_keys($card['segments']));
+        $card = collect($page->instance()->indicators())->firstWhere('label', 'Aguardando execução');
+        $page->assertSee($card['url']);
         $this->assertSame(1, $card['count']);
-        $this->assertStringContainsString('active_orders', $card['url']);
+        $this->assertStringContainsString('awaiting_execution', $card['url']);
         $this->get($card['url'])->assertOk();
         $limited = TenantMembership::factory()->create();
         $this->activate($limited);
         $this->roleFor($limited, PermissionKey::AssetsManage);
-        $this->actingAs($limited->user)->get('/app/'.$limited->tenant->slug)->assertOk()->assertDontSee('Liberadas ou em execução')->assertDontSee('Certificados não publicados')->assertDontSee('Certificados publicados');
+        $this->actingAs($limited->user)->get('/app/'.$limited->tenant->slug)->assertOk()->assertDontSee('Resumo da operação')->assertDontSee('Certificados não publicados')->assertDontSee('Certificados publicados');
     }
 
     public function test_overview_groups_active_orders_without_counting_discrepancies_twice(): void
@@ -1233,15 +1233,17 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->releasedOrder([['service_id' => $this->base['service_id'], 'asset_type_id' => $this->first->asset_type_id, 'quantity' => '1', 'planned_mode' => 'field']]);
 
         $page = Livewire::test(Overview::class);
-        $card = collect($page->instance()->indicators())->firstWhere('label', 'Ordens de serviço');
-        $this->assertSame(2, $card['count']);
-        $this->assertSame(['Liberadas ou em execução' => 2, 'Com divergências pendentes' => 1], array_column($card['segments'], 'count', 'label'));
-        foreach ([$card, ...$card['segments']] as $entry) {
-            $page->assertSee($entry['url']);
-            parse_str(parse_url($entry['url'], PHP_URL_QUERY), $params);
-            Livewire::withQueryParams($params)->test(ListWorkOrders::class)
-                ->assertCountTableRecords($entry['count'])->assertCanSeeTableRecords([$this->order]);
+        $cards = collect($page->instance()->indicators())->where('group', 'Ordens de serviço');
+        $this->assertSame(['Aguardando execução' => 1, 'Em execução' => 1, 'Concluídas' => 0], $cards->pluck('count', 'label')->all());
+        $page->assertDontSee('Com divergências pendentes');
+        foreach ($cards as $card) {
+            $page->assertSee($card['url']);
+            parse_str(parse_url($card['url'], PHP_URL_QUERY), $params);
+            Livewire::withQueryParams($params)->test(ListWorkOrders::class)->assertCountTableRecords($card['count']);
         }
+        Livewire::withQueryParams([])->test(ListWorkOrders::class)->filterTable('active_orders')
+            ->assertCountTableRecords(2)->assertCanSeeTableRecords([$this->order])
+            ->filterTable('pending_discrepancies')->assertCountTableRecords(1)->assertCanSeeTableRecords([$this->order]);
     }
 
     public function test_execution_form_suggests_the_service_deadline_and_preserves_a_manual_date(): void

@@ -3,7 +3,7 @@
 
 <x-filament::section icon="heroicon-o-chat-bubble-left-right" compact>
     <x-slot name="heading">Modelos de mensagens</x-slot>
-    <x-slot name="description">Cada modelo usa a mesma mensagem no e-mail e no WhatsApp. Só o e-mail tem assunto.</x-slot>
+    <x-slot name="description">O e-mail usa o logotipo e os dados da empresa. O WhatsApp usa apenas o texto da mensagem.</x-slot>
     <div class="@container divide-y divide-gray-200 dark:divide-white/10">
         @foreach(MessageEvent::cases() as $event)
             @php
@@ -29,8 +29,9 @@
                         </div>
                     </div>
                 </div>
-                <div class="flex items-center gap-3 ps-12 @sm:ps-0" data-message-event="{{ $event->value }}">
+                <div class="flex flex-wrap items-center gap-2" data-message-event="{{ $event->value }}">
                     {{ ($this->editTemplateAction)($arguments) }}
+                    {{ ($this->previewTemplateAction)($arguments) }}
                     @if ($current['custom'])
                         <x-filament::dropdown placement="bottom-end">
                             <x-slot name="trigger">

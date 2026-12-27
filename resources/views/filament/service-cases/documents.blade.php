@@ -8,7 +8,9 @@
         $url = $v->status === 'draft'
             ? ServiceCaseResource::proposalUrl($case, 'visualizar')
             : ProposalResource::getUrl('view', ['record' => $proposal, 'revision' => $v->id]);
-        $documents->push([$v->status==='draft'?0:($v->id===$issued?->id?1:2),$label,$v->statusLabel(),$v->formalized_at??$v->created_at,$url,'proposal' => $v]);
+        $group = $proposal->isCancelled() ? 2 : ($v->status === 'draft' ? 0 : ($v->id === $issued?->id ? 1 : 2));
+        $status = $proposal->isCancelled() && !$v->decision ? ($v->status === 'draft' ? 'Rascunho arquivado' : 'Proposta cancelada') : $v->statusLabel();
+        $documents->push([$group,$label,$status,$v->formalized_at??$v->created_at,$url,'proposal' => $v]);
         $history->push([$v->created_at,$label.' · preparação',$v->creator->user->name,$v->change_reason]);
         if($v->formalized_at) $history->push([$v->formalized_at,$label.' · emissão',$v->formalizer->user->name,null]);
         if($v->decision) $history->push([$v->decision->decided_at,$label.' · '.$v->statusLabel(),$v->decision->actor->user->name,$v->decision->reference]);
@@ -58,7 +60,7 @@
                 @foreach($documents->where(0,$group)->sortByDesc(3) as $doc)
                     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 py-3 text-sm wrap-anywhere first:pt-0 last:border-0 last:pb-0 dark:border-white/10">
                         <div><strong>{{ $doc[1] }}</strong><p>{{ $doc[2] }} · {{ $date($doc[3]) }}</p></div>
-                        @if(isset($doc['proposal']) && $doc['proposal']->id === $proposal->draftRevision?->id && !$case->commercial_changes && !$proposal->draftRevision->reviewWarning())
+                        @if(isset($doc['proposal']) && !$proposal->isCancelled() && $doc['proposal']->id === $proposal->draftRevision?->id && !$case->commercial_changes && !$proposal->draftRevision->reviewWarning())
                             <x-filament::link icon="heroicon-o-document-text" target="_blank" rel="noopener"
                                 :href="route('proposals.document', ['tenant' => filament()->getTenant()->slug, 'proposal' => $proposal->id, 'revision' => $doc['proposal']->id])">Prévia PDF</x-filament::link>
                         @endif

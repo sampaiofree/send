@@ -9,6 +9,7 @@ enum SpecificationType: string implements HasLabel
     case Text = 'string';
     case Integer = 'integer';
     case Decimal = 'decimal';
+    case Range = 'range';
     case Boolean = 'boolean';
     case Date = 'date';
     case Select = 'select';
@@ -19,9 +20,16 @@ enum SpecificationType: string implements HasLabel
             self::Text => 'Texto',
             self::Integer => 'Número inteiro',
             self::Decimal => 'Número decimal',
+            self::Range => 'Faixa numérica',
             self::Boolean => 'Sim/Não',
             self::Date => 'Data',
             self::Select => 'Seleção de opções',
         };
+    }
+
+    /** @param array{from: string, to: string} $value */
+    public static function formatRange(array $value, ?string $unit = null): string
+    {
+        return trim(str_replace('.', ',', $value['from'].' a '.$value['to']).' '.$unit);
     }
 }

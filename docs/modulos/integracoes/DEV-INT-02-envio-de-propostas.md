@@ -37,8 +37,8 @@
 Na [ficha centralizada](../../evidencias/DEV-ATD/README.md#envio-da-proposta-na-ficha), **Enviar ao cliente** abre uma página própria após a emissão. A barra de avanço sugere o envio a quem tem permissão e passa a sugerir o registro da resposta a quem pode decidir após o primeiro lote da revisão. A decisão continua disponível de forma independente no submenu.
 
 - **Proposta emitida** identifica a revisão vigente, a situação, a data de emissão, a validade, o valor e o PDF original. O cabeçalho identifica o cliente. Sinalizar alterações em elaboração.
-- **Enviar ao cliente** permite copiar ou revogar o link e preparar a mensagem. **Conferir envio** abre uma confirmação com o conteúdo por destinatário. Voltar para editar preserva o preenchimento.
-- **Histórico de envios** segue RF-COM-09. Permitir a consulta independente da autorização para enviar. **Reenviar** prepara uma tentativa individual na mesma página com a revisão vigente e exige nova conferência.
+- **Enviar ao cliente** separa a cópia e a revogação do link da escolha dos canais. Os cartões com caixas independentes permitem selecionar um ou ambos os canais disponíveis. **Conferir envio** abre uma confirmação com o conteúdo por destinatário. Voltar para editar preserva o preenchimento.
+- **Histórico de envios** segue RF-COM-09. Agrupar os destinatários por lote, mostrar os filtros sob demanda e concentrar as ações no menu de cada envio. Permitir a consulta independente da autorização para enviar. **Reenviar** prepara uma tentativa individual na mesma página com a revisão vigente e exige nova conferência.
 
 Na navegação anterior, manter o painel lateral Filament no detalhe da revisão elegível. Abrir a página, conferir a prévia ou cancelar não cria link nem lote. Em ambas as interfaces, seguir estas etapas.
 
@@ -48,6 +48,8 @@ Na navegação anterior, manter o painel lateral Filament no detalhe da revisão
 4. **Conferência.** Resumir quantidades, nomes, endereços e números, destacar destinos manuais e cópias visíveis. Confirmar em **Enviar ao cliente**. Impedir clique duplo. **Cancelar** respeita o descarte de alterações.
 
 Após registrar o lote, informar “Solicitação de envio registrada”. Manter a página de envio na ficha ou fechar o painel na navegação anterior. Preservar a revisão aberta e atualizar o histórico autorizado enquanto houver pendências. Não anunciar entrega antes do processamento. Apresentar erros junto ao campo, preservar os dados corrigíveis e seguir o padrão de notificações e descarte único do SEND em desktop, celular e teclado.
+
+**Cancelamento da negociação · RN-PRO-010.** O cancelamento revoga todos os links da proposta e cancela as entregas ainda pendentes. Uma transmissão já iniciada pode ser concluída pelo provedor. O histórico permanece disponível com `proposals.delivery_history`. Bloquear envio, reenvio e novas cópias do link. A recusa de uma revisão por si só mantém a política de validade anterior.
 
 ### RF-COM-02 · Verificar se o envio é permitido
 
@@ -106,6 +108,10 @@ A edição por envio trabalha sobre uma cópia do texto com variáveis antes da 
 
 Validar em salvamento, personalização e confirmação. Aceitar somente texto simples e as variáveis da lista. Proibir códigos executáveis, campos desconhecidos, variáveis incompletas, corpo vazio e assunto ausente no e-mail. Sugerem-se limites de 255 caracteres no assunto, 10.000 no corpo de e-mail e 4.000 no WhatsApp, conferidos após expansão, sem truncar a URL. Usar interpolação única, sem interpretar novamente campos vindos do cadastro. Escapar a prévia e qualquer HTML gerado pelo sistema. Omitir valores comerciais dos registros técnicos.
 
+**Apresentação institucional · 27/12/2026.** O modelo editável continua em texto simples. O e-mail exibe a identidade da empresa, o resumo com número, revisão e validade e o botão **Visualizar proposta**. O valor só entra quando solicitado no texto. O sistema usa os dados e a marca da revisão emitida. Novas emissões guardam também o site. Revisões anteriores sem esse campo omitem o site. O HTML é gerado pela aplicação e o WhatsApp mantém o texto.
+
+A edição mostra a prévia com dados fictícios e a marca da empresa em **Computador** ou **Celular**. Em **Prévia e teste**, conferir o modelo salvo e escolher **Enviar teste para mim**. A ação exige `message_templates.manage` e SMTP verificado. Destino único obtido da conta do operador. O teste desativa o botão do documento e não cria link, lote, convite ou versão. O limite é compartilhado com o teste SMTP da empresa, uma tentativa por vez e até três por minuto. A amostra não altera a verificação da integração. Auditar a solicitação sem mensagem, destinatário ou credenciais.
+
 **Modelo inicial de proposta para e-mail e WhatsApp**
 
 ```text
@@ -136,7 +142,8 @@ O [aviso de certificado](../portal/SEND-PRD-Portal-do-Cliente-Multiusuario-v1.0.
 | --- | --- | --- |
 | Proposta em rascunho, sem emissão | Bloqueado | Inexistente |
 | Revisão emitida, aguardando resposta e dentro do prazo | Permitido | Abre o PDF exato |
-| Nova revisão apenas em elaboração | Só para a revisão vigente elegível | Continua válida para o documento anterior |
+| Nova revisão em elaboração ou alteração comercial anterior pendente, antes da primeira OS | Bloquear envio, reenvio e cópia. A fila cancela entregas ainda pendentes ao revalidar. | Continua válida para o documento anterior até substituição, vencimento ou revogação |
+| Nova revisão apenas em elaboração, com OS existente | Só para a revisão vigente elegível | Continua válida para o documento anterior |
 | Nova revisão efetivamente emitida | Só para a nova revisão | URL antiga inválida, sem redirecionar ao novo documento |
 | Aprovação ou recusa dentro do prazo | Bloqueado na v1 | Mantém consulta até o limite de validade, salvo revogação ou substituição |
 | Prazo encerrado, empresa inativa, arquivo ausente ou inconsistente | Bloqueado | Indisponível |
@@ -164,7 +171,7 @@ Reutilizar **Configurações → Equipe e permissões → Papéis**, os Gates e 
 | Capacidade | Permissão | Administrador | Comercial | Técnico |
 | --- | --- | --- | --- | --- |
 | Integrações e chave de personalização | `company.manage`, existente | Sim | Não | Não |
-| Gerenciar modelos permanentes | `message_templates.manage` | Sim | Não | Não |
+| Gerenciar modelos permanentes e enviar amostra à própria conta | `message_templates.manage` | Sim | Não | Não |
 | Enviar, reenviar, copiar e revogar links | `proposals.share` + consulta autorizada da proposta | Sim | Sim | Não |
 | Consultar histórico da proposta | `proposals.delivery_history` + consulta autorizada | Sim | Sim | Não |
 
@@ -178,7 +185,7 @@ O servidor verifica vínculo ativo, escopo e permissões na página, visualizaç
 
 ### RF-COM-07 · E-mail empresarial
 
-Usar a última configuração verificada da mesma empresa, na versão confirmada. Compor remetente cadastrado, assunto e corpo final com link direto. Enviar texto simples legível, sem PDF anexo. Reutilizar as proteções de `AuthenticatedSmtp`, `PublicDestination` e o limite de execução do transporte. Manter `SmtpTest` e o SMTP administrativo independentes. Falha do canal nunca provoca envio pelo e-mail global da plataforma.
+Usar a última configuração verificada da mesma empresa, na versão confirmada. Compor remetente cadastrado, assunto e corpo final com link direto. Enviar HTML institucional e alternativa legível em texto simples com a mesma URL, sem PDF anexo. Reutilizar as proteções de `AuthenticatedSmtp`, `PublicDestination` e o limite de execução do transporte. Manter `SmtpTest` e o SMTP administrativo independentes. Falha do canal nunca provoca envio pelo e-mail global da plataforma.
 
 Para vários principais, criar e-mails separados, sem listar os demais endereços. Com um principal e CC, mostrar previamente a lista visível. Usar a mesma mensagem e cabeçalhos Para/CC para o grupo e um envelope SMTP isolado por destino. Cada endereço recebe uma única cópia. Em reenvio individual, direcionar exclusivamente ao endereço confirmado, sem recriar o grupo. Registrar o aceite pelo SMTP separadamente da entrega em caixa postal.
 

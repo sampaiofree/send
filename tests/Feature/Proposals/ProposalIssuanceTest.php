@@ -3,10 +3,15 @@
 namespace Tests\Feature\Proposals;
 
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\CustomerRequests\ConvertCustomerRequest;
+use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
+use App\Actions\Proposals\RecordProposalDecision;
 use App\Actions\Proposals\SaveProposalDraft;
+use App\Actions\ServiceCases\EditCase;
+use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\DocumentNumberState;
 use App\Enums\FilePurpose;
 use App\Enums\PermissionKey;
@@ -17,15 +22,19 @@ use App\Filament\Resources\ProposalResource\Pages\ViewProposal;
 use App\Models\Customer;
 use App\Models\DocumentNumber;
 use App\Models\Proposal;
+use App\Models\ProposalDecision;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\StoredFile;
 use App\Models\TenantMembership;
 use App\Models\TenantSetting;
+use App\Models\WorkOrder;
 use App\Services\Documents\PdfRenderer;
 use App\Services\Documents\PdfValidator;
 use App\Services\Files\PrivateFiles;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\ServiceCases\CaseImpact;
+use App\Services\ServiceCases\RevisionConfirmation;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -86,6 +95,139 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         }
     }
 
+    private function issuedCase(): ServiceCase
+    {
+        $actor = $this->member->user;
+        $this->roleFor($this->member, PermissionKey::NumberingManage);
+        app(TransitionCases::class)->execute($actor, ['initial_counter' => 1, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1], true);
+        $pdf = new \FPDF;
+        $pdf->AddPage();
+        $this->mock(PdfRenderer::class, fn ($mock) => $mock->shouldReceive('renderProposal')->once()->andReturn($pdf->Output('S')));
+        $proposal = $this->save();
+        app(IssueProposalRevision::class)->execute($actor, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
+
+        return ServiceCase::sole();
+    }
+
+    public function test_case_commercial_revision_needs_confirmation_and_reason_and_cannot_replace_a_concurrent_draft(): void
+    {
+        $case = $this->issuedCase();
+        $base = $case->proposal->currentRevision;
+        $original = $base->only('content_hash', 'pdf_file_id', 'grand_total', 'status');
+        $edit = fn (array $input, ?string $signature = null, ?string $reason = null) => app(EditCase::class)
+            ->commercial($this->member->user, $case->id, $case->version, $base->id, $input, $signature, reason: $reason);
+        $input = ['customer_id' => $case->customer_id] + $base->formData();
+        $this->assertSame($case->version, $edit($input)->version);
+        $input['items'][0]['unit_price'] = '130.00';
+        try {
+            $edit($input);
+            $this->fail('A edição da proposta emitida exige confirmação.');
+        } catch (RevisionConfirmation $notice) {
+            $this->assertTrue($notice->proposal);
+            $this->assertFalse($notice->order);
+        }
+        $this->invalid(fn () => $edit($input, $notice->signature, '   '), 'reason');
+        $changed = $input;
+        $changed['items'][0]['unit_price'] = '140.00';
+        try {
+            $edit($changed, $notice->signature, 'Ajustar preço');
+            $this->fail('A confirmação de outro valor foi aceita.');
+        } catch (RevisionConfirmation $second) {
+            $this->assertNotSame($notice->signature, $second->signature);
+        }
+        $this->assertSame($case->version, $case->fresh()->version);
+        $this->assertNull($case->fresh()->commercial_changes);
+        $this->assertNull($case->proposal->fresh()->draftRevision);
+
+        $saved = $edit($input, $notice->signature, 'Ajustar preço');
+        $this->assertSame($case->version + 1, $saved->version);
+        $this->assertNull($saved->commercial_changes);
+        $this->assertSame('draft', $saved->proposal->displayStatus());
+        $draft = $saved->proposal->draftRevision;
+        $this->assertSame([$base->id, '01', 'Ajustar preço'], [$draft->base_revision_id, $draft->displayNumber(), $draft->change_reason]);
+        $this->assertSame('130.00', $draft->items->sole()->unit_price);
+        $this->assertSame($original, $base->refresh()->only(array_keys($original)));
+        $this->assertSame('110.25', $base->items->sole()->unit_price);
+        $this->invalid(fn () => $edit($input, $notice->signature, 'Ajustar preço'), 'revision');
+        $this->assertSame(2, $case->proposal->revisions()->count());
+        $this->assertSame(0, WorkOrder::count());
+    }
+
+    public function test_case_commercial_revision_preserves_legacy_pending_edits_when_draft_validation_fails(): void
+    {
+        $case = $this->issuedCase();
+        $base = $case->proposal->currentRevision;
+        $input = CaseImpact::commercial($base);
+        $input['items'][0]['unit_price'] = '170.00';
+        $case->commercial_changes = ['base' => $base->id, 'data' => $input];
+        $case->save();
+        $prepare = fn () => app(EditCase::class)->prepare($this->member->user, $case->id, $case->version, true, 'Ajustar preço');
+        $this->service->update(['active' => false]);
+        $this->invalid($prepare, 'items.0.service_id');
+        $this->assertSame($case->version, $case->fresh()->version);
+        $this->assertSame('170.00', $case->fresh()->commercial_changes['data']['items'][0]['unit_price']);
+        $this->assertNull($case->proposal->fresh()->draftRevision);
+        $this->service->update(['active' => true]);
+        $prepare();
+        $this->assertNull($case->refresh()->commercial_changes);
+        $this->assertSame('170.00', $case->proposal->draftRevision->items->sole()->unit_price);
+    }
+
+    public function test_new_draft_blocks_approval_of_the_previous_revision_only_before_the_first_work_order(): void
+    {
+        $this->roleFor($this->member, PermissionKey::ProposalsRecordDecision);
+        $actor = $this->member->user;
+        $pdf = new \FPDF;
+        $pdf->AddPage();
+        $bytes = $pdf->Output('S');
+        $this->mock(PdfRenderer::class, fn ($mock) => $mock->shouldReceive('renderProposal')->andReturn($bytes));
+        $proposal = $this->save();
+        $issue = function () use ($actor, $proposal) {
+            $proposal->refresh();
+            app(IssueProposalRevision::class)->execute($actor, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
+            $proposal->refresh();
+        };
+        $decide = fn (string $choice, ?UploadedFile $proof = null) => app(RecordProposalDecision::class)->execute($actor, $proposal, $proposal->current_revision_id, $proposal->currentRevision->content_hash, [
+            'decision' => $choice, 'decided_at' => now($this->member->tenant->timezone)->format('Y-m-d H:i:s'),
+            'method' => 'email', 'authorized_by_name' => 'Cliente fictício', 'reference' => 'Resposta registrada',
+        ], $proof);
+
+        $issue();
+        $first = $proposal->currentRevision;
+        $this->assertFalse($proposal->draftBlocksApproval());
+        $proposal->load('draftRevision');
+        app(CreateProposalRevision::class)->execute($actor, $proposal, $first->id, 'Ajustar o preço');
+        $this->assertTrue($proposal->draftBlocksApproval());
+        $before = Storage::disk('private')->allFiles();
+        foreach ([null, UploadedFile::fake()->createWithContent('resposta.pdf', $bytes)] as $proof) {
+            try {
+                $decide('approved', $proof);
+                $this->fail('A revisão anterior foi aprovada apesar do novo rascunho.');
+            } catch (ValidationException $error) {
+                $this->assertSame([Proposal::DRAFT_APPROVAL_BLOCKER], $error->errors()['decision']);
+            }
+        }
+        $this->assertSame($before, Storage::disk('private')->allFiles());
+        $this->assertSame(0, ProposalDecision::count());
+        $this->assertSame(0, WorkOrder::count());
+        $this->assertSame('awaiting_approval', $first->refresh()->status);
+
+        $decide('rejected');
+        $issue();
+        $this->assertFalse($proposal->draftBlocksApproval());
+        $decide('approved');
+        $order = WorkOrder::sole();
+        $this->assertSame($proposal->current_revision_id, $order->source_proposal_revision_id);
+
+        app(CreateProposalRevision::class)->execute($actor, $proposal, $proposal->current_revision_id, 'Alterar condições');
+        $issue();
+        app(CreateProposalRevision::class)->execute($actor, $proposal, $proposal->current_revision_id, 'Novo ajuste');
+        $this->assertFalse($proposal->draftBlocksApproval());
+        $decide('approved');
+        $this->assertSame($order->id, WorkOrder::sole()->id);
+        $this->assertSame(2, $order->commercialAcceptances()->count());
+    }
+
     public static function responsibilityCases(): array
     {
         return [
@@ -143,6 +285,60 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         }
     }
 
+    public static function proposalNotes(): array
+    {
+        return [
+            'legacy copy' => [null],
+            'commercial text' => ["Entrega agendada\nPortaria 2"],
+        ];
+    }
+
+    #[DataProvider('proposalNotes')]
+    public function test_request_notes_stay_private_in_drafts_previews_and_new_revisions(?string $public): void
+    {
+        $actor = $this->member->user;
+        $requests = app(ManageCustomerRequests::class);
+        $internal = "INTERNO-030\r\nConferir equipamentos.";
+        $request = $requests->save($actor, [
+            'customer_id' => $this->customer->id, 'notes' => $internal,
+            'items' => [['description' => 'Solicitação de teste', 'quantity' => 1]],
+        ]);
+        $request = $requests->submit($actor, $request, $request->version);
+        $convert = app(ConvertCustomerRequest::class);
+        $this->assertNull($convert->prepare($actor, $request->id)['notes']);
+        $proposal = $convert->execute($actor, $request->id, $this->data);
+        $draft = $proposal->draftRevision;
+        $legacy = " INTERNO-030\nConferir equipamentos. ";
+        $draft->update(['notes' => $legacy]);
+        $this->assertNull($proposal->draftData()['notes']);
+        $this->assertNull(CaseImpact::commercial($draft, ['notes' => $internal])['notes']);
+        $this->invalid(fn () => app(SaveProposalDraft::class)->execute($actor, ['notes' => $internal] + $proposal->draftData(), $proposal, $proposal->fingerprint()), 'notes');
+        $this->assertSame($legacy, $draft->refresh()->notes);
+        if ($public !== null) {
+            $proposal = app(SaveProposalDraft::class)->execute($actor, ['notes' => $public] + $proposal->draftData(), $proposal, $proposal->fingerprint());
+        }
+
+        $issuer = app(IssueProposalRevision::class);
+        $fingerprint = $proposal->fingerprint();
+        $preview = $issuer->preview($actor, $proposal, $draft->id);
+        $issued = $issuer->execute($actor, $proposal, $draft->id, $fingerprint);
+        $this->assertSame($public, $issued->notes);
+        $this->assertSame($public, $issued->snapshot['terms']['notes']);
+        $this->assertSame($fingerprint, $issued->fingerprint());
+        $this->assertStringNotContainsString('INTERNO-030', json_encode($issued->snapshot, JSON_THROW_ON_ERROR));
+        if ($extractor = (new ExecutableFinder)->find('pdftotext')) {
+            foreach ([$preview, Storage::disk('private')->get($issued->pdfFile->storage_key)] as $pdf) {
+                $text = (new Process([$extractor, '-', '-'], input: $pdf))->mustRun()->getOutput();
+                $this->assertStringNotContainsString('INTERNO-030', $text);
+                $this->assertSame($public !== null, str_contains($text, 'Entrega agendada'));
+            }
+        }
+
+        $next = app(CreateProposalRevision::class)->execute($actor, $proposal, $issued->id, 'Ajuste de prazo');
+        $this->assertSame($public, $next->notes);
+        $this->assertSame($internal, $request->refresh()->notes);
+    }
+
     public function test_legacy_drafts_require_review_before_preview_or_number_reservation(): void
     {
         $actor = $this->member->user;
@@ -184,29 +380,31 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant);
         $this->roleFor($this->member, PermissionKey::ProposalsRecordDecision);
         $proposal = $this->save();
-        $check = function (int $drafts, int $awaiting) {
-            $page = Livewire::test(Overview::class);
+        $check = function (int $drafts, int $awaiting, int $expired = 0) {
+            $page = Livewire::withQueryParams([])->test(Overview::class);
             $cards = $page->instance()->indicators();
-            $this->assertSame(['Solicitações', 'Propostas'], array_column($cards, 'label'));
-            $cards = [$cards[1]];
-            $this->assertSame($drafts + $awaiting, $cards[0]['count']);
-            $this->assertSame(['Em elaboração' => $drafts, 'Aguardando aceite' => $awaiting], array_column($cards[0]['segments'], 'count', 'label'));
-            foreach ([$cards[0], ...$cards[0]['segments']] as $card) {
+            $this->assertSame(['Solicitações', 'Pendentes de ação', 'Aguardando aprovação', 'Canceladas'], array_column($cards, 'label'));
+            $this->assertSame([$drafts + $expired, $awaiting, 0], array_column(array_slice($cards, 1), 'count'));
+            foreach (array_slice($cards, 1) as $card) {
                 $page->assertSee($card['url']);
                 parse_str(parse_url($card['url'], PHP_URL_QUERY), $params);
                 Livewire::withQueryParams($params)->test(ListProposals::class)->assertCountTableRecords($card['count']);
             }
+            Livewire::withQueryParams([])->test(ListProposals::class)
+                ->filterTable('status', 'draft')->assertCountTableRecords($drafts)
+                ->filterTable('status', 'expired')->assertCountTableRecords($expired)
+                ->filterTable('status', 'pending')->assertCountTableRecords($drafts + $awaiting);
         };
         $check(1, 0);
         $issued = app(IssueProposalRevision::class)->execute($actor, $proposal, $proposal->draftRevision->id, $proposal->fingerprint());
         $check(0, 1);
         $expiry = now($this->member->tenant->timezone)->addDays(30)->endOfDay();
         $this->travelTo($expiry, fn () => $check(0, 1));
-        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(0, 0));
+        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(0, 0, 1));
         $this->data['registration_key'] = (string) Str::uuid();
         $this->save();
         $check(1, 1);
-        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(1, 0));
+        $this->travelTo($expiry->copy()->addSecond(), fn () => $check(1, 0, 1));
         app(CreateProposalRevision::class)->execute($actor, $proposal, $issued->id, 'Revisão fictícia');
         $check(2, 0);
         for ($i = 0; $i < 9; $i++) {
@@ -220,8 +418,10 @@ class ProposalIssuanceTest extends AuthorizationTestCase
         $this->activate($decision);
         $this->roleFor($decision, PermissionKey::ProposalsRecordDecision);
         $this->actingAs($decision->user);
-        $cards = Livewire::test(Overview::class)->assertDontSee('Em elaboração')->assertSee('Aguardando aceite')->instance()->indicators();
-        $this->assertSame(['awaiting_approval'], array_keys($cards[0]['segments']));
+        $cards = Livewire::test(Overview::class)->assertDontSee('Pendentes de ação')->instance()->indicators();
+        $this->assertSame(['Aguardando aprovação', 'Canceladas'], array_column($cards, 'label'));
+        Livewire::withQueryParams(['filters' => ['status' => ['value' => 'action_required']]])->test(ListProposals::class)->assertCountTableRecords(0);
+        $this->assertStringContainsString('awaiting_approval', $cards[0]['url']);
         $this->assertSame(0, $cards[0]['count']);
         Livewire::withQueryParams(['filters' => ['status' => ['value' => 'pending']]])->test(ListProposals::class)->assertCountTableRecords(0);
         Livewire::test(ListProposals::class)->filterTable('status', 'draft')->assertTableActionHidden('edit', $proposal);

@@ -20,6 +20,7 @@ use App\Services\CustomerRequests\RequestEquipment;
 use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
 use App\Services\ServiceCases\CaseRegistry;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
@@ -81,6 +82,7 @@ final readonly class ManageCustomerRequests
             if ($record && $request->customer_id !== (int) $data['customer_id']) {
                 $this->invalid('customer_id', 'O cliente da solicitação é permanente.');
             }
+            EquipmentMode::assertPlan($request, $data['items'], $data['default_mode']);
             $request->fill(Arr::only($data, CustomerRequest::FIELDS));
             if ($record) {
                 $request->version++;
@@ -145,7 +147,9 @@ final readonly class ManageCustomerRequests
                 }
             }
             unset($item);
-            CustomerRequestItem::query()->priceSubmittedItems($request, $this->resolveItems($items, $request, $request->default_mode, $request->customer_id));
+            $resolved = $this->resolveItems($items, $request, $request->default_mode, $request->customer_id);
+            EquipmentMode::assertPlan($request, $resolved, $request->default_mode);
+            CustomerRequestItem::query()->priceSubmittedItems($request, $resolved);
             $request->version++;
             $request->save();
             $request->refresh();

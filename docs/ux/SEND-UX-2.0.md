@@ -13,7 +13,7 @@ Quem recebe um pedido deve conseguir começar pelo cliente, pela necessidade e p
 
 | Área | O que fica em destaque | O que continua disponível |
 | --- | --- | --- |
-| Visão geral | Até três filas com pendências e atalho para nova solicitação quando permitido | Todas as filas autorizadas, resumo e links de publicações |
+| Visão geral | [Resumo da operação](Mapa_Telas_Navegacao_MVP.md#filas-da-visão-geral) e ação de criação quando permitida | Cada cartão abre a lista correspondente ao total |
 | Menu | Comercial, Operações e Cadastros | Configurações no fim do menu, inicialmente recolhidas. Homologação visual mantém as restrições atuais |
 | Cliente | Pessoa jurídica ou física, identificação, documento e canais de contato | Nome fantasia, observações, endereço, contatos adicionais, unidades e instalações |
 | Solicitação | Cliente, descrição e quantidade | Solicitante, local, prazo, serviço, equipamento, dados técnicos e instruções |
@@ -23,8 +23,6 @@ Quem recebe um pedido deve conseguir começar pelo cliente, pela necessidade e p
 | Central da OS | Resumo, Planejamento e Execuções | Comparativo, Revisões, Encerramento e Histórico autorizado em **Mais opções** |
 | Execução e certificado | Dados do serviço, situação do documento e primeiro problema a corrigir | Informações complementares, outras pendências e revisões |
 | Portal | Pesquisa, resultados e acesso à conta | Filtros adicionais, que aparecem abertos quando ativos ou com erros |
-
-A ordem visual das pendências prioriza devoluções, divergências e aprovações pessoais. O destaque de solicitações aguardando proposta exige permissão para converter e criar proposta. O painel reutiliza os totais atuais. Uma divergência de uma OS ativa não aumenta o total de ordens.
 
 ## Limites da implementação
 
@@ -68,7 +66,7 @@ O comando não faz commit nem publicação. Se o build falhar depois de aplicar 
 
 Usar dados fictícios no ambiente de homologação. Conferir em desktop e celular, com teclado e toque.
 
-- [ ] Abrir o painel com perfis comercial, técnico e administrativo. Conferir filas, links, permissões de preço, menu e troca de empresa.
+- [ ] Abrir o painel com perfis comercial, técnico e administrativo. Conferir totais, links, permissões de preço, menu e troca de empresa.
 - [ ] Criar cliente PF e PJ. Preencher um campo opcional, recolher, reabrir e conferir o valor. Corrigir um dado inválido em uma seção recolhida.
 - [ ] Criar solicitação por descrição e outra por serviço. Conferir vínculos, dados técnicos, anexos e códigos ao editar.
 - [ ] Receber dois equipamentos do mesmo cliente em um lote. Conferir dois cadastros, dois códigos e os respectivos históricos. Verificar também o cadastro rápido de um equipamento novo.

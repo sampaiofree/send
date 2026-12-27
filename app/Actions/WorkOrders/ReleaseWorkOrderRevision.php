@@ -10,6 +10,7 @@ use App\Models\WorkOrderRevision;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Executions\RevisionCoverage;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\CommercialReleaseGuard;
 use Carbon\CarbonImmutable;
@@ -65,6 +66,7 @@ final readonly class ReleaseWorkOrderRevision
                 $item->save();
             }
             $this->coverage->inherit($revision, $base, $differences);
+            EquipmentMode::assertRevision($base, $revision);
             $now = now('UTC');
             $revision->snapshot = $plan + ['work_order_id' => $order->id, 'revision_no' => $revision->revision_no, 'origin' => $order->origin, 'number' => $order->number->display_number,
                 'released_at' => $now->toIso8601String(), 'released_by' => $actor->name, 'released_by_membership_id' => $member, 'authorization' => $approval->attributesToArray(),

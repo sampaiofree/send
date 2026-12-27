@@ -63,7 +63,7 @@ final readonly class RecordServiceExecution
                 $location = CustomerLocation::query()->where('customer_id', $order->customer_id)->where('active', true)
                     ->lockForUpdate()->find($data['customer_location_id'] ?? null);
                 if (! $location || $data['mode'] !== 'field') {
-                    $this->invalid('customer_location_id', 'Selecione uma instalação ativa do cliente para atendimento em campo.');
+                    $this->invalid('customer_location_id', 'Selecione a modalidade Externo e uma instalação ativa do cliente.');
                 }
             }
             $tenant = $this->context->tenant();

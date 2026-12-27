@@ -4,6 +4,21 @@
 
 Escopo RF-03, CFG-01, RN-ATV-004/005, RN-TEN-002/003, RN-ACL-001/006, RN-AUD-001/002/008 e CA-01.
 
+## Edição do tipo
+
+**27/12/2026 · CFG-01, RF-03, RN-ATV-004/005 e CA-13.** A [página de edição](../../../app/Filament/Resources/AssetTypeResource.php) mostra a versão carregada ao lado da identificação, além do nome e do controle Ativo. O contador acompanha os campos técnicos do formulário. Cada linha recolhida destaca o nome e separa o tipo, a unidade e a exigência de conferência. A linha aberta recebe destaque e os erros de validação continuam abrindo os campos correspondentes.
+
+**Prévia do formulário** usa a configuração em edição. O motivo opcional fica em seção própria e acompanha a versão criada quando os campos técnicos mudam. Editar apenas o nome mantém a versão. A criação e o cadastro rápido preservam seus formulários.
+
+| Tela com dados fictícios | Desktop | Tablet | Celular |
+|---|---|---|---|
+| Edição do tipo | [1366 px](edicao/pagina-1366.png) | [820 px](edicao/pagina-820.png) | [390 px](edicao/pagina-390.png) |
+| Campo aberto | [1366 px](edicao/campos-1366.png) | [820 px](edicao/campos-820.png) | [390 px](edicao/campos-390.png) |
+
+Verificação local com [AssetTypeTest](../../../tests/Feature/AssetTypes/AssetTypeTest.php) e cenário avulso no Chrome com PHP 8.5.1 e MySQL de testes. Conferir prévia, inclusão do quinto campo, abertura automática de uma linha com máximo inferior ao mínimo e preservação do valor digitado. Permissão mantida em **Cadastros** (`asset_types.manage`). Homologação com a SEND pendente.
+
+**Resultado local.** A rodada de tipos e custódia passou com 27 testes e 308 asserções após repetir uma execução com espera por bloqueio no MySQL de testes. A verificação no [tema escuro](edicao/escuro-1366.png) também passou.
+
 ## Nomes dos tipos no catálogo local
 
 Em 23/12/2026, a edição auditada por `SaveAssetType` com a permissão `asset_types.manage` retirou o sufixo “(Demo)” de Manômetro, Termômetro e Balança. A comparação antes e depois confirmou a preservação de IDs, códigos, versões técnicas, 49 equipamentos e seis vínculos explícitos com serviços. Os nomes dos equipamentos individuais permanecem iguais.

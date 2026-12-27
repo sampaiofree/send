@@ -1,4 +1,5 @@
 @php
+    use App\Filament\Resources\CustomerRequestResource;
     use App\Filament\Resources\ServiceCaseResource;
     use App\Services\PlannedMode;
 
@@ -48,45 +49,26 @@
     </x-filament::section>
 
     @if($lines || $edit['items'])
-        @php
-            $items = collect($lines);
-            $identified = $items->pluck('asset_id')->filter()->unique()->count();
-            $byType = $items->whereNull('asset_id')->whereNotNull('asset_type_id')->sum('quantity');
-        @endphp
-        <x-filament::section compact :heading="\App\Filament\Support\CaseItemsSection::TITLE" icon="heroicon-o-queue-list">
-            <x-slot name="afterHeader">
-                <x-filament::button tag="a" :href="ServiceCaseResource::itemsUrl($case, 'servicos')" size="sm" color="gray"
-                    :icon="$edit['items'] ? 'heroicon-o-pencil-square' : 'heroicon-o-eye'">
-                    {{ $edit['items'] ? ($lines ? 'Editar serviços' : 'Gerenciar serviços') : 'Ver serviços' }}
-                </x-filament::button>
-            </x-slot>
-            <dl class="case-client-data grid grid-cols-2 gap-4 sm:grid-cols-3">
-                @if($identified)
-                    <div><dt>Equipamentos identificados</dt><dd>{{ $identified }}</dd></div>
-                @endif
-                @if($byType)
-                    <div><dt>Equipamentos por tipo</dt><dd>{{ $quantity($byType) }}</dd></div>
-                @endif
-                <div><dt>{{ $items->contains('service_id', null) ? 'Quantidade solicitada' : 'Serviços solicitados' }}</dt><dd>{{ $quantity($items->sum('quantity')) }}</dd></div>
-                @if(!$identified && !$byType)
-                    @if($items->count() > 1)
-                        <div><dt>Itens do pedido</dt><dd>{{ $items->count() }}</dd></div>
-                    @elseif(blank($items->first()['service_id'] ?? null) && filled($items->first()['description'] ?? null))
-                        <div class="col-span-full sm:col-span-2"><dt>Pedido do cliente</dt><dd class="line-clamp-2">{{ $items->first()['description'] }}</dd></div>
-                    @endif
-                @endif
-            </dl>
-        </x-filament::section>
+        @include('filament.service-cases.items-table', [
+            'inSummary' => true,
+            'editable' => false,
+            'source' => $proposal ?? $order ?? $request,
+            'customer' => $case->customer,
+            'defaultMode' => $workingData['default_mode'] ?? $plan?->default_mode ?? $request?->default_mode,
+        ])
     @endif
 
     @if($working)
-        @php($preparing = $case->commercial_changes || $proposal->draftRevision)
+        @php($preparing = !$proposal->isCancelled() && ($case->commercial_changes || $proposal->draftRevision))
         <x-filament::section compact heading="Proposta comercial" icon="heroicon-o-document-text">
             <x-slot name="afterHeader">
-                <x-filament::link :href="$area('proposta', ['subaba' => 'visualizar'])" size="sm" aria-label="Visualizar proposta">Visualizar</x-filament::link>
+                <div class="flex items-center gap-2">
+                    <x-filament::link :href="$area('proposta', ['subaba' => 'visualizar'])" size="sm" aria-label="Visualizar proposta">Visualizar</x-filament::link>
+                    @include('filament.service-cases.proposal-actions')
+                </div>
             </x-slot>
             <dl class="case-client-data grid grid-cols-2 gap-4 sm:grid-cols-3">
-                <div><dt>Situação</dt><dd>{{ $case->commercial_changes ? 'Revisão em elaboração' : $working->statusLabel().' · Rev. '.$working->displayNumber() }}</dd></div>
+                <div><dt>Situação</dt><dd>{{ $proposal->isCancelled() ? 'Cancelada' : ($case->commercial_changes ? 'Revisão em elaboração' : $working->statusLabel().' · Rev. '.$working->displayNumber()) }}</dd></div>
                 @if(filled($workingData['valid_until'] ?? null))
                     <div><dt>Válida até</dt><dd>{{ $day($workingData['valid_until']) }}</dd></div>
                 @endif
@@ -124,10 +106,10 @@
     @endif
 
     @if($canEditNotes || filled($request?->notes))
-        <x-filament::section compact heading="Observações gerais" icon="heroicon-o-chat-bubble-left-ellipsis">
+        <x-filament::section compact :heading="CustomerRequestResource::INTERNAL_NOTES_LABEL" icon="heroicon-o-lock-closed">
             @if($canEditNotes)
                 <x-slot name="afterHeader">
-                    <x-filament::button size="sm" color="gray" icon="heroicon-o-pencil-square" aria-label="Editar observações gerais"
+                    <x-filament::button size="sm" color="gray" icon="heroicon-o-pencil-square" aria-label="Editar observações internas do atendimento"
                         wire:click="mountAction('editRequest', { focusNotes: true })" wire:loading.attr="disabled">Editar</x-filament::button>
                 </x-slot>
             @endif

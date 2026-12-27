@@ -111,6 +111,11 @@ class CaseProposalDelivery extends Component implements HasActions, HasSchemas
     public function review(SendProposal $send): void
     {
         $this->reviewSignature = null;
+        if ($this->record->draftBlocksApproval()) {
+            $this->addError('delivery', Proposal::DRAFT_DELIVERY_BLOCKER);
+
+            return;
+        }
         $data = $this->deliveryData();
 
         try {

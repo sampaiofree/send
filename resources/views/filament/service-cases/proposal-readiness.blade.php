@@ -7,6 +7,7 @@
     $today = now(app(TenantContext::class)->tenant()->timezone)->toDateString();
 @endphp
 <div class="case-advance case-advance-bar proposal-readiness" data-proposal-readiness
+    wire:loading.attr="inert" wire:target="save,saveAndPreview,saveAndContinue"
     x-data="{
         fields: @js(IssueProposalAction::REQUIRED_FIELDS),
         today: @js($today),
@@ -20,7 +21,8 @@
         label(field) {
             if (field === 'issue_date' && $wire.data.issue_date > this.today) return 'Data da proposta futura'
             if (field === 'valid_until' && $wire.data.valid_until && $wire.data.valid_until < this.today) return 'Validade vencida'
-            return this.fields[field]
+            return { delivery_terms: 'Entrega', payment_terms: 'Pagamento', valid_until: 'Validade',
+                technical_scope: 'Condições técnicas' }[field] ?? this.fields[field]
         },
         goTo(field) {
             const input = document.getElementById('form.' + field)
@@ -43,15 +45,18 @@
             </template>
             @if($review)
                 @if($responsibilities)
-                    <button type="button" x-on:click="goTo('supplier_responsibilities')">Conferir responsabilidades das partes</button>
+                    <button type="button" x-on:click="goTo('supplier_responsibilities')">Responsabilidades</button>
                 @else
-                    <a href="{{ $this->proposalTabUrl('itens') }}" data-proposal-destination="itens">{{ $review }}</a>
+                    <a href="{{ $this->proposalTabUrl('itens') }}" data-proposal-destination="itens">{{ $draft->hasIncompleteItems() || $draft->locationWarning() ? 'Revisar serviços' : $review }}</a>
                 @endif
             @endif
         </div>
     </div>
-    <div class="case-advance-button" x-bind:inert="count > 0">
-        <x-filament::button tag="a" :href="$this->proposalTabUrl('visualizar')" data-proposal-preview
-            icon="heroicon-m-arrow-right" icon-position="after">Gerar proposta</x-filament::button>
+    <div class="proposal-actions">
+        {{ $getChildSchema() }}
+        <div class="case-advance-button" x-bind:inert="count > 0">
+            <x-filament::button tag="a" :href="$this->proposalTabUrl('visualizar')" data-proposal-preview
+                icon="heroicon-m-arrow-right" icon-position="after">Conferir proposta</x-filament::button>
+        </div>
     </div>
 </div>

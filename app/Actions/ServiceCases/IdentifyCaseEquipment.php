@@ -21,7 +21,7 @@ final readonly class IdentifyCaseEquipment
 {
     public function __construct(private AuthorizationTransaction $transaction, private TenantContext $context, private ActivityRecorder $audit) {}
 
-    public static function allowed(User $actor, ServiceCase $case): bool
+    public static function allowed(User $actor, ServiceCase $case, bool $adding = false): bool
     {
         $gate = Gate::forUser($actor);
         if (! $case->allowsChanges() || $gate->denies('view', $case)) {
@@ -32,7 +32,8 @@ final readonly class IdentifyCaseEquipment
 
             return $order && ($gate->allows('update', $order) || $gate->allows('receive', $order) || $gate->allows('recordExecution', $order));
         }
-        if ($case->proposal_id && $case->proposal && $gate->allows('update', $case->proposal)) {
+        // Removal retains the draft-only commercial permission.
+        if ($case->proposal_id && $case->proposal && $gate->allows($adding ? 'assignEquipment' : 'update', $case->proposal)) {
             return true;
         }
         $request = $case->customerRequest;
@@ -50,7 +51,7 @@ final readonly class IdentifyCaseEquipment
                 throw_unless($case, AuthorizationException::class);
             } else {
                 $case = ServiceCase::query()->lockForUpdate()->findOrFail($case->id);
-                throw_unless(self::allowed($actor, $case), AuthorizationException::class);
+                throw_unless(self::allowed($actor, $case, adding: true), AuthorizationException::class);
             }
             $validator = Validator::make(['asset_ids' => $assetIds], [
                 'asset_ids' => 'required|array|list',
@@ -60,7 +61,7 @@ final readonly class IdentifyCaseEquipment
                 throw ValidationException::withMessages(['asset_ids' => 'Selecione pelo menos um equipamento e remova as duplicidades.']);
             }
 
-            $existing = ServiceCaseAsset::query()->where('service_case_id', $case->id)->whereIn('asset_id', $assetIds)
+            $existing = ServiceCaseAsset::query()->active()->where('service_case_id', $case->id)->whereIn('asset_id', $assetIds)
                 ->lockForUpdate()->get();
             $pending = array_diff($assetIds, $existing->pluck('asset_id')->all());
             if (! $pending) {

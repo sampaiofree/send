@@ -14,6 +14,7 @@ use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Company\CompanyReadiness;
 use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseRegistry;
+use App\Services\ServiceCases\EquipmentMode;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
@@ -94,10 +95,13 @@ final readonly class SaveProposalDraft
             if (! $proposal) {
                 $proposal = $sourceRequestId ? Proposal::query()->createFromRequest($request) : Proposal::query()->createDirect($plan['customer_id'], $input['registration_key']);
                 app(CaseRegistry::class)->register($request ?? null, $proposal);
-                $revision = $proposal->revisions()->create($plan['revision'] + ['customer_id' => $proposal->customer_id, 'created_by_membership_id' => $memberId]);
-            } else {
-                $revision->fill($plan['revision'])->save();
+                $revision = $proposal->revisions()->make(['customer_id' => $proposal->customer_id, 'created_by_membership_id' => $memberId]);
             }
+            $revision->setRelation('proposal', $proposal);
+            $revision->validateDraftNotes($plan['revision']['notes']);
+            $defaultMode = array_key_exists('default_mode', $plan['revision']) ? $plan['revision']['default_mode'] : $revision->default_mode;
+            EquipmentMode::assertPlan($revision, $plan['items'], $defaultMode, $origins, $request ?? null);
+            $revision->fill($plan['revision'])->save();
 
             $current = $revision->items()->lockForUpdate()->get()->keyBy('id');
             $kept = [];

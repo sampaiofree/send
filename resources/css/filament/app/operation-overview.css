@@ -1,0 +1,148 @@
+@layer components {
+    @media (width < 26rem) {
+        .fi-page:has(.operation-overview) .fi-header-actions-ctn:has(.fi-btn + .fi-btn) {
+            &, & .fi-ac, & .fi-btn { width: 100%; }
+        }
+    }
+
+    .operation-overview {
+        container: operation-overview / inline-size;
+        overflow-wrap: anywhere;
+
+        & ol { @apply grid grid-cols-1 gap-7; }
+        & li {
+            @apply relative isolate flex min-w-0 flex-col rounded-xl border;
+            border-color: var(--send-line);
+            background: var(--send-surface);
+
+            &:has(> a.operation-card:is(:hover, :focus-visible)) { @apply border-primary-400 bg-primary-50 dark:bg-primary-950; }
+        }
+        & a:focus-visible { @apply outline-2 outline-offset-2 outline-primary-600 dark:outline-primary-300; }
+        & .operation-card {
+            @apply flex min-h-18 items-center gap-3 rounded-xl px-3.5 py-3 text-primary-700 dark:text-primary-300;
+            &:not(:has(+ .operation-metrics)) { flex-grow: 1; }
+            /* Extend the queue link over the metrics. */
+            &:any-link::after { content: ""; @apply absolute inset-0 z-1 rounded-xl; }
+            &[data-color="warning"] { @apply text-warning-800 dark:text-warning-300; }
+            &[data-color="gray"] { @apply text-gray-600 dark:text-gray-300; }
+            &[data-color="success"] { @apply text-success-700 dark:text-success-300; }
+        }
+        & .operation-marker {
+            @apply grid size-9 shrink-0 place-items-center rounded-full;
+            background: color-mix(in srgb, currentColor 10%, transparent);
+        }
+        & .operation-group { @apply block text-xs leading-5 font-medium text-gray-600 dark:text-gray-300; }
+        & .operation-label { @apply block text-sm leading-5 font-semibold text-[#192f46] dark:text-gray-100; }
+        & strong { @apply ms-auto max-w-[40%] shrink-0 text-2xl font-semibold tabular-nums; }
+        & .operation-metrics {
+            @apply mx-3.5 flex grow flex-col justify-end border-t py-2 text-xs leading-5 tabular-nums;
+            border-color: var(--send-line);
+            & > div { @apply flex flex-wrap items-center gap-x-1.5; }
+            & dt { @apply flex items-center gap-1.5 text-gray-600 dark:text-gray-300; }
+            & dt::after { content: "·"; }
+            & dd { @apply max-w-full font-medium text-gray-800 dark:text-gray-100; }
+            & .operation-longest { @apply font-semibold; }
+            & .metric-label-short, & .metric-value-short { display: none; }
+        }
+        & .operation-arrow {
+            @apply pointer-events-none absolute top-full left-1/2 grid size-7 -translate-x-1/2 rotate-90 place-items-center;
+            color: var(--send-muted);
+        }
+    }
+
+    @media (width < 64rem) {
+        /* Follow the same alternating rows as the case timeline, in keyboard order. */
+        @container operation-overview (width >= 34rem) {
+            .operation-overview {
+                & ol:has(> :nth-child(2)) { @apply grid-flow-row-dense grid-cols-2; }
+                & .operation-arrow { @apply top-1/2 left-full translate-x-0 -translate-y-1/2 rotate-0; }
+            }
+        }
+        @container operation-overview (34rem <= width < 51rem) {
+            .operation-overview {
+                & li:nth-child(4n+3) { grid-column: 2; }
+                & li:nth-child(odd):last-child { grid-column: 1 / -1; }
+                & li:nth-child(4n+3) .operation-arrow { @apply -left-7 rotate-180; }
+                & li:nth-child(even) .operation-arrow { @apply top-full left-1/2 -translate-x-1/2 translate-y-0 rotate-90; }
+            }
+        }
+        @container operation-overview (width >= 51rem) {
+            .operation-overview {
+                & ol:has(> :nth-child(3)) { @apply grid-cols-3; }
+                & li:nth-child(6n+4) { grid-column: 3; }
+                & li:nth-child(6n+5) { grid-column: 2; }
+                & li:nth-child(3n+1):last-child { grid-column: 1 / -1; }
+                & li:nth-child(6n+2):last-child { grid-column: 2 / -1; }
+                & li:nth-child(6n+5):last-child { grid-column: 1 / 3; }
+                & li:is(:nth-child(6n+4), :nth-child(6n+5)) .operation-arrow { @apply -left-7 rotate-180; }
+                & li:nth-child(3n) .operation-arrow { @apply top-full left-1/2 -translate-x-1/2 translate-y-0 rotate-90; }
+            }
+        }
+    }
+
+    @media (width >= 64rem) {
+        .operation-overview {
+            & ol {
+                @apply grid-flow-col auto-cols-fr grid-cols-none gap-y-0;
+                --step-gap: clamp(.75rem, 2.5vw - .85rem, 1.75rem);
+                column-gap: var(--step-gap);
+            }
+            & li { container: operation-step / inline-size; }
+            & .operation-card {
+                @apply grow shrink-0 flex-col gap-1.5 px-1.5 pt-6 text-center;
+                & > span:nth-child(2) { @apply max-w-full text-balance; }
+            }
+            & .operation-marker {
+                @apply absolute top-1.5 left-1.5 size-4 bg-transparent;
+                & svg { @apply size-full; }
+            }
+            & strong {
+                @apply order-first mx-auto max-w-full font-bold leading-tight;
+                font-size: clamp(1.5rem, 22cqi, 2rem);
+            }
+            & .operation-metrics {
+                @apply flex-none gap-1 leading-4;
+                margin-inline: clamp(.25rem, 10cqi - .5rem, .875rem);
+                & > div { @apply flex-nowrap justify-between gap-x-1; }
+                & dt > [aria-hidden]:not(.metric-label-short) { display: none; }
+                & dt::after { content: none; }
+                & dd { @apply ms-auto; }
+            }
+            /* Align the average even when some queues have no current wait. */
+            & ol:has(.operation-longest) .operation-metrics { min-height: calc(3.25rem + 1px); }
+            & .operation-arrow {
+                @apply top-1/2 left-full grid-cols-1 translate-x-0 -translate-y-1/2 rotate-0;
+                width: var(--step-gap);
+                & > * { max-width: 100%; }
+            }
+        }
+    }
+
+    @container operation-step (width < 14rem) {
+        .operation-overview .operation-metrics {
+            & .metric-value { @apply sr-only; }
+            & .metric-value-short { display: inline; }
+        }
+    }
+
+    @container operation-step (width < 9.5rem) {
+        .operation-overview .operation-metrics { @apply text-[.6875rem] tracking-tight; }
+    }
+
+    @container operation-step (width < 8rem) {
+        .operation-overview {
+            & .operation-label { @apply text-xs leading-4 tracking-tight; }
+            & .operation-group { @apply mb-1 text-[.6875rem] leading-4; }
+        }
+    }
+
+    @container operation-step (width < 8.25rem) {
+        .operation-overview {
+            & .operation-card { @apply px-1; }
+            & .operation-metrics {
+                & .metric-label { @apply sr-only; }
+                & .metric-label-short { display: inline; }
+            }
+        }
+    }
+}

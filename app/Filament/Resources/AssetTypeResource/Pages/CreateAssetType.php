@@ -21,6 +21,8 @@ class CreateAssetType extends CreateRecord
         try {
             return app(SaveAssetType::class)->execute(Filament::auth()->user(), null, $data);
         } catch (ValidationException $exception) {
+            $this->dispatch('form-validation-error', livewireId: $this->getId());
+
             throw FormErrors::map($exception, $this->data ?? []);
         }
     }

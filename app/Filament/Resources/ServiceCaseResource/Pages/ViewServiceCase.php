@@ -499,7 +499,7 @@ class ViewServiceCase extends ViewRecord
         $canPlan = $order && (Gate::allows('canViewDrafts', WorkOrder::class) || Gate::allows('revise', $order));
         $plan = $canPlan ? ($order->draftRevision ?? $released) : $released;
         $planning = $canPlan ? ($case->planning_changes['data'] ?? null) : null;
-        $commercial = $issued ? CaseImpact::compare(CaseImpact::commercial($issued), $workingData) : [];
+        $commercial = $issued && ! $proposal->isCancelled() ? CaseImpact::compare(CaseImpact::commercial($issued), $workingData) : [];
         $applicationPending = $order && ($proposal || $active === 'os') && $this->pendingAcceptance($order);
         $operational = [];
         if ($released) {

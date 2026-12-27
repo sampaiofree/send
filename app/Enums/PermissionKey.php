@@ -16,7 +16,9 @@ enum PermissionKey: string
     case NumberingManage = 'numbering.manage';
     case AuditView = 'audit.view';
     case CustomersManage = 'customers.manage';
+    case CustomersViewRetention = 'customers.view_retention';
     case AssetsManage = 'assets.manage';
+    case AssetsViewMovement = 'assets.view_movement';
     case CustomerRequestsView = 'customer_requests.view';
     case CustomerRequestsManage = 'customer_requests.manage';
     case CustomerRequestsCancel = 'customer_requests.cancel';
@@ -58,7 +60,9 @@ enum PermissionKey: string
             self::NumberingManage => 'Configurar a numeração de documentos',
             self::AuditView => 'Consultar o histórico de auditoria',
             self::CustomersManage => 'Gerenciar clientes',
+            self::CustomersViewRetention => 'Consultar retenção de clientes',
             self::AssetsManage => 'Gerenciar equipamentos',
+            self::AssetsViewMovement => 'Consultar movimentação de equipamentos',
             self::CustomerRequestsView => 'Consultar solicitações de clientes',
             self::CustomerRequestsManage => 'Gerenciar solicitações de clientes',
             self::CustomerRequestsCancel => 'Cancelar solicitações de clientes',
@@ -66,7 +70,7 @@ enum PermissionKey: string
             self::MessageTemplatesManage => 'Gerenciar modelos de mensagens',
             self::ProposalsShare => 'Compartilhar propostas',
             self::ProposalsDeliveryHistory => 'Consultar envios de propostas',
-            self::ProposalsManage => 'Elaborar e emitir propostas',
+            self::ProposalsManage => 'Elaborar, emitir e cancelar propostas',
             self::ProposalsRecordDecision => 'Registrar aceite ou recusa de propostas',
             self::WorkOrdersManage => 'Preparar ordens de serviço',
             self::WorkOrdersRelease => 'Liberar ordens de serviço',
@@ -102,15 +106,17 @@ enum PermissionKey: string
             self::NumberingManage => 'Define as séries e sequências usadas para numerar documentos da empresa.',
             self::AuditView => 'Consulta quem realizou cada ação registrada, quando e o que mudou.',
             self::CustomersManage => 'Cadastra e atualiza clientes, contatos e unidades. Gerencia convites, revogações e acesso restrito ou total ao portal.',
+            self::CustomersViewRetention => 'Exige Gerenciar clientes. Mostra indicadores e listas por espera de proposta, contratação, atendimento e data do último serviço. Não dá acesso aos documentos.',
             self::AssetsManage => 'Edita equipamentos, localização e especificações. Permite cadastrar em atendimento salvo ou na importação de certificados, com autorização para a operação.',
+            self::AssetsViewMovement => 'Exige Gerenciar equipamentos. Mostra entradas, saídas e etapas de serviço e certificação por equipamento da empresa. Não permite registrar movimentos nem abrir documentos.',
             self::CustomerRequestsView => 'Consulta o pedido, os itens, os anexos e o andamento.',
             self::CustomerRequestsManage => 'Cria, edita e encaminha solicitações em rascunho. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsCancel => 'Cancela solicitações em rascunho com justificativa, preservando o histórico. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsConvert => 'Aproveita os itens do pedido para montar uma proposta. Exige consultar solicitações e elaborar propostas.',
-            self::MessageTemplatesManage => 'Edita e restaura os modelos de propostas e avisos de certificados usados por e-mail e WhatsApp.',
+            self::MessageTemplatesManage => 'Edita e restaura os modelos de propostas e avisos de certificados. Permite enviar uma amostra para o próprio e-mail.',
             self::ProposalsShare => 'Envia propostas ao cliente e cria ou revoga links de acesso. Exige acesso à proposta.',
             self::ProposalsDeliveryHistory => 'Consulta as tentativas de envio e a situação de cada entrega. Exige acesso à proposta.',
-            self::ProposalsManage => 'Prepara valores e condições comerciais, emite propostas e cria novas versões.',
+            self::ProposalsManage => 'Prepara valores e condições comerciais, emite propostas, cria novas versões e permite cancelar a negociação com justificativa antes do primeiro aceite. Permite vincular equipamentos a serviços com saldo enquanto a proposta aguarda aprovação.',
             self::ProposalsRecordDecision => 'Registra a resposta do cliente. O primeiro aceite válido coloca a OS na fila de abertura.',
             self::WorkOrdersManage => 'Permite abrir e planejar a OS e ser indicado como coordenador. A liberação exige outra permissão.',
             self::WorkOrdersRelease => 'Libera a OS ou uma revisão para execução após a conferência das pendências.',
@@ -119,7 +125,7 @@ enum PermissionKey: string
             self::WorkOrdersCancel => 'Interrompe a operação com justificativa, preservando o histórico e as devoluções.',
             self::WorkOrdersClose => 'Confere as pendências e encerra a OS quando os requisitos de conclusão forem atendidos.',
             self::WorkOrdersAssign => 'Permite indicar outro coordenador habilitado e recolher serviços para a fila com justificativa. A edição exige assumir o serviço.',
-            self::CustodyRecord => 'Registra a entrada, a conferência e a devolução de equipamentos. O recebimento não libera a OS.',
+            self::CustodyRecord => 'Registra a entrada, a conferência e a devolução de equipamentos. Permite vincular serviços antes da entrada em atendimentos autorizados. O recebimento não libera a OS.',
             self::ExecutionsRecord => 'Inicia, assume e devolve serviços à fila. Registra evidências, prazos, divergências e repetições. Somente o responsável edita e conclui a execução.',
             self::CertificatesImportExisting => 'Prepara o QR Code, importa certificados, seleciona unidade e equipamento e define o acesso e os avisos iniciais, incluindo o convite restrito.',
             self::CertificatesDraft => 'Cria, assume e devolve rascunhos à fila. Somente o elaborador responsável pode editar e encaminhar o documento.',
