@@ -2,6 +2,7 @@
 
 namespace App\Actions\Proposals;
 
+use App\Actions\ServiceCases\ItemEquipment;
 use App\Enums\CustomerRequestStatus;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
@@ -10,6 +11,7 @@ use App\Models\TenantSetting;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Company\CompanyReadiness;
 use App\Services\PlannedMode;
 use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
@@ -50,6 +52,7 @@ final readonly class SaveProposalDraft
 
                         return $existing;
                     }
+                    app(CompanyReadiness::class)->assertCanStart();
                 } elseif (! $sourceRequestId) {
                     throw ValidationException::withMessages(['source' => 'Gere a proposta a partir de uma solicitação.']);
                 }
@@ -110,8 +113,14 @@ final readonly class SaveProposalDraft
                 } else {
                     $item = $revision->items()->create($values + ['customer_id' => $proposal->customer_id, 'line_no' => $nextLine++, 'source_request_item_id' => $origins[$index]->id ?? null]);
                 }
+                if ($item->wasRecentlyCreated) {
+                    ItemEquipment::inherit($item, $origins[$index] ?? null);
+                } else {
+                    ItemEquipment::add($item);
+                }
                 $kept[] = $item->id;
             }
+            ItemEquipment::guardRemoval($current->except($kept));
             $revision->items()->whereNotIn('id', $kept)->delete();
             $proposal->refresh()->load('draftRevision.items');
             $after = $proposal->draftData();
@@ -152,7 +161,7 @@ final readonly class SaveProposalDraft
             'items.*.source_request_item_id' => 'nullable|integer|min:1|distinct',
         ])->validate();
         $origins = [];
-        $allowed = $request->items->keyBy('id');
+        $allowed = $request->items->load('equipmentLinks')->keyBy('id');
         foreach (array_values($input['items']) as $index => $line) {
             if (isset($line['source_request_item_id'])) {
                 $origins[$index] = $allowed->get($line['source_request_item_id'])

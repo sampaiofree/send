@@ -2,13 +2,14 @@
 
 namespace Tests\Feature\Executions;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Customers\ManageCustomers;
 use App\Actions\Discrepancies\ReconcileDiscrepancy;
+use App\Actions\Executions\ManageExecutionItem;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\Portal\ClaimCustomerPortalInvite;
 use App\Actions\Portal\ManageCustomerPortal;
+use App\Actions\ServiceCases\ItemEquipment;
 use App\Actions\WorkOrders\ManageWorkOrderRevisions;
 use App\Actions\WorkOrders\RecordFinalDisposition;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
@@ -30,6 +31,7 @@ use App\Models\ServiceExecutionItem;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderRevision;
+use App\Services\Executions\CommercialNotices;
 use App\Services\Executions\PlannedItemProgress;
 use App\Services\Executions\WorkOrderRevisionDiff;
 use App\Services\Files\PrivateFiles;
@@ -50,6 +52,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 use Tests\Fixtures\WorkOrderFixture;
 
 class ExecutionItemTest extends AuthorizationTestCase
@@ -73,8 +76,8 @@ class ExecutionItemTest extends AuthorizationTestCase
         $customer = app(ManageCustomers::class)->save($member->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente fictício', 'new_locations' => [['name' => 'Unidade demo', 'type' => 'site']]]);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
         $assetData = ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active'];
-        $this->first = app(SaveAsset::class)->execute($member->user, null, $assetData + ['tag' => 'MAN-A']);
-        $this->second = app(SaveAsset::class)->execute($member->user, null, $assetData + ['tag' => 'MAN-B']);
+        $this->first = AssetFixture::existing($assetData + ['tag' => 'MAN-A']);
+        $this->second = AssetFixture::existing($assetData + ['tag' => 'MAN-B']);
         $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'requires_asset' => true]);
         $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $location = $customer->locations()->sole()->id;
@@ -83,6 +86,80 @@ class ExecutionItemTest extends AuthorizationTestCase
         $order = WorkOrderFixture::accepted($member->user, $plan);
         $this->order = app(ReleaseWorkOrder::class)->execute($member->user, $order, $order->fingerprint());
         $this->base = ['mode' => 'field', 'customer_location_id' => $location, 'service_id' => $service->id, 'quantity' => '1', 'status' => 'performed', 'performed_on' => '2025-01-03', 'asset_id' => $this->first->id, 'technical' => ['results' => '10,00 bar']];
+    }
+
+    public function test_queue_preserves_work_and_rejects_old_fingerprints_even_after_reassignment(): void
+    {
+        $record = app(RecordExecutionItem::class);
+        $manage = app(ManageExecutionItem::class);
+        $actor = $this->member->user;
+        $input = ['status' => 'in_progress', 'started_at' => '2025-01-03 12:00:00', 'performed_on' => null] + $this->base;
+        $item = $record->create($actor, $this->order, (string) Str::uuid(), $input);
+        $original = $record->fingerprint($item);
+        $queued = $manage->run($actor, $item, $original, 'release');
+        $this->assertTrue($queued->queued);
+        $this->assertFalse($actor->can('record', $queued));
+        $this->assertSame($item->current_technical_record_id, $queued->current_technical_record_id);
+        $claimed = $manage->run($actor, $queued, $record->fingerprint($queued), 'claim');
+        $this->assertFalse($claimed->queued);
+        $this->assertTrue($actor->can('record', $claimed));
+        $this->assertSame($item->id, $claimed->id);
+        $this->expectException(ValidationException::class);
+        $record->update($actor, $item, $original, $input);
+    }
+
+    public function test_mistaken_equipment_change_then_cancel_releases_only_own_link(): void
+    {
+        $record = app(RecordExecutionItem::class);
+        $manage = app(ManageExecutionItem::class);
+        $actor = $this->member->user;
+        $input = ['status' => 'in_progress', 'started_at' => '2025-01-03 12:00:00', 'performed_on' => null, 'technical' => []] + $this->base;
+        $item = $record->create($actor, $this->order, (string) Str::uuid(), $input);
+        $changed = $manage->run($actor, $item, $record->fingerprint($item), 'change_asset', ['asset_id' => $this->second->id]);
+        $this->assertSame($this->second->id, $changed->asset_id);
+        $this->assertSame($this->second->id, $changed->plannedItem->equipmentLinks->sole()->asset_id);
+        $cancelled = $manage->run($actor, $changed, $record->fingerprint($changed), 'cancel', ['reason' => 'Seleção incorreta']);
+        $this->assertSame(ExecutionItemStatus::Cancelled, $cancelled->status);
+        $this->assertCount(0, $cancelled->plannedItem->equipmentLinks);
+        $this->assertFalse($actor->can('record', $cancelled));
+        $new = $record->create($actor, $this->order, (string) Str::uuid(), ['corrects_item_id' => $cancelled->id] + $input);
+        $this->assertTrue(DB::table('activity_logs')->where('tenant_id', $new->tenant_id)->where('action', 'service_execution_item.correction_started')->where('subject_id', $new->id)->where('after_data->corrects_item_id', $cancelled->id)->exists());
+        $this->assertSame($cancelled->planned_item_id, $new->planned_item_id);
+    }
+
+    public function test_supervisor_must_reclaim_and_claim_before_editing_and_change_invalidates_conflict_confirmation(): void
+    {
+        $record = app(RecordExecutionItem::class);
+        $manage = app(ManageExecutionItem::class);
+        $input = ['status' => 'in_progress', 'started_at' => '2025-01-03 12:00:00', 'performed_on' => null] + $this->base;
+        $item = $record->create($this->member->user, $this->order, (string) Str::uuid(), $input);
+        $token = $manage->conflicts($item->asset_id);
+        $supervisor = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->activate($supervisor);
+        $this->roleFor($supervisor, PermissionKey::ExecutionsRecord, PermissionKey::WorkOrdersAssign);
+        $actor = $supervisor->user;
+        $this->assertFalse($actor->can('record', $item));
+        $this->assertTrue($actor->can('reclaim', $item));
+        $this->assertDenied(fn () => $manage->run($actor, $item, $record->fingerprint($item), 'release'));
+        $queued = $manage->run($actor, $item, $record->fingerprint($item), 'reclaim', ['reason' => 'Técnico indisponível']);
+        $claimed = $manage->run($actor, $queued, $record->fingerprint($queued), 'claim');
+        $this->assertSame($supervisor->id, $claimed->responsible_membership_id);
+        $this->assertSame($this->member->id, $claimed->created_by_membership_id);
+        $this->assertTrue($actor->can('record', $claimed));
+        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'requires_asset' => true]);
+        $service->assetTypeLinks()->create(['asset_type_id' => $this->first->asset_type_id]);
+        $other = ['additional' => true, 'service_id' => $service->id, 'difference_reason' => 'Manutenção adicional'] + $input;
+        try {
+            $record->create($actor, $this->order, (string) Str::uuid(), ['confirmed_conflicts' => $token] + $other);
+            $this->fail('A confirmação antiga não deve autorizar novo trabalho.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('confirmed_conflicts', $failure->errors());
+        }
+        $next = $record->create($actor, $this->order, (string) Str::uuid(), ['confirmed_conflicts' => $manage->conflicts($item->asset_id)] + $other);
+        $this->assertNull($next->planned_item_id);
+        $this->assertTrue((bool) $next->discrepancies()->sole()->commercial_addition);
+        $this->expectException(ValidationException::class);
+        $manage->run($actor, $claimed, $record->fingerprint($claimed), 'change_asset', ['asset_id' => $this->second->id]);
     }
 
     public function test_location_difference_requires_reason_and_unplanned_location_can_be_completed(): void
@@ -109,6 +186,39 @@ class ExecutionItemTest extends AuthorizationTestCase
         $order = app(ReleaseWorkOrder::class)->execute($actor, $order, $order->fingerprint());
         $completed = $action->create($actor, $order, (string) Str::uuid(), $input);
         $this->assertCount(0, $completed->discrepancies);
+    }
+
+    public function test_open_type_consumes_one_slot_per_equipment_and_preserves_the_plan(): void
+    {
+        $service = Service::factory()->create(['active' => true, 'execution_modes' => 'field', 'requires_asset' => true, 'compatibility_mode' => 'all']);
+        $order = $this->releasedOrder([['service_id' => $service->id, 'quantity' => '2', 'planned_mode' => 'field']]);
+        $line = $order->releasedRevision->items->sole();
+        $this->assertNull($line->asset_type_id);
+        $snapshot = $line->planning_snapshot;
+        $actual = app(RecordExecutionItem::class)->create($this->member->user, $order, (string) Str::uuid(), ['service_id' => $service->id] + $this->base);
+        $this->assertSame($line->id, $actual->planned_item_id);
+        $this->assertSame($this->first->id, $line->equipmentLinks()->sole()->asset_id);
+        $this->assertSame($snapshot, $line->refresh()->planning_snapshot);
+        $progress = app(PlannedItemProgress::class)->calculate($line, $line->coveredExecutions());
+        $this->assertSame('1.000', $progress['outstanding']);
+    }
+
+    public function test_reserved_slot_does_not_cover_a_different_equipment(): void
+    {
+        $line = $this->order->releasedRevision->items->sole();
+        ItemEquipment::add($line, [$this->second->id]);
+        $action = app(RecordExecutionItem::class);
+        $data = ['planned_item_id' => $line->id] + $this->base;
+        try {
+            $action->create($this->member->user, $this->order, (string) Str::uuid(), $data);
+            $this->fail('Substituição sem justificativa.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('difference_reason', $failure->errors());
+        }
+        $actual = $action->create($this->member->user, $this->order, (string) Str::uuid(), $data + ['difference_reason' => 'Outro equipamento em campo.']);
+        $this->assertSame('substitution', $actual->discrepancies()->sole()->kind);
+        $this->assertSame($this->second->id, $line->equipmentLinks()->sole()->asset_id);
+        $this->assertSame('1.000', app(PlannedItemProgress::class)->calculate($line, $line->coveredExecutions())['outstanding']);
     }
 
     public function test_generic_identification_additional_and_technical_versions(): void
@@ -141,7 +251,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $line = $order->releasedRevision->items()->sole();
         $assets = [$this->first, $this->second];
         foreach (range(3, 5) as $index) {
-            $assets[] = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $order->customer_id, 'asset_type_id' => $this->first->asset_type_id, 'status' => 'active', 'tag' => 'MAN-'.$index]);
+            $assets[] = AssetFixture::existing(['customer_id' => $order->customer_id, 'asset_type_id' => $this->first->asset_type_id, 'status' => 'active', 'tag' => 'MAN-'.$index]);
         }
         $action = app(RecordExecutionItem::class);
         $occurrences = [];
@@ -165,7 +275,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame('15.000', $progress['available']);
         $this->assertSame('17.000', $progress['outstanding']);
 
-        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['repeated_from_item_id' => $occurrences[0]->id, 'planned_item_id' => $line->id] + $this->base);
+        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $occurrences[0]->id, 'planned_item_id' => $line->id] + $this->base);
         $this->assertCount(0, $repeat->discrepancies);
         $absentInput = ['planned_item_id' => $line->id, 'asset_id' => null, 'quantity' => '2', 'status' => 'not_performed', 'performed_on' => null,
             'non_execution_kind' => 'not_found', 'non_execution_reason' => 'Dois equipamentos não localizados nesta visita.'] + $this->base;
@@ -236,6 +346,30 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame('0.000', $progress['outstanding']);
     }
 
+    public function test_optional_equipment_can_be_identified_later_and_a_planned_type_still_requires_an_asset(): void
+    {
+        $actor = $this->member->user;
+        $service = Service::findOrFail($this->base['service_id']);
+        $service->update(['requires_asset' => false, 'requires_document' => false]);
+        $record = app(RecordExecutionItem::class);
+        $plan = ['service_id' => $service->id, 'quantity' => '1', 'planned_mode' => 'field'];
+        $order = $this->releasedOrder([$plan]);
+        $line = $order->releasedRevision->items()->sole();
+        $this->assertNull($line->asset_type_id);
+        $item = $record->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id] + $this->base);
+        $this->assertSame($this->first->id, $item->asset_id);
+        $this->assertCount(0, $item->discrepancies);
+        $this->assertSame('0.000', app(PlannedItemProgress::class)->calculate($line->fresh(), $line->executionItems()->get())['outstanding']);
+
+        $typed = $this->releasedOrder([['asset_type_id' => $this->first->asset_type_id] + $plan]);
+        try {
+            $record->create($actor, $typed, (string) Str::uuid(), ['planned_item_id' => $typed->releasedRevision->items()->sole()->id, 'asset_id' => null] + $this->base);
+            $this->fail('A planned instrument needs identification.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('asset_id', $error->errors());
+        }
+    }
+
     public function test_quantified_service_repeats_do_not_add_decimal_quantities(): void
     {
         $actor = $this->member->user;
@@ -245,7 +379,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $action = app(RecordExecutionItem::class);
         $input = ['service_id' => $service->id, 'asset_id' => null, 'quantity' => '1.250'] + $this->base;
         $first = $action->create($actor, $order, (string) Str::uuid(), $input);
-        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id, 'repeated_from_item_id' => $first->id, 'quantity' => '0.750'] + $input);
+        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id, 'difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $first->id, 'quantity' => '0.750'] + $input);
         $this->assertCount(0, $repeat->discrepancies);
         $second = $action->create($actor, $order, (string) Str::uuid(), $input);
         $this->assertSame($line->id, $second->planned_item_id);
@@ -254,7 +388,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertNull($progress['identified']);
         $this->assertSame('2.500', $progress['executed']);
         $this->assertSame('0.000', $progress['outstanding']);
-        $largerRepeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id, 'repeated_from_item_id' => $first->id,
+        $largerRepeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $line->id, 'repeated_from_item_id' => $repeat->id,
             'quantity' => '2.000', 'difference_reason' => 'Repetição com quantidade superior.'] + $input);
         $this->assertSame('quantity_change', $largerRepeat->discrepancies()->sole()->kind);
         $this->assertSame('3.250', $largerRepeat->discrepancies()->sole()->actual_quantity);
@@ -355,8 +489,8 @@ class ExecutionItemTest extends AuthorizationTestCase
         $base = $order->releasedRevision;
         [$lineA, $lineB] = $base->items;
         $assetData = ['customer_id' => $order->customer_id, 'asset_type_id' => $this->first->asset_type_id, 'status' => 'active'];
-        $c = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'REV-C']);
-        $d = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'REV-D']);
+        $c = AssetFixture::existing($assetData + ['tag' => 'REV-C']);
+        $d = AssetFixture::existing($assetData + ['tag' => 'REV-D']);
         $action = app(RecordExecutionItem::class);
         $a = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $lineA->id] + $this->base);
         $b = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $lineB->id, 'asset_id' => $this->second->id, 'status' => 'not_performed', 'performed_on' => null, 'non_execution_kind' => 'not_found', 'non_execution_reason' => 'B ausente'] + $this->base);
@@ -444,7 +578,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $lateDecision = $reconcile->execute($actor, $order, $pending->id, $pending->latestEvent->id, ['decision' => 'accept', 'requires_revision' => false, 'requires_commercial_acceptance' => true, 'reason' => 'Documento de autorização prévia localizado após a liberação.'] + $assessment + $authorization);
         $this->assertSame('revised_order', $lateDecision->disposition);
         $this->assertSame($revision->id, $lateDecision->reconciled_revision_id);
-        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $revision->items[1]->id, 'repeated_from_item_id' => $substitute->id, 'asset_id' => $c->id] + $this->base);
+        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['planned_item_id' => $revision->items[1]->id, 'difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $substitute->id, 'asset_id' => $c->id] + $this->base);
         $this->assertSame($revision->id, $repeat->reference_work_order_revision_id);
         $this->assertCount(0, $repeat->discrepancies);
         $this->assertSame('1.000', app(PlannedItemProgress::class)->calculate($revision->items[1], $revision->items[1]->fresh()->coveredExecutions())['executed']);
@@ -620,6 +754,32 @@ class ExecutionItemTest extends AuthorizationTestCase
         $page->mountAction('discrepancyHistory', arguments: ['difference' => $difference->id])->assertActionMounted('discrepancyHistory')->assertSee('Documento não aprovado para entrega.');
     }
 
+    public function test_commercial_addition_keeps_a_pending_case_and_delivers_once_per_eligible_recipient(): void
+    {
+        $actor = $this->member->user;
+        $action = app(RecordExecutionItem::class);
+        $action->create($actor, $this->order, (string) Str::uuid(), $this->base);
+        $extra = $action->create($actor, $this->order, (string) Str::uuid(), ['additional' => true, 'asset_id' => $this->second->id, 'difference_reason' => 'Excedente fictício'] + $this->base);
+        $difference = $extra->discrepancies()->sole();
+        $this->assertFalse($difference->blocksPublication());
+        $readiness = app(WorkOrderClosureReadiness::class);
+        $this->assertFalse($readiness->publicationBlocked($extra));
+        $notices = app(CommercialNotices::class);
+        $notices->deliver($difference->id);
+        $this->assertDatabaseMissing('execution_notices', ['membership_id' => $this->member->id, 'discrepancy_id' => $difference->id]);
+        $commercial = TenantMembership::factory()->for($this->member->tenant)->create();
+        $this->roleFor($commercial, PermissionKey::WorkOrdersReconcile);
+        $this->activate($commercial);
+        $notices->deliver($difference->id);
+        $this->assertTrue($notices->inbox($this->order->id)->sole()->unread);
+        $notices->read($difference->id);
+        $notices->deliver($difference->id);
+        $this->assertFalse($notices->inbox($this->order->id)->sole()->unread);
+        $this->assertSame('pending', $difference->refresh()->status);
+        app(ReconcileDiscrepancy::class)->execute($commercial->user, $this->order, $difference->id, 0, ['decision' => 'assess', 'impact' => 'technical', 'scope' => 'items', 'requires_revision' => false, 'requires_commercial_acceptance' => false, 'reason' => 'Impedimento técnico identificado']);
+        $this->assertTrue($readiness->publicationBlocked($extra));
+    }
+
     public function test_additional_requires_reason_and_attachment_is_private(): void
     {
         $action = app(RecordExecutionItem::class);
@@ -646,8 +806,8 @@ class ExecutionItemTest extends AuthorizationTestCase
     {
         $actor = $this->member->user;
         $assetData = ['customer_id' => $this->order->customer_id, 'asset_type_id' => $this->first->asset_type_id, 'status' => 'active'];
-        $replacement = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'MAN-C']);
-        $additional = app(SaveAsset::class)->execute($actor, null, $assetData + ['tag' => 'MAN-D']);
+        $replacement = AssetFixture::existing($assetData + ['tag' => 'MAN-C']);
+        $additional = AssetFixture::existing($assetData + ['tag' => 'MAN-D']);
         $plan = $this->order->planningData();
         $plan['items'] = [
             ['service_id' => $this->base['service_id'], 'asset_id' => $this->first->id, 'quantity' => '1', 'planned_mode' => 'field'],
@@ -668,7 +828,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame('additional', $extra->discrepancies()->sole()->kind);
         $this->assertSame($snapshot, $order->releasedRevision->snapshot);
         $this->assertSame(4, $order->executionItems()->count());
-        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['repeated_from_item_id' => $first->id, 'planned_item_id' => $plannedA] + $this->base);
+        $repeat = $action->create($actor, $order, (string) Str::uuid(), ['difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $first->id, 'planned_item_id' => $plannedA] + $this->base);
         $this->assertSame($first->id, $repeat->repeated_from_item_id);
     }
 
@@ -715,13 +875,15 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
+        $case = WorkOrderFixture::attachCase($this->order);
         $page = Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id])
             ->fillForm(['service_id' => $this->base['service_id'], 'mode' => 'field'])
             ->callAction(TestAction::make('registerAsset')->schemaComponent('asset_id'), ['asset_type_id' => $this->first->asset_type_id, 'tag' => 'NOVO-1'])
             ->assertHasNoActionErrors();
         $asset = Asset::query()->where('tag', 'NOVO-1')->sole();
+        $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $asset->id]);
         $this->assertSame($this->order->customer_id, $asset->customer_id);
-        $page->callAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'), ['name' => 'Unidade de campo'])
+        $page->callAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'), ['type_name' => 'Base', 'name' => 'Unidade de campo'])
             ->assertHasNoActionErrors();
         $location = $this->order->customer->locations()->where('name', 'Unidade de campo')->sole();
         $page->assertFormSet(['asset_id' => $asset->id, 'customer_location_id' => $location->id])
@@ -852,13 +1014,8 @@ class ExecutionItemTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant);
         Livewire::test(ViewAsset::class, ['record' => $this->first->id])->assertSee('Confirmado na execução')->assertSee('03/02/2026');
         $service->update(['requires_asset' => false, 'recurrence_value' => 90, 'recurrence_unit' => 'days', 'recurrence_source' => 'procedure']);
-        try {
-            $action->create($actor, $this->order, (string) Str::uuid(), $this->base);
-            $this->fail('Serviço sem equipamento aceitou um equipamento.');
-        } catch (ValidationException $error) {
-            $this->assertArrayHasKey('asset_id', $error->errors());
-        }
-        $other = $action->create($actor, $this->order, (string) Str::uuid(), ['asset_id' => null, 'difference_reason' => 'Atividade avulsa'] + $this->base);
+        $optional = $this->releasedOrder([['service_id' => $service->id, 'quantity' => '1', 'planned_mode' => 'field']]);
+        $other = $action->create($actor, $optional, (string) Str::uuid(), ['asset_id' => null] + $this->base);
         $this->assertArrayNotHasKey('next_intervention', $other->currentTechnicalRecord->data);
         $this->assertNull($other->confirmedDueRecord());
     }
@@ -878,7 +1035,7 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame('due_today', $query->forAsset($actor, $this->first)->sole()['date_state']);
         $this->assertSame('10,00 bar', $item->currentTechnicalRecord->data['results']);
         $older = $action->create($actor, $this->order, (string) Str::uuid(), [
-            'repeated_from_item_id' => $item->id, 'planned_item_id' => $item->planned_item_id,
+            'difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $item->id, 'planned_item_id' => $item->planned_item_id,
             'performed_on' => '2025-01-02', 'next_intervention' => ['next_due_date' => '2027-02-01', 'source' => 'procedure'],
         ] + $this->base);
         $this->assertNotSame($item->id, $older->id);
@@ -896,11 +1053,11 @@ class ExecutionItemTest extends AuthorizationTestCase
         $this->assertSame([], $query->matchingAssets($actor, Asset::query(), ['due_from' => '2027-02-01', 'due_to' => '2027-02-01']));
 
         $newer = $action->create($actor, $this->order, (string) Str::uuid(), [
-            'repeated_from_item_id' => $item->id, 'planned_item_id' => $item->planned_item_id, 'performed_on' => '2026-12-01',
+            'difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $older->id, 'planned_item_id' => $item->planned_item_id, 'performed_on' => '2026-12-01',
         ] + $this->base);
         $this->assertSame('undefined', $query->forAsset($actor, $this->first)->firstWhere('item.id', $newer->id)['date_state']);
         $action->create($actor, $this->order, (string) Str::uuid(), [
-            'repeated_from_item_id' => $newer->id, 'planned_item_id' => $newer->planned_item_id, 'performed_on' => '2026-12-01', 'next_intervention' => ['next_due_date' => '2027-01-01', 'source' => 'customer'],
+            'difference_reason' => 'Repetição solicitada pelo cliente', 'repeated_from_item_id' => $newer->id, 'planned_item_id' => $newer->planned_item_id, 'performed_on' => '2026-12-01', 'next_intervention' => ['next_due_date' => '2027-01-01', 'source' => 'customer'],
         ] + $this->base);
         $ambiguous = $query->forAsset($actor, $this->first)->firstWhere('status', 'Ocorrências com data ambígua');
         $this->assertNotNull($ambiguous);
@@ -1019,18 +1176,18 @@ class ExecutionItemTest extends AuthorizationTestCase
             $measure('AUD-01 paginação 25/50, 1500 eventos', fn () => $auditList->set('tableRecordsPerPage', $i % 2 === 0 ? 25 : 50));
         }
         $tenant = $this->member->tenant;
-        $tenant->update(['slug' => 'ui-preview-perf-'.Str::lower(Str::random(8))]);
+        $tenant->update(['slug' => 'empresa-perf-'.Str::lower(Str::random(8))]);
         $this->activate($this->member);
         $customer = $this->first->customer;
         $email = 'perf-'.Str::random(8).'@example.test';
         $password = 'Demo-Portal-Perf-2026!';
-        $invite = parse_url(app(ManageCustomerPortal::class)->issue($actor, $customer, 'Portal fictício', $email), PHP_URL_FRAGMENT);
+        $invite = parse_url(app(ManageCustomerPortal::class)->issue($actor, $customer, $customer->contacts()->create(['name' => 'Portal fictício', 'email' => $email])), PHP_URL_FRAGMENT);
         app(ClaimCustomerPortalInvite::class)->execute($tenant, $invite, $email, $password);
         $this->post(route('portal.authenticate', ['tenant' => $tenant->slug]), ['email' => $email, 'password' => $password])->assertRedirect();
         for ($i = 0; $i < 5; $i++) {
-            $measure('POR-05 paginação de 1202 equipamentos', fn () => $this->get(route('portal.assets', ['tenant' => $tenant->slug, 'page' => $i + 1]))->assertOk());
+            $measure('Portal de certificados com 1202 equipamentos cadastrados', fn () => $this->get(route('portal.certificates', ['tenant' => $tenant->slug, 'page' => $i + 1]))->assertOk());
         }
-        foreach (['ATV-01 paginação 25/50' => 25, 'ATV-01 filtro repetido 50 linhas' => 100, 'AUD-01 paginação 25/50, 1500 eventos' => 25, 'POR-05 paginação de 1202 equipamentos' => 30] as $label => $maximum) {
+        foreach (['ATV-01 paginação 25/50' => 25, 'ATV-01 filtro repetido 50 linhas' => 100, 'AUD-01 paginação 25/50, 1500 eventos' => 25, 'Portal de certificados com 1202 equipamentos cadastrados' => 30] as $label => $maximum) {
             $samples = collect($measurements[$label]);
             $times = $samples->pluck('ms')->sort()->values();
             fwrite(STDOUT, sprintf("\n%s p95: %.1f ms, máximo %d SQL\n", $label, $times[(int) ceil($times->count() * .95) - 1], $samples->max('queries')));

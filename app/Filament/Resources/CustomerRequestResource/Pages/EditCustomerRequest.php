@@ -35,6 +35,9 @@ class EditCustomerRequest extends EditRecord
     #[Locked]
     public bool $caseDetailsOnly = false;
 
+    #[Locked]
+    public bool $focusNotes = false;
+
     public function getView(): string
     {
         return $this->caseDetailsOnly ? 'filament.service-cases.request-editor' : $this->caseEditorView();
@@ -92,6 +95,10 @@ class EditCustomerRequest extends EditRecord
 
     protected function afterFill(): void
     {
+        if ($this->caseDetailsOnly && $this->focusNotes) {
+            $this->form->getComponentByStatePath('notes')->autofocus();
+        }
+
         foreach ($this->data['items'] ?? [] as $key => $row) {
             $this->savedItemIds[$key] = $row['id'];
         }

@@ -6,7 +6,9 @@ use App\Enums\AssetCustodyEventType;
 use App\Enums\ExecutionItemStatus;
 use App\Models\Certificate;
 use App\Models\CustomerRequest;
+use App\Models\Service;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderRevisionItem;
 use App\Services\WorkOrders\WorkOrderClosureReadiness;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -78,16 +80,21 @@ final readonly class CaseFlowProgress
         $received = $latest->count();
         $returned = $latest->where('event_type', AssetCustodyEventType::Returned)->count();
         $released = $latest->where('event_type', AssetCustodyEventType::Released)->count();
-        $known = $lab->pluck('asset_id')->filter()->unique();
+        if ($lab instanceof \Illuminate\Database\Eloquent\Collection) {
+            $lab->loadMissing('equipmentLinks');
+        }
+        $known = $lab->flatMap(fn ($line) => $line->asset_id ? [$line->asset_id] : $line->equipmentLinks->pluck('asset_id')->all())->unique();
         $expected = $known->count();
         $missing = $known->diff($latest->keys())->count();
-        $unassigned = $latest->except($known->all())->countBy('asset.asset_type_id');
-        foreach ($lab->whereNull('asset_id')->whereNotNull('asset_type_id')->groupBy('asset_type_id') as $type => $items) {
-            $quantity = (int) $items->sum('quantity');
-            $expected += $quantity;
-            $missing += max(0, $quantity - $unassigned->get($type, 0));
-        }
-        $total = $received + $missing;
+        $physical = Service::whereKey($lab->reject(fn ($line) => $line instanceof WorkOrderRevisionItem && $line->planning_snapshot)
+            ->pluck('service_id')->filter()->all())
+            ->where('requires_asset', true)->pluck('id');
+        $unidentified = $lab->contains(fn ($line) => ! $line->asset_id
+            && ($line instanceof WorkOrderRevisionItem && $line->planning_snapshot
+                ? $line->requiresEquipment()
+                : $line->asset_type_id || $line->equipmentLinks->isNotEmpty() || $physical->contains($line->service_id))
+            && $line->equipmentLinks->count() < (int) $line->quantity);
+        $total = $unidentified ? null : $received + $missing;
         $firstReceipt = $events->firstWhere('event_type', AssetCustodyEventType::Received)?->occurred_at;
         $lastReturn = $latest->where('event_type', AssetCustodyEventType::Returned)->max('occurred_at');
         $movements = $events->sortByDesc('occurred_at')->map(fn ($event) => [

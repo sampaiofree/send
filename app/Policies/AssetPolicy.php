@@ -2,8 +2,12 @@
 
 namespace App\Policies;
 
+use App\Actions\Certificates\ArchiveRegistration;
+use App\Actions\Registrations\RegistrationContext;
+use App\Actions\ServiceCases\CaseEquipmentRegistration;
 use App\Enums\PermissionKey;
 use App\Models\Asset;
+use App\Models\Certificate;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
 
@@ -23,9 +27,15 @@ class AssetPolicy
         return $membership !== null && $asset->tenant_id === $membership->tenant_id && $this->viewAny($actor);
     }
 
-    public function create(User $actor): bool
+    public function create(User $actor, ?RegistrationContext $context = null): bool
     {
-        return $this->viewAny($actor);
+        if (! $context || ! $this->viewAny($actor)) {
+            return false;
+        }
+
+        return $context instanceof ArchiveRegistration
+            ? $actor->can('importExisting', Certificate::class)
+            : CaseEquipmentRegistration::resolve($actor, $context) !== null;
     }
 
     public function update(User $actor, Asset $asset): bool

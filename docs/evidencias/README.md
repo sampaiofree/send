@@ -1,68 +1,49 @@
 # Evidências por área
 
-[Coordenador da OS](DEV-014/coordenador.md) · [Abertura da OS pelo laboratório](DEV-031/abertura-os.md) · [Aceite obrigatório para OS](DEV-031/aceite-obrigatorio.md) · [Atendimento](DEV-ATD/README.md) · [Cadastros e duplicidade](Cadastros/README.md) · [Preços, proposta e OS](Precos-por-classificacao/README.md) · [Revisão por perfil](UX-por-perfil/README.md)
-
 [Índice](../README.md) · [Estado atual](../planejamento/estado-atual.md) · [Pendências](../planejamento/pendencias.md)
 
 Os relatórios registram os testes, imagens e limitações de cada entrega. Os resultados têm a data e o ambiente da execução original. As pastas mantêm seus identificadores para preservar referências em testes e documentação. Para validar o piloto, consultar o [roteiro DEV-043](DEV-043/README.md).
 
-[Ordem de serviço na ficha · 23/12/2026](DEV-ATD/README.md#ordem-de-serviço-na-ficha) · [Planejamento e análise crítica da OS](DEV-ATD/README.md#planejamento-e-análise-crítica-da-os) · [Local previsto por item](DEV-ATD/README.md#local-previsto-por-item-na-os) · [Detalhes do item](DEV-ATD/README.md#detalhes-do-item)
+[Plataforma](#plataforma-acesso-e-provas-técnicas) · [Cadastros](#cadastros-locais-e-numeração) · [Comercial e operação](#comercial-custódia-e-operação) · [Certificados e portal](#certificados-prazos-e-portal) · [Integrações](#integrações-e-comunicação) · [Interface](#interface-e-experiência-de-uso) · [Homologação](#regressão-operação-e-homologação)
 
-[DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Iniciar proposta](DEV-ATD/README.md#iniciar-proposta) · [Analisado criticamente por](DEV-ATD/README.md#nome-na-proposta) · [Edição comercial por aba](DEV-ATD/README.md#edição-comercial-por-aba) · [Consulta do cliente](DEV-ATD/README.md#consulta-do-cliente-no-atendimento) · [Status por etapa](DEV-ATD/README.md#status-por-etapa) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura)
+## Jornada do atendimento
 
-## Inscrição estadual e site da empresa
-
-**23/12/2026 · RF-01, CFG-03, RN-TEN-005.** Os dois campos são opcionais em **Identidade e contato** e no cadastro da plataforma. A edição empresarial continua protegida por `company.manage` em **Configurações da empresa**. Na plataforma, permanecem as autorizações de criação e edição da empresa. As migrations 000107 a 000109 foram aplicadas em `send_dev` e na base de testes.
-
-No Chrome local, um teste temporário com dados fictícios verificou a navegação com Tab, o salvamento e a reabertura do formulário em [desktop](Empresa/inscricao-estadual.png) e [celular](Empresa/inscricao-estadual-celular.png). A inscrição preservou os zeros e a pontuação. O site recebeu HTTPS quando digitado sem protocolo e ficou restrito ao cadastro.
-
-A [folha comercial e o PDF](../../tests/Feature/Proposals/ProposalSheetTest.php), a [OS](../../tests/Feature/Proposals/CommercialIntegrationTest.php) e os [certificados nativos de manômetro](../../tests/Feature/Certificates/CertificateDraftTest.php) usam a inscrição registrada na revisão. Sem valor, os modelos novos omitem também o rótulo. As versões anteriores continuam disponíveis. A validação é local e o aceite dos modelos pela SEND continua pendente.
-
-No PHP 8.5.1 e MySQL 8.4 de testes, `vendor/bin/phpunit` concluiu **40 testes e 1.085 asserções**. A execução conjunta atingiu o limite de 128 MB e a conferência foi repetida em três grupos, mantendo esse limite.
-
-| Escopo | Testes | Asserções |
-|---|---:|---:|
-| Campos de Empresa em `FeedbackTest`, `PlatformAdministrationTest`, `PermissionGroupsTest`, `ProposalSheetTest` e `ProposalIssuanceTest` | 27 | 573 |
-| Folhas de proposta e OS, numeração compartilhada e manômetro identificado em `CommercialIntegrationTest` | 9 | 386 |
-| Versões, classificação, local de execução e preservação da publicação em `CertificateDraftTest` | 4 | 126 |
-
-Também passaram `vendor/bin/pint --test` nos arquivos PHP alterados, `npm run build` e `git diff --check`. A consulta `php artisan migrate:status --pending` confirmou que não há migrations pendentes na base local de desenvolvimento.
-
-## Logotipo da empresa
-
-**23/12/2026 · RF-01, RF-16, CFG-03 e RN-TEN-005.** Em **Configurações → Empresa**, a seção **Identidade e contato** concentra a prévia, a troca e o download. A permissão `company.manage` permanece na categoria **Configurações da empresa**. O vínculo ativo permite ver a miniatura na navegação.
-
-No Chrome local, um teste temporário com empresa fictícia abriu o painel pelo teclado, enviou a imagem de demonstração e confirmou a atualização da prévia e das miniaturas com o nome fantasia ainda em edição. Foram verificadas larguras de 1366, 390 e 320 px, sem rolagem horizontal. A imagem de demonstração foi usada apenas no armazenamento de testes.
-
-[Sem logotipo](Empresa/sem-logotipo.png) · [Prévia no envio](Empresa/envio.png) · [Barra superior](Empresa/barra-superior.png) · [Seletor lateral](Empresa/seletor-lateral.png) · [Celular](Empresa/celular.png) · [Tema escuro](Empresa/tema-escuro.png)
-
-No PHP 8.5.1 com MySQL de testes, o PHPUnit passou com 26 testes e 283 asserções em `PrivateFilesTest`, `FeedbackTest`, `ShellAccessTest`, `PermissionGroupsTest` e no caso `test_multi_page_pdf_embeds_logo_and_protects_original_bytes_after_brand_change` de `ProposalIssuanceTest`. A cobertura inclui isolamento, envio e download negados, imagem inválida ou corrompida, troca do logotipo, descarte em navegação lenta e preservação do PDF emitido. Também passaram `composer validate`, `composer check-platform-reqs --lock`, Pint nos quatro arquivos PHP da mudança, `npm run build` e `git diff --check`.
-
-## Nome da empresa na lateral
-
-**23/12/2026 · RF-16.** O seletor limita o nome da empresa ativa ao espaço entre a miniatura e a seta. O texto completo permanece no botão. O ajuste é visual e preserva a identificação nos documentos e no cadastro.
-
-No Chrome local, um cenário com dois vínculos e logotipo fictício verificou a altura de uma linha, o alinhamento da imagem e da seta e a abertura do seletor pelo teclado. Capturas de [nome longo no desktop](Empresa/nome-longo.png), [nome longo no celular](Empresa/nome-longo-celular.png) e [nome curto no celular](Empresa/nome-curto-celular.png).
-
-O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O comando `vendor/bin/phpunit tests/Feature/Filament/ShellAccessTest.php tests/Unit/PermissionGroupsTest.php` concluiu 10 testes com 90 asserções. Também passaram Pint, `node --check tests/Browser/theme.cjs`, `npm run build` e `git diff --check`.
-
-## Menu da empresa
-
-**23/12/2026 · RF-16.** O [teste de navegação](../../tests/Feature/Filament/ShellAccessTest.php) verificou que a visão geral de uma empresa de demonstração autorizada mantém Configurações e omite o grupo Homologação visual e seus três links. O acesso direto às páginas de exemplo continua sujeito ao ambiente, à empresa e às permissões do vínculo ativo. No PHP 8.5.1 com MySQL de testes e Chrome local, `vendor/bin/phpunit tests/Feature/Filament/ShellAccessTest.php tests/Unit/PermissionGroupsTest.php` passou com 10 testes e 90 asserções. Pint, build e `git diff --check` também passaram.
+| Etapa | Evidências locais |
+|---|---|
+| Ficha e navegação | [DEV-ATD · Atendimento centralizado, transição e testes](DEV-ATD/README.md) · [Iniciar proposta](DEV-ATD/README.md#iniciar-proposta) · [Analisado criticamente por](DEV-ATD/README.md#nome-na-proposta) · [Edição comercial por aba](DEV-ATD/README.md#edição-comercial-por-aba) · [Consulta do cliente](DEV-ATD/README.md#consulta-do-cliente-no-atendimento) · [Status por etapa](DEV-ATD/README.md#status-por-etapa) · [Novo atendimento](DEV-ATD/README.md#novo-atendimento) · [Cadastro separado de cliente e contato](DEV-009/README.md#cliente-e-contato-em-painéis-separados) · [Solicitante obrigatório](DEV-ATD/README.md#solicitante-na-abertura) |
+| Serviços e custódia | [Serviços e equipamentos no atendimento · 24/12/2026](Servicos-e-equipamentos/README.md) · [Menu Ações e edição de serviços no painel lateral · 24/12/2026](Acoes-por-linha/README.md) · [Recibos de entrega no atendimento](DEV-ATD/recibos-de-entrega.md) |
+| Aceite e abertura da OS | [Aceite obrigatório](DEV-031/aceite-obrigatorio.md) · [Abertura pelo laboratório](DEV-031/abertura-os.md) · [Coordenador da OS](DEV-014/coordenador.md) |
+| Planejamento | [Ordem de serviço na ficha · 23/12/2026](DEV-ATD/README.md#ordem-de-serviço-na-ficha) · [Planejamento e análise crítica da OS](DEV-ATD/README.md#planejamento-e-análise-crítica-da-os) · [Local previsto por item](DEV-ATD/README.md#local-previsto-por-item-na-os) · [Detalhes do item](DEV-ATD/README.md#detalhes-do-item) |
+| Execução | [Execução de serviços · 24/12/2026](Execucao-de-servicos/README.md) · [Tabela de serviços na Execução · 24/12/2026](Execucao-tabela/README.md) |
+| Elaboração | [Editor por serviço e acesso ao PDF · 24/12/2026](Atendimento-documentos/editor-por-servico.md) · [Atendimento · conclusão técnica e elaboração separadas · 24/12/2026](Atendimento-documentos/README.md) · [Prévia do manômetro e navegação da fila · 24/12/2026](DEV-032/layout-v4.md) |
+| Etiqueta após publicação | [Análise do modelo e do QR · 24/12/2026](Etiqueta-de-calibracao/README.md) · [Lista, prévia e PDF de prova · 27/12/2026](Etiqueta-de-calibracao/2026-12-27/README.md) |
+| Acervo e entrega | [Unidade e contato durante a importação · 26/12/2026](Importacao-de-certificados/cadastros/README.md) · [Contatos e acesso ao portal · 26/12/2026](Portal-multiusuario/acesso-contatos.md) · [QR antes do anexo · 26/12/2026](Importacao-de-certificados/qr/README.md) · [Acervo de certificados já emitidos · 24/12/2026](Importacao-de-certificados/README.md) · [Portal do Cliente Multiusuário · 24/12/2026](Portal-multiusuario/README.md) |
 
 ## Plataforma, acesso e provas técnicas
 
+- [Operação empresarial sem restrições de homologação · 24/12/2026](Operacao/README.md)
+- [Configuração inicial, modelos opcionais e primeira proposta](Configuracao-inicial/README.md)
+- [Cadastro de empresa e primeiro acesso do proprietário](Primeiro-acesso/README.md)
+- [Avisos de Configurações · padrões da proposta e comunicações](Avisos-configuracoes/README.md)
+- [Auditoria · leitura, busca e detalhes dos eventos](Auditoria/README.md)
+- [Identidade, logotipo e navegação da empresa](Empresa/README.md)
 - [Temas dos painéis empresarial e administrativo](Temas/README.md)
 - [DEV-005 · Evidências de homologação visual — DEV-005](DEV-005/README.md)
 - [DEV-006 · Evidências DEV-006 — administração SaaS e configurações](DEV-006/README.md)
+- [Cloudflare R2 por empresa](Operacao/r2.md)
 - [DEV-007 — Auditoria e armazenamento privado](DEV-007.md)
 - [DEV-008 — Prova técnica de PDF e QR Code](DEV-008.md)
 - [Proprietário, perfis e modo de atuação](Equipe-e-perfis/README.md)
 
 ## Cadastros, locais e numeração
 
-- [Busca e prevenção de duplicidade em quatro cadastros](Cadastros/README.md)
+- [Painel de edição na ficha do cliente](Cadastros/painel-cliente.md) · [Máscaras e página de edição](Cadastros/edicao-cliente.md)
+- [Espaços iniciais nos nomes de empresa, cliente e contato](Cadastros/nomes.md)
+- [Consulta por CEP em Empresa, cliente e instalação](Cadastros/cep.md)
 
+- [Menu da ficha do cliente · DEV-009A · 24/12/2026](DEV-009A/README.md)
+- [Menu de Cadastros e acesso por perfil](Cadastros/menu-lateral.md)
+- [Busca e prevenção de duplicidade em quatro cadastros](Cadastros/README.md)
 - [DEV-009 — Cadastro de clientes, contatos e endereços](DEV-009/README.md)
 - [DEV-010 — Tipos e schemas técnicos versionados](DEV-010/README.md)
 - [DEV-011 — Equipamentos e instrumentos](DEV-011/README.md)
@@ -74,7 +55,8 @@ O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O
 
 ## Comercial, custódia e operação
 
-- [DEV-014 — Ordem de serviço direta e revisão 00](DEV-014/README.md)
+- [Preços, proposta e OS](Precos-por-classificacao/README.md)
+- [DEV-014 — OS direta e revisão 00 (legado)](DEV-014/README.md)
 - [DEV-015 — Central da OS e visita técnica](DEV-015/README.md)
 - [DEV-016 — Execução por equipamento e serviço](DEV-016/README.md)
 - [DEV-017 — Recebimento e custódia de equipamentos](DEV-017/README.md)
@@ -96,6 +78,9 @@ O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O
 
 ## Certificados, prazos e portal
 
+- [Acervo · PDFs modernos e verificação do deploy](Importacao-de-certificados/pdf-moderno/README.md)
+- [Acervo · seleção de contatos, consentimento do WhatsApp e diagnóstico de PDF](Importacao-de-certificados/contatos/README.md)
+- [Acervo · próxima calibração, cadastro de equipamento e modelos de avisos](Importacao-de-certificados/prazo-envio/README.md)
 - [DEV-019 — Elaboração de certificado de manômetro](DEV-019/README.md)
 - [DEV-020 — Conferência e aprovação técnica](DEV-020/README.md)
 - [DEV-021 — Geração e publicação segura](DEV-021/README.md)
@@ -105,7 +90,7 @@ O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O
 - [DEV-033 — Importação de PDFs externos](DEV-033/README.md)
 - [DEV-034 — Revisão e substituição de documentos](DEV-034/README.md)
 - [DEV-035 — Cancelamento documental](DEV-035/README.md)
-- [DEV-036 — Portal completo](DEV-036/README.md)
+- [DEV-036 — Portal anterior à versão multiusuário](DEV-036/README.md)
 - [DEV-037 — Download em lote](DEV-037/README.md)
 - [DEV-038 — Consulta de vencimentos](DEV-038/README.md)
 
@@ -116,6 +101,10 @@ O [teste de navegador](../../tests/Browser/theme.cjs) passou em 1440 e 390 px. O
 
 ## Interface e experiência de uso
 
+[Revisão visual e edição lateral no resumo do atendimento](Revisao-visual/README.md) · [Inventário por tela](Revisao-visual/inventario.md)
+
+- [Revisão dos campos de formulário · decisões, usos e testes](UX-campos/README.md)
+- [Revisão por perfil](UX-por-perfil/README.md)
 - [DEV-024 — Jornada integrada e revisão de UX](DEV-024/README.md)
 - [DEV-039 — Visão geral e auditoria](DEV-039/README.md)
 - [DEV-039.1 — Visão geral e filas de trabalho](DEV-039.1/README.md)

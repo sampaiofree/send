@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    @include('filament.components.settings-callout', ['key' => 'company'])
     <form novalidate wire:submit="save" class="space-y-5">
         {{ $this->form }}
         <div class="send-form-actions flex flex-wrap items-center gap-3">
@@ -10,6 +11,9 @@
 
 @script
 <script>
+    {!! file_get_contents(resource_path('js/company-masks.js')) !!}
+    setupCompanyMasks($wire, @js(\App\Services\Company\LocationCatalog::stateNames()), @js(\App\Services\Company\BrazilianMasks::registrations()))
+
     $wire.on('company-logo-updated', ({ preview }) => {
         if (!preview?.startsWith('data:image/png;base64,')) return
 

@@ -17,6 +17,16 @@ return [
 
     'private_disk' => env('PRIVATE_FILESYSTEM_DISK', 'private'),
 
+    'r2' => [
+        'account_id' => env('R2_ACCOUNT_ID'),
+        'bucket_prefix' => env('R2_BUCKET_PREFIX'),
+        'client' => [
+            'key' => env('R2_ACCESS_KEY_ID'),
+            'secret' => env('R2_SECRET_ACCESS_KEY'),
+            'http' => ['connect_timeout' => 5, 'timeout' => 30],
+        ],
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

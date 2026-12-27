@@ -3,15 +3,13 @@
 namespace App\Services\Proposals;
 
 use App\Enums\IntegrationChannel as Channel;
-use App\Models\MessageTemplate;
+use App\Enums\MessageEvent;
 use App\Models\ProposalRevision;
 use Illuminate\Validation\ValidationException;
 
 final class ProposalMessage
 {
-    public const EVENT = 'proposal_sent';
-
-    public const DEFAULT_VERSION = 1;
+    public const EVENT = MessageEvent::Proposal->value;
 
     public const LINK = '[link da proposta protegido]';
 
@@ -19,18 +17,22 @@ final class ProposalMessage
 
     public static function defaults(Channel $channel): array
     {
-        return $channel === Channel::Smtp ? [
-            'subject' => 'Proposta comercial {numero_proposta} · {empresa}',
+        return [
+            'subject' => $channel === Channel::Smtp ? 'Proposta comercial {numero_proposta} · {empresa}' : null,
             'body' => "Olá, {nome}!\n\nSegue a proposta comercial {numero_proposta}, revisão {revisao}, para sua análise.\n\nVisualize ou baixe o PDF até {validade} pelo link abaixo.\n{link_proposta}\n\nEstamos à disposição para esclarecer dúvidas.\n\nAtenciosamente,\n{empresa}",
-        ] : ['subject' => null, 'body' => "Olá, {nome}! Aqui é a equipe da {empresa}.\n\nA proposta {numero_proposta}, revisão {revisao}, já está disponível.\nVocê pode consultar o PDF até {validade} pelo link abaixo.\n\n{link_proposta}"];
+        ];
     }
 
     public static function current(Channel $channel): array
     {
-        $row = MessageTemplate::query()->where('event', self::EVENT)->where('channel', $channel->value)->latest('version')->first();
-        $text = $row?->only('subject', 'body') ?? self::defaults($channel);
+        $current = MessageEvent::Proposal->current();
+        if ($channel === Channel::Chait) {
+            $current['text'] = ['subject' => null, 'body' => $current['legacy'] ?? $current['text']['body']];
+        }
+        $current['version'] = $current['legacy_versions'][$channel->value] ?? $current['version'];
+        unset($current['legacy'], $current['legacy_versions']);
 
-        return ['text' => $text, 'version' => $row?->version ?? self::DEFAULT_VERSION, 'changed' => $row?->created_at, 'custom' => $text !== self::defaults($channel)];
+        return $current;
     }
 
     public static function variables(ProposalRevision $revision, string $name): array

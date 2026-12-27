@@ -50,13 +50,19 @@ class Service extends Model
 
     public function equipmentCompatibility(): ServiceCompatibility
     {
-        return $this->requires_asset ? $this->compatibility_mode : ServiceCompatibility::NotApplicable;
+        return $this->compatibility_mode;
+    }
+
+    public function soleAssetTypeId(): ?int
+    {
+        // A suggested type would commit an optional line to physical equipment.
+        return $this->requires_asset && $this->equipmentCompatibility() === ServiceCompatibility::Specific && $this->assetTypeLinks->count() === 1
+            ? $this->assetTypeLinks->first()->asset_type_id : null;
     }
 
     public function acceptsAssetType(int $typeId): bool
     {
         return match ($this->equipmentCompatibility()) {
-            ServiceCompatibility::NotApplicable => false,
             ServiceCompatibility::All => true,
             ServiceCompatibility::Specific => $this->assetTypeLinks->contains('asset_type_id', $typeId),
         };

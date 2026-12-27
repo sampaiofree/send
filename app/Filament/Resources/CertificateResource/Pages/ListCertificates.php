@@ -2,9 +2,10 @@
 
 namespace App\Filament\Resources\CertificateResource\Pages;
 
+use App\Actions\Certificates\ArchiveQr;
 use App\Actions\Certificates\SaveCertificateDraft;
-use App\Filament\Resources\CertificateResource;
-use App\Filament\Support\AuthorizedListRecords;
+use App\Filament\Support\ArchiveImport;
+use App\Filament\Support\CertificateNavigation;
 use App\Filament\Support\FormErrors;
 use App\Models\Certificate;
 use App\Models\ServiceExecutionItem;
@@ -15,16 +16,40 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
-class ListCertificates extends AuthorizedListRecords
+class ListCertificates extends CertificateList
 {
-    protected static string $resource = CertificateResource::class;
+    /** @var array{id: int, url: string}|null */
+    #[Locked]
+    public ?array $archiveQr = null;
+
+    #[Locked]
+    public ?string $archiveContactSnapshot = null;
+
+    #[Locked]
+    public ?int $archiveLocationCustomerId = null;
+
+    public function dehydrate(): void
+    {
+        if (($this->mountedActions[1]['name'] ?? null) !== 'registerLocation') {
+            $this->archiveLocationCustomerId = null;
+        }
+        if (($this->mountedActions[1]['name'] ?? null) !== 'registerContact') {
+            $this->archiveContactSnapshot = null;
+        }
+        // A confirmation or quick registration can temporarily cover the import drawer.
+        if ($this->archiveQr && ($this->mountedActions[0]['name'] ?? null) !== 'importExisting') {
+            app(ArchiveQr::class)->cancel(Filament::auth()->user(), $this->archiveQr['id']);
+            $this->archiveQr = null;
+        }
+    }
 
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('queue')->label('Certificados a elaborar')->icon('heroicon-o-queue-list')->color('gray')
-                ->authorize(fn () => CertificateResource::canCreate())->url(CertificateResource::getUrl('queue')),
+            (new ArchiveImport)->make($this->registrationDrawer('importExisting', 'Importar certificado existente', 'Importar certificado', 'heroicon-o-arrow-up-tray')
+                ->icon('heroicon-m-arrow-up-tray')),
             Action::make('createDraft')->label('Elaborar certificado')->icon('heroicon-m-plus')
                 ->authorize(fn () => Gate::allows('create', Certificate::class))
                 ->modalHeading('Elaborar certificado')->modalSubmitActionLabel('Criar rascunho')
@@ -52,7 +77,7 @@ class ListCertificates extends AuthorizedListRecords
                     } catch (ValidationException $failure) {
                         throw FormErrors::forSchema($failure, $action->getLivewire()->getMountedActionSchema());
                     }
-                    $this->redirect(CertificateResource::getUrl('edit', ['record' => $certificate->id]));
+                    $this->redirect(CertificateNavigation::editorUrl($this, $certificate));
                 }),
         ];
     }

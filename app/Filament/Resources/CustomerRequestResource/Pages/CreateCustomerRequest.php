@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\CustomerRequestResource\Pages;
 
+use App\Filament\Pages\Overview;
 use App\Filament\Resources\CustomerRequestResource;
+use App\Filament\Support\StartServiceCase;
 use App\Models\ServiceCase;
+use App\Services\Company\CompanyReadiness;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -25,6 +28,18 @@ class CreateCustomerRequest extends CreateRecord
     public function getTitle(): string
     {
         return ServiceCase::navigation() ? 'Novo atendimento' : 'Nova solicitação';
+    }
+
+    protected function fillForm(): void
+    {
+        if (! app(CompanyReadiness::class)->canStart()) {
+            StartServiceCase::notify();
+            $this->redirect(Overview::getUrl());
+
+            return;
+        }
+
+        parent::fillForm();
     }
 
     protected function beforeFill(): void

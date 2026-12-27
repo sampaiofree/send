@@ -2,7 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\Authorization\ChangeCertificateApprovalMode;
 use App\Actions\Authorization\DeleteRole;
+use App\Actions\Authorization\EmployeeFirstAccess;
+use App\Actions\Authorization\ImportRoleTemplates;
 use App\Actions\Authorization\ManageEmployeeAccess;
 use App\Actions\Authorization\ManageRoleAssignment;
 use App\Actions\Authorization\ManageTechnicalAuthorization;
@@ -12,6 +15,7 @@ use App\Enums\TechnicalClassification;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\RendersPermissionSnapshot;
+use App\Filament\Support\SettingsNotices;
 use App\Models\EmployeeInvite;
 use App\Models\Role;
 use App\Models\Service;
@@ -40,6 +44,7 @@ use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -63,6 +68,9 @@ class TeamSettings extends Page implements HasTable
     public array $deletionImpact = [];
 
     #[Locked]
+    public array $approvalImpact = [];
+
+    #[Locked]
     public string $tab = 'members';
 
     public static function tabs(): array
@@ -80,10 +88,19 @@ class TeamSettings extends Page implements HasTable
         return static::tabs() !== [];
     }
 
+    public function getFooter(): ?View
+    {
+        return view('filament.components.first-access-credentials', [
+            'event' => 'employee-credentials',
+            'recipient' => 'usuário',
+        ]);
+    }
+
     public function mount(): void
     {
         abort_unless(static::canAccess(), 403);
-        $this->tab = array_key_first(static::tabs());
+        $tabs = static::tabs();
+        $this->tab = request()->query('tab') === 'roles' && isset($tabs['roles']) ? 'roles' : array_key_first($tabs);
     }
 
     public function selectTab(string $tab): void
@@ -113,7 +130,10 @@ class TeamSettings extends Page implements HasTable
 
     private function membersTable(Table $table): Table
     {
-        return $table->query($this->members()->with(['user', 'roleAssignments.role']))
+        return $table->query($this->members()->with([
+            'user' => fn ($query) => $query->withExclusiveFirstAccess(),
+            'roleAssignments.role.permissionAssignments.permission',
+        ]))
             ->columns([
                 TextColumn::make('user.name')->weight('semibold')->label('Nome')->searchable()->wrap(),
                 TextColumn::make('user.email')->label('E-mail')->searchable()->wrap(),
@@ -121,8 +141,28 @@ class TeamSettings extends Page implements HasTable
                     ->state(fn (TenantMembership $record) => $record->id === app(TenantContext::class)->tenant()->owner_membership_id ? 'Proprietário' : 'Funcionário')
                     ->color(fn (string $state) => $state === 'Proprietário' ? 'primary' : 'gray'),
                 TextColumn::make('roles')->label('Perfis')->state(fn (TenantMembership $record) => $record->roleAssignments->pluck('role.name')->all())->listWithLineBreaks()->wrap(),
-                TextColumn::make('status')->label('Situação')->badge()->formatStateUsing(fn ($state) => $state->value === 'active' ? 'Ativo' : 'Inativo'),
-            ])->headerActions([$this->inviteAction()])->recordActions([ActionGroup::make([
+                TextColumn::make('status')->label('Situação')->badge()
+                    ->state(fn (TenantMembership $record) => match (true) {
+                        $record->status->value !== 'active' => 'Inativo',
+                        ! $record->user->initial_password_hash => 'Ativo',
+                        $record->user->initial_password_expires_at?->isFuture() => 'Primeiro acesso pendente',
+                        default => 'Senha temporária expirada',
+                    })
+                    ->color(fn (string $state) => match ($state) {
+                        'Ativo' => 'success',
+                        'Inativo' => 'gray',
+                        default => 'warning',
+                    }),
+            ])->headerActions([$this->createEmployeeAction()])->recordActions([ActionGroup::make([
+                Action::make('reissueEmployee')->label('Gerar nova senha temporária')->icon('heroicon-o-key')
+                    ->authorize(fn (TenantMembership $record) => app(EmployeeFirstAccess::class)->canReissue(Filament::auth()->user(), $record))
+                    ->requiresConfirmation()
+                    ->modalHeading('Gerar nova senha temporária?')
+                    ->modalDescription(fn (TenantMembership $record) => "A senha anterior de {$record->user->email} deixará de funcionar. A nova será exibida uma única vez.")
+                    ->modalSubmitActionLabel('Gerar nova senha')
+                    ->action(function (TenantMembership $record, EmployeeFirstAccess $access) {
+                        $this->showCredentials($access->reissue(Filament::auth()->user(), $record));
+                    }),
                 Action::make('assignRole')->label('Atribuir perfil')->icon('heroicon-o-user-plus')->slideOver()->unsavedChangesAlert()
                     ->authorize(fn (TenantMembership $record) => Gate::allows('manageAssignments', [Role::class, $record]))
                     ->schema([Select::make('role_id')->label('Perfil')->required()->searchable()->options(fn (TenantMembership $record) => Role::where('active', true)->get()->filter(fn (Role $role) => Gate::allows('assign', [$role, $record]))->pluck('name', 'id'))])
@@ -149,6 +189,38 @@ class TeamSettings extends Page implements HasTable
             ])]);
     }
 
+    private function createEmployeeAction(): Action
+    {
+        return DrawerDiscard::protect(
+            Action::make('createEmployee')->label('Novo usuário')->icon('heroicon-o-plus')
+                ->slideOver()->modalWidth(Width::Large)->modalSubmitActionLabel('Gerar acesso'),
+            'Descartar cadastro de usuário?', 'Você perderá os dados preenchidos.', 'Descartar', 'discardEmployee',
+        )
+            ->authorize(fn () => Gate::check([PermissionKey::UsersManage->value, PermissionKey::RolesAssign->value]))
+            ->disabled(fn () => app(EmployeeFirstAccess::class)->delegableRoles(Filament::auth()->user()) === [])
+            ->tooltip(fn (Action $action) => $action->isDisabled() ? 'Antes de cadastrar um usuário, é preciso ter um perfil ativo que você possa atribuir.' : null)
+            ->modalDescription('Entregue a senha temporária diretamente ao usuário. Nenhum e-mail será enviado.')
+            ->schema([
+                TextInput::make('name')->label('Nome')->required()->maxLength(255)->autofocus(),
+                TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255),
+                Select::make('role_id')->label('Perfil inicial')->required()->searchable()
+                    ->options(fn () => app(EmployeeFirstAccess::class)->delegableRoles(Filament::auth()->user()))
+                    ->noOptionsMessage('Não há perfis ativos que você possa atribuir.'),
+            ])
+            ->action(function (array $data, EmployeeFirstAccess $access) {
+                try {
+                    $this->showCredentials($access->create(Filament::auth()->user(), $data['name'], $data['email'], (int) $data['role_id']));
+                } catch (ValidationException $failure) {
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
+            });
+    }
+
+    private function showCredentials(#[\SensitiveParameter] array $access): void
+    {
+        $this->dispatch('employee-credentials', email: $access['email'], password: $access['password']);
+    }
+
     public function inviteAction(): Action
     {
         return Action::make('invite')->label('Convidar usuário')->icon('heroicon-o-plus')->slideOver()->unsavedChangesAlert()->closeModalByClickingAway(false)
@@ -157,26 +229,12 @@ class TeamSettings extends Page implements HasTable
             ->schema([TextInput::make('recipient_name')->label('Nome')->required()->maxLength(255), TextInput::make('recipient_email')->label('E-mail')->email()->required()->maxLength(255)])
             ->action(function (array $data) {
                 try {
-                    $url = app(ManageEmployeeAccess::class)->issue(Filament::auth()->user(), $data['recipient_name'], $data['recipient_email']);
+                    app(ManageEmployeeAccess::class)->issue(Filament::auth()->user(), $data['recipient_name'], $data['recipient_email']);
                 } catch (ValidationException $failure) {
                     throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                 }
-                if ($url === null) {
-                    $this->success('Convite enviado por e-mail');
-
-                    return;
-                }
-                $this->replaceMountedAction('inviteReady', ['url' => $url]);
+                $this->success('Convite enviado por e-mail');
             });
-    }
-
-    public function inviteReadyAction(): Action
-    {
-        return Action::make('inviteReady')->authorize(fn () => Gate::allows(PermissionKey::UsersManage->value)
-            && ManageEmployeeAccess::demo(app(TenantContext::class)->tenant()))
-            ->modalHeading('Convite gerado')->modalDescription('Compartilhe o link individual por um canal seguro.')
-            ->fillForm(fn (array $arguments) => ['invitation' => $arguments['url'] ?? ''])
-            ->schema([TextInput::make('invitation')->label('Link de ativação')->readOnly()->dehydrated(false)->copyable()])->modalSubmitAction(false)->modalCancelActionLabel('Fechar');
     }
 
     private function invitesTable(Table $table): Table
@@ -199,18 +257,17 @@ class TeamSettings extends Page implements HasTable
             'Descartar alterações no perfil?', 'Você perderá as alterações que ainda não salvou neste perfil.', 'Descartar', 'discardRole',
         )
             ->authorize(fn (?Role $record) => $record ? Gate::allows('update', $record) : Gate::allows('create', Role::class))
-            ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'description', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->diff(PermissionKey::RETIRED)->values()->all()] : ['active' => true])
+            ->fillForm(fn (?Role $record) => $record ? $record->only('name', 'active') + ['permissions' => $record->permissionAssignments()->with('permission')->get()->pluck('permission.key')->diff(PermissionKey::RETIRED)->values()->all()] : ['active' => true])
             ->schema(fn () => [
                 Flex::make([
                     TextInput::make('name')->label('Nome')->required()->maxLength(120),
                     Toggle::make('active')->label('Ativo')->grow(false)->extraFieldWrapperAttributes(['class' => 'pb-2']),
                 ])->verticallyAlignEnd(),
-                Textarea::make('description')->label('Descrição')->afterLabel('(opcional)')->rows(1)->autosize()->maxLength(10000),
                 $this->permissionList(),
             ])
             ->action(function (?Role $record, array $data) {
                 try {
-                    app(SaveRole::class)->execute(Filament::auth()->user(), $record, $data['name'], $data['description'] ?? null, $data['active'], array_map(fn ($key) => PermissionKey::from($key), $data['permissions'] ?? []));
+                    app(SaveRole::class)->execute(Filament::auth()->user(), $record, $data['name'], $record?->description, $data['active'], array_map(fn ($key) => PermissionKey::from($key), $data['permissions'] ?? []));
                 } catch (ValidationException $failure) {
                     throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                 }
@@ -229,7 +286,7 @@ class TeamSettings extends Page implements HasTable
             ->searchable()->searchPrompt('Buscar permissão ou categoria')
             ->noSearchResultsMessage('Nenhuma permissão encontrada. Tente outro termo.')
             ->options($permissions->map->label())
-            ->descriptions($permissions->map->description());
+            ->descriptions($permissions->map->description(app(TenantContext::class)->tenant()->usesProfileCertificateApproval()));
     }
 
     private function rolesTable(Table $table): Table
@@ -245,7 +302,18 @@ class TeamSettings extends Page implements HasTable
             ->trackDeselectedRecords(false)
             ->checkIfRecordIsSelectableUsing(fn (Role $record) => Gate::allows('delete', $record))
             ->toolbarActions([$this->deleteRoleAction(bulk: true)])
-            ->headerActions([$this->roleEditor('createRole')])->recordActions([
+            ->headerActions([
+                Action::make('importRoles')->label('Importar modelo')->icon('heroicon-o-arrow-down-tray')->outlined()
+                    ->authorize(fn () => app(ImportRoleTemplates::class)->available(Filament::auth()->user()))
+                    ->requiresConfirmation()->modalHeading('Importar perfis de acesso?')
+                    ->modalDescription('Cria os perfis Atendimento, Comercial e Laboratório que ainda não existem. Perfis existentes e acessos dos usuários serão mantidos. Revise as permissões antes de atribuí-los.')
+                    ->modalSubmitActionLabel('Importar modelo')
+                    ->action(function (ImportRoleTemplates $import): void {
+                        $count = $import->execute(Filament::auth()->user());
+                        $this->success($count === 1 ? '1 perfil importado' : "{$count} perfis importados");
+                    }),
+                $this->roleEditor('createRole'),
+            ])->recordActions([
                 ActionGroup::make([$this->roleEditor('editRole'), $this->deleteRoleAction()]),
             ]);
     }
@@ -335,8 +403,59 @@ class TeamSettings extends Page implements HasTable
             ->body('Atualize a lista e selecione apenas os perfis que você pode excluir.')->send();
     }
 
+    public function changeApprovalModeAction(): Action
+    {
+        return Action::make('changeApprovalMode')
+            ->authorize(fn () => $this->tab === 'technical' && app(TenantContext::class)->hasFullAccess())
+            ->requiresConfirmation()
+            ->mountUsing(function (Action $action, array $arguments, ChangeCertificateApprovalMode $change): void {
+                $this->approvalImpact = [];
+                $mode = $arguments['mode'] ?? null;
+                if (! in_array($mode, ['profile', 'service'], true)) {
+                    $action->cancel();
+                }
+
+                try {
+                    $this->approvalImpact = ['mode' => $mode] + $change->preview(Filament::auth()->user(), $mode);
+                } catch (ValidationException $failure) {
+                    $this->notifyApprovalConflict($failure);
+                    $action->cancel();
+                }
+            })
+            ->modalHeading(fn () => ($this->approvalImpact['mode'] ?? null) === 'profile'
+                ? 'Mudar para aprovação por perfil de acesso?'
+                : 'Mudar para aprovação por serviço?')
+            ->modalDescription('Confira o impacto da mudança na equipe e nos documentos.')
+            ->modalContent(fn () => $this->approvalImpact ? view('filament.components.approval-mode-impact', $this->approvalImpact) : null)
+            ->modalSubmitActionLabel('Alterar critério')
+            ->action(function (ChangeCertificateApprovalMode $change): void {
+                abort_unless(isset($this->approvalImpact['mode'], $this->approvalImpact['token']), 403);
+                try {
+                    $change->execute(Filament::auth()->user(), $this->approvalImpact['mode'], $this->approvalImpact['token']);
+                } catch (ValidationException $failure) {
+                    $this->notifyApprovalConflict($failure);
+
+                    return;
+                }
+
+                $this->approvalImpact = [];
+                $this->resetTable();
+                $this->success('Critério de aprovação atualizado');
+            });
+    }
+
+    private function notifyApprovalConflict(ValidationException $failure): void
+    {
+        Notification::make()->warning()->persistent()->title('Confira o critério de aprovação')
+            ->body($failure->errors()['mode'][0])->send();
+    }
+
     private function technicalTable(Table $table): Table
     {
+        if (app(TenantContext::class)->tenant()->usesProfileCertificateApproval()) {
+            return $table->query(TechnicalAuthorization::query()->whereRaw('1 = 0'));
+        }
+
         $classifications = ['accredited' => 'Acreditada', 'non_accredited' => 'Não acreditada'];
 
         return $table->query(TechnicalAuthorization::query()->with(['membership.user', 'service']))
@@ -362,6 +481,10 @@ class TeamSettings extends Page implements HasTable
 
     private function success(string $title): void
     {
+        if ($this->tab === 'roles') {
+            app(SettingsNotices::class)->forget();
+            $this->dispatch('refresh-sidebar');
+        }
         Notification::make()->success()->title($title)->send();
     }
 }

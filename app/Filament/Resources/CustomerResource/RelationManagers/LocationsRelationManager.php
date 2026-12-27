@@ -3,10 +3,8 @@
 namespace App\Filament\Resources\CustomerResource\RelationManagers;
 
 use App\Actions\Customers\ManageCustomers;
-use App\Actions\Registrations\CatalogRegistration;
 use App\Filament\Resources\CustomerResource;
 use App\Filament\Support\DrawerDiscard;
-use App\Models\Customer;
 use App\Models\CustomerLocation;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -45,11 +43,11 @@ class LocationsRelationManager extends RelationManager
                 Gate::authorize('view', $this->getOwnerRecord());
                 $primaryId = $this->getOwnerRecord()->primary_location_id;
 
-                return ($primaryId ? $query->whereKeyNot($primaryId) : $query)->with('locationType');
+                return $primaryId ? $query->whereKeyNot($primaryId) : $query;
             })
             ->columns([
                 TextColumn::make('name')->label('Unidade ou instalação')->description(fn (CustomerLocation $record) => view('filament.customers.location-description', ['record' => $record]))->searchable()->wrap()->sortable(),
-                TextColumn::make('locationType.name')->label('Tipo de instalação')->badge()->description(fn (CustomerLocation $record) => $record->locationType->active ? null : 'Tipo inativo')->visibleFrom('md')->sortable(),
+                TextColumn::make('type_name')->label('Tipo de instalação')->badge()->searchable()->visibleFrom('md')->sortable(),
                 TextColumn::make('address_summary')->label('Endereço')->state(fn (CustomerLocation $record) => CustomerResource::addressSummary($record->address))->placeholder('—')->wrap()->visibleFrom('lg'),
                 TextColumn::make('active')->badge()->label('Situação')->formatStateUsing(fn ($state) => $state ? 'Ativa' : 'Inativa')->color(fn ($state) => $state ? 'success' : 'gray'),
             ])->defaultSort('name')->paginated([10, 25, 50])->defaultPaginationPageOption(10)->loadingSkeleton()
@@ -61,7 +59,7 @@ class LocationsRelationManager extends RelationManager
             ->recordActions([
                 ActionGroup::make([
                     $this->formAction('editLocation')->label('Editar')->modalHeading('Editar unidade ou instalação')->icon('heroicon-o-pencil-square')
-                        ->fillForm(fn (CustomerLocation $record) => $record->only($record->getFillable()))
+                        ->fillForm(fn (CustomerLocation $record) => $record->only('type_name', 'name', 'address'))
                         ->action(fn (CustomerLocation $record, array $data, ManageCustomers $manage) => $this->saveLocation($manage, $record, $data)),
                     Action::make('changeStatus')->authorize(fn () => ! $this->isReadOnly())
                         ->label(fn (CustomerLocation $record) => $record->active ? 'Desativar' : 'Ativar')
@@ -82,7 +80,7 @@ class LocationsRelationManager extends RelationManager
         return DrawerDiscard::protect(
             Action::make($name)->authorize(fn () => ! $this->isReadOnly())
                 ->slideOver()->modalWidth(Width::TwoExtraLarge)
-                ->schema(CustomerResource::locationFields(new CatalogRegistration(Customer::class, $this->getOwnerRecord()->id)))->modalSubmitActionLabel('Salvar instalação'),
+                ->schema(CustomerResource::locationFields())->modalSubmitActionLabel('Salvar instalação'),
             'Descartar alterações da instalação?',
             'As alterações feitas neste painel serão perdidas.',
             'Descartar alterações',

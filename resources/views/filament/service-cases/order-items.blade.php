@@ -2,7 +2,7 @@
     use App\Filament\Resources\ServiceCaseResource;
     $detailsModal = 'order-item-details';
 @endphp
-<x-filament::section compact heading="Equipamentos e serviços" icon="heroicon-o-queue-list">
+<x-filament::section compact :heading="\App\Filament\Support\CaseItemsSection::TITLE" icon="heroicon-o-queue-list">
     <x-slot name="afterHeader">
         <x-filament::link :href="ServiceCaseResource::getUrl('view', ['record' => $caseId, 'aba' => 'itens'])" size="sm">Ver itens</x-filament::link>
     </x-slot>

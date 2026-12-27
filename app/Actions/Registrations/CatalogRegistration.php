@@ -6,8 +6,6 @@ use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
-use App\Models\CustomerLocationType;
-use App\Models\SectorCatalog;
 use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Models\User;
@@ -16,7 +14,7 @@ use Illuminate\Support\Facades\Gate;
 
 final readonly class CatalogRegistration implements RegistrationContext
 {
-    /** @param class-string<Asset|Customer|Service> $host */
+    /** @param class-string<Asset|Service> $host */
     public function __construct(
         private string $host,
         private ?int $recordId = null,
@@ -28,18 +26,20 @@ final readonly class CatalogRegistration implements RegistrationContext
     public function authorize(User $actor, string $model, ?int $customerId = null, ?int $serviceId = null): void
     {
         $allowed = match ($this->host) {
-            Asset::class => [Customer::class, AssetType::class, CustomerLocation::class, SectorCatalog::class],
+            Asset::class => [Customer::class, AssetType::class, CustomerLocation::class],
             Service::class => [ServiceCategory::class, AssetType::class],
-            Customer::class => [CustomerLocationType::class],
+            default => [],
         };
         throw_unless(in_array($model, $allowed, true), AuthorizationException::class);
 
         // A nested drawer must still be authorized by the document that opened it.
-        $this->origin?->authorize($actor, $this->host === Customer::class ? CustomerLocation::class : $this->host, $this->fixedCustomerId, $this->fixedServiceId);
+        $this->origin?->authorize($actor, $this->host, $this->fixedCustomerId, $this->fixedServiceId);
         $gate = Gate::forUser($actor);
         if ($this->recordId !== null) {
             $record = $this->host::query()->lockForUpdate()->findOrFail($this->recordId);
             $gate->authorize('update', $record);
+        } elseif ($this->host === Asset::class) {
+            $gate->authorize('create', [Asset::class, $this->origin]);
         } else {
             $gate->authorize('create', $this->host);
         }

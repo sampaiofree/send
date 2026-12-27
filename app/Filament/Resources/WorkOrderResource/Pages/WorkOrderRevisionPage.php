@@ -165,7 +165,7 @@ class WorkOrderRevisionPage extends Page
 
         return ['revision' => $revision, 'base' => $base, 'snapshot' => $snapshot, 'comparison' => $comparison,
             'revisions' => $this->record->revisions()->whereKeyNot($revision->id)->whereNotNull('snapshot')->orderByDesc('revision_no')->get(), 'editable' => $this->editable(), 'timezone' => app(TenantContext::class)->tenant()->timezone,
-            'blockingCount' => $this->record->executionDiscrepancies()->whereIn('blocking_status', ['unassessed', 'blocking'])->count()];
+            'blockingCount' => $this->record->executionDiscrepancies()->blockingPublication()->count()];
     }
 
     protected function getHeaderActions(): array

@@ -13,17 +13,9 @@ final readonly class SharedProposalPdf
 {
     public function __construct(private PrivateFileContents $files) {}
 
-    public static function permitted(string $slug): bool
-    {
-        return app()->runningUnitTests() || (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($slug, 'ui-preview-'));
-    }
-
     public static function origin(): string
     {
         $url = rtrim((string) config('services.proposal_origin'), '/');
-        if (app()->environment('local') && $url === 'http://send.test') {
-            $url = 'https://send.test';
-        }
         if (! preg_match('~\Ahttps://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?\z~', $url) || ! filter_var($url, FILTER_VALIDATE_URL)) {
             throw ValidationException::withMessages(['document' => 'Configure uma origem pública HTTPS para as propostas.']);
         }
@@ -47,9 +39,9 @@ final readonly class SharedProposalPdf
             ->join('stored_files as f', 'f.id', '=', 'l.pdf_file_id')->whereColumn('f.tenant_id', 'l.tenant_id')
             ->whereColumn('f.customer_id', 'l.customer_id')->whereColumn('f.sha256', 'l.sha256')
             ->where('f.purpose', FilePurpose::ProposalPdf->value)->where('f.mime_type', 'application/pdf')->where('f.status', 'ready')
-            ->first(['t.slug', 't.timezone', 'r.valid_until', 'r.snapshot', 'l.content_hash', 'l.tenant_id', 'l.customer_id', 'l.proposal_id', 'l.revision_id',
+            ->first(['t.timezone', 'r.valid_until', 'r.snapshot', 'l.content_hash', 'l.tenant_id', 'l.customer_id', 'l.proposal_id', 'l.revision_id',
                 'f.identifier', 'f.disk', 'f.storage_key', 'f.size_bytes', 'f.sha256']);
-        abort_unless($row && self::permitted($row->slug) && $row->valid_until >= now($row->timezone)->toDateString(), 404);
+        abort_unless($row && $row->valid_until >= now($row->timezone)->toDateString(), 404);
         $snapshot = json_decode($row->snapshot, true, flags: JSON_THROW_ON_ERROR);
         abort_unless(hash_equals($row->content_hash, ProposalSnapshot::hash($snapshot)) && $snapshot['terms']['valid_until'] === $row->valid_until
             && $snapshot['issuer']['id'] === $row->tenant_id && $snapshot['customer']['id'] === $row->customer_id

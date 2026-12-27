@@ -2,21 +2,20 @@
     use App\Filament\Resources\ServiceCaseResource;
     use App\Services\PlannedMode;
 
-    $area = fn (string $tab, array $params = []) => ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $tab] + $params);
+    $area = fn (string $tab, array $params = []) => $tab === 'recebimento' ? ServiceCaseResource::itemsUrl($case, 'recebimento') : ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $tab] + $params);
     $mode = $working ? ($workingData['default_mode'] ?? null) : ($request?->default_mode ?? $plan?->default_mode);
     $execution = $flow['execution'] ?? null;
     $publications = $flow['certificates'] ?? null;
     $custody = $flow['equipment'] ?? null;
     $toReturn = $custody ? $custody['received'] - $custody['returned'] : 0;
+    $canEditNotes = !$edit['contact'] && $this->editRequestAction->isVisible();
 @endphp
 <div data-case-summary class="grid min-w-0 grid-cols-1 gap-4 max-sm:[&_.fi-section-header>.fi-icon]:hidden">
     <x-filament::section compact class="case-editable" heading="Informações do atendimento" icon="heroicon-o-clipboard-document-list">
         <x-slot name="afterHeader">
             <div class="case-customer-actions flex items-center sm:gap-2">
-                @if($edit['request'])
-                    <x-filament::link :href="$area('atendimento')" color="gray">Voltar à consulta</x-filament::link>
-                @elseif($edit['contact'])
-                    <x-filament::button tag="a" :href="$edit['contact']" color="gray" size="sm" labeled-from="sm" icon="heroicon-o-pencil-square" aria-label="Editar solicitante e local">Editar</x-filament::button>
+                @if($edit['contact'])
+                    <x-filament::button tag="a" :href="$edit['contact']" color="gray" size="sm" wire:click.prevent="editProposalContact" icon="heroicon-o-pencil-square" aria-label="Editar solicitante e local">Editar</x-filament::button>
                 @else
                     {{ $this->editRequestAction }}
                 @endif
@@ -27,40 +26,39 @@
                 @endif
             </div>
         </x-slot>
-        @if($edit['request'])
-            @livewire(\App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest::class, ['record' => $request->id, 'caseDetailsOnly' => true], key('request-details-'.$request->id.'-'.$request->version))
-        @else
-            <dl class="case-client-data grid grid-cols-2 gap-4 sm:grid-cols-3">
-                @if($request || $working || $contactName)
-                    <div><dt>Solicitante</dt><dd>{{ $contactName ?? 'Não informado' }}</dd></div>
-                @endif
-                @if($locationName)
-                    <div><dt>Unidade ou instalação</dt><dd>{{ $locationName }}</dd></div>
-                @endif
-                @if(isset(PlannedMode::OPTIONS[$mode]))
-                    <div><dt>Modalidade padrão</dt><dd>{{ PlannedMode::OPTIONS[$mode] }}</dd></div>
-                @endif
-                <div><dt>Aberto em</dt><dd>{{ $date($case->created_at) }}</dd></div>
-                <div><dt>Aberto por</dt><dd>{{ $case->owner->user->name }}</dd></div>
-                @if($case->allowsChanges() && $request?->cancellation_reason)
-                    <div class="col-span-full"><dt>Justificativa do cancelamento</dt><dd class="whitespace-pre-line">{{ $request->cancellation_reason }}</dd></div>
-                @endif
-            </dl>
-        @endif
+        <dl class="case-client-data grid grid-cols-2 gap-4 sm:grid-cols-3">
+            @if($request || $working || $contactName)
+                <div><dt>Solicitante</dt><dd>{{ $contactName ?? 'Não informado' }}</dd></div>
+            @endif
+            @if($locationName)
+                <div><dt>Unidade ou instalação</dt><dd>{{ $locationName }}</dd></div>
+            @endif
+            @if(isset(PlannedMode::OPTIONS[$mode]))
+                <div><dt>Modalidade padrão</dt><dd>{{ PlannedMode::OPTIONS[$mode] }}</dd></div>
+            @endif
+            <div><dt>Aberto em</dt><dd>{{ $date($case->created_at) }}</dd></div>
+            <div><dt>Aberto por</dt><dd>{{ $case->owner->user->name }}</dd></div>
+            @if($case->allowsChanges() && $request?->cancellation_reason)
+                <div class="col-span-full"><dt>Justificativa do cancelamento</dt><dd class="whitespace-pre-line">{{ $request->cancellation_reason }}</dd></div>
+            @endif
+        </dl>
         @if($request && Gate::allows('cancel', $request) && $blocker = $this->cancelRequestAction->getTooltip())
             <p class="mt-2 text-sm text-gray-600 dark:text-gray-300" role="status">{{ $blocker }}</p>
         @endif
     </x-filament::section>
 
-    @if($lines)
+    @if($lines || $edit['items'])
         @php
             $items = collect($lines);
             $identified = $items->pluck('asset_id')->filter()->unique()->count();
             $byType = $items->whereNull('asset_id')->whereNotNull('asset_type_id')->sum('quantity');
         @endphp
-        <x-filament::section compact heading="Equipamentos e serviços" icon="heroicon-o-queue-list">
+        <x-filament::section compact :heading="\App\Filament\Support\CaseItemsSection::TITLE" icon="heroicon-o-queue-list">
             <x-slot name="afterHeader">
-                <x-filament::link :href="$area('itens')" size="sm" aria-label="Ver detalhes dos equipamentos e serviços">Detalhes</x-filament::link>
+                <x-filament::button tag="a" :href="ServiceCaseResource::itemsUrl($case, 'servicos')" size="sm" color="gray"
+                    :icon="$edit['items'] ? 'heroicon-o-pencil-square' : 'heroicon-o-eye'">
+                    {{ $edit['items'] ? ($lines ? 'Editar serviços' : 'Gerenciar serviços') : 'Ver serviços' }}
+                </x-filament::button>
             </x-slot>
             <dl class="case-client-data grid grid-cols-2 gap-4 sm:grid-cols-3">
                 @if($identified)
@@ -125,9 +123,28 @@
         </x-filament::section>
     @endif
 
-    @if(!$edit['request'] && filled($request?->notes))
+    @if($canEditNotes || filled($request?->notes))
         <x-filament::section compact heading="Observações gerais" icon="heroicon-o-chat-bubble-left-ellipsis">
-            <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $request->notes }}</p>
+            @if($canEditNotes)
+                <x-slot name="afterHeader">
+                    <x-filament::button size="sm" color="gray" icon="heroicon-o-pencil-square" aria-label="Editar observações gerais"
+                        wire:click="mountAction('editRequest', { focusNotes: true })" wire:loading.attr="disabled">Editar</x-filament::button>
+                </x-slot>
+            @endif
+            @if(filled($request->notes))
+                <p class="text-sm whitespace-pre-line wrap-anywhere">{{ $request->notes }}</p>
+            @else
+                <p class="text-sm text-gray-600 dark:text-gray-400">Nenhuma observação registrada.</p>
+            @endif
         </x-filament::section>
     @endif
 </div>
+@if($edit['request'])
+    @livewire(\App\Filament\Resources\CustomerRequestResource\Pages\EditCustomerRequest::class, [
+        'record' => $request->id, 'caseDetailsOnly' => true, 'focusNotes' => $this->focusNotes,
+    ], key('request-details-'.$request->id.'-'.$request->version))
+@elseif($edit['contact'] && $this->editingRequest)
+    @livewire($edit['items'], [
+        'record' => $proposal->id, 'contactDrawer' => true, 'returnToProposal' => $this->returnTo === 'proposta',
+    ], key('proposal-contact-'.$proposal->id.'-'.$case->version))
+@endif

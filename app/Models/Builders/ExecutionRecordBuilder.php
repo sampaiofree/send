@@ -19,7 +19,7 @@ class ExecutionRecordBuilder extends TenantBuilder
     {
         parent::assertMutableColumns($columns);
         throw_unless($this->model instanceof ServiceExecutionItem && array_diff($columns, [
-            'status', 'classification', 'performed_on', 'started_at', 'ended_at', 'non_execution_reason', 'notes', 'current_technical_record_id', 'updated_at',
+            'assignment_version', 'queued', 'responsible_membership_id', 'asset_id', 'asset_snapshot', 'owns_equipment_link', 'status', 'classification', 'performed_on', 'started_at', 'ended_at', 'non_execution_reason', 'notes', 'current_technical_record_id', 'updated_at',
         ]) === [], AuthorizationException::class);
     }
 

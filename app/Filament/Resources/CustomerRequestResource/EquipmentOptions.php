@@ -3,12 +3,12 @@
 namespace App\Filament\Resources\CustomerRequestResource;
 
 use App\Enums\AssetStatus;
+use App\Filament\Support\CatalogFields;
 use App\Models\Asset;
 use App\Models\AssetTypeVersion;
 use App\Models\CustomerRequest;
 use App\Services\Catalog\CatalogSearch;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 
 // Each form render shares one lookup for the selected labels and one for the allowed schemas.
 final class EquipmentOptions
@@ -37,9 +37,7 @@ final class EquipmentOptions
     public function search(?int $customer, string $search): array
     {
         $rows = $this->assets($customer)->select(['id', 'internal_code', 'name', 'tag', 'serial_number'])
-            ->toBase()->lazyById(500)->mapWithKeys(fn ($row) => [$row->id => implode(' · ', array_filter([
-                $row->internal_code, $row->name, $row->tag, $row->serial_number,
-            ], filled(...)))]);
+            ->toBase()->lazyById(500)->mapWithKeys(fn ($row) => [$row->id => CatalogFields::assetLabel($row)]);
 
         return CatalogSearch::options($rows, $search, 30);
     }
@@ -49,10 +47,14 @@ final class EquipmentOptions
         if (! $id) {
             return null;
         }
-        $customer = (int) ($livewire->data['customer_id'] ?? 0);
+        $customer = (int) ($this->record?->customer_id ?? $livewire->data['customer_id'] ?? 0);
         if (! isset($this->selected[$customer]) || ! $this->selected[$customer]->has($id)) {
-            $ids = collect($livewire->data['items'] ?? [])->pluck('asset_id')->push($id)->filter()->unique()->all();
-            $this->selected[$customer] = $this->labels($this->assets($customer)->whereKey($ids));
+            $ids = collect($livewire->data['items'] ?? [])->pluck('asset_id')->push($id)
+                ->filter(fn ($value) => is_numeric($value))->map(fn ($value) => (int) $value)->unique()->all();
+            $this->selected[$customer] = $this->assets($customer)->whereKey($ids)
+                ->get(['id', 'internal_code', 'name', 'tag', 'serial_number'])
+                ->mapWithKeys(fn ($asset) => [$asset->id => CatalogFields::assetLabel($asset)])
+                ->union(array_fill_keys($ids, null));
         }
 
         return $this->selected[$customer]->get($id);
@@ -62,14 +64,5 @@ final class EquipmentOptions
     {
         return Asset::query()->where('customer_id', $this->record?->customer_id ?? $customer)
             ->where('status', AssetStatus::Active)->whereHas('assetType', fn ($type) => $type->where('active', true));
-    }
-
-    private function labels(Builder $query): Collection
-    {
-        $columns = ['internal_code', 'name', 'tag', 'serial_number'];
-
-        return $query->get(['id', ...$columns])->mapWithKeys(fn ($asset) => [
-            $asset->id => implode(' · ', array_filter($asset->only($columns), filled(...))),
-        ]);
     }
 }

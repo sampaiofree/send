@@ -18,7 +18,7 @@ final class EditableItems extends Repeater
         }
 
         $editors = match ($kind) {
-            'request' => ['asset_id', 'asset_type_id', 'proposal_asset_type_id', 'service_id', 'tag', 'description'],
+            'request' => ['asset_id', 'asset_type_id', 'proposal_asset_type_id', 'service_id', 'description'],
             'proposal' => ['service_id', 'classification_hint', 'price_resolution', 'kind', 'asset_type_id', 'asset_id', 'description'],
             'order' => ['service_id', 'asset_ids', 'asset_type_id'],
         };
@@ -37,7 +37,7 @@ final class EditableItems extends Repeater
             ->viewData([
                 'itemKind' => $kind, 'services' => $services, 'columns' => $columns,
                 'editors' => $editors, 'modeKey' => $modeKey,
-                'description' => 'Edite os campos na linha. Use Editar para abrir todos os detalhes do item.',
+                'description' => 'Edite os campos na linha. Para ver todos os detalhes, escolha Editar no menu Ações ou no botão da linha.',
                 'requiredColumns' => ['quantity', 'unit_price'],
                 'detailKeys' => ['technical_instructions', 'calibration_points', 'notes', 'equipment_data'],
             ])
@@ -52,7 +52,7 @@ final class EditableItems extends Repeater
             ->hiddenLabel()->defaultItems(1)->reorderable(false)
             // In a case the table and drawer are rendered outside the repeater.
             ->partiallyRenderAfterActionsCalled(fn ($livewire) => ! empty($livewire->caseItemsOnly) ? false : null)
-            ->addActionLabel('Adicionar item')
+            ->addActionLabel('Adicionar serviço')
             ->addAction(fn (Action $action) => $action->size(Size::Medium)->icon('heroicon-m-plus')->outlined()
                 ->after(function (Repeater $component, $livewire) {
                     $key = (string) array_key_last($component->getRawState());
@@ -61,6 +61,9 @@ final class EditableItems extends Repeater
                         $livewire->originalItem['new'] = true;
                     }
                 }))
-            ->deleteAction(fn (Action $action) => $action->button()->outlined()->hiddenLabel()->tooltip('Excluir item'));
+            ->deleteAction(fn (Action $action) => $action->requiresConfirmation()
+                ->modalHeading('Excluir item?')
+                ->modalDescription('O item será retirado da lista. Salve o formulário para confirmar a alteração.')
+                ->modalSubmitActionLabel('Excluir item'));
     }
 }

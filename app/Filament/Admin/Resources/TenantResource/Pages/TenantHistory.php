@@ -38,12 +38,14 @@ class TenantHistory extends Page implements HasTable
 
         return $table
             ->query(ActivityLog::query()->where('tenant_id', $this->getRecord()->id)
-                ->whereIn('action', ['tenant.owner_defined', 'tenant.created', 'tenant.updated', 'tenant.status_changed', 'administrator_invite.issued', 'administrator_invite.delivery_failed', 'administrator_invite.claimed', 'administrator_invite.revoked']))
+                ->whereIn('action', ['tenant.owner_defined', 'tenant.initial_password_reissued', 'tenant.first_access_completed', 'tenant.created', 'tenant.updated', 'tenant.status_changed', 'administrator_invite.issued', 'administrator_invite.delivery_failed', 'administrator_invite.claimed', 'administrator_invite.revoked']))
             ->defaultSort('occurred_at', 'desc')
             ->columns([
                 TextColumn::make('occurred_at')->label('Data e hora (UTC)')->dateTime('d/m/Y H:i:s')->sortable(),
                 TextColumn::make('action')->label('Evento')->formatStateUsing(fn (string $state) => match ($state) {
                     'tenant.owner_defined' => 'Proprietário definido',
+                    'tenant.initial_password_reissued' => 'Senha temporária substituída',
+                    'tenant.first_access_completed' => 'Primeiro acesso concluído',
                     'tenant.created' => 'Empresa cadastrada',
                     'tenant.updated' => 'Cadastro atualizado',
                     'tenant.status_changed' => 'Situação alterada',

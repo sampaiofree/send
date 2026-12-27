@@ -14,6 +14,11 @@ use Throwable;
 
 final class CompanyLogoPreview
 {
+    // Supply three device pixels per CSS pixel in the 112 × 44 top bar slot.
+    private const NAVIGATION_WIDTH = 336;
+
+    private const NAVIGATION_HEIGHT = 132;
+
     public static function forNavigation(Tenant $tenant): ?string
     {
         if (Filament::getCurrentPanel()?->getId() !== 'app' || ! $tenant->is(Filament::getTenant())
@@ -21,7 +26,7 @@ final class CompanyLogoPreview
             return null;
         }
 
-        // The sidebar and both top bar layouts share one lookup per request.
+        // The sidebar and top bar share one lookup per request.
         $attributes = request()->attributes;
         $key = self::class.'.'.$tenant->getKey();
         if (! $attributes->has($key)) {
@@ -41,8 +46,10 @@ final class CompanyLogoPreview
 
         try {
             if ($compact) {
-                return Cache::remember("tenants:{$file->tenant_id}:logo:{$file->identifier}:{$file->sha256}", 3600,
-                    fn () => self::render($file, 112, 56));
+                $size = self::NAVIGATION_WIDTH.'x'.self::NAVIGATION_HEIGHT;
+
+                return Cache::remember("tenants:{$file->tenant_id}:logo:{$size}:{$file->identifier}:{$file->sha256}", 3600,
+                    fn () => self::render($file, self::NAVIGATION_WIDTH, self::NAVIGATION_HEIGHT));
             }
 
             return self::render($file, 360, 200);
@@ -59,7 +66,12 @@ final class CompanyLogoPreview
         $image = imagecreatefromstring($bytes);
         $scale = min(1, $width / imagesx($image), $height / imagesy($image));
         if ($scale < 1) {
-            $image = imagescale($image, max(1, (int) round(imagesx($image) * $scale)), max(1, (int) round(imagesy($image) * $scale)));
+            $targetWidth = max(1, (int) round(imagesx($image) * $scale));
+            $targetHeight = max(1, (int) round(imagesy($image) * $scale));
+            $preview = imagecreatetruecolor($targetWidth, $targetHeight);
+            imagealphablending($preview, false);
+            imagecopyresampled($preview, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, imagesx($image), imagesy($image));
+            $image = $preview;
         }
         imagesavealpha($image, true);
         ob_start();

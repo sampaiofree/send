@@ -4,9 +4,17 @@
 
 Use [RegistrationActions](../../app/Filament/Support/RegistrationActions.php) para oferecer **Cadastrar novo…** abaixo de um `Select` em uma página de formulário. O painel lateral usa os campos do cadastro de origem. **Salvar e selecionar** cria o registro permanente e atualiza a seleção. O vínculo com o documento depende da gravação do formulário principal. Descartar o documento preserva os cadastros já salvos.
 
+**Equipamento no atendimento (RN-ATV-008).** Exibir **Cadastrar e adicionar ao atendimento** somente em ficha salva e autorizada. [SaveAsset](../../app/Actions/Assets/SaveAsset.php) revalida a origem e o cliente, grava o ativo e usa [IdentifyCaseEquipment](../../app/Actions/ServiceCases/IdentifyCaseEquipment.php) na mesma transação. Descartar o formulário anterior preserva a identificação confirmada. Vínculo com serviço, recebimento e execução requerem confirmação própria. Um formulário genérico não pode criar equipamentos.
+
+Em **Equipamentos do serviço**, passar a `RegistrationActions::asset()` os IDs de serviço e tipo da linha salva. Reservar `belowContent()` para a ação e `belowLabel()` para a orientação. No Filament, `helperText()` substituiria a ação em `belowContent()`.
+
 Veja o [exemplo executável sem OS](../../tests/Feature/Filament/Fixtures/RegistrationForm.php) e o [uso em um repetidor da OS](../../app/Filament/Resources/WorkOrderResource.php). O exemplo de teste não cria rota ou item de menu.
 
 O painel **Cadastrar novo cliente** grava somente os dados do cliente. **Telefones do cliente** usa o campo `phones` e a ação `RegisterFormOption::customer` ignora `new_contacts`. Para incluir uma pessoa e seus telefones, use **Cadastrar novo contato** no campo **Solicitante**. **Salvar e selecionar** vincula a pessoa ao cliente e a seleciona no formulário. Em **Novo atendimento** por solicitação, o solicitante é obrigatório. Ao escolher um cliente que já tem contatos ativos, a seleção é automática somente quando há uma opção.
+
+No acervo, [ArchiveRegistration](../../app/Actions/Certificates/ArchiveRegistration.php) exige `certificates.import_existing` e limita as opções a equipamento (`assets.manage`) ou unidade (`customers.manage`) do cliente ativo. O atalho **Cadastrar contato** usa [RegisterArchiveContact](../../app/Actions/Certificates/RegisterArchiveContact.php) com `customers.manage`, e-mail individual e uma conferência da seleção original. Salvar atualiza os destinatários do formulário. O vínculo individual aguarda a importação. Na vinculação posterior, o cliente é o do certificado. A seleção não descarta o PDF, a data nem a reserva do QR.
+
+**Unidade ou instalação.** O atalho usa o mesmo formulário do cliente, com tipo livre e nome obrigatórios. A seção de endereço permanece aberta e todos os seus campos são opcionais. No equipamento, o complemento é texto livre. O [campo de tipo](../../resources/views/filament/customers/location-type.blade.php) oferece uma seta permanente para abrir a lista. A digitação filtra localmente os tipos comuns e até 100 tipos distintos da empresa ativa, ignorando maiúsculas e acentos. A opção escolhida ou o texto livre segue no mesmo campo obrigatório de até 160 caracteres (RN-INS-003).
 
 ## Como adicionar um atalho
 
@@ -47,8 +55,6 @@ O painel atualiza o próprio campo e dispara `afterStateUpdated`. Um `Select` si
 | Serviço ativo | `service()` | `services()->pluck('name', 'id')` | `services.manage` |
 | Tipo de equipamento | `assetType($customerId, $service)` | `compatibleTypes($serviceId)` | `asset_types.manage` |
 | Categoria de serviço | `serviceCategory()` | Categorias ativas | `services.manage` |
-| Tipo de instalação | `locationType()` | `locationTypes()` com filtro de ativos | `location_catalog.manage` |
-| Setor | `sector()` | Setores ativos do tipo da instalação | `sectors.create` ou `location_catalog.manage` |
 | Equipamento básico | `asset($customerPath, $servicePath, $typePath)` | `assets($customerId, $serviceId)` | `assets.manage` |
 
 ### Permissão do formulário de origem
@@ -63,13 +69,13 @@ Na solicitação, `service()` exige **Cadastros → Gerenciar o catálogo de ser
 
 O acesso para cadastrar um serviço durante a conversão não autoriza reescrever a solicitação concluída. Em empresa com Atendimento ativo, os ajustes posteriores pertencem ao rascunho da proposta. A ação separada de [precificação de pedido encaminhado](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) permanece no fluxo anterior.
 
-Na solicitação e na proposta da ficha, sugerir **Tipos específicos** com o tipo ativo do equipamento ou o tipo indicado no item. Manter esse tipo entre os selecionados ou escolher **Todos os tipos**. Em **Sem equipamento**, usar **Não se aplica**. Fora desse contexto, o padrão é **Todos os tipos**. Oferecer somente cadastros compatíveis para reutilização. A seleção do serviço recém-criado segue as mesmas regras de uma troca manual, inclusive para modalidade, local e limpeza do valor negociado. A permissão de catálogo não libera os valores comerciais dos itens.
+Na solicitação e na proposta da ficha, sugerir **Tipos específicos** com o tipo ativo do equipamento ou o tipo indicado no item. Manter esse tipo entre os selecionados ou escolher **Todos os tipos**. Sem tipo ou ativo, iniciar em **Todos os tipos** e oferecer todos os serviços ativos. Sugerir o tipo único de um serviço específico apenas quando a identificação for obrigatória na execução. O cadastro completo e o rápido compartilham os controles. Oferecer somente cadastros compatíveis para reutilização. A seleção do serviço recém-criado segue as mesmas regras de uma troca manual, inclusive para modalidade, local e limpeza do valor negociado. A permissão de catálogo não libera os valores comerciais dos itens.
 
 O cadastro rápido reutiliza [ServiceResource::serviceForm](../../app/Filament/Resources/ServiceResource.php). Em **Preços sugeridos por classificação**, a unidade de cobrança é comum aos três campos opcionais `prices.accredited`, `prices.non_accredited` e `prices.not_applicable`. Campo vazio deixa a classificação sem sugestão. Zero é um preço válido. O padrão é opcional e define a seleção inicial dos novos itens. A validação de [SaveService](../../app/Actions/Services/SaveService.php) devolve erros por campo, inclusive no painel aberto pela linha.
 
 Na aba **Equipamentos e serviços** da solicitação, `assetType($customerId)` recebe o ID do cliente do registro salvo para validar a origem. O tipo pertence à empresa. O atalho aceita somente nome e descrição, cria a primeira versão sem campos técnicos com `SaveAssetType` e atualiza as opções da linha. O cadastro não modifica as compatibilidades dos serviços.
 
-Em **Equipamento**, o campo de tipo oferece o mesmo atalho, inclusive no painel aberto por outro formulário. Na proposta avulsa e na OS, passe o caminho `service: 'service_id'` na linha ou o ID do serviço no painel do equipamento. O link aparece quando o serviço aceita todos os tipos e a gravação revalida essa condição. No próprio cadastro de **Serviço**, o seletor múltiplo de tipos específicos acrescenta o novo tipo. O vínculo depende de salvar o serviço.
+Em **Equipamento**, o campo de tipo oferece o mesmo atalho, inclusive no painel aberto por outro formulário. Na proposta avulsa e na OS, passe o caminho `service: 'service_id'` na linha ou o ID do serviço no painel do equipamento. O link aparece quando o serviço aceita todos os tipos e a gravação revalida essa condição. No cadastro de **Serviço**, **Todos os tipos** aceita o catálogo vazio. O atalho **Cadastrar tipo de equipamento** exige `services.manage` e `asset_types.manage` em **Cadastros**. Em **Todos os tipos**, selecionar um tipo novo ou reaproveitar uma sugestão muda a compatibilidade para **Tipos específicos** e mantém o tipo exigido pelo item de origem. Em **Tipos específicos**, o seletor múltiplo acrescenta o tipo aos já selecionados. O vínculo depende de salvar o serviço.
 
 Para combinar uma ação e uma orientação no mesmo campo, passe ambas em um único `belowContent([...])`. Uma chamada posterior a `helperText()` substitui o conteúdo anterior.
 

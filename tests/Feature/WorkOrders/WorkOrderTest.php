@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\WorkOrders;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\Customers\ManageCustomers;
@@ -28,7 +27,6 @@ use App\Filament\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
 use App\Models\Asset;
 use App\Models\AssetType;
-use App\Models\CustomerLocationType;
 use App\Models\DocumentNumber;
 use App\Models\DocumentSequence;
 use App\Models\OperationalAuthorization;
@@ -53,6 +51,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 use Tests\Fixtures\WorkOrderFixture;
 
 class WorkOrderTest extends AuthorizationTestCase
@@ -80,7 +79,7 @@ class WorkOrderTest extends AuthorizationTestCase
         $customer = app(ManageCustomers::class)->save($m->user, null, ['person_type' => 'company', 'legal_name' => 'Oficina fictícia', 'new_locations' => [['name' => 'Unidade demo', 'type' => 'site']]]);
         $contact = $customer->contacts()->create(['name' => 'Lia Demo']);
         $type = app(SaveAssetType::class)->execute($m->user, null, ['name' => 'Manômetro fictício', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($m->user, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'asset_type_version_id' => $type->current_version_id, 'status' => 'active', 'specifications' => []]);
+        $asset = AssetFixture::existing(['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'asset_type_version_id' => $type->current_version_id, 'status' => 'active', 'specifications' => []]);
         $this->service = Service::factory()->create(['active' => true, 'execution_modes' => 'field']);
         $this->service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $this->plan = ['customer_id' => $customer->id, 'customer_contact_id' => $contact->id, 'default_location_id' => $customer->locations()->sole()->id, 'scope' => 'Inspeção fictícia', 'direct_reason' => 'Contrato demo', 'coordinator_membership_id' => $m->id,
@@ -435,9 +434,10 @@ class WorkOrderTest extends AuthorizationTestCase
         $asset = Asset::sole();
         $asset->update(['tag' => 'MP-001']);
         $order = WorkOrderFixture::accepted($this->member->user, ['items' => [$this->plan['items'][0]]] + $this->plan);
-        $page = Livewire::test(EditWorkOrder::class, ['record' => $order->id]);
+        $case = WorkOrderFixture::attachCase($order);
+        $page = Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'caseItemsOnly' => true]);
         $key = array_key_first($page->get('data.items'));
-        $page
+        $page->call('openItemDetails', $key)
             ->set('data.direct_reason', 'Contrato de demonstração')
             ->set('data.scope', 'Escopo preservado')
             ->set("data.items.$key.service_id", $this->service->id)
@@ -455,16 +455,19 @@ class WorkOrderTest extends AuthorizationTestCase
             ->assertSet('data.scope', 'Escopo preservado');
         $new = Asset::where('tag', 'MP-002')->sole();
         $this->assertSame($asset->customer_id, $new->customer_id);
+        $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $new->id]);
         $this->assertSame([], $new->specifications);
         $this->assertSame(1, WorkOrder::count());
         $page->assertSet("data.items.$key.asset_ids", [$asset->id, $new->id])
-            ->call('save')->assertHasNoFormErrors()->assertRedirect();
+            ->call('saveCaseItem', $key)->assertHasNoErrors()->assertNotified('Item salvo');
         $order = WorkOrder::sole();
         $items = $order->initialRevision->items;
-        $this->assertSame([$asset->id, $new->id], $items->pluck('asset_id')->all());
-        $this->assertSame(['1.000', '1.000'], $items->pluck('quantity')->all());
-        $this->assertNotSame($items[0]->lineage_key, $items[1]->lineage_key);
-        Livewire::test(EditWorkOrder::class, ['record' => $order->id])->call('save')->assertHasNoFormErrors();
+        $this->assertNull($items->sole()->asset_id);
+        $this->assertSame('20.000', $items->sole()->quantity);
+        $this->assertEqualsCanonicalizing([$asset->id, $new->id], $items->sole()->equipmentLinks()->pluck('asset_id')->all());
+        $editor = Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($editor->get('data.items'));
+        $editor->call('openItemDetails', $key)->call('saveCaseItem', $key)->assertHasNoErrors();
         $this->assertSame($items->pluck('lineage_key')->all(), $order->fresh()->initialRevision->items->pluck('lineage_key')->all());
     }
 
@@ -473,10 +476,12 @@ class WorkOrderTest extends AuthorizationTestCase
         $this->actingAs($this->member->user);
         $first = Asset::sole();
         $order = WorkOrderFixture::accepted($this->member->user, $this->plan);
+        $case = WorkOrderFixture::attachCase($order);
         $second = app(RegisterFormOption::class)->asset($this->member->user, new WorkOrderRegistration($order), $first->customer_id, $this->service->id, [
             'asset_type_id' => $first->asset_type_id, 'customer_id' => 0, 'status' => 'inactive',
         ]);
         $this->assertSame($first->customer_id, $second->customer_id);
+        $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $second->id]);
         $this->assertSame('active', $second->status->value);
         $data = $this->plan;
         $data['items'] = [
@@ -512,12 +517,12 @@ class WorkOrderTest extends AuthorizationTestCase
             ->callAction($contact, ['name' => 'Ana Fictícia', 'position' => 'Gerente', 'email' => 'ana@example.test'])
             ->assertHasNoActionErrors()->assertSet('data.customer_contact_id', $new->contacts()->sole()->id)
             ->mountAction($location)->assertMountedActionModalSee('Salvar e selecionar')->assertMountedActionModalSee('mesmo se você descartar o formulário')
-            ->fillForm(['name' => 'Sede demo', 'address' => ['city' => 'Santos']])->callMountedAction()
+            ->fillForm(['name' => 'Sede demo', 'type_name' => 'Sede', 'address' => ['city' => 'Santos']])->callMountedAction()
             ->assertHasNoActionErrors()->assertNotified('Instalação cadastrada e selecionada');
         $site = $new->locations()->sole();
         $this->assertSame('Santos', $site->address['city']);
         $page->callAction($itemLocation, [
-            'customer_location_type_id' => CustomerLocationType::query()->where('code', 'vessel')->sole()->id,
+            'type_name' => 'Embarcação',
             'name' => 'Barco demo',
         ])->assertHasNoActionErrors();
         $boat = $new->locations()->where('name', 'Barco demo')->sole();
@@ -616,6 +621,7 @@ class WorkOrderTest extends AuthorizationTestCase
     {
         $member = $this->member;
         $order = WorkOrderFixture::accepted($member->user, $this->plan);
+        WorkOrderFixture::attachCase($order);
         $register = app(RegisterFormOption::class);
         $draft = new WorkOrderRegistration($order);
         $data = ['asset_type_id' => $this->plan['items'][0]['asset_type_id']];
@@ -631,7 +637,9 @@ class WorkOrderTest extends AuthorizationTestCase
         $this->actingAs($other->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($other->tenant);
-        Livewire::test(EditWorkOrder::class, ['record' => $order->id])
+        $editor = Livewire::test(EditWorkOrder::class, ['record' => $order->id, 'caseItemsOnly' => true]);
+        $key = array_key_first($editor->get('data.items'));
+        $editor->call('openItemDetails', $key)->set("data.items.$key.kind", 'asset')
             ->assertSee('Equipamentos do cliente')->assertDontSee('Cadastrar novo equipamento')
             ->assertDontSee('Cadastrar novo cliente')->assertDontSee('Cadastrar novo contato')
             ->assertDontSee('Cadastrar unidade ou instalação')->assertDontSee('Cadastrar novo serviço');

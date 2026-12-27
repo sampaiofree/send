@@ -3,10 +3,10 @@
 namespace App\Services\Documents;
 
 use App\Models\CertificateRevision;
-use App\Services\Certificates\PressureGaugeTemplate;
 use App\Services\Proposals\ProposalSnapshot;
 use App\Services\Tenancy\TenantContext;
-use Dom\HTMLDocument;
+use Carbon\CarbonImmutable;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Spatie\Browsershot\Browsershot;
 
@@ -16,35 +16,18 @@ class PdfRenderer
 
     public const ORDER_TEMPLATES = ['pdf.work-order-v1', 'pdf.work-order-v2', self::ORDER_TEMPLATE];
 
-    public function render(string $template, DemoDocument $document): string
-    {
-        throw_unless($template === 'pdf.demo-v1', InvalidArgumentException::class);
-
-        $data = [
-            'rows' => $document->rows(),
-            'qr' => base64_encode(app(QrCode::class)->encode($document->verificationUrl)),
-            'logo' => base64_encode(file_get_contents(resource_path('pdf/demo-logo.png'))),
-        ];
-
-        return $this->renderHtml(view($template, $data)->render(), 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
-    }
-
     public function renderCertificateDraft(CertificateRevision $revision): string
     {
-        throw_unless($revision->tenant_id === app(TenantContext::class)->tenantId() && $revision->status === 'draft' && PressureGaugeTemplate::available(), InvalidArgumentException::class);
-        PressureGaugeTemplate::assertRenderer($revision->template);
+        $sheet = CertificateSheet::fromDraft($revision);
 
-        if (PressureGaugeTemplate::isNumbered($revision->template)) {
-            throw_unless($revision->public_token && $revision->verification_url && $revision->certificate->number, InvalidArgumentException::class);
+        return $this->renderHtml($sheet->html, $sheet->printHeader);
+    }
 
-            return $this->renderHtml(view($revision->template->renderer_key, [
-                'revision' => $revision, 'qr' => base64_encode(app(QrCode::class)->encode($revision->verification_url)),
-            ])->render(), in_array($revision->template->renderer_key, [PressureGaugeTemplate::REFERENCE_RENDERER_V2, PressureGaugeTemplate::REFERENCE_RENDERER_V3], true)
-                ? 'SEM VALIDADE TÉCNICA'
-                : 'DEMONSTRAÇÃO • SEM VALIDADE TÉCNICA');
-        }
+    public function renderCalibrationLabel(array $sheet): string
+    {
+        throw_unless($sheet['proof'] === true, InvalidArgumentException::class);
 
-        return $this->renderHtml(view($revision->template->renderer_key, ['revision' => $revision])->render(), 'RASCUNHO • SEM VALIDADE TÉCNICA');
+        return $this->renderHtml($sheet['html'], null, label: $sheet);
     }
 
     public function renderProposal(array $snapshot, bool $draft): string
@@ -67,9 +50,18 @@ class PdfRenderer
         return $this->renderHtml(view($template, compact('snapshot'))->render(), 'ORDEM DE SERVIÇO');
     }
 
-    private function renderHtml(string $html, ?string $header, ?string $proposalTemplate = null): string
+    public function renderCustodyReceipt(array $snapshot, CarbonImmutable $issuedAt): string
     {
-        $this->assertEmbeddedAssets($html);
+        throw_unless($snapshot['tenant_id'] === app(TenantContext::class)->tenantId(), InvalidArgumentException::class);
+
+        $issuedAt = $issuedAt->setTimezone($snapshot['timezone']);
+
+        return $this->renderHtml(view('pdf.custody-receipt-v1', compact('snapshot', 'issuedAt'))->render(), 'RECIBO DE ENTREGA DE EQUIPAMENTOS');
+    }
+
+    private function renderHtml(string $html, ?string $header, ?string $proposalTemplate = null, ?array $label = null): string
+    {
+        DocumentHtml::assertEmbeddedAssets($html);
 
         $shot = Browsershot::html($html)
             ->setNodeModulePath(base_path('node_modules'))
@@ -80,7 +72,10 @@ class PdfRenderer
             ->addChromiumArguments(['disable-background-networking', 'disable-sync', 'no-pings', 'host-resolver-rules' => 'MAP * ~NOTFOUND'])
             ->format('A4')->showBackground()->timeout(60);
 
-        if ($header === null) {
+        if ($header === null && $proposalTemplate === null) {
+            // The calibration sheet owns its margins, page counters and running identification.
+            $shot->margins(0, 0, 0, 0)->setOption('preferCSSPageSize', true);
+        } elseif ($header === null) {
             // Only the trusted driver runs the shared paginator. JavaScript in the document remains disabled.
             $paginate = file_get_contents(resource_path(ProposalSnapshot::paginationScript($proposalTemplate)));
             $shot->margins(0, 0, 0, 0)->setOption('preferCSSPageSize', true)
@@ -96,21 +91,16 @@ class PdfRenderer
         }
 
         $bytes = $shot->pdf();
-        app(PdfValidator::class)->inspect($bytes);
+        $pdf = app(PdfValidator::class)->inspect($bytes);
+        if ($label) {
+            [$width, $height] = $pdf->getPage(1)->getWidthAndHeight();
+            // Chromium rounds paper dimensions to device pixels.
+            if ($pdf->getPageCount() !== 1 || abs($width * 25.4 / 72 - $label['width_mm']) > 0.5
+                || abs($height * 25.4 / 72 - $label['height_mm']) > 0.5) {
+                throw ValidationException::withMessages(['label' => 'O PDF não corresponde a uma etiqueta no tamanho configurado. Confira as medidas e tente novamente.']);
+            }
+        }
 
         return $bytes;
-    }
-
-    private function assertEmbeddedAssets(string $html): void
-    {
-        $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
-        foreach ($document->getElementsByTagName('img') as $image) {
-            throw_unless(str_starts_with($image->getAttribute('src') ?? '', 'data:image/png;base64,')
-                && ! $image->hasAttribute('srcset'), InvalidArgumentException::class, 'Only embedded PNG images are permitted.');
-        }
-
-        foreach (['script', 'iframe', 'object', 'embed', 'link', 'base'] as $tag) {
-            throw_unless($document->getElementsByTagName($tag)->length === 0, InvalidArgumentException::class, 'External or active document resources are prohibited.');
-        }
     }
 }

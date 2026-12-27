@@ -4,7 +4,6 @@ namespace App\Filament\Resources\CustomerResource\RelationManagers;
 
 use App\Filament\Resources\AssetResource;
 use App\Models\Asset;
-use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -23,12 +22,9 @@ class AssetsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return AssetResource::table($table)
-            ->heading('Equipamentos do cliente')
-            ->headerActions([
-                Action::make('newAsset')->label('Novo equipamento')->icon('heroicon-m-plus')
-                    ->authorize(fn () => Gate::allows('create', Asset::class) && Gate::allows('view', $this->getOwnerRecord()) && $this->getOwnerRecord()->active)
-                    ->url(fn () => AssetResource::getUrl('create', ['customer' => $this->getOwnerRecord()->id])),
-            ]);
+        Gate::authorize('view', $this->getOwnerRecord());
+        Gate::authorize('viewAny', Asset::class);
+
+        return AssetResource::table($table)->heading('Equipamentos do cliente');
     }
 }

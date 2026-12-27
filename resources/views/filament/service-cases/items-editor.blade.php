@@ -1,4 +1,4 @@
-<div class="case-items-editor">
+<div class="case-items-editor" x-on:case-equipment-changed.window="$wire.$refresh()">
     @if($this instanceof \App\Filament\Resources\ProposalResource\Pages\EditCaseProposal && ! $this->editingCase()?->commercial_changes)
         <div class="mb-4">
             <x-filament::callout color="warning" icon="heroicon-o-document-text"

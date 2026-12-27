@@ -9,6 +9,7 @@ use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\ProposalResource\DraftEditor;
 use App\Filament\Resources\ProposalResource\EquipmentLocation;
 use App\Filament\Resources\ProposalResource\Pages;
+use App\Filament\Support\CaseItemFields;
 use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\CatalogFields;
@@ -203,7 +204,7 @@ class ProposalResource extends Resource
                         ->visible(fn (Get $get, $livewire) => ! $guided && filled($get('source_request_item_id')) && ($livewire->sourceRequestId ?? $livewire->originRequestId ?? null))
                         ->url(fn (Get $get, $livewire) => CustomerRequestResource::getUrl('view', ['record' => $livewire->sourceRequestId ?? $livewire->originRequestId]).'#item-'.(int) $get('source_request_item_id')),
                 ])
-                ->afterStateUpdated(function (Set $set, Get $get, $state, $old) use ($services, $types, $pricing, $guided) {
+                ->afterStateUpdated(function (Set $set, Get $get, $state, $old) use ($services, $pricing, $guided) {
                     $service = $services->get($state);
                     if ($guided && $old && (string) $old !== (string) $state) {
                         $previous = $services->get($old);
@@ -212,10 +213,9 @@ class ProposalResource extends Resource
                         }
                         $set('unit_price', null);
                     }
-                    if (! $guided && ($service?->requires_asset === false || blank($get('source_request_item_id')) || (! $get('asset_id') && ! $get('asset_type_id')))) {
-                        $compatible = $types($get);
+                    if (! $guided && (blank($get('source_request_item_id')) || (! $get('asset_id') && ! $get('asset_type_id')))) {
                         $set('asset_id', null);
-                        $set('asset_type_id', $compatible->count() === 1 ? $compatible->keys()->first() : null);
+                        $set('asset_type_id', $service?->soleAssetTypeId());
                         $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
                     }
                     if (ServiceCase::navigation()) {
@@ -233,21 +233,23 @@ class ProposalResource extends Resource
             Select::make('planned_mode')->label('Modalidade')->options(function (Get $get) use ($services) {
                 $mode = $services->get($get('service_id'))?->execution_modes;
 
-                return ! $mode || $mode === ServiceExecutionMode::Both ? ['field' => 'Campo', 'laboratory' => 'Laboratório'] : [$mode->value => $mode->getLabel()];
+                return ! $mode || $mode === ServiceExecutionMode::Both ? ServiceExecutionMode::SINGLE_OPTIONS : [$mode->value => $mode->getLabel()];
             })->required()->live()->afterStateUpdated(fn (Set $set) => $set('customer_location_id', null)),
         ];
         $equipment = [
-            ...($guided ? [] : [ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => $services->get($get('service_id'))?->requires_asset === false
-                            ? ['none' => 'Sem equipamento']
-                            : ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento'])
+            ...($guided ? [] : [ToggleButtons::make('kind')->label('Equipamentos')->options(fn (Get $get) => [
+                ...($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Identificar depois'] : []),
+                'type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamento',
+            ])
+                ->icons(CaseItemFields::EQUIPMENT_ICONS)->extraAttributes(['class' => 'send-choice send-equipment-choice'])
                 ->default('type')->required()->live()->inline()->columnSpanFull()
                 ->visible(fn (Get $get) => filled($get('service_id')))
                 ->afterStateUpdated(function (Set $set) {
                     $set('asset_id', null);
-                    $set('quantity', '1');
+                    $set('asset_type_id', null);
                 })]),
             Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->label('Tipo de equipamento')->belowContent($registrations->assetType(service: $guided ? null : 'service_id'))->options($guided ? fn () => $registrations->compatibleTypes(null) : $types)
-                ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'type')->required()->columnSpan(2),
+                ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'type')->columnSpan(2),
             Select::make('asset_id')->tap(CatalogFields::searchable(...))->label('Equipamento do cliente')->live()->options(fn (Get $get, $livewire) => $registrations->assets($guided ? $livewire->getRecord()->customer_id : $get('../../customer_id'), $guided ? null : (int) $get('service_id')))
                 ->visible(fn (Get $get) => filled($get('service_id')) && $get('kind') === 'asset')->required()->columnSpan(2)
                 ->belowContent($registrations->asset('../../customer_id', $guided ? null : 'service_id'))
@@ -283,7 +285,7 @@ class ProposalResource extends Resource
             array_pop($main); // The legacy repeater edits planned_mode directly.
 
             return CaseItemsSection::make()->compact()->columnSpanFull()->schema([
-                EditableItems::make('items')->label('Equipamentos e serviços')->minItems(1)->maxItems(100)->columns(2)
+                EditableItems::make('items')->label(CaseItemsSection::TITLE)->minItems(1)->maxItems(100)->columns(2)
                     ->itemTable('proposal', $services, [
                         ...$main, ...ItemModes::fields($services, 'proposal'), ...$equipment, $description,
                         ...$prices, ...$notes,

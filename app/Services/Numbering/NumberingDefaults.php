@@ -7,6 +7,11 @@ use App\Enums\IssuanceScope;
 
 final class NumberingDefaults
 {
+    public const SERVICE_CASE = [
+        'initial_counter' => 1, 'prefix' => null, 'suffix' => null, 'padding' => 1,
+        'year_format' => 'none', 'reset_annually' => false,
+    ];
+
     public const TYPES = [
         'proposal' => 'Propostas',
         'work_order' => 'Ordens de Serviço',

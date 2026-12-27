@@ -2,9 +2,13 @@
 
 namespace App\Services\Files;
 
+use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\WorkOrders\GenerateOrderPdf;
 use App\Enums\FilePurpose;
+use App\Models\Certificate;
 use App\Models\CertificateRevision;
+use App\Models\CustodyReceipt;
+use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ProposalRevision;
@@ -18,11 +22,11 @@ use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Documents\PdfValidator;
 use App\Services\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -61,9 +65,10 @@ final class PrivateFiles
         return $this->persist($actor, $purpose, $name, $mime, $bytes);
     }
 
-    public function uploadExecution(User $actor, ServiceExecutionItem $item, UploadedFile $upload, ?string $description = null): StoredFile
+    public function uploadExecution(User $actor, ServiceExecutionItem $item, UploadedFile $upload, ?string $description = null, ?string $fingerprint = null): StoredFile
     {
         Gate::forUser($actor)->authorize('record', $item);
+        $fingerprint ??= app(RecordExecutionItem::class)->fingerprint($item);
         if (! $upload->isValid() || $upload->getSize() === 0 || $upload->getSize() > 10 * 1024 * 1024) {
             throw ValidationException::withMessages(['file' => 'Envie um arquivo válido de até 10 MB.']);
         }
@@ -103,7 +108,7 @@ final class PrivateFiles
             throw ValidationException::withMessages(['description' => 'Descrição muito extensa.']);
         }
 
-        return $this->persist($actor, FilePurpose::ExecutionAttachment, Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes, item: $item, attachmentPurpose: $purpose, description: $description);
+        return $this->persist($actor, FilePurpose::ExecutionAttachment, Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes, item: $item, attachmentPurpose: $purpose, description: $description, fingerprint: $fingerprint);
     }
 
     /** Write private evidence and append the corresponding physical events in the same commit. */
@@ -166,27 +171,13 @@ final class PrivateFiles
         return [Str::limit(basename(str_replace('\\', '/', $upload->getClientOriginalName())), 255, ''), $mime, $bytes];
     }
 
-    public function findDemoPdf(User $actor, string $requestId, string $requestHash): ?StoredFile
+    public function storeArchive(User $actor, int $customerId, string $name, string $bytes, Closure $record): StoredFile
     {
-        $file = $this->lookupDemoPdf($actor, $requestId, $requestHash);
-        if ($file !== null) {
-            $this->verifiedBytes($actor, $file);
-        }
+        Gate::forUser($actor)->authorize('importExisting', Certificate::class);
+        app(PdfValidator::class)->inspectArchive($bytes);
 
-        return $file;
-    }
-
-    public function storeDemoPdf(User $actor, string $requestId, string $requestHash, string $bytes): StoredFile
-    {
-        Gate::forUser($actor)->authorize('generateDemoPdf', StoredFile::class);
-        throw_unless(Str::isUuid($requestId) && preg_match('/^[a-f0-9]{64}$/D', $requestHash), \InvalidArgumentException::class);
-        if ($existing = $this->findDemoPdf($actor, $requestId, $requestHash)) {
-            return $existing;
-        }
-
-        app(PdfValidator::class)->inspect($bytes);
-
-        return $this->persist($actor, FilePurpose::DemoPdf, 'demonstracao.pdf', 'application/pdf', $bytes, $requestId, $requestHash);
+        return $this->persist($actor, FilePurpose::CertificateFinal, $name, 'application/pdf', $bytes,
+            recordEvidence: $record, archiveCustomerId: $customerId);
     }
 
     public function storeCertificateSource(User $actor, CertificateRevision $revision, string $name, string $bytes, Closure $record): StoredFile
@@ -230,13 +221,21 @@ final class PrivateFiles
         return $this->persist($actor, FilePurpose::WorkOrderPdf, 'os-revisao-'.$document->revision->displayNumber().'.pdf', 'application/pdf', $bytes, orderDocument: $document);
     }
 
-    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?string $requestId = null, ?string $requestHash = null, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, WorkOrder|CustomerRequest|null $evidenceContext = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null, ?WorkOrderDocument $orderDocument = null): StoredFile
+    public function storeCustodyReceipt(User $actor, CustodyReceipt $receipt, CarbonImmutable $issuedAt, string $bytes): StoredFile
+    {
+        Gate::forUser($actor)->authorize('issueCustodyReceipt', $receipt->serviceCase);
+        app(PdfValidator::class)->inspect($bytes);
+
+        return $this->persist($actor, FilePurpose::CustodyReceiptPdf, 'recibo-de-entrega.pdf', 'application/pdf', $bytes,
+            custodyReceipt: $receipt, receiptIssuedAt: $issuedAt);
+    }
+
+    private function persist(User $actor, FilePurpose $purpose, string $name, string $mime, string $bytes, ?ServiceExecutionItem $item = null, ?string $attachmentPurpose = null, ?string $description = null, WorkOrder|CustomerRequest|null $evidenceContext = null, ?Closure $recordEvidence = null, ?CertificateRevision $candidateRevision = null, ?Closure $recordCandidate = null, ?ProposalRevision $proposalRevision = null, ?Closure $recordProposal = null, ?CustomerRequest $customerRequest = null, ?WorkOrderDocument $orderDocument = null, ?string $fingerprint = null, ?CustodyReceipt $custodyReceipt = null, ?CarbonImmutable $receiptIssuedAt = null, ?int $archiveCustomerId = null): StoredFile
     {
         $identifier = (string) Str::uuid();
         $key = "tenants/{$this->context->tenantId()}/{$identifier}";
         $disk = config('filesystems.private_disk');
-        throw_unless(in_array($disk, ['private', 's3'], true), RuntimeException::class, 'Disco privado inválido.');
-        $storage = Storage::disk($disk);
+        $storage = PrivateStorage::disk($disk, $this->context->tenantId());
         $hash = hash('sha256', $bytes);
         try {
             // Write under a fresh random key outside the database transaction.
@@ -245,20 +244,34 @@ final class PrivateFiles
                 throw new RuntimeException('Falha na gravação privada.');
             }
 
-            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $requestId, $requestHash, $item, $attachmentPurpose, $description, $evidenceContext, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest, $orderDocument) {
-                if ($orderDocument) {
+            $file = $this->transaction->run(function () use ($actor, $purpose, $name, $identifier, $disk, $key, $mime, $bytes, $hash, $item, $attachmentPurpose, $description, $evidenceContext, $recordEvidence, $candidateRevision, $recordCandidate, $proposalRevision, $recordProposal, $customerRequest, $orderDocument, $fingerprint, $custodyReceipt, $receiptIssuedAt, $archiveCustomerId) {
+                if ($archiveCustomerId !== null) {
+                    Gate::forUser($actor)->authorize('importExisting', Certificate::class);
+                    if (! Customer::query()->whereKey($archiveCustomerId)->lockForUpdate()->first()) {
+                        throw ValidationException::withMessages(['customer_id' => 'Selecione um cliente desta empresa.']);
+                    }
+                    if (StoredFile::query()->where('sha256', $hash)->where('customer_id', '<>', $archiveCustomerId)
+                        ->whereIn('purpose', [FilePurpose::CertificateFinal, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate])->exists()) {
+                        throw ValidationException::withMessages(['pdf' => 'Confira o cliente e o PDF selecionado. Este arquivo já está cadastrado.']);
+                    }
+                } elseif ($custodyReceipt) {
+                    $custodyReceipt = CustodyReceipt::query()->lockForUpdate()->findOrFail($custodyReceipt->id);
+                    Gate::forUser($actor)->authorize('issueCustodyReceipt', $custodyReceipt->serviceCase);
+                    if ($custodyReceipt->stored_file_id) {
+                        return $custodyReceipt->file;
+                    }
+                } elseif ($orderDocument) {
                     $orderDocument = WorkOrderDocument::query()->lockForUpdate()->findOrFail($orderDocument->id);
                     GenerateOrderPdf::check($actor, $orderDocument);
                     if ($orderDocument->stored_file_id) {
                         return $orderDocument->file;
                     }
-                } elseif ($purpose === FilePurpose::DemoPdf) {
-                    if ($existing = $this->lookupDemoPdf($actor, $requestId, $requestHash)) {
-                        return $existing;
-                    }
                 } elseif ($item) {
                     $item = ServiceExecutionItem::query()->lockForUpdate()->findOrFail($item->id);
                     Gate::forUser($actor)->authorize('record', $item);
+                    if (! hash_equals(app(RecordExecutionItem::class)->fingerprint($item), $fingerprint)) {
+                        throw ValidationException::withMessages(['file' => 'O responsável mudou. Atualize a ficha para consultar a versão atual.']);
+                    }
                     $existing = $item->attachments()->where('description', $description)->whereHas('file', fn ($q) => $q->where('sha256', $hash)->where('original_name', $name))->with('file')->first();
                     if ($existing) {
                         return $existing->file;
@@ -285,7 +298,7 @@ final class PrivateFiles
                 }
 
                 $file = StoredFile::query()->create([
-                    'customer_id' => $orderDocument?->customer_id ?? $item?->customer_id ?? $evidenceContext?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
+                    'customer_id' => $archiveCustomerId ?? $custodyReceipt?->customer_id ?? $orderDocument?->customer_id ?? $item?->customer_id ?? $evidenceContext?->customer_id ?? $candidateRevision?->customer_id ?? $proposalRevision?->customer_id ?? $customerRequest?->customer_id,
                     'identifier' => $identifier,
                     'purpose' => $purpose,
                     'disk' => $disk,
@@ -296,10 +309,8 @@ final class PrivateFiles
                     'sha256' => $hash,
                     'status' => 'ready',
                     'uploaded_by_membership_id' => $this->context->membership()->id,
-                    'document_request_id' => $requestId,
-                    'document_request_hash' => $requestHash,
                 ]);
-                $this->audit->current($actor, in_array($purpose, [FilePurpose::DemoPdf, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::ProposalPdf, FilePurpose::WorkOrderPdf], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
+                $this->audit->current($actor, $archiveCustomerId === null && in_array($purpose, [FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::ProposalPdf, FilePurpose::WorkOrderPdf, FilePurpose::CustodyReceiptPdf], true) ? 'file.generated' : 'file.uploaded', 'stored_file', $file->id, after: ['purpose' => $purpose->value, 'size_bytes' => $file->size_bytes]);
                 if ($item) {
                     $attachment = $item->attachments()->create([
                         'customer_id' => $item->customer_id, 'service_execution_id' => $item->service_execution_id,
@@ -318,6 +329,13 @@ final class PrivateFiles
                 if ($orderDocument) {
                     $orderDocument->stored_file_id = $file->id;
                     $orderDocument->save();
+                }
+                if ($custodyReceipt) {
+                    $custodyReceipt->stored_file_id = $file->id;
+                    $custodyReceipt->issued_at = $receiptIssuedAt;
+                    $custodyReceipt->save();
+                    $this->audit->current($actor, 'custody_receipt.issued', 'custody_receipt', $custodyReceipt->id,
+                        after: ['service_case_id' => $custodyReceipt->service_case_id, 'stored_file_id' => $file->id], customerId: $custodyReceipt->customer_id);
                 }
                 if ($recordEvidence) {
                     $recordEvidence($file);
@@ -346,17 +364,6 @@ final class PrivateFiles
         if ($file->identifier !== $identifier) {
             $this->discardUnreferenced($storage, $key);
             $this->verifiedBytes($actor, $file);
-        }
-
-        return $file;
-    }
-
-    private function lookupDemoPdf(User $actor, string $requestId, string $requestHash): ?StoredFile
-    {
-        Gate::forUser($actor)->authorize('generateDemoPdf', StoredFile::class);
-        $file = StoredFile::query()->where('document_request_id', $requestId)->first();
-        if ($file !== null) {
-            abort_unless($file->purpose === FilePurpose::DemoPdf && hash_equals($file->document_request_hash, $requestHash), 409);
         }
 
         return $file;

@@ -99,7 +99,7 @@ final class ResolveProposalDraft
             ->when(! $confirmedItems, fn ($query) => $query->with('classificationPrices'))->lockForUpdate()
             ->get(['id', 'name', 'commercial_description', 'execution_modes', 'compatibility_mode', 'requires_asset', 'default_classification'])->keyBy('id');
         $assets = Asset::query()->where('customer_id', $customer->id)->where('status', AssetStatus::Active)->whereKey($lines->pluck('asset_id')->filter()->all())->lockForUpdate()->get()->keyBy('id');
-        $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->filter()->all())->lockForUpdate()->get()->keyBy('id');
+        $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->concat($services->map->soleAssetTypeId())->filter()->all())->lockForUpdate()->get()->keyBy('id');
 
         $items = [];
         $amounts = [];
@@ -112,23 +112,15 @@ final class ResolveProposalDraft
                 $this->invalid("items.$index.service_id");
             }
             $asset = $line['asset_id'] ? ($assets->get($line['asset_id']) ?? $this->invalid("items.$index.asset_id")) : null;
-            $typeId = $asset?->asset_type_id ?? $line['asset_type_id'];
+            $typeId = $asset?->asset_type_id ?? $line['asset_type_id'] ?? $service?->soleAssetTypeId();
             $type = $types->get($typeId);
-            $incompatible = $service && ($type ? ! $service->acceptsAssetType($type->id) : $service->requires_asset);
-            if ($type && $service?->requires_asset === false && ! $allowIncomplete) {
-                // Only preserve an untouched legacy link while correcting another draft line.
-                // Issuance always validates every link.
-                if (! in_array($index, $unchangedIndexes, true)) {
-                    $this->invalid("items.$index.service_id", 'Este serviço não se aplica a equipamentos. Escolha outro serviço ou selecione Sem equipamento.');
-                }
-                $incompatible = false;
-            }
+            $incompatible = $service && $type && ! $service->acceptsAssetType($type->id);
             if (($typeId && ! $type) || ($asset && $line['asset_type_id'] && (int) $line['asset_type_id'] !== $typeId)
-                || ($incompatible && ! $allowIncomplete)) {
+                || ($incompatible && ! $allowIncomplete && ! in_array($index, $unchangedIndexes, true))) {
                 $this->invalid("items.$index.asset_type_id", 'Selecione um tipo ou equipamento ativo compatível com o serviço.');
             }
             $quantity = bcadd((string) $line['quantity'], '0', 3);
-            if (($type && bccomp($quantity, (string) (int) $quantity, 3) !== 0) || ($asset && bccomp($quantity, '1', 3) !== 0)) {
+            if ((($type || $service?->requires_asset) && bccomp($quantity, (string) (int) $quantity, 3) !== 0) || ($asset && bccomp($quantity, '1', 3) !== 0)) {
                 $this->invalid("items.$index.quantity", $asset ? 'Use quantidade 1 para um equipamento identificado.' : 'Informe uma quantidade inteira de equipamentos.');
             }
             $mode = $service?->execution_modes;

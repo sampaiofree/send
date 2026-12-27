@@ -41,6 +41,10 @@ class EditProposal extends EditRecord
 
     public function getView(): string
     {
+        if ($this->contactDrawer) {
+            return 'filament.service-cases.request-editor';
+        }
+
         return $this->proposalCaseId ? 'filament.service-cases.proposal-editor' : $this->caseEditorView();
     }
 
@@ -73,10 +77,10 @@ class EditProposal extends EditRecord
         }
         $lines = $this->record->draftRevision->items;
         $origins = $lines->pluck('source_request_item_id', 'id');
-        $pending = $lines->where('needs_completion', true)->whereNull('asset_type_id')->loadMissing('service');
+        $pending = $this->caseItemsOnly ? null : $lines->whereNull('asset_type_id')->loadMissing('service:id,requires_asset');
         foreach ($data['items'] as &$item) {
             $item['source_request_item_id'] = $this->originRequestId ? $origins->get($item['id']) : null;
-            $requiresType = $item['asset_type_id'] || $pending->find($item['id'])?->service?->requires_asset;
+            $requiresType = $item['asset_type_id'] || $pending?->find($item['id'])?->service?->requires_asset;
             $item['kind'] = $item['asset_id'] ? 'asset' : ($requiresType ? 'type' : 'none');
             $item['quantity'] = rtrim(rtrim($item['quantity'], '0'), '.');
         }

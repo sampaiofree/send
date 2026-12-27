@@ -9,7 +9,6 @@ use App\Actions\Authorization\SaveRole;
 use App\Actions\Platform\DefineTenantOwner;
 use App\Enums\PermissionKey as Key;
 use App\Filament\Pages\TeamSettings;
-use App\Mail\EmployeeInvitationMail;
 use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Models\TenantMembership;
@@ -18,7 +17,6 @@ use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -234,24 +232,26 @@ class OwnerAccessTest extends AuthorizationTestCase
         $this->assertFalse($member->user->can('customers.manage'));
     }
 
-    public function test_owner_and_delegate_invite_by_mail_outside_preview_without_exposing_the_link(): void
+    public function test_owner_and_delegate_invite_by_company_mail_without_exposing_the_link(): void
     {
-        Mail::fake();
+        $this->activate($this->owner);
+        $transport = $this->captureCompanyMail();
         $employee = TenantMembership::factory()->for($this->owner->tenant)->create();
         $this->roleFor($employee, Key::UsersManage);
         $access = app(ManageEmployeeAccess::class);
         foreach ([$this->owner, $employee] as $issuer) {
             $this->activate($issuer);
             $email = "new-{$issuer->id}@example.test";
-            $this->assertNull($access->issue($issuer->user, 'Equipe', $email));
-            $mail = Mail::sent(EmployeeInvitationMail::class)->last();
-            $this->assertTrue($mail->hasTo($email));
+            $access->issue($issuer->user, 'Equipe', $email);
+            $mail = $transport->messages()->last()->getOriginalMessage();
+            $this->assertSame($email, $mail->getTo()[0]->getAddress());
+            preg_match('/#([a-f0-9]{64})/', $mail->getHtmlBody(), $matches);
             app(TenantContext::class)->clear();
-            $access->claim($issuer->tenant, parse_url($mail->acceptUrl, PHP_URL_FRAGMENT), $email, 'senha-de-teste-123');
+            $access->claim($issuer->tenant, $matches[1], $email, 'senha-de-teste-123');
             $member = User::where('email', $email)->sole()->memberships()->sole();
             $this->activate($member);
             $this->assertDenied(fn () => $access->issue($member->user, 'Equipe', 'extra@example.test'));
         }
-        Mail::assertSentCount(2);
+        $this->assertCount(2, $transport->messages());
     }
 }

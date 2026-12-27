@@ -18,6 +18,20 @@ final readonly class DefineTenantOwner
 {
     public function __construct(private ActivityRecorder $audit) {}
 
+    public function register(User $operator, Tenant $tenant, User $owner): void
+    {
+        Gate::forUser($operator)->authorize('create', Tenant::class);
+        throw_unless(DB::transactionLevel() && $tenant->wasRecentlyCreated && $owner->wasRecentlyCreated
+            && $owner->initial_password_hash && ! $owner->is_platform_admin && ! $owner->disabled_at
+            && ! $tenant->memberships()->exists() && ! $owner->memberships()->exists(), AuthorizationException::class);
+        $member = new TenantMembership(['joined_at' => now()]);
+        $member->user()->associate($owner);
+        $tenant->memberships()->save($member);
+        $this->assign($tenant, $member);
+        $this->audit->platform($operator, $tenant, 'tenant.owner_defined', 'tenant_user', $member->id,
+            context: ['source' => 'direct']);
+    }
+
     public function resolve(User $operator, Tenant $tenant, int $membershipId, string $reason, #[\SensitiveParameter] string $password): void
     {
         Gate::forUser($operator)->authorize('inviteAdministrator', $tenant);
@@ -90,7 +104,7 @@ final readonly class DefineTenantOwner
 
     private function eligible(Tenant $tenant, int $id, bool $lock = true): ?TenantMembership
     {
-        $member = $tenant->memberships()->whereKey($id)->eligibleOwner()
+        $member = $tenant->memberships()->whereKey($id)->ownerCandidate()
             ->when($lock, fn ($q) => $q->lockForUpdate())->first();
         $user = $member?->user()->whereNull('disabled_at')->where('is_platform_admin', false)
             ->when($lock, fn ($q) => $q->lockForUpdate())->first();

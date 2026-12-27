@@ -1,8 +1,34 @@
 # BRD — Regras de Negócio | Gestão de Serviços de Inspeção e Certificados
 
+**Base v0.1 de 16/12/2026** · Revisão documental de 24/12/2026 · Proposta de regras do MVP com decisões incrementais aprovadas. Os pontos PV aguardam validação da SEND.
+
+[Índice](../README.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
+
+[OS](#6-ordem-de-serviço-e-planejamento-rf-06-rf-08) · [Execução](#7-execução-dos-serviços-rf-07) · [Certificados](#9-certificados-laudos-e-modelos-rf-09-rf-10) · [Portal](#12-portal-do-cliente-rf-13) · [Decisões PV](#15-decisões-complementares-propostas-e-validações-pendentes) · [Testes](#16-cenários-mínimos-de-teste-e-rastreabilidade)
+
+**Documento de origem:** [PRD_1.md](PRD_1.md), v0.1
+
+**Cliente piloto:** SEND Metrologia e Engenharia
+
+**Escopo:** MVP multiempresa em Laravel, com emissão de certificados, gestão comercial e operacional e portal do cliente.
+
+## Regras de execução e documentação
+
+**RN-EXE, RN-CER e RN-ACL-003 · 24/12/2026.** Em [Execução e Certificados e laudos no Atendimento](../modulos/atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md), D01–D06 distinguem responsável técnico e elaborador. Concluir não encaminha para conferência. Transferência não concede permissão de editar ou aprovar. Correções técnicas preservam a execução e exigem versão com justificativa.
+
+**RN-NUM-003 a 005 e 007 · Acervo anterior.** A [virada](../modulos/certificados/SEND-PRD-Importacao-de-Certificados-v1.0.md#3-virada-da-numeração) separa a última reserva histórica da próxima emissão. A importação preserva a identificação original sem avançar o contador. Apenas outra revisão do mesmo certificado histórico do mesmo cliente reutiliza o número. A revisão vigente conserva a política de acesso do certificado.
+
+**RN-CER-013 e RN-QR-001 a 006 · Acervo · 26/12/2026.** O painel de importação reserva uma URL por tentativa antes do anexo. O uso da imagem é opcional. A consulta só identifica a revisão após a gravação integral. Desistir encerra a reserva. A consulta distingue o acervo de emissões internas e preserva a identidade da revisão substituída. O SEND não modifica PDFs para inserir o QR. PV-05 e PV-06 seguem para homologação.
+
+**Complemento de 24/12/2026 · RN-EXE, RN-DIV, RN-CER, RN-REV e RN-OS-013.** A responsabilidade ativa pertence ao item. Recolher exige assumir antes de editar. O adicional explícito exclusivamente comercial permite publicação, preservando o bloqueio do encerramento até a conciliação. Impedimentos técnicos e abrangentes continuam vigentes. [Decisões D01–D10](../modulos/operacao/SEND-PRD-Execucao-de-Servicos-v1.0.md).
+
+## Serviços e equipamentos no atendimento · 24/12/2026
+
+RF-05 a RF-07, RN-PRO-002, RN-OS-003/004, RN-EXE-002 a 005 e 011. A linha comercial pode ter de zero até a quantidade contratada de equipamentos distintos. Cada serviço consome sua própria quantidade. Um aparelho pode receber vários serviços e conta uma vez na custódia. A identificação compatível dentro do saldo dispensa revisão. [Decisões e critérios de aceite](../modulos/atendimento/SEND-PRD-Servicos-e-Equipamentos-v1.0.md)
+
 ## Atendimento centralizado · 22/12/2026
 
-**Aplicação das regras em 23/12/2026.** O [modelo de Atendimento](../../app/Models/ServiceCase.php) distingue a ativação da empresa (`service_case_format` definido) da exibição da ficha (ativação e `SERVICE_CASE_NAVIGATION` habilitada). Ocultar a navegação preserva as associações e a numeração. Uma ficha com encerramento legado continua protegida contra edição. Os códigos e filtros vigentes estão no [catálogo de status](Catalogo_de_Status.md).
+**Atendimento e PV-09.** Empresa nova recebe série contínua iniciada em 1, sem prefixo, sufixo ou ano. Ajustes exigem autorização e antecedem o primeiro uso. Empresas com histórico preservam a conciliação e os números existentes. As séries de certificados e laudos são independentes. Uma ficha com encerramento legado continua protegida contra edição.
 
 Para empresas conciliadas, RN-NUM-001–008 e em especial RN-NUM-006 passam a distinguir a atribuição do número do pedido no primeiro salvamento da associação tipada da proposta na emissão e da OS na liberação. As revisões avançam de forma independente. Preservar identificadores históricos, inclusive divergentes, sem consumir outro contador em revisões. PV-09 continua aplicável ao formato e ao início da série.
 
@@ -10,17 +36,7 @@ RN-PRO-005–009, RN-OS-001–013 e RN-EXE-005 continuam em vigor. Alteração s
 
 **Decisão de 22/12/2026 · ATD-06, RN-CLI-001, RN-OS-010, RN-OS-011 e RN-OS-013.** A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. **Encaminhar ao comercial** exige cliente ativo, solicitante ativo desse cliente e pelo menos um item salvo. A confirmação conclui a solicitação e preserva seus dados, itens e anexos para consulta. Os ajustes seguintes são feitos na proposta. Somente a solicitação em rascunho admite edição ou cancelamento. A partir de 23/12, o cancelamento requer consulta e permissão específica. Na ficha, exige justificativa e ausência de devoluções pendentes. Cancelar a OS exige autorização e preserva o registro de devoluções.
 
-[Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
-
-**Base v0.1 de 16/12/2026** · Revisão documental de 23/12/2026 · Proposta de regras do MVP com decisões incrementais aprovadas. Os pontos PV aguardam validação da SEND.
-
-[Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
-
-**Documento de origem:** [PRD_1.md](PRD_1.md), v0.1
-
-**Cliente piloto:** SEND Metrologia e Engenharia
-
-**Escopo:** MVP multiempresa em Laravel, com emissão de certificados, gestão comercial e operacional e portal do cliente.
+[Especificação DEV-ATD](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
 ## 1. Finalidade e interpretação
 
@@ -32,7 +48,7 @@ Este documento traduz o PRD em regras verificáveis para implementação, modela
 
 ## 2. Multiempresa e acesso (RF-01, RF-15)
 
-As regras [EQ-01 a EQ-07](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) complementam RN-TEN-002/003/006/007 e RN-ACL-001/002. O vínculo de proprietário é único, permanente e independente dos papéis. O aceite inicial ou a resolução auditada de pendência pelo Super Admin exige um vínculo interno elegível fora da administração SaaS. Recuperação administrativa preserva a titularidade.
+As regras [EQ-01 a EQ-07](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) complementam RN-TEN-002/003/006/007 e RN-ACL-001/002. O vínculo de proprietário é único, permanente e independente dos papéis. O cadastro de empresa cria o vínculo do proprietário fora da administração SaaS, com e-mail novo e senha temporária de uso exclusivo no primeiro acesso. O convite inicial e a resolução auditada de pendências permanecem para o legado. Recuperação administrativa preserva a titularidade. Para funcionários novos, o cadastro direto exige gestão de usuários e atribuição de perfis. O primeiro login exige troca da senha temporária. Aplicam-se EQ-04 e EQ-06 e os critérios CA-15 e CA-16 de Equipe e permissões.
 
 Somente o titular em acesso total gerencia os próprios papéis. Terceiros não podem alterar suas atribuições ou desativá-lo. Ao atuar por perfil, valem exclusivamente as permissões atuais do perfil escolhido e as restrições comuns de delegação. Perfil inválido bloqueia ações até nova escolha. Permanecem as exigências de habilitação, autoria, isolamento e integridade documental.
 
@@ -46,17 +62,17 @@ Somente o titular em acesso total gerencia os próprios papéis. Terceiros não 
 | RN-TEN-006 | A administração global do SaaS gerencia tenants. Acesso excepcional a dados operacionais exige autorização explícita e registro de auditoria; não é uma permissão irrestrita por padrão. |
 | RN-TEN-007 | Desativar um tenant ou vínculo de usuário impede novos acessos autenticados daquele contexto. Dados e documentos históricos não devem ser apagados por essa operação. A política de continuidade da validação pública em caso de desativação deverá ser definida antes da implantação. |
 | RN-ACL-001 | Papéis e permissões são configuráveis por tenant. Usuários internos podem acumular funções, mas cada ação exige permissão específica. |
-| RN-ACL-002 | A existência do papel de signatário não é suficiente: a aprovação de documento deve observar a autorização técnica vigente do profissional para aquele tipo de atividade, conforme cadastro e procedimento definidos pelo laboratório. |
+| RN-ACL-002 | Cada empresa escolhe [por perfil ou por serviço](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md#critério-de-aprovação-de-certificados-e-laudos). Toda aprovação exige vínculo ativo e `certificates.approve`. Por perfil, vale para qualquer serviço e classificação. Por serviço, inclusive para o titular, exigir também autorização técnica vigente para a combinação exata. Apenas o proprietário em acesso total pode mudar o critério. A troca é auditada e exige nova aprovação das revisões ainda sem publicação. |
 | RN-ACL-003 | Permissões de elaborar, conferir, aprovar, publicar, revisar e cancelar documentos devem ser distinguíveis. Acúmulo de funções é permitido quando autorizado pelo procedimento da empresa; não presumir obrigatoriedade de dupla aprovação em todos os casos. |
 | RN-ACL-004 | Usuário de portal acessa apenas seu próprio cliente dentro do tenant, inclusive quando possui o mesmo e-mail ou conta associada a outro contexto. Não pode acessar funções internas. |
-| RN-ACL-005 | No MVP, admite-se no máximo uma conta ativa de portal por cliente; o vínculo deve ser modelado separadamente do cadastro do cliente para suportar múltiplas contas futuramente. A desativação da conta não elimina histórico de ações. |
+| RN-ACL-005 | Cada contato pode ter uma identidade ativa no cliente. Uma conta admite vínculos independentes em clientes diferentes. Trocar o e-mail preserva escopo, concessões e bloqueios. Invalidar o login anterior neste cliente, convites e entregas anteriores. Exigir confirmação do novo endereço. A equipe pode bloquear explicitamente o contato mesmo antes da ativação. Preservar a conta global e a auditoria. |
 | RN-ACL-006 | A autorização deve ser verificada no servidor em cada ação e download. Ocultar menus ou botões não é controle de acesso. |
 
 **Cancelamento da solicitação · 23/12/2026.** A [política de solicitações](../../app/Policies/CustomerRequestPolicy.php) exige `customer_requests.view` e `customer_requests.cancel` nos dois fluxos. A [ação de cancelamento](../../app/Actions/CustomerRequests/ManageCustomerRequests.php) exige rascunho, versão atual e justificativa. A ficha centralizada deve admitir mudanças e estar sem proposta, OS ou devoluções pendentes. Editar e encaminhar o rascunho requerem gestão. Iniciar uma proposta a partir da solicitação exige consulta, `customer_requests.convert` e `proposals.manage`. O [cancelamento de OS](../../app/Policies/WorkOrderPolicy.php) exige `work_orders.cancel` e acesso à OS em **Aguardando abertura**, liberada ou em execução.
 
 ### 2.1 Matriz inicial de responsabilidades
 
-A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técnico são criados no primeiro aceite. Permissões efetivas e autorização técnica prevalecem.
+A matriz exemplifica responsabilidades. Empresas novas começam sem perfis. A importação dos modelos Atendimento, Comercial e Laboratório é opcional. O proprietário começa em acesso total, sem papel obrigatório. Permissões efetivas e autorização técnica prevalecem.
 
 | Ação | Perfil sugerido |
 |---|---|
@@ -81,11 +97,12 @@ A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técn
 | RN-CLI-004 | Informações cadastrais atualizadas podem preencher novos documentos; dados históricos já formalizados devem ser preservados em snapshots. |
 | RN-ATV-001 | O cadastro de ativos representa a base permanente de equipamentos dos clientes. Todo ativo pertence a um cliente e tenant, possui tipo, código interno automático e situação operacional. A unidade é opcional, mas, se indicada, deve pertencer ao mesmo cliente. |
 | RN-ATV-002 | TAG, número de série, fabricante, modelo, localização, observações e especificações técnicas são opcionais no cadastro geral. O cadastro inicial apresenta os dados básicos; as especificações ficam em seção própria acessível a usuários autorizados. Os campos técnicos aplicáveis devem ser completados e validados na conferência e aprovação, conforme o procedimento/modelo. |
-| RN-ATV-003 | O código interno identifica o ativo de forma inequívoca dentro do tenant; TAG e número de série não são chaves únicas globais. O sistema deve permitir equipamentos sem TAG ou série. |
+| RN-ATV-003 | O código interno identifica o ativo de forma inequívoca dentro do tenant; TAG e número de série não são chaves únicas globais. O sistema deve permitir equipamentos sem TAG ou série. Registrar a TAG no equipamento. Nos itens da solicitação, consultá-la somente com o equipamento selecionado, sem digitação própria ou cópia automática para as instruções da proposta. |
 | RN-ATV-004 | Tipos de ativos e campos técnicos podem ser configurados por tenant. Campos comuns permanecem relacionais; especificações são armazenadas em JSON com chave estável e versão exata do schema, validando tipo, formato, limites e opções de valores preenchidos. O atributo obrigatório aplica-se à conferência e aprovação quando pertinente; a ausência de valores é admitida no cadastro básico e na complementação técnica. |
 | RN-ATV-005 | Alterar definições de campos não pode reinterpretar silenciosamente valores históricos. Campos descontinuados devem permanecer legíveis nos registros antigos. |
 | RN-ATV-006 | Usuário autorizado pode cadastrar ou selecionar um ativo diretamente durante o recebimento físico ou a execução em campo, mesmo que não esteja previsto em proposta ou OS. Deve registrar a identificação disponível e verificar possíveis duplicidades. A ausência de TAG, série ou especificações não impede esse cadastro. O técnico autorizado pode complementar as especificações do cadastro durante a execução. |
 | RN-ATV-007 | Alterar dados ou localização de ativo não altera retrospectivamente os dados do atendimento e dos certificados formalizados. Ativos com histórico não são excluídos fisicamente pelo fluxo normal. |
+| RN-ATV-008 | Cadastrar equipamento em atendimento salvo e autorizado. Gravar o ativo do cliente e sua identificação na ficha na mesma transação, com autoria e data. O vínculo permanece ao descartar o item ou cancelar o atendimento. A identificação é independente de serviço, recebimento e execução. Permitir reutilização em outras fichas. A única exceção é o cadastro opcional no acervo de certificados já emitidos, inclusive no vínculo posterior (AC18). Preservar os equipamentos anteriores sem exigir vínculo retroativo. |
 
 **Prevenção de duplicidade · RN-ATV-003, RN-ATV-006 e RF-04.** Dentro da empresa, pedir confirmação ao criar ou renomear um tipo de equipamento, serviço ou categoria com nome equivalente ao de outro registro, inclusive inativo. Para equipamentos, pedir confirmação por TAG ou número de série coincidente no mesmo cliente, desconsiderando espaços e pontuação. Dados semelhantes de nome, tipo, fabricante ou modelo podem sugerir registros sem exigir confirmação. Registrar na auditoria a decisão de salvar uma provável duplicidade. Registros inativos podem aparecer no aviso, sem reativação ou seleção pelo atalho.
 
@@ -95,14 +112,14 @@ A matriz exemplifica responsabilidades. Apenas Administrativo, Comercial e Técn
 |---|---|
 | RN-SRV-001 | Cada tenant pode manter categorias e serviços próprios, com código, nome, descrição, situação, preços sugeridos por classificação e locais de execução admitidos. |
 | RN-SRV-002 | Um serviço pode ser compatível com vários tipos de ativo, e um tipo de ativo pode receber vários serviços. Incompatibilidades devem ser sinalizadas e tratadas antes da liberação técnica aplicável, sem ocultar fatos já ocorridos. |
-| RN-SRV-003 | A compatibilidade do serviço define o vínculo com equipamentos. **Não se aplica** exclui o vínculo. **Todos os tipos** e **Tipos específicos** permitem planejar por tipo e quantidade e exigem identificar cada equipamento do cliente na execução realizada. O serviço também define documento, aprovação e modelo documental padrão. Para a SEND, a configuração inicial será de emissão de certificado ao final de cada serviço aplicável. |
+| RN-SRV-003 | O serviço pode ser cadastrado e solicitado sem equipamento. **Todos os tipos** aceita tipos atuais e futuros. **Tipos específicos** exige pelo menos um tipo compatível. Filtrar apenas quando houver tipo ou equipamento informado. A identificação na execução é uma exigência independente, ativada por padrão. Também é obrigatória na execução realizada quando houver tipo, equipamento ou vínculo no plano. O serviço também define documento, aprovação e modelo documental padrão. Para a SEND, a configuração inicial será de emissão de certificado ao final de cada serviço aplicável. |
 | RN-SRV-004 | A sugestão vale apenas para a classificação escolhida. Ausência e zero são distintos. Preservar o preço negociado, a sugestão de referência, a origem, a quantidade, os descontos e as condições. Alterações do catálogo preservam as linhas já salvas. |
 | RN-SRV-005 | A classificação acreditado/não acreditado do catálogo é uma indicação inicial. A classificação efetiva deve ser confirmada para cada execução, com base na autorização e escopo aplicáveis; não pode ser inferida unicamente pelo nome do serviço. |
 | RN-SRV-006 | Serviços inativos não devem ser oferecidos para novos planejamentos. Registros antigos permanecem consultáveis e não perdem sua descrição ou classificação histórica. |
 
 ## 5. Propostas comerciais e técnicas (RF-05)
 
-**RN-SRV-004/005 e RN-PRO-003/005.** O [PRD de preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) exige classificação ao salvar um item novo ou editado no rascunho, inclusive na edição rápida. Permite importar pendências da solicitação e corrigi-las por linha. Para emitir, cada item deve ter classificação definida, compatível com a exigência de certificado, e unitário válido. Ao trocar a classe com negociação, confirmar o preço. Após emissão, alterar a classificação requer revisão comercial e avaliação do impacto na OS.
+**RN-SRV-004/005 e RN-PRO-003/005.** O [PRD de preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md) exige classificação ao salvar um item novo ou editado no rascunho. Em Serviços do Atendimento, a edição ocorre pelo painel lateral. Permite importar pendências da solicitação e corrigi-las por linha. Para emitir, cada item deve ter classificação definida, compatível com a exigência de certificado, e unitário válido. Ao trocar a classe com negociação, confirmar o preço. Após emissão, alterar a classificação requer revisão comercial e avaliação do impacto na OS.
 
 **Aplicação local de D1 a D3 em 23/12/2026.** O comercial decide os ajustes de negociação (D1). D2 e D3 permanecem sujeitos à [validação do produto](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md#8-decisões-em-aberto).
 
@@ -303,21 +320,25 @@ OS revisão 00 prevê ativos A e B. Na visita, A é atendido, B não é localiza
 | RN-VEN-007 | Documento cancelado ou ocorrência invalidada não deve ser apresentado como evidência vigente de uma nova calibração; não reativar automaticamente prazo antigo como se fosse confirmado. Exibir prazo sem confirmação quando não houver referência atual confiável. |
 | RN-VEN-008 | Classificar o prazo com base na data de referência da empresa: anterior à data atual = vencido; igual = vence hoje; posterior = a vencer; ausente = não definido. Filtros de prazo são previstos; indicadores visuais avançados, notificações e campanhas ficam para fase 2. |
 
+**Acervo · 26/12/2026 · RN-VEN-001 a 008, RN-QR-004 e RN-POR-005.** Registrar a data opcional da próxima calibração preserva o que consta na revisão importada. O upload não comprova nova intervenção nem altera a referência operacional por equipamento e serviço. A data não interfere na autenticidade e fica fora da projeção pública e dos campos do portal.
+
 **Decisão de 23/12/2026 · RN-VEN-001 a RN-VEN-008.** A periodicidade é opcional em dias, meses ou anos, com origem no cliente, no procedimento aplicável ou em definição técnica documentada. Para meses e anos, se o dia não existir no mês de destino, usar o último dia. Assim, um serviço de 31/08/2026 com período de seis meses sugere 28/02/2027. Sem padrão, o técnico pode informar o prazo ou deixá-lo em branco.
 
 A conclusão corresponde ao item **Executado** com data de execução. A visita e o encerramento da OS são independentes. A confirmação sem documento pertence ao vínculo que salvou a versão técnica vigente. Ela não concede autorização para aprovar documentos. Alterar ou retirar uma data já registrada preserva a versão anterior e exige o motivo da nova versão. Não aplicar alterações do cadastro a execuções já registradas. No portal, preservar a exigência de histórico documental publicado.
 
 ## 12. Portal do cliente (RF-13)
 
+**Acervo · RN-CLI-002/003, RN-INS-005/007 e RN-POR-001/007.** A unidade é opcional e identifica o certificado do cliente sem alterar a localização do equipamento ou o escopo de consulta. O contato cadastrado na importação entra na seleção com escopo restrito. A concessão individual e os pedidos de envio dependem do sucesso da importação. A ativação por convite da entrega inicial revalida a autoridade do emissor.
+
 | ID | Regra de negócio |
 |---|---|
-| RN-POR-001 | A conta autenticada no portal acessa todas as unidades e equipamentos de seu cliente, sem restrição por unidade no MVP. O acesso de outra empresa ou cliente é proibido. |
-| RN-POR-002 | A listagem padrão apresenta documentos publicados vigentes. O histórico pode exibir revisões substituídas ou canceladas, claramente identificadas como não vigentes e sem sugerir uso como documento atual. |
-| RN-POR-003 | O cliente pode filtrar certificados e ativos por TAG, número de série, unidade, OS e data de próxima intervenção, conforme dados existentes. |
+| RN-POR-001 | Exigir prestadora habilitada, cliente, conta, contato e vínculo ativos no contexto selecionado. O escopo inicial é restrito às concessões pessoais. Acesso total explícito inclui os certificados disponíveis anteriores e futuros. |
+| RN-POR-002 | Somente certificados vigentes publicados, com PDF final íntegro e disponibilidade explícita. Retenção bloqueia todos os contatos. A política acompanha o certificado lógico em revisões. |
+| RN-POR-003 | Pesquisar por número, TAG ou série. Filtrar por emissão, serviço e OS. Contadores, seleção e resultados respeitam a mesma autorização. |
 | RN-POR-004 | O PDF da revisão vigente pode ser baixado individualmente ou em lote ZIP. O lote deve verificar autorização e situação de cada arquivo, tanto na preparação quanto na entrega, sem incluir documentos de outro cliente. |
-| RN-POR-005 | O download de versões históricas pelo cliente, se habilitado após validação com a SEND, deve ser explícito, identificado como não vigente e separado do download em lote padrão. Até essa decisão, preservar arquivos históricos apenas para acesso interno autorizado e exibir situação no portal. |
+| RN-POR-005 | O portal não expõe histórico, revisões substituídas ou canceladas, equipamentos, prazos, intervenções ou laudos. Preservar o acervo interno e a consulta pública mínima. |
 | RN-POR-006 | Rascunhos, planilhas de cálculo, anexos de evidências, divergências comerciais, dados internos e documentos ainda não publicados não são disponibilizados ao cliente. |
-| RN-POR-007 | A página inicial será simples, com documentos recentes e atalhos de consulta. Dashboard avançado, notificações, acompanhamento de execução, solicitações e aprovações comerciais no portal estão fora do MVP. |
+| RN-POR-007 | Entrada em Meus certificados, com Minha conta, recuperação de senha, seleção de cliente e saída. Publicar ou liberar não envia e-mail por si só. Por solicitação explícita, o e-mail convida ou avisa conforme a ativação. WhatsApp pode avisar o contato autorizado antes da ativação, com consentimento confirmado pela equipe. O acesso ao documento continua condicionado à autenticação e às permissões. |
 
 ## 13. Numeração documental (RF-14)
 
@@ -360,7 +381,7 @@ Aplicam-se RN-TEN-002/003/006/007, RN-ACL-001/004/006, RN-AUD-001/002 e RN-INT-0
 | Regra | Aplicação |
 |---|---|
 | RN-COM-01 | Só copiar ou confirmar um envio cria acesso ao PDF oficial íntegro da revisão vigente que aguarda decisão. O link deixa de funcionar na virada do dia após a validade no fuso da empresa, na emissão de revisão posterior ou na revogação. O rascunho seguinte e a decisão preservam a consulta dentro do prazo. A revogação atinge todos os destinatários e cancela pendências. RN-QR-003 permanece integralmente aplicável aos certificados. |
-| RN-COM-02 | Exigir consulta comercial e `proposals.share` para compartilhar. Exigir consulta e `proposals.delivery_history` para histórico. Reenvio exige ambas. `company.manage` controla a personalização, desligada por padrão. `message_templates.manage` controla os modelos. |
+| RN-COM-02 | Exigir consulta comercial e `proposals.share` para compartilhar. Exigir consulta e `proposals.delivery_history` para histórico. Reenvio exige ambas. `company.manage` controla a personalização, desligada por padrão. `message_templates.manage` controla o modelo de cada evento. Propostas e avisos do portal têm textos próprios, cada um compartilhado entre e-mail e WhatsApp. O assunto é exclusivo do e-mail. |
 | RN-COM-03 | Uma confirmação gera um lote idempotente com entregas privadas por canal e destino. CC só com um principal. Revalidar no processamento e conservar o texto confirmado. Falha ou incerteza não autoriza repetição. Somente a equipe confirma novo envio individual. |
 
 A consulta por link não concede autorização comercial ou técnica, nem acesso ao portal. Aplicam-se RN-PRO-005/006, RN-TEN-003 e RN-AUD-008.
@@ -373,11 +394,11 @@ As regras abaixo não ampliam o escopo aprovado; detalham comportamentos ainda n
 |---|---|---|
 | PV-01 | Autorização em campo | SEND define quais mudanças exigem autorização prévia, quem pode concedê-la, evidências aceitas e quais pendências bloqueiam a publicação. Não confundir flexibilidade de registro com dispensa de autorização. |
 | PV-02 | Encerramento e retomada de OS | Validar os critérios da RN-OS-013 e se a retomada de OS encerrada ocorrerá por reabertura auditada ou nova OS. |
-| PV-03 | Aprovação técnica | Confirmar escopos e critérios de competência do signatário, separação de funções quando exigida, fluxo de conferência e evidência da aprovação/assinatura. |
+| PV-03 | Aprovação técnica | Critério configurável e acúmulo de funções aprovados no produto. Validar com o laboratório os perfis efetivos, competência, segregação aplicável e evidências de assinatura. |
 | PV-04 | Modelos nativos | Os modelos de referência foram disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração com diferentes versões de certificados. Utilizá-los como base de implementação dos modelos nativos acreditado e não acreditado. Permanecem pendentes exclusivamente as validações e homologações de layouts, campos obrigatórios, textos, unidades, arredondamento de apresentação e marcas de acreditação para uso oficial. |
 | PV-05 | PDF externo e QR | Definir tratamento de documentos já assinados, importações históricas e documentos que chegam sem QR. Não modificar assinatura existente; nenhum procedimento de reemissão é presumido. |
 | PV-06 | Dados públicos | Aprovar lista mínima de metadados da página pública e tratamento de tenant desativado. Até validação, não expor cliente/TAG ou resultados sensíveis por padrão. |
-| PV-07 | Histórico no portal | Confirmar se clientes poderão baixar versões substituídas/canceladas; proposta conservadora: exibir histórico/status, restringir download ao vigente por padrão. |
+| PV-07 | Histórico no portal | Fora deste MVP. Qualquer ampliação futura exige nova decisão. |
 | PV-08 | Prazos | Validar como indicar prazo atual quando nova ocorrência não define prazo, certificado é cancelado ou coexistem registros ambíguos. Proposta: não presumir prazo vigente; sinalizar ausência/pendência. |
 | PV-09 | Numeração | Confirmar séries atuais, contadores iniciais, reinício anual, momento de reserva e reclassificação entre acreditado/não acreditado. |
 | PV-10 | Propostas | Confirmar política de aprovação tardia, emissão de mais de uma OS contra uma proposta e controle de saldo contratado quando aplicável. Não automatizar consumo comercial complexo sem definição. |
@@ -401,7 +422,7 @@ Os testes abaixo complementam os critérios de aceite CA-01 a CA-13 do PRD. Deve
 | CT-09 | Técnico registra atendimento de ontem após voltar a ter internet. | Data real e data do registro ficam distintas e auditáveis. | RN-EXE-007 |
 | CT-10 | Responsável concilia divergências mediante revisão 01. | Revisão 00 e execução original preservadas; referência da revisão liberada consistente. | CA-04; RN-OS-006/008; RN-DIV-009 |
 | CT-11 | Documento A está apto; documento B tem divergência impeditiva. | A pode ser publicado; B não pode; OS permanece em andamento. | CA-06; RN-DIV-007; RN-CER-011 |
-| CT-12 | Usuário com papel de signatário, mas sem autorização aplicável, tenta aprovar. | Aprovação negada; não é possível publicar com esse aceite. | RN-ACL-002; RN-CER-008 |
+| CT-12 | Aprovar nas duas modalidades, retirar permissão e trocar o critério antes de publicar. | Exigir permissão em ambas e autorização adicional apenas por serviço. Bloquear publicação se o aprovador perder acesso ou o critério mudar. | RN-ACL-002, RN-CER-008/009 |
 | CT-13 | Documento aprovado sofre alteração material antes de publicar. | Aprovação deixa de valer para o conteúdo alterado; nova aprovação exigida. | RN-CER-009 |
 | CT-14 | Gerar manômetro acreditado e não acreditado com dados manuais; importar outro PDF. | Modelos/classificações correspondentes; todos seguem fluxo de aprovação. | CA-07; RN-CER-002/003/006 |
 | CT-15 | Geração ou gravação do PDF falha. | Documento não aparece como publicado; tentativa recuperável sem duplicidade. | RN-CER-010; RN-AUD-005 |
@@ -428,28 +449,22 @@ Este BRD v0.1 consolida decisões do PRD e da conversa de levantamento. Os estad
 **Registro histórico da homologação DEV-011 (17/12/2026).** Para o fluxo vigente, prevalecem RN-OS-002 e RN-EXE-005, com custódia na solicitação antes do aceite e continuidade na OS. Na etapa original, foram aprovados os esclarecimentos de RN-ATV-001/002/004/006, RN-OS-002, RN-EXE-005/006 e RN-CER-008 sobre base permanente, cadastro básico, complementação técnica, recebimento independente de proposta e vínculo à OS em **Aguardando abertura**. As exigências técnicas e autorizações das etapas futuras permanecem sujeitas aos procedimentos aplicáveis e aos PV correspondentes.
 
 
-## Evolução aprovada — instalações, setores e locais de atendimento (19/12/2026)
+## Instalações e locais de atendimento · revisão aprovada em 26/12/2026
+
+A decisão de simplificação substitui o catálogo previsto em 19/12. [Evidências da revisão](../evidencias/Cadastros/localizacao.md).
 
 | ID | Regra |
 |---|---|
 | RN-INS-001 | Instalações pertencem a um único cliente e tenant. |
 | RN-INS-002 | Um cliente pode manter diversas instalações do mesmo tipo. |
-| RN-INS-003 | Cada tenant pode cadastrar tipos de instalação próprios. |
-| RN-INS-004 | Tipos personalizados utilizam formulário padrão. Embarcações possuem campos opcionais próprios. |
-| RN-INS-005 | Tipos utilizados podem ser inativados e reativados. |
+| RN-INS-003 | Tipo de instalação é texto livre obrigatório com sugestões comuns e nomes já usados na mesma empresa. |
+| RN-INS-004 | Informar nome e tipo, com endereço opcional. Embarcação mantém a classificação interna. Preservar campos legados ao editar. |
+| RN-INS-005 | O usuário autorizado pode desativar e reativar a instalação. Uma instalação inativa não admite novas associações. |
 | RN-INS-006 | Vínculos existentes continuam válidos e operacionais após a inativação, sem desativação em cascata. Edições não relacionadas permanecem permitidas. |
 | RN-INS-007 | A instalação permanece subordinada ao cliente. |
 | RN-INS-008 | O endereço principal é administrado no cliente. Endereço da instalação é opcional e o endereço principal pode ser utilizado como referência sem duplicação. |
-| RN-SET-001 | O catálogo de setores pertence ao tenant e tipo de instalação. |
-| RN-SET-002 | Setores podem ser compartilhados por instalações do mesmo tipo. |
-| RN-SET-003 | Cada combinação de instalação e setor possui vínculo individual. |
-| RN-SET-004 | O vínculo pode ser criado automaticamente no primeiro uso. |
-| RN-SET-005 | Setor é opcional. |
-| RN-SET-006 | Setor exige instalação compatível. |
-| RN-SET-007 | Usuário autorizado pode cadastrar setor pelo cadastro rápido do equipamento. |
-| RN-SET-008 | Inativação impede novos vínculos, preservando vínculos atuais, continuidade operacional, histórico e documentos. Permitir reativação. |
-| RN-SET-009 | Nome normalizado é único por tenant e tipo. Renomear setor compartilhado exige permissão administrativa e indicação do número de instalações vinculadas. |
-| RN-MOV-001 | Mudança efetiva da instalação, setor ou detalhe permanente gera histórico com origem, destino, data e autor. |
+| RN-SET-001–009 | Regras do catálogo encerradas. No equipamento, unidade ou instalação e complemento da localização são opcionais e independentes. O complemento aceita setor, ambiente ou posição em texto livre, pesquisável. Manter o conteúdo anterior. |
+| RN-MOV-001 | Mudança efetiva da instalação ou do complemento permanente gera histórico com origem, destino, data e autor. |
 | RN-MOV-002 | Motivo é opcional. |
 | RN-MOV-003 | Movimentação individual e em massa são permitidas. |
 | RN-MOV-004 | Movimentação restrita ao mesmo cliente e tenant. |
@@ -460,19 +475,19 @@ Este BRD v0.1 consolida decisões do PRD e da conversa de levantamento. Os estad
 | RN-LOC-001 | A OS distingue laboratório próprio, instalação do cliente e outro local. O item pode herdar o local padrão ou sobrescrevê-lo explicitamente, preservando a modalidade admitida pelo serviço. |
 | RN-LOC-002 | Local efetivo diferente do planejado exige justificativa e divergência vinculada ao item. Permitir registro e elaboração de rascunho. Publicação do documento afetado fica sujeita à avaliação autorizada; revisão da OS é decisão da conciliação. Local planejado ausente admite complementação sem divergência exclusiva por esse motivo. PV-01 permanece pendente. |
 | RN-LOC-003 | Capturar localização permanente na execução e copiar para o certificado. Correções no rascunho exigem justificativa, autorização, auditoria e novo hash. |
-| RN-LOC-004 | Modelo aplicável apresenta endereço do cliente, Navio para embarcação ou Unidade para demais instalações, setor e detalhe combinados, e ----- para ausência. Dados ausentes permanecem nulos nos snapshots. Preservar arquivos e modelos anteriores. |
+| RN-LOC-004 | Modelo aplicável apresenta endereço do cliente, Navio para embarcação ou Unidade para demais instalações, complemento da localização (setor e detalhe combinados nos registros antigos), e ----- para ausência. Dados ausentes permanecem nulos nos snapshots. Preservar arquivos e modelos anteriores. |
 
-**Portal:** RN-ACL-005 e RN-POR-001 permanecem vigentes. Múltiplos usuários e controle individual de acesso por certificado constituem evolução futura.
+**Portal.** A [decisão de 24/12/2026](../modulos/portal/SEND-PRD-Portal-do-Cliente-Multiusuario-v1.0.md) atualiza RN-ACL-005 e RN-POR-001 a 007.
 
 ### Critérios de aceite adicionais
 
 | ID | Cenário esperado |
 |---|---|
 | CT-INS-01–03 | Embarcação sem endereço, tipo personalizado isolado e inativação com histórico preservado. |
-| CT-SET-01–03 | ROV compartilhado no mesmo tipo, setor sem instalação e setor de instalação incompatível recusados. |
+| CT-SET-01–03 | Salvar complemento com ou sem unidade, pesquisar por texto e conservar setor e detalhe antigos juntos sem duplicação. |
 | CT-MOV-01–04 | Transferência entre instalações com histórico, cliente distinto recusado, movimentação em massa individualizada e custódia preservando a localização permanente. |
 | CT-LOC-01–02 | Locais distintos por item, laboratório próprio sobrescrevendo a instalação padrão; diferenças justificadas e conciliáveis. |
 | CT-CER-01–04 | Rótulo Navio, ausência com traços, transferência após emissão sem alteração e transferência entre execução e emissão preservando a localização histórica. |
-| CT-SEC-01 | Setor de outro tenant inacessível. |
+| CT-SEC-01 | Sugestões isoladas por empresa e unidade restrita ao cliente autorizado. |
 | CT-LEG-01 | Registros anteriores permanecem utilizáveis. |
 | CT-POR-01 | Portal existente mantém acesso e isolamento. |

@@ -41,10 +41,9 @@ final class EquipmentLocation
             ->content(function (Get $get) {
                 $asset = $this->selected($get);
 
-                return implode(' · ', array_filter([
-                    $asset?->location?->name ?? 'Localização não cadastrada',
-                    $asset?->locationSector?->catalog?->name, $asset?->location_detail,
-                ], filled(...)));
+                $parts = array_filter([$asset?->location?->name, $asset?->location_detail], filled(...));
+
+                return $parts ? implode(' · ', $parts) : 'Localização não cadastrada';
             })->belowContent($this->drawer());
     }
 
@@ -62,7 +61,7 @@ final class EquipmentLocation
         // The repeater shares one eager load per render, including repeated equipment.
         $this->assets ??= Asset::query()->where('customer_id', $customerId)->where('status', AssetStatus::Active)
             ->whereKey(collect($get('../../items'))->pluck('asset_id')->filter()->unique()->all())
-            ->with(['location', 'locationSector.catalog'])->get()->keyBy('id');
+            ->with('location')->get()->keyBy('id');
         $asset = $this->assets->get($id);
 
         return $asset && $service->acceptsAssetType($asset->asset_type_id) ? $asset : null;
@@ -72,7 +71,12 @@ final class EquipmentLocation
     {
         return DrawerDiscard::protect(
             Action::make('moveAsset')->link()->icon('heroicon-m-map-pin')->slideOver()->modalWidth(Width::ExtraLarge)
-                ->label(fn (Get $get) => $this->selected($get)?->customer_location_id ? 'Editar localização do equipamento' : 'Cadastrar localização')
+                ->label(function (Get $get) {
+                    $asset = $this->selected($get);
+
+                    return $asset?->customer_location_id || filled($asset?->location_detail)
+                        ? 'Editar localização do equipamento' : 'Cadastrar localização';
+                })
                 ->authorize(fn (Get $get) => ($asset = $this->selected($get)) && ($this->canMove ??= Gate::allows('update', $asset)))
                 ->modalSubmitActionLabel('Salvar localização no equipamento'),
             'Descartar alterações da localização?',
@@ -96,7 +100,7 @@ final class EquipmentLocation
                 $asset = $this->selected($get);
                 $livewire->openedAssetLocation = $asset->locationFingerprint();
 
-                return $asset->only('customer_location_id', 'location_detail') + ['sector_catalog_id' => $asset->locationSector?->sector_catalog_id];
+                return $asset->only('customer_location_id', 'location_detail');
             })
             ->action(function (Get $get, $livewire, Schema $schema, array $data, MoveProposalAsset $move) {
                 try {

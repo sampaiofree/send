@@ -2,9 +2,49 @@
 
 [Documentação](../README.md) · [Modelo lógico](Modelagem_Banco_Dados_MVP.md) · [Migrations](../../database/migrations)
 
-**Revisão de 23/12/2026.** Os 86 arquivos de migration até `2026_12_23_000111` definem 84 tabelas e uma visão. Com a tabela `migrations` do Laravel, o esquema esperado tem **85 tabelas e uma visão**. A visão [`asset_custody_history`](../../database/migrations/2026_12_19_000054_receive_equipment_on_customer_requests.php) reúne o histórico de custódia por solicitação e OS. Os identificadores saltam de 000069 para 000100.
+**Revisão de 24/12/2026.** Os 97 arquivos de migration até `2026_12_24_000009` definem 93 tabelas e uma visão. Com a tabela `migrations` do Laravel, o esquema esperado tem **94 tabelas e uma visão**. A visão [`asset_custody_history`](../../database/migrations/2026_12_19_000054_receive_equipment_on_customer_requests.php) reúne o histórico de custódia por solicitação e OS. Os identificadores saltam de 000069 para 000100.
+
+A [000009](../../database/migrations/2026_12_24_000009_assign_certificate_drafts.php) registra em `certificate_revisions` o responsável pela elaboração (`drafter_membership_id`, FK composta com `tenant_id`) e a versão de atribuição (`assignment_version`). Mantém os autores e usa o criador como responsável inicial das revisões internas em trabalho.
+
+A [000008](../../database/migrations/2026_12_24_000008_certificate_delivery_channels.php) inclui `channel` na unicidade de `portal_certificate_deliveries`, preservando o histórico como e-mail. O Chait exige `phone_key` (HMAC), `integration_version` e `event_uuid` único.
+
+As migrations [000006](../../database/migrations/2026_12_24_000006_import_existing_certificates.php) e [000007](../../database/migrations/2026_12_24_000007_archive_cutover_and_delivery.php) distinguem a origem do certificado e da revisão, adicionam o equipamento opcional ao acervo e preservam a revisão impressa. `document_sequence_counters.archive_limit` guarda o limite histórico por período. `portal_certificate_deliveries.initial_import` permite revalidar a autorização original na fila.
 
 A contagem resulta da leitura dos arquivos. Os registros de execução abaixo correspondem a verificações anteriores. Confirmar separadamente a situação de cada ambiente.
+
+## Localização de equipamentos · 26/12/2026
+
+A [235907](../../database/migrations/2026_12_26_235907_simplify_customer_locations.php) copia o nome do tipo para `customer_locations.type_name` e combina setor e detalhe em `assets.location_detail` (até 512 caracteres). As tabelas `legacy_customer_location_types`, `legacy_sector_catalog` e `legacy_customer_location_sectors` guardam os catálogos antigos. As colunas `legacy_customer_location_type_id`, `legacy_customer_location_sector_id` e `legacy_location_detail` preservam a origem. As FKs compostas mantêm a empresa e o cliente aplicável sem impedir novas movimentações. Aplicar com as escritas suspensas e cópia de segurança, pois o MySQL confirma DDL por etapa e a reversão automática é bloqueada. Os históricos e arquivos publicados permanecem intactos.
+
+## Importação e comunicações · 26/12/2026
+
+A [235908](../../database/migrations/2026_12_26_235908_link_archive_invites_to_delivery.php) liga `customer_portal_invites.archive_delivery_id` à entrega pelo mesmo tenant, cliente e contato com FK composta. A [235909](../../database/migrations/2026_12_26_235909_link_archive_certificate_location.php) acrescenta `certificates.customer_location_id` com FK composta para `customer_locations` e CHECK de origem. Os campos começam nulos nos registros existentes. A reversão é protegida quando há vínculos.
+
+A [235906](../../database/migrations/2026_12_26_235906_allow_multiple_archive_phones.php) estende o índice único `portal_delivery_once` com a chave do telefone apenas para WhatsApp na primeira importação. Nos demais envios a expressão usa uma constante não nula para preservar a unicidade por empresa, operação, revisão, contato e canal.
+
+A [235904](../../database/migrations/2026_12_26_235904_extend_archive_import.php) inclui `certificate_revisions.archive_next_due_date` como DATE opcional com CHECK de origem. Permite Chait na entrega inicial mantendo as exigências de telefone, integração e evento. A [235905](../../database/migrations/2026_12_26_235905_share_message_templates_by_event.php) acrescenta `shared` ao ENUM de `message_templates.channel` e `template_version` opcional às entregas do portal. Ambas preservam os dados anteriores.
+
+## QR do acervo · 26/12/2026
+
+A [235903](../../database/migrations/2026_12_26_235903_create_archive_qr_reservations.php) cria `archive_qr_reservations`. Os campos `public_token` e `certificate_revision_id` têm unicidades independentes. As FKs compostas verificam a empresa do membro e a empresa e o cliente da revisão. `archive_qr_link_check` exige cliente e revisão ambos ausentes ou ambos presentes. O índice de pendências atende à limpeza por empresa de tentativas sem revisão com 24 horas ou mais. A migração preserva todos os PDFs, sequências e registros existentes. A reversão automática é bloqueada para preservar os links publicados.
+
+## Critério de aprovação · 26/12/2026
+
+A [235900](../../database/migrations/2026_12_26_235900_add_certificate_approval_mode_to_tenants.php) acrescenta modo e versão em `tenants`. Preserva as empresas existentes em `service` e define `profile` para novas empresas. A [235901](../../database/migrations/2026_12_26_235901_support_profile_certificate_approvals.php) atualiza `cert_review_event_check` para distinguir as duas formas de autorização sem reescrever os eventos históricos.
+
+## Primeiro acesso do proprietário · 24/12/2026
+
+A [000010](../../database/migrations/2026_12_24_000010_owner_first_access.php) acrescenta a `users` as colunas opcionais `initial_password_hash` (VARCHAR 255) e `initial_password_expires_at` (TIMESTAMP). Não altera as contas anteriores nem a quantidade de tabelas. [Regras da identidade](Modelagem_Banco_Dados_MVP.md#43-users--identidade-global).
+
+## Portal multiusuário · 24/12/2026
+
+A [migração 000004](../../database/migrations/2026_12_24_000004_multi_user_portal.php) troca a exclusividade por cliente pela exclusividade por contato ativo. A solicitação de publicação guarda portal_options. A política versionada é única por certificado. A concessão é única por certificado e contato, com revogação datada. Entregas registram operação, revisão, contato, versões, solicitante e resultado. As FKs compostas preservam prestadora e cliente. O relatório privado por prestadora controla a transição. [Procedimento](../evidencias/Portal-multiusuario/README.md)
+
+## Vínculos de equipamentos · 24/12/2026
+
+A tabela [service_case_assets](../../database/migrations/2026_12_24_000005_create_service_case_assets.php) registra a identificação explícita de cada equipamento uma vez por atendimento e empresa. As FKs compostas exigem o mesmo cliente e empresa para ficha e equipamento e registram o membro responsável e a data. Não gera custódia ou execução.
+
+A tabela service_item_assets referencia o equipamento por FK composta de empresa, cliente e ativo. A aplicação resolve item_type e item_id pela solicitação, revisão da proposta ou revisão da OS autorizada. A chave única por empresa, tipo de item, item, ativo e active admite um vínculo ativo e preserva remoções com active nulo. Cada vínculo registra a origem, a autoria e os instantes de inclusão e remoção. [Migration](../../database/migrations/2026_12_24_000001_create_service_item_assets.php)
 
 ## Preços por classificação · 23/12/2026
 
@@ -72,21 +112,22 @@ Em `send_dev`, o lote 57 aplicou as migrations 000107 e 000108. O lote 58 aplico
 
 O registro de 22/12 indica a aplicação até 000068 em `send_dev` e `send_test`. Naquele momento, `php artisan migrate:status` indicou 73 migrations em `send_dev`. A contagem anterior de 85 objetos incluía a visão de custódia e antecede a criação de `service_classification_prices`.
 
-[Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
+[Especificação DEV-ATD](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
-## Inventário previsto por domínio em 23/12/2026
+## Inventário previsto por domínio em 24/12/2026
 
 | Domínio | Tabelas e visão |
 |---|---|
 | Identidade e equipe | `tenants`, `tenant_settings`, `users`, `tenant_user`, `administrator_invites`, `employee_invites`, `permissions`, `role_permission`, `roles`, `tenant_user_role`, `technical_authorizations` |
-| Cadastros e instalações | `customers`, `customer_contacts`, `customer_locations`, `customer_location_types`, `customer_location_sectors`, `sector_catalog`, `asset_location_movements`, `assets`, `asset_types`, `asset_type_versions`, `asset_type_service`, `services`, `service_categories`, `service_document_defaults`, `service_classification_prices` |
-| Atendimento e custódia | `service_cases`, `service_case_counters`, `customer_requests`, `customer_request_items`, `customer_request_files`, `customer_request_conversions`, `asset_custody_events`, `asset_custody_history` |
+| Cadastros e instalações | `customers`, `customer_contacts`, `customer_locations`, `asset_location_movements`, `assets`, `asset_types`, `asset_type_versions`, `asset_type_service`, `services`, `service_categories`, `service_document_defaults`, `service_classification_prices` |
+| Atendimento e custódia | `service_cases`, `service_case_assets`, `service_item_assets`, `service_case_counters`, `customer_requests`, `customer_request_items`, `customer_request_files`, `customer_request_conversions`, `asset_custody_events`, `asset_custody_history` |
 | Propostas | `proposals`, `proposal_items`, `proposal_revisions`, `proposal_decisions`, `proposal_communications`, `proposal_share_links` |
 | Integrações e comunicação | `tenant_integrations`, `message_templates`, `communication_batches`, `communication_deliveries`, `communication_attempts` |
 | Ordens de serviço | `work_orders`, `work_order_documents`, `work_order_revisions`, `work_order_revision_items`, `work_order_item_dispositions`, `work_order_revision_execution_links`, `work_order_revision_discrepancies`, `work_order_commercial_acceptances`, `work_order_commercial_applications`, `operational_authorizations` |
-| Execução e conciliação | `service_executions`, `service_execution_items`, `technical_records`, `execution_attachments`, `execution_discrepancies`, `discrepancy_affected_items`, `discrepancy_events`, `service_due_records` |
+| Execução e conciliação | `service_executions`, `service_execution_items`, `technical_records`, `execution_attachments`, `execution_discrepancies`, `execution_notices`, `discrepancy_affected_items`, `discrepancy_events`, `service_due_records` |
 | Certificados e numeração | `certificates`, `certificate_revisions`, `certificate_revision_files`, `certificate_publication_requests`, `certificate_review_events`, `certificate_template_versions`, `document_dispositions`, `document_numbers`, `document_sequences`, `document_sequence_counters` |
-| Portal | `customer_portal_invites`, `customer_portal_users`, `portal_download_batches` |
+| Portal | `customer_portal_invites`, `customer_portal_users`, `portal_download_batches`, `portal_transition_reports`, `portal_certificate_policies`, `portal_certificate_grants`, `portal_certificate_deliveries` |
+| Recibos de entrega | `custody_receipts`, `custody_receipt_entries` |
 | Auditoria e arquivos | `activity_logs`, `stored_files` |
 | Infraestrutura da aplicação | `migrations`, `cache`, `cache_locks`, `failed_jobs`, `job_batches`, `jobs`, `password_reset_tokens`, `sessions` |
 

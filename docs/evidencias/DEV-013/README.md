@@ -94,3 +94,12 @@ Capturas do Filament real pelo Laravel Herd, em Chrome desktop 1440 × 1000 e ce
 A homologação interativa está disponível em [Atlas Demo, numeração de documentos](http://send.test/app/ui-preview-atlas/settings/numbering). Foram configuradas cinco séries fictícias no Atlas, com prefixos DEMO e sem reservas. A preparação pode ser repetida por `php artisan send:preview --numbering`, preservando séries existentes.
 
 **Próxima etapa** aguardar autorização específica para DEV-014.
+
+## Alinhamento de Editar em 24/12/2026
+
+Em CFG-05 (RF-14), Atendimentos, Certificados e Laudos compartilham a coluna de ações à direita. A edição continua condicionada a `numbering.manage` em **Configurações da empresa** e aos bloqueios existentes de cada sequência.
+
+- `vendor/bin/phpunit tests/Feature/Numbering/DocumentNumberingTest.php tests/Unit/PermissionGroupsTest.php` passou com 21 testes e 331 asserções. O teste de Atendimentos verifica também a ordem do título, da prévia e da ação.
+- No Chrome, o HTML renderizado pelo Laravel com dados fictícios e o tema compilado foi medido em 320, 390, 768, 1024 e 1440 px. Os botões tiveram a mesma posição horizontal e a página ficou sem rolagem horizontal nos três cenários (Atendimentos, Laudos com menu de contador e quatro tipos legados).
+- A medição usou páginas estáticas. A consulta de notificações do Livewire gerou o aviso de conexão esperado nesse ambiente, sem afetar as linhas medidas. A edição foi testada pelo PHPUnit.
+- Pint no arquivo de teste e `npm run build` passaram.

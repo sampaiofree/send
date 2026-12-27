@@ -1,7 +1,7 @@
 <div class="min-w-0 space-y-3 text-sm">
     <p class="font-medium">Inserir na mensagem</p>
     <div class="flex flex-wrap gap-2">
-        @foreach(array_keys(\App\Services\Proposals\ProposalMessage::SAMPLE) as $key)
+        @foreach($variables as $key)
             <x-filament::button size="xs" color="gray" x-on:click="
                 const input = $el.closest('form').querySelector('[data-template-body]');
                 input.setRangeText('{{ $key }}', input.selectionStart, input.selectionEnd, 'end');

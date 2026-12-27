@@ -61,6 +61,10 @@ async function check(browser, html, width) {
             await page.screenshot({path: path.join(process.env.SEND_INTEGRATION_SCREENSHOTS, name+'-'+width+'.png'), fullPage:true});
         };
         await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        const menuNotice = '#fi-main-sidebar [data-settings-notice="communications"]';
+        const pageNotice = '[data-settings-callout="communications"]';
+        await page.waitForSelector(menuNotice + '[data-level="warning"]');
+        await page.waitForSelector(pageNotice, { visible: true });
         await capture('integracoes');
         const tabs = 'nav[aria-label="Comunicações"]';
         assert.equal(await page.$$eval(tabs + ' a', links => links.length), 2);
@@ -113,6 +117,7 @@ async function check(browser, html, width) {
         await page.keyboard.press('Enter');
         await page.waitForSelector(recipient, {hidden:true});
         await page.waitForFunction(() => document.body.innerText.includes('Teste concluído'));
+        await page.waitForFunction(selector => !document.querySelector(selector), {}, menuNotice + ', ' + pageNotice);
         await page.locator('.fi-no-notification-close-btn').click();
         await page.waitForSelector('.fi-no-notification', {hidden:true});
         const savedPassword = drawer + ' .fi-badge.fi-color-success';
@@ -162,8 +167,12 @@ async function check(browser, html, width) {
         assert.equal(await page.$eval(host, el => el.value), '127.0.0.1');
         await page.$eval(host, el => { el.value = 'smtp.example.com'; el.dispatchEvent(new Event('input',{bubbles:true})); });
         await page.type(credential, secret);
+        // Each viewport must submit a real change, even when reusing the previous password.
+        await page.locator(drawer + ' input[id$=".from_name"]').fill('Remetente ' + width);
         await page.locator(drawer+' button[type="submit"]').click();
         await page.waitForFunction(() => !document.querySelector('[data-local-credential]'));
+        await page.waitForSelector(menuNotice + '[data-level="warning"]');
+        await page.waitForSelector(pageNotice, { visible: true });
         await edit();
         await page.type(credential, secret);
         await page.evaluate(selector => document.querySelector(selector).click(), tabs + ' a[href$="/settings/message-templates"]');
@@ -181,6 +190,26 @@ async function check(browser, html, width) {
         await page.waitForFunction(() => document.body.innerText.includes('Prévia com dados fictícios'));
         await page.keyboard.press('Escape');
         await page.waitForSelector('[data-template-body]', {hidden:true});
+        await page.waitForFunction(() => !document.querySelector('[data-template-body]'));
+        await page.focus('[data-message-event="certificate_available"] button');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('[data-template-body]', {visible:true});
+        await page.waitForFunction(() => document.body.innerText.includes('{link_portal}'));
+        assert(!await page.evaluate(() => document.body.innerText.includes('{link_proposta}')));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
+        await capture('modelo-certificado');
+        await page.focus('[data-template-body]');
+        await page.keyboard.type(' Atendimento');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(discard, {visible:true});
+        await page.keyboard.press('Escape');
+        await page.waitForSelector(discard, {hidden:true});
+        assert((await page.$eval('[data-template-body]', e => e.value)).includes('Atendimento'));
+        await page.locator('button::-p-text(Cancelar)').click();
+        await page.waitForSelector(discard, {visible:true});
+        await page.click(discard+' .fi-color-danger.fi-btn');
+        await page.waitForFunction(() => !document.querySelector('[data-template-body]'));
         await page.focus(tabs + ' a[href$="/settings/integrations"]');
         await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
         assert(new URL(page.url()).pathname.endsWith('/settings/integrations'));

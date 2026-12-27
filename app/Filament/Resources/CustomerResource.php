@@ -2,9 +2,6 @@
 
 namespace App\Filament\Resources;
 
-use App\Actions\Registrations\CatalogRegistration;
-use App\Actions\Registrations\RegistrationContext;
-use App\Enums\CustomerLocationType as Classification;
 use App\Enums\CustomerPersonType;
 use App\Filament\Resources\CustomerResource\Pages\CreateCustomer;
 use App\Filament\Resources\CustomerResource\Pages\EditCustomer;
@@ -16,14 +13,17 @@ use App\Filament\Resources\CustomerResource\RelationManagers\LocationsRelationMa
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\PhoneFields;
+use App\Filament\Support\PostalCodeField;
 use App\Filament\Support\Progressive;
-use App\Filament\Support\RegistrationActions;
+use App\Filament\Support\RegistrationFields;
 use App\Models\Customer;
+use App\Models\CustomerLocation;
 use App\Services\Customers\PhoneNumbers;
 use App\Services\Customers\TaxIdentifier;
+use App\Services\Tenancy\TenantContext;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
@@ -54,9 +54,53 @@ class CustomerResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'legal_name';
 
-    public static function form(Schema $schema, bool $includeRelations = true): Schema
+    public static function listKey(): string
     {
-        $identification = $schema->getLivewire() instanceof ListCustomers
+        return 'customers.'.app(TenantContext::class)->modeStamp();
+    }
+
+    public static function listUrl(): string
+    {
+        $state = session()->get(static::listKey(), []);
+
+        return static::getUrl('index', is_array($state) ? static::listParameters($state) : []);
+    }
+
+    public static function listParameters(array $state): array
+    {
+        $params = [];
+        $search = $state['search'] ?? null;
+        if (is_string($search) && filled($search)) {
+            $params['search'] = $search;
+        }
+
+        $type = data_get($state, 'filters.person_type.value');
+        if (is_string($type) && CustomerPersonType::tryFrom($type)) {
+            $params['filters']['person_type']['value'] = $type;
+        }
+
+        $active = data_get($state, 'filters.active.value');
+        if (in_array($active, [0, 1, '0', '1'], true)) {
+            $params['filters']['active']['value'] = (string) $active;
+        }
+
+        $sort = $state['sort'] ?? null;
+        if (is_string($sort) && preg_match('/^(legal_name|email|tax_id|active)(:asc|:desc)?$/D', $sort)) {
+            $params['sort'] = $sort;
+        }
+
+        $page = filter_var($state['page'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+        if ($page !== false) {
+            $params['page'] = $page;
+        }
+
+        return $params;
+    }
+
+    public static function form(Schema $schema, bool $includeRelations = true, bool $drawer = false): Schema
+    {
+        $editing = $schema->getRecord() instanceof Customer;
+        $identification = $drawer
             ? Group::make()
             : Section::make('Identificação')->icon('heroicon-o-user')->compact();
 
@@ -69,9 +113,32 @@ class CustomerResource extends Resource
                 ->description(fn (Get $get) => self::addressSummary((array) $get('primary_address')))->schema([
                     Group::make(self::addressFields())->statePath('primary_address')->columns(2),
                 ])->columnSpanFull(),
-            ...($includeRelations ? self::newRelations() : []),
+            ...($includeRelations && ! $editing ? self::newRelations() : []),
             self::notesSection(),
+            ...($includeRelations && $editing ? [self::relatedRecords($drawer)] : []),
         ]);
+    }
+
+    private static function relatedRecords(bool $drawer): Section
+    {
+        $link = fn (string $section, string $label, string $icon) => Action::make('open_'.$section)
+            ->label($label)->icon($icon)->button()->outlined()->color('gray')->openUrlInNewTab($drawer)
+            ->url(fn (Customer $record) => self::getUrl('view', ['record' => $record, 'aba' => $section]));
+
+        return Section::make()->compact()->columnSpanFull()->columns(2)
+            ->extraAttributes(['class' => 'customer-related-records'])
+            ->schema([
+                TextEntry::make('contact_names')->label('Pessoas de contato')
+                    ->state(fn (Customer $record) => $record->contacts()->orderBy('name')->pluck('name')->all())
+                    ->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('Nenhum contato cadastrado')
+                    ->belowContent($link('contatos', 'Gerenciar contatos', 'heroicon-m-users')),
+                TextEntry::make('location_names')->label('Unidades e instalações')
+                    ->state(fn (Customer $record) => $record->locations()
+                        ->when($record->primary_location_id, fn ($query, $id) => $query->whereKeyNot($id))
+                        ->orderBy('name')->pluck('name')->all())
+                    ->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('Nenhuma unidade adicional')
+                    ->belowContent($link('unidades', 'Gerenciar unidades', 'heroicon-m-building-office-2')),
+            ]);
     }
 
     private static function newRelations(): array
@@ -123,10 +190,11 @@ class CustomerResource extends Resource
             ToggleButtons::make('person_type')->label('Tipo de pessoa')->options([
                 CustomerPersonType::Company->value => CustomerPersonType::Company->getLabel(),
                 CustomerPersonType::Individual->value => CustomerPersonType::Individual->getLabel(),
-            ])->icons(['company' => 'heroicon-o-building-office-2', 'individual' => 'heroicon-o-user'])->inline()->columnSpanFull()->default(CustomerPersonType::Company->value)->required()->live(),
+            ])->icons(['company' => 'heroicon-o-building-office-2', 'individual' => 'heroicon-o-user'])
+                ->extraAttributes(['class' => 'send-choice'])->inline()->columnSpanFull()->default(CustomerPersonType::Company->value)->required()->live(),
             TextInput::make('legal_name')->label(fn (Get $get) => self::isIndividual($get) ? 'Nome completo' : 'Razão social')->required()->maxLength(255),
-            self::taxIdentifierField(),
-            TextInput::make('email')->tap(Progressive::after('legal_name'))->label('E-mail')->placeholder('contato@empresa.com.br')->email()->maxLength(255)->columnSpanFull(),
+            RegistrationFields::taxIdentifier(),
+            RegistrationFields::email()->tap(Progressive::after('legal_name'))->columnSpanFull(),
         ];
     }
 
@@ -135,88 +203,43 @@ class CustomerResource extends Resource
         return in_array($get('person_type'), [CustomerPersonType::Individual, CustomerPersonType::Individual->value], true);
     }
 
-    private static function taxIdentifierField(): TextInput
-    {
-        $legacyCompanyDocument = fn (?Customer $record): ?string => preg_match('/[A-Z]/', $record?->tax_id ?? '') ? $record->tax_id : null;
-
-        return TextInput::make('tax_id')
-            ->label(fn (Get $get) => self::isIndividual($get) ? 'CPF' : 'CNPJ')
-            ->hintIcon('heroicon-o-question-mark-circle', tooltip: 'O documento ajuda a distinguir clientes com nomes parecidos.')->inputMode('numeric')
-            ->mask(fn (Get $get, ?Customer $record) => ! self::isIndividual($get) && $legacyCompanyDocument($record) !== null
-                ? null : str_repeat('9', self::isIndividual($get) ? 11 : 14))
-            ->length(fn (Get $get) => self::isIndividual($get) ? 11 : 14)
-            ->regex(function (Get $get, ?Customer $record) use ($legacyCompanyDocument): string {
-                $legacy = $legacyCompanyDocument($record);
-                if (! self::isIndividual($get) && $legacy !== null) {
-                    return '/^(?:[0-9]+|'.preg_quote($legacy, '/').')$/D';
-                }
-
-                return '/^[0-9]+$/D';
-            })
-            ->validationMessages([
-                'regex' => 'Informe somente números.',
-                'size' => 'Informe exatamente :size dígitos.',
-            ])
-            ->helperText(fn (Get $get) => self::isIndividual($get)
-                ? 'Opcional. Informe os 11 dígitos do CPF.' : 'Opcional. Informe os 14 dígitos do CNPJ.');
-    }
-
     public static function contactFields(): array
     {
         return [
             TextInput::make('name')->label('Nome do contato')->required()->maxLength(255),
             TextInput::make('position')->tap(Progressive::after('name'))->label('Cargo / função')->maxLength(120),
-            TextInput::make('email')->tap(Progressive::after('name'))->label('E-mail')->email()->maxLength(255),
+            RegistrationFields::email()->tap(Progressive::after('name')),
             PhoneFields::make()->tap(Progressive::after('name')),
             Textarea::make('notes')->tap(Progressive::after('name'))->label('Observações')->rows(3)->maxLength(10000)->columnSpanFull(),
         ];
     }
 
-    public static function locationFields(?RegistrationContext $context = null): array
+    public static function locationFields(): array
     {
-        $registrations = new RegistrationActions($context ?? new CatalogRegistration(Customer::class));
-        $types = $registrations->locationTypes(...);
-        $isVessel = fn (Get $get): bool => $types()->get((int) $get('customer_location_type_id'))?->type === Classification::Vessel;
+        // Share the tenant's suggestions across the rows of this form only.
+        $suggestions = null;
 
         return [
-            Section::make('Identificação')->compact()->columnSpanFull()->schema([
-                Select::make('customer_location_type_id')->label('Tipo de instalação')->required()->searchable()->live()
-                    ->belowContent($registrations->locationType())
-                    ->options(fn (Get $get) => $types()
-                        ->filter(fn ($type) => $type->active || $type->id === (int) $get('customer_location_type_id'))
-                        ->map(fn ($type) => $type->name.($type->active ? '' : ' (inativo)')))
-                    ->default(fn () => $types()->where('active', true)->firstWhere('code', 'site')?->id),
-                TextInput::make('name')->label(fn (Get $get) => $isVessel($get) ? 'Nome da embarcação' : 'Nome da unidade ou instalação')
-                    ->helperText(fn (Get $get) => $isVessel($get)
-                        ? 'Ex.: Navio Esmeralda.'
-                        : 'Ex.: Matriz, Filial Vitória, Unidade Industrial ou nome da embarcação.')
-                    ->required()->maxLength(255),
-            ]),
-            Section::make('Dados da embarcação')->icon('heroicon-o-lifebuoy')->compact()->columnSpanFull()->columns(2)->visible($isVessel)->schema([
-                TextInput::make('vessel_type')->label('Tipo de embarcação')->maxLength(160),
-                TextInput::make('imo_number')->label('Número IMO da embarcação')->maxLength(160),
-            ]),
-            OptionalSection::make('Endereço da instalação (opcional)', 'heroicon-o-map-pin', ['address'])->tap(Progressive::after('name'))->columnSpanFull()->columns(2)
+            TextInput::make('type_name')->label('Tipo de instalação')->required()->maxLength(160)
+                ->placeholder('Escolha ou digite um tipo')
+                ->view('filament.customers.location-type')
+                ->datalist(static function () use (&$suggestions): array {
+                    return $suggestions ??= CustomerLocation::query()
+                        ->distinct()->orderBy('type_name')->limit(100)->pluck('type_name')
+                        ->merge(['Embarcação', 'Unidade industrial', 'Plataforma', 'Filial', 'Hospital', 'Laboratório'])
+                        ->unique(fn (string $type) => mb_strtolower($type))->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
+                }),
+            TextInput::make('name')->label('Nome da unidade ou instalação')->required()->maxLength(255)
+                ->placeholder('Ex.: Navio Esmeralda ou Filial Vitória'),
+            Section::make('Endereço da instalação (opcional)')->icon('heroicon-o-map-pin')->compact()->columnSpanFull()->columns(2)
                 ->statePath('address')->schema(self::addressFields()),
-            OptionalSection::make('Contato no local (opcional)', 'heroicon-o-user', ['responsible_name', 'phone', 'email'])->tap(Progressive::after('name'))->columnSpanFull()->columns(2)->schema([
-                TextInput::make('responsible_name')->label('Nome do responsável no local')->maxLength(160)->columnSpanFull(),
-                TextInput::make('phone')->label('Telefone de contato')->tel()->maxLength(160),
-                TextInput::make('email')->label('E-mail de contato')->email()->maxLength(255),
-            ]),
-            Section::make('Informações complementares')->tap(Progressive::after('name'))->compact()->columnSpanFull()
-                ->collapsible()->collapsed(fn (Get $get) => blank($get('external_code')) && blank($get('notes')))
-                ->schema([
-                    TextInput::make('external_code')->label('Código da instalação no cliente (opcional)')->maxLength(160)
-                        ->helperText('Informe apenas se o cliente possuir uma identificação interna para esta unidade.')->placeholder('UBU-001'),
-                    Textarea::make('notes')->label('Observações sobre o local')->placeholder('Acesso pela portaria 2.')->rows(3)->maxLength(10000),
-                ]),
         ];
     }
 
     public static function addressFields(): array
     {
         return [
-            TextInput::make('postal_code')->label('CEP / código postal')->maxLength(20),
+            RegistrationFields::postalCode(PostalCodeField::make()),
             TextInput::make('country')->label('País')->maxLength(80),
             TextInput::make('street')->label('Rua, avenida ou outro logradouro')->maxLength(255),
             TextInput::make('number')->label('Número')->maxLength(40),
@@ -245,15 +268,19 @@ class CustomerResource extends Resource
                     ->state(fn (Customer $record): string => self::addressSummary($record->primaryLocation?->address))
                     ->placeholder('Endereço principal não informado.')->columnSpanFull(),
             ])->columnSpanFull(),
+        ]);
+    }
+
+    public static function portalInfolist(Schema $schema): Schema
+    {
+        return $schema->components([
             Section::make('Acesso ao portal')->visible(fn (Customer $record) => Gate::allows('managePortal', $record))->schema([
                 View::make('filament.customers.portal-access')->viewData(function (Customer $record): array {
                     Gate::authorize('managePortal', $record);
 
                     return [
                         'customer' => $record,
-                        'activeLink' => $record->portalUsers()->where('status', 'active')->with('user')->first(),
-                        'pendingInvite' => $record->portalInvites()->whereNull('claimed_at')->whereNull('revoked_at')->where('expires_at', '>', now())->latest('id')->first(),
-                        'hasHistory' => $record->portalUsers()->exists(),
+                        'contactsUrl' => self::getUrl('view', ['record' => $record, 'aba' => 'contatos']),
                     ];
                 }),
             ])->columnSpanFull(),
@@ -273,8 +300,6 @@ class CustomerResource extends Resource
     {
         $data['phones'] = PhoneNumbers::formValues($customer->phones, $customer->phone);
         $data['primary_address'] = $customer->primaryLocation?->address ?? [];
-        $data['new_contacts'] = [];
-        $data['new_locations'] = [];
 
         return $data;
     }
@@ -286,7 +311,11 @@ class CustomerResource extends Resource
 
     public static function getRelations(): array
     {
-        return [ContactsRelationManager::class, LocationsRelationManager::class, AssetsRelationManager::class];
+        return [
+            'contatos' => ContactsRelationManager::class,
+            'unidades' => LocationsRelationManager::class,
+            'equipamentos' => AssetsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

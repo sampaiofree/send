@@ -59,12 +59,12 @@ final readonly class ReleaseWorkOrderRevision
                 'kind' => $acceptance ? 'proposal_acceptance' : 'revision_release', 'decision' => 'authorized', 'scope' => $revision->scope, 'recorded_by_membership_id' => $member,
             ]);
             $differences = $revision->discrepancyLinks()->with(['discrepancy.latestEvent.authorization', 'discrepancy.plannedItem', 'discrepancy.executionItem'])->get()->pluck('discrepancy');
-            $this->coverage->inherit($revision, $base, $differences);
             foreach ($revision->items as $i => $item) {
                 $item->classification_hint = $plan['items'][$i]['classification_hint'];
                 $item->planning_snapshot = $plan['items'][$i];
                 $item->save();
             }
+            $this->coverage->inherit($revision, $base, $differences);
             $now = now('UTC');
             $revision->snapshot = $plan + ['work_order_id' => $order->id, 'revision_no' => $revision->revision_no, 'origin' => $order->origin, 'number' => $order->number->display_number,
                 'released_at' => $now->toIso8601String(), 'released_by' => $actor->name, 'released_by_membership_id' => $member, 'authorization' => $approval->attributesToArray(),

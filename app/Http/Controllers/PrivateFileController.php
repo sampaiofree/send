@@ -20,9 +20,12 @@ final class PrivateFileController extends Controller
     {
         [$file, $bytes] = $files->read($request->user(), $identifier);
 
+        $disposition = $file->purpose === FilePurpose::CustodyReceiptPdf && $request->boolean('visualizar')
+            ? 'inline' : 'attachment';
+
         return response($bytes, 200, [
             'Content-Type' => $file->mime_type,
-            'Content-Disposition' => 'attachment; filename="'.$file->identifier.match ($file->mime_type) {
+            'Content-Disposition' => $disposition.'; filename="'.$file->identifier.match ($file->mime_type) {
                 'image/png' => '.png',
                 'image/jpeg' => '.jpg',
                 'application/pdf' => '.pdf',

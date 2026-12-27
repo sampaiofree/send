@@ -42,7 +42,7 @@ Os cenários incluem abas, perfis e estados diferentes da mesma página. As resp
 
 O Comercial reproduz as permissões do perfil padrão. Laboratório corresponde ao perfil Técnico. Atendimento é uma composição de teste com consulta e gestão de solicitações, clientes, equipamentos e registro de custódia. Conferência, aprovação e publicação foram simuladas à parte, com as autorizações aplicáveis. Não houve criação de perfis de produção, mudança de permissões, categorias, regras de negócio ou documentos por esta revisão.
 
-Referências de escopo no [BRD](../../produto/BRD_2.md) e na [DEV-ATD](../../SEND-PRD-Atendimento-Centralizado-v1.0.md) incluem RN-ACL-001/003, RN-PRO-002/005, RN-CER-007 a 009, RN-POR-002/004, CA-ATD-02/03/12/17 e UX-16. As capturas não comprovam isoladamente todas as combinações de permissões, transições ou critérios de aceitação.
+Referências de escopo no [BRD](../../produto/BRD_2.md) e na [DEV-ATD](../../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) incluem RN-ACL-001/003, RN-PRO-002/005, RN-CER-007 a 009, RN-POR-002/004, CA-ATD-02/03/12/17 e UX-16. As capturas não comprovam isoladamente todas as combinações de permissões, transições ou critérios de aceitação.
 
 ## Verificações locais
 

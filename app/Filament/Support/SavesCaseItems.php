@@ -3,7 +3,6 @@
 namespace App\Filament\Support;
 
 use App\Filament\Resources\ProposalResource\Pages\EditCaseProposal;
-use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Action;
@@ -11,7 +10,6 @@ use Filament\Notifications\Notification;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -75,28 +73,15 @@ trait SavesCaseItems
         $before = $this->itemBaseline['items'] ?? [];
         $pending = $this->data;
         $editing = $this->originalItem;
-        abort_if($editing && $editing['key'] !== $key, 403);
         if ($delete) {
             abort_unless(! $editing && isset($before[$key]) && $this->form->getComponentByStatePath('items')->isDeletable(), 403);
         } else {
-            abort_unless(isset($pending['items'][$key]), 403);
+            abort_unless(($editing['key'] ?? null) === $key && isset($pending['items'][$key]), 403);
             $row = $pending['items'][$key];
             abort_unless(isset($before[$key]) || ($editing['new'] ?? false), 403);
             abort_unless(($row['id'] ?? null) === ($before[$key]['id'] ?? null), 403);
             if ($this->record instanceof Proposal) {
                 abort_unless(($row['pending_key'] ?? null) === ($before[$key]['pending_key'] ?? null), 403);
-            }
-            if (! $editing) {
-                $quick = ['quantity'];
-                if ($this->record instanceof Proposal) {
-                    $quick[] = 'unit_price';
-                } elseif ($this->record instanceof CustomerRequest && Gate::allows('create', Proposal::class)) {
-                    $quick[] = 'negotiated_price';
-                }
-                $row = Arr::only($row, $quick) + $before[$key];
-                if ($this->record instanceof Proposal && $row['unit_price'] !== $before[$key]['unit_price']) {
-                    $row['price_choice'] = 'manual';
-                }
             }
         }
 
@@ -133,12 +118,7 @@ trait SavesCaseItems
         } catch (Halt) {
             return;
         } catch (ValidationException $failure) {
-            $inline = ["data.items.$key.quantity", "data.items.$key.unit_price", "data.items.$key.negotiated_price"];
-            if (! $editing && ! $delete && array_diff(array_keys($failure->errors()), $inline)) {
-                $this->data = $pending;
-                $this->openItemDetails($key);
-            }
-            if (! $delete && $this->originalItem) {
+            if (! $delete) {
                 Notification::make($this->itemValidationNotificationId())
                     ->danger()->persistent()
                     ->title('Não foi possível salvar o item')
@@ -170,48 +150,15 @@ trait SavesCaseItems
         $this->itemBaseline = $this->data;
         $this->rememberData();
 
-        $this->restorePendingItemValues($key, $delete ? Arr::except($before, $key) : $before, $pending['items'] ?? []);
         if ($editing) {
             $this->closeItemDrawer($key);
         }
         Notification::make()->success()->title($delete ? 'Item excluído' : 'Item salvo')->send();
-        if ($this->returnAfterItemSave && $this->data === $this->itemBaseline) {
+        if ($this->returnAfterItemSave) {
             $this->redirect($this->proposalTabUrl());
 
             return;
         }
         $this->dispatch('case-items-saved');
-    }
-
-    private function restorePendingItemValues(string $key, array $before, array $pending): void
-    {
-        // Filament assigns fresh UUIDs on fill. Restore unsaved quick values by
-        // persisted identity, or by position for new lines in a pending revision.
-        $byId = [];
-        foreach ($this->data['items'] as $newKey => $saved) {
-            if (isset($saved['id'])) {
-                $byId[$saved['id']] = $newKey;
-            }
-        }
-        $keys = array_keys($this->data['items']);
-        foreach (array_keys($before) as $index => $oldKey) {
-            if ($oldKey === $key || ! isset($pending[$oldKey])) {
-                continue;
-            }
-            $id = $before[$oldKey]['id'] ?? null;
-            $newKey = $id ? ($byId[$id] ?? null) : ($keys[$index] ?? null);
-            if ($newKey === null) {
-                continue;
-            }
-            foreach (['quantity', 'unit_price', 'negotiated_price'] as $field) {
-                $value = $pending[$oldKey][$field] ?? null;
-                if (array_key_exists($field, $before[$oldKey]) && $value !== $before[$oldKey][$field]) {
-                    $this->data['items'][$newKey][$field] = $value;
-                    if ($field === 'unit_price' && $this->record instanceof Proposal) {
-                        $this->data['items'][$newKey]['price_choice'] = 'manual';
-                    }
-                }
-            }
-        }
     }
 }

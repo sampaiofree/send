@@ -1,4 +1,5 @@
 <x-filament-panels::page>
+    @include('filament.components.settings-callout', ['key' => 'proposal'])
     <form novalidate wire:submit="save" class="space-y-5">
         {{ $this->form }}
         <div class="send-form-actions flex flex-wrap items-center gap-3">

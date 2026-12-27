@@ -2,6 +2,7 @@
 
 namespace App\Actions\Certificates;
 
+use App\Actions\Portal\CertificateAccess;
 use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
 use App\Enums\FilePurpose;
@@ -14,7 +15,6 @@ use App\Models\CertificateRevision;
 use App\Models\DocumentDisposition;
 use App\Models\ServiceDueRecord;
 use App\Models\StoredFile;
-use App\Models\TechnicalAuthorization;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
@@ -43,9 +43,9 @@ final readonly class PublishCertificateRevision
         private PrivateFiles $files,
     ) {}
 
-    public function request(User $actor, Certificate $record, string $fingerprint, ?int $revisionId = null): CertificatePublicationRequest
+    public function request(User $actor, Certificate $record, string $fingerprint, ?int $revisionId = null, ?array $portalOptions = null): CertificatePublicationRequest
     {
-        [$request, $dispatch] = $this->transaction->run(function () use ($actor, $record, $fingerprint, $revisionId) {
+        [$request, $dispatch] = $this->transaction->run(function () use ($actor, $record, $fingerprint, $revisionId, $portalOptions) {
             $certificate = Certificate::query()->lockForUpdate()->findOrFail($record->id);
             Gate::forUser($actor)->authorize('publish', $certificate);
             $revision = $revisionId ? $certificate->revisions()->lockForUpdate()->findOrFail($revisionId) : $certificate->workingRevision()->lockForUpdate()->firstOrFail();
@@ -65,6 +65,7 @@ final readonly class PublishCertificateRevision
                 'approved_event_id' => $revision->approved_event_id,
             ]);
             $request->fill([
+                'portal_options' => app(CertificateAccess::class)->intent($actor, $certificate, $portalOptions),
                 'request_key' => (string) Str::uuid(), 'requested_by_membership_id' => $this->context->membership()->id,
                 'status' => 'queued', 'failure_message' => null, 'completed_at' => null,
             ])->save();
@@ -144,6 +145,7 @@ final readonly class PublishCertificateRevision
                     'recurrence_unit' => $locked->recurrence_unit, 'notes' => $locked->due_date_notes,
                     'confirmed_by_membership_id' => $approved->actor_membership_id, 'confirmed_at' => $publishedAt,
                 ]) : null;
+                app(CertificateAccess::class)->published($actor, $locked, $request->portal_options, $requestKey, $previousId);
                 $request->update(['status' => 'completed', 'completed_at' => $publishedAt, 'failure_message' => null]);
                 $this->audit->current($actor, 'certificate.published', 'certificate_review_event', $event->id,
                     after: ['certificate_revision_id' => $locked->id, 'final_pdf_file_id' => $final->id, 'pdf_sha256' => $final->sha256, 'due_record_id' => $due?->id], customerId: $locked->customer_id);
@@ -217,10 +219,11 @@ final readonly class PublishCertificateRevision
             || ! hash_equals($candidate->sha256, $approved->pdf_sha256) || ! hash_equals($approved->pdf_sha256, $checked->pdf_sha256)) {
             $this->invalid('A aprovação não corresponde ao conteúdo e ao PDF candidato atuais.');
         }
-        $authorization = TechnicalAuthorization::query()->find($approved->technical_authorization_id);
         $item = $revision->certificate->item;
-        if (! $authorization || ! $this->authorizations->recordedStillValid($authorization, $item->service, TechnicalClassification::from($revision->classification), $approved->actor)) {
-            $this->invalid('A autorização técnica registrada deixou de estar vigente. É necessária nova aprovação.');
+        if (! $this->authorizations->recordedStillValid($approved, $item->service, TechnicalClassification::from($revision->classification))) {
+            $this->invalid($this->context->tenant()->usesProfileCertificateApproval()
+                ? 'A permissão do aprovador ou o critério de aprovação mudou. É necessária nova aprovação.'
+                : 'A autorização técnica registrada deixou de estar vigente. É necessária nova aprovação.');
         }
         if ($revision->issue_date->toDateString() > now($this->context->tenant()->timezone)->toDateString()) {
             $this->invalid('A data de emissão registrada ainda não ocorreu.');

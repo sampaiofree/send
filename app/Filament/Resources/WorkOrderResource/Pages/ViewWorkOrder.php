@@ -147,7 +147,7 @@ class ViewWorkOrder extends ViewRecord
                 $this->tab = $tabs[0];
             }
             $tab = $this->tab;
-            $canCertificates = $tab === 'executions' && Gate::allows('viewAny', Certificate::class);
+            $canCertificates = ! $case && $tab === 'executions' && Gate::allows('viewAny', Certificate::class);
             $history = $tab === 'history' ? ActivityLog::query()->select('activity_logs.*', 'users.name as actor_name')->leftJoin('users', 'users.id', '=', 'activity_logs.actor_user_id')->where('activity_logs.tenant_id', $order->tenant_id)->where('activity_logs.customer_id', $order->customer_id)
                 ->where(fn ($q) => $q->where(fn ($q) => $q->where('subject_type', 'work_order')->where('subject_id', $order->id))
                     ->orWhere(fn ($q) => $q->where('subject_type', 'work_order_revision')->whereIn('subject_id', $order->revisions()->select('id')))
@@ -159,9 +159,12 @@ class ViewWorkOrder extends ViewRecord
                 ->map(fn ($lines) => ['service' => $lines->first()['service']['name'], 'unit' => $lines->first()['type']['name'] ?? $lines->first()['service']['billing_unit'],
                     'quantity' => $lines->reduce(fn ($total, $line) => bcadd($total, $line['quantity'], 3), '0')]);
             $plannedLines = in_array($tab, ['executions', 'comparison'], true)
-                ? $revision->items()->with(['executionItems:id,tenant_id,customer_id,work_order_id,planned_item_id,service_id,asset_id,asset_snapshot,repeated_from_item_id,status,quantity', 'carriedExecutions'])
+                ? $revision->items()->with(['executionItems:id,tenant_id,customer_id,work_order_id,planned_item_id,service_id,asset_id,asset_snapshot,repeated_from_item_id,status,queued,quantity', 'carriedExecutions', 'equipmentLinks'])
                     ->orderBy('line_no')->paginate(10, pageName: $tab === 'comparison' ? 'comparisonPage' : 'plannedPage') : null;
             $progress = app(PlannedItemProgress::class);
+            if ($plannedLines) {
+                $progress->loadDestinations($plannedLines->getCollection());
+            }
             $lineProgress = $plannedLines?->getCollection()->mapWithKeys(fn ($line) => [$line->id => $progress->calculate($line, $line->coveredExecutions())]);
             $discrepancies = $tab === 'comparison' ? $order->executionDiscrepancies()->with(['plannedItem', 'executionItem.execution.workOrder', 'detectedBy.user', 'latestEvent.actor.user', 'revisionLinks.revision'])->withCount('affectedItems')->latest('id')->paginate(10, pageName: 'differencesPage') : null;
             $revisions = $tab === 'revisions' ? $order->revisions()->with(['baseRevision', 'creator.user', 'releaser.user', 'abandoner.user', 'authorizations', 'discrepancyLinks.discrepancy'])->latest('revision_no')->paginate(10, pageName: 'revisionsPage') : null;

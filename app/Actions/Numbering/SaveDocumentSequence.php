@@ -11,6 +11,7 @@ use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Numbering\NumberConflicts;
 use App\Services\Numbering\NumberFormat;
 use App\Services\Numbering\SequenceCounters;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -75,6 +76,7 @@ final readonly class SaveDocumentSequence
                 'initial_counter' => ['required', 'integer', 'min:1', 'max:4294967295'],
                 'next_counter' => ['required', 'integer', 'min:1'],
                 'reason' => ['required', 'string', 'max:1000', 'not_regex:/[<>]/'],
+                'archive_limit' => ['nullable', 'integer', 'min:0'],
                 'expected_period' => ['sometimes', 'required', 'integer', 'between:0,9999'],
             ])->validate();
             $year = $this->counters->year($this->counters->timezone(lock: true));
@@ -91,15 +93,34 @@ final readonly class SaveDocumentSequence
                 throw ValidationException::withMessages(['next_counter' => 'O próximo contador não pode retroceder nem ser menor que o contador inicial.']);
             }
             $before = ['initial_counter' => $sequence->initial_counter, 'next_counter' => $previousNext, 'period_key' => $period];
+            if ($sequence->document_type === DocumentType::Certificate) {
+                $prior = $counter?->archive_limit ?? $sequence->initial_counter - 1;
+                $numbers = $sequence->numbers()->where('period_key', $period);
+                $first = (clone $numbers)->where('source', 'generated')->min('counter_value');
+                $cutover = $first === null && $counter?->archive_limit === null
+                    && ! (clone $numbers)->where('format_snapshot->origin', 'archive')->exists();
+                $limit = (int) ($validated['archive_limit'] ?? ($cutover ? $next - 1 : $prior));
+                if ($limit >= min($next, $first ?? $next) || $numbers->where('format_snapshot->origin', 'archive')->where('counter_value', '>', $limit)->exists()) {
+                    throw ValidationException::withMessages(['archive_limit' => 'O limite deve incluir o acervo e ficar abaixo da primeira reserva interna e do próximo número.']);
+                }
+                $before['archive_limit'] = $prior;
+            }
             $sequence->initial_counter = $initial;
             $this->conflicts->validateConfiguration($sequence, $year, $next, 'next_counter');
             $sequence->save();
-            if ($counter !== null || $next > $initial) {
+            if ($counter !== null || $next > $initial || (isset($limit) && $limit !== $initial - 1)) {
                 $counter ??= $this->counters->lock($sequence, $year);
                 $counter->last_allocated = $next - 1;
                 $counter->save();
             }
             $after = ['initial_counter' => $sequence->initial_counter, 'next_counter' => $next, 'period_key' => $period];
+            if (isset($limit)) {
+                $after['archive_limit'] = $limit;
+                if ($counter && $counter->archive_limit !== $limit) {
+                    DB::table('document_sequence_counters')->where('tenant_id', $sequence->tenant_id)->where('sequence_id', $sequence->id)
+                        ->where('period_key', $period)->update(['archive_limit' => $limit]);
+                }
+            }
             if ($before !== $after) {
                 $this->audit->current($actor, 'document_sequence.counter_adjusted', 'document_sequence', $sequence->id, $before, $after, ['reason' => $validated['reason']]);
             }

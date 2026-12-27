@@ -1,0 +1,147 @@
+.portal-documents {
+    width: 100%;
+    table-layout: fixed;
+    font-size: .875rem;
+    line-height: 1.45;
+    text-align: left;
+    color: #2d4154;
+    overflow-wrap: anywhere;
+
+    & :is(input, a) { scroll-margin-bottom: 9rem; }
+    & :is(th, td) {
+        padding: .875rem .625rem;
+        text-align: inherit;
+        vertical-align: middle;
+    }
+    & thead th {
+        padding-block: .625rem;
+        background: #edf3f9;
+        color: #40586e;
+        font-size: .75rem;
+        font-weight: 600;
+    }
+    & tbody tr { border-top: 1px solid #dce4ed; }
+    & tbody tr:is(:hover, :focus-within) { background: #f6f9fc; }
+    & tbody tr:has(input:checked) {
+        background: #edf5fc;
+        box-shadow: inset 3px 0 #36546e;
+    }
+    & .selection { width: 3.5rem; padding: 0 0 0 .375rem; }
+    & .selection label:not([hidden]) {
+        display: grid;
+        place-items: center;
+        width: 2.75rem;
+        height: 2.75rem;
+        cursor: pointer;
+    }
+    & .selection input {
+        width: 1.125rem;
+        height: 1.125rem;
+        accent-color: #203b56;
+    }
+    & .certificate { width: 18%; font-weight: 600; }
+    & .certificate a { color: #203b56; text-underline-offset: .2em; }
+    & .certificate a:is(:hover, :focus-visible) { text-decoration: underline; }
+    & .metadata {
+        display: block;
+        margin-top: .1875rem;
+        font-size: .75rem;
+        font-weight: 400;
+        color: #52687c;
+    }
+    & .field-label { display: none; }
+    & .service { width: 17%; }
+    & .issued { width: 7rem; font-variant-numeric: tabular-nums; }
+    & .actions { width: 16.5rem; padding-right: 1.25rem; text-align: center; }
+    & .actions div { display: flex; justify-content: flex-end; gap: .5rem; }
+    & .actions a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: .375rem;
+        padding: .5rem .625rem;
+        border-radius: .5rem;
+        color: #203b56;
+        font-weight: 500;
+    }
+    & .download {
+        background: white;
+        border: 1px solid #cbd8e5;
+        box-shadow: 0 1px 2px #172b3a0a;
+    }
+    & .actions a:is(:hover, :focus-visible) { background: #e2ecf6; }
+
+    @media (max-width: 59.99rem) {
+        &, & thead, & thead tr, & tbody { display: block; }
+        & thead th:not(.selection) {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+        & thead .selection { display: block; width: 100%; padding: 0 1rem; }
+        & thead .selection label:not([hidden]) {
+            display: inline-flex;
+            align-items: center;
+            width: auto;
+            gap: 1.125rem;
+            padding-left: .75rem;
+        }
+        & thead .field-label { margin: 0; font-size: .875rem; color: #203b56; }
+        & tbody tr {
+            display: grid;
+            grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+            align-items: center;
+            gap: .625rem .375rem;
+            padding: .75rem 1rem 1rem;
+        }
+        & tbody tr > :is(.selection, .certificate, .service, .equipment, .issued, .actions) {
+            width: auto;
+            min-width: 0;
+            padding: 0;
+        }
+        & .selection input { width: 1.25rem; height: 1.25rem; }
+        & .certificate a {
+            display: flex;
+            align-items: center;
+            min-height: 2.75rem;
+        }
+        & .certificate .metadata { margin: 0; }
+        & .field-label {
+            display: block;
+            margin-bottom: .125rem;
+            color: #52687c;
+            font-size: .75rem;
+            font-weight: 500;
+        }
+        & :is(.equipment, .service, .actions) { grid-column: 1 / -1; }
+        & .issued { grid-area: 1 / 3; text-align: right; }
+        & .actions div {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            padding-top: .125rem;
+        }
+        & .actions a { min-height: 2.75rem; padding-inline: .25rem; }
+        & .actions a:first-child { background-color: #edf3f9; }
+    }
+    @media (max-width: 39.99rem) {
+        & :is(.equipment, .service) {
+            display: grid;
+            grid-template-columns: 5.75rem minmax(0, 1fr);
+            column-gap: .5rem;
+            align-items: baseline;
+        }
+        & .equipment .metadata { grid-column: 2; }
+    }
+    @media (min-width: 40rem) and (max-width: 59.99rem) {
+        & tbody tr { grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, 1fr) auto; }
+        & .certificate { grid-column: 2 / 4; }
+        & .issued { grid-column: 4; }
+        & .equipment { grid-column: 1 / 3; }
+        & .service { grid-column: 3 / -1; }
+        & .actions div { display: flex; }
+        & .actions a { padding-inline: 1rem; }
+    }
+}

@@ -63,7 +63,7 @@ final class NextIntervention
 
     public function forExecution(ServiceExecutionItem $item, array $input, array $previous): array
     {
-        $performed = $item->asset_id && $item->status === ExecutionItemStatus::Performed ? $item->performed_on : null;
+        $performed = $item->asset_id && in_array($item->status, [ExecutionItemStatus::Performed, ExecutionItemStatus::InProgress], true) ? $item->performed_on : null;
         $snapshot = $item->service_snapshot;
         $suggestion = self::suggest($snapshot, $performed?->toDateString());
         $fields = self::fields($previous);

@@ -20,9 +20,17 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
+use stdClass;
 
 final class CatalogFields
 {
+    public static function assetLabel(Asset|stdClass $asset): string
+    {
+        return implode(' · ', array_filter([
+            $asset->internal_code, $asset->name, filled($asset->tag) ? 'TAG '.$asset->tag : null, $asset->serial_number,
+        ], filled(...)));
+    }
+
     public static function searchable(Select $field): void
     {
         $field->searchable()->getSearchResultsUsing(fn (Select $component, string $search) => CatalogSearch::options($component->getOptions(), $search, $component->getOptionsLimit()));

@@ -5,7 +5,7 @@ namespace App\Filament\Resources\CertificateResource\Pages;
 use App\Actions\Certificates\ReviewCertificate;
 use App\Actions\Certificates\SaveCertificateDraft;
 use App\Filament\Resources\CertificateResource;
-use App\Filament\Support\AuthorizedListRecords;
+use App\Filament\Support\CertificateNavigation;
 use App\Models\Certificate;
 use App\Models\ServiceExecutionItem;
 use App\Services\Certificates\CertificateDraftEligibility;
@@ -24,10 +24,8 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Throwable;
 
-class ListCertificateQueue extends AuthorizedListRecords
+class ListCertificateQueue extends CertificateList
 {
-    protected static string $resource = CertificateResource::class;
-
     protected static ?string $title = 'Certificados a elaborar';
 
     protected static ?string $breadcrumb = 'A elaborar';
@@ -49,7 +47,7 @@ class ListCertificateQueue extends AuthorizedListRecords
 
     protected function getHeaderActions(): array
     {
-        return [
+        return static::$draftsOnly ? [] : [
             Action::make('all')->label('Todos os certificados')->color('gray')
                 ->url(CertificateResource::getUrl('index')),
         ];
@@ -70,16 +68,17 @@ class ListCertificateQueue extends AuthorizedListRecords
             ->query(fn () => $this->queue()->query()->orderByRaw("stages.queue_state = 'returned' DESC")->with([
                 'execution.workOrder.number', 'execution.workOrder.customer:id,legal_name',
                 'service:id,requires_asset,compatibility_mode', 'service.assetTypeLinks', 'service.documentDefaults',
-                'activeDocumentDispositions',
+                'activeDocumentDispositions', 'latestCorrectionRequest',
                 'certificates.workingRevision' => fn ($revision) => $revision
-                    ->select('certificate_revisions.id', 'certificate_revisions.certificate_id', 'status', 'content_hash', 'candidate_file_id', 'checked_event_id', 'approved_event_id', 'updated_at')
-                    ->with('latestReturn:certificate_review_events.id,certificate_review_events.certificate_revision_id,reason'),
+                    ->select('certificate_revisions.id', 'certificate_revisions.certificate_id', 'status', 'content_hash', 'drafter_membership_id', 'assignment_version', 'candidate_file_id', 'checked_event_id', 'approved_event_id', 'updated_at')
+                    ->with('drafter.user', 'latestReturn:certificate_review_events.id,certificate_review_events.certificate_revision_id,reason'),
             ]))
             ->columns([
                 TextColumn::make('service')->label('Serviço')->weight('semibold')->wrap()
                     ->state(fn (ServiceExecutionItem $record) => $record->service_snapshot['name'])
                     ->description(fn (ServiceExecutionItem $record) => view('filament.certificates.queue-description', [
                         'record' => $record, 'reason' => $reason($record), 'equipment' => self::equipment($record), 'state' => self::state($record),
+                        'drafter' => in_array($record->queue_state, ['draft', 'returned'], true) ? (self::certificate($record)->workingRevision->drafter?->user?->name ?? 'Aguardando responsável') : null,
                         'returnReason' => $record->queue_state === 'returned' ? self::certificate($record)->workingRevision->latestReturn?->reason : null,
                     ]))
                     ->searchable(query: CertificateWorkQueue::search(...)),
@@ -126,11 +125,15 @@ class ListCertificateQueue extends AuthorizedListRecords
                         fn () => app(SaveCertificateDraft::class)->create(Filament::auth()->user(), $record->id),
                     )),
                 Action::make('continue')->label('Continuar')
-                    ->visible(fn (ServiceExecutionItem $record) => $record->queue_state === 'draft')
-                    ->url(fn (ServiceExecutionItem $record) => CertificateResource::getUrl('edit', ['record' => self::certificate($record)->id])),
+                    ->visible(fn (ServiceExecutionItem $record) => $record->queue_state === 'draft' && Gate::allows('update', self::certificate($record)))
+                    ->url(fn (ServiceExecutionItem $record) => CertificateNavigation::editorUrl($this, self::certificate($record))),
                 Action::make('open')->label('Abrir')
-                    ->visible(fn (ServiceExecutionItem $record) => in_array($record->queue_state, ['to_check', 'my_approval', 'approved'], true))
-                    ->url(fn (ServiceExecutionItem $record) => CertificateResource::getUrl('edit', ['record' => self::certificate($record)->id])),
+                    ->visible(fn (ServiceExecutionItem $record) => match ($record->queue_state) {
+                        'draft' => Gate::denies('update', self::certificate($record)),
+                        'returned' => Gate::denies('reopen', self::certificate($record)),
+                        default => in_array($record->queue_state, ['to_check', 'my_approval', 'approved'], true),
+                    })
+                    ->url(fn (ServiceExecutionItem $record) => CertificateNavigation::editorUrl($this, self::certificate($record))),
             ])
             ->searchPlaceholder('Pesquisar na fila')
             ->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()
@@ -155,7 +158,7 @@ class ListCertificateQueue extends AuthorizedListRecords
             return;
         }
 
-        $this->redirect(CertificateResource::getUrl('edit', ['record' => $certificate->id]));
+        $this->redirect(CertificateNavigation::editorUrl($this, $certificate));
     }
 
     private static function state(ServiceExecutionItem $item): array

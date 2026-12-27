@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
@@ -25,7 +26,7 @@ class TeamSettingsTest extends AuthorizationTestCase
 {
     public function test_role_creation_explains_each_permission_and_saves_only_the_selection(): void
     {
-        $admin = TenantMembership::factory()->create();
+        $admin = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($admin);
         $this->roleFor($admin, ...PermissionKey::cases());
         $this->actingAs($admin->user);
@@ -34,6 +35,7 @@ class TeamSettingsTest extends AuthorizationTestCase
 
         $page = Livewire::test(TeamSettings::class)->call('selectTab', 'roles')
             ->mountAction(TestAction::make('createRole')->table())
+            ->assertFormFieldDoesNotExist('description')
             ->assertFormFieldExists('permissions', function (CheckboxList $field) {
                 $options = $field->getOptions();
                 $this->assertEqualsCanonicalizing(array_column(PermissionKey::cases(), 'value'), array_keys($options));
@@ -48,9 +50,10 @@ class TeamSettingsTest extends AuthorizationTestCase
             });
 
         $selected = [PermissionKey::CertificatesReview->value, PermissionKey::CertificatesApprove->value];
-        $page->setActionData(['name' => 'Conferência e aprovação', 'permissions' => $selected])
+        $page->setActionData(['name' => 'Conferência e aprovação', 'permissions' => $selected, 'description' => 'Texto enviado pelo navegador'])
             ->callMountedAction()->assertHasNoActionErrors();
         $role = Role::where('name', 'Conferência e aprovação')->sole();
+        $this->assertNull($role->description);
         $this->assertEqualsCanonicalizing($selected, $role->permissionAssignments->pluck('permission.key')->all());
     }
 
@@ -63,6 +66,7 @@ class TeamSettingsTest extends AuthorizationTestCase
         $this->activate($admin);
         $this->roleFor($admin, PermissionKey::RolesManage, PermissionKey::CertificatesReview);
         $role = $this->roleWith([PermissionKey::CertificatesReview]);
+        $role->update(['description' => 'Anotação anterior do perfil']);
         $this->actingAs($admin->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($admin->tenant);
@@ -70,6 +74,8 @@ class TeamSettingsTest extends AuthorizationTestCase
         $forbidden = PermissionKey::CertificatesPublish;
         $page = Livewire::test(TeamSettings::class)
             ->mountAction(TestAction::make('editRole')->table($role))
+            ->assertFormFieldDoesNotExist('description')
+            ->assertDontSee('Anotação anterior do perfil')
             ->assertSchemaStateSet(['permissions' => [PermissionKey::CertificatesReview->value]])
             ->assertFormFieldExists('permissions', function (CheckboxList $field) use ($forbidden) {
                 $groups = PermissionGroups::forOptions($field->getOptions());
@@ -85,8 +91,9 @@ class TeamSettingsTest extends AuthorizationTestCase
 
         $this->assertSame([PermissionKey::CertificatesReview->value], $role->permissionAssignments->pluck('permission.key')->all());
 
-        $page->setActionData(['permissions' => []])->callMountedAction()->assertHasNoActionErrors();
+        $page->setActionData(['permissions' => [], 'description' => 'Texto alterado'])->callMountedAction()->assertHasNoActionErrors();
         $this->assertFalse($role->permissionAssignments()->exists());
+        $this->assertSame('Anotação anterior do perfil', $role->refresh()->description);
     }
 
     public function test_permission_categories_in_the_browser(): void
@@ -138,15 +145,32 @@ class TeamSettingsTest extends AuthorizationTestCase
         }
     }
 
+    public function test_invite_does_not_use_another_company_or_platform_mail_when_smtp_is_missing(): void
+    {
+        $issuer = TenantMembership::factory()->create();
+        $this->activate($issuer);
+        $transport = $this->captureCompanyMail();
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->roleFor($other, PermissionKey::UsersManage);
+        $email = 'isolated@example.test';
+        $this->assertThrows(fn () => app(ManageEmployeeAccess::class)->issue($other->user, 'Equipe', $email), ValidationException::class);
+        $this->assertCount(0, $transport->messages());
+        $this->assertFalse(DB::table('employee_invites')->where('tenant_id', $other->tenant_id)->whereNull('revoked_at')->exists());
+    }
+
     public function test_employee_invite_requires_current_authority_and_creates_unprivileged_membership(): void
     {
-        $admin = TenantMembership::factory()->create();
-        $admin->tenant->update(['slug' => 'ui-preview-team-'.Str::random(8)]);
+        $admin = TenantMembership::factory()->withServiceApproval()->create();
+        $admin->tenant->update(['slug' => 'empresa-team-'.Str::random(8)]);
         $this->activate($admin);
         $this->roleFor($admin, PermissionKey::UsersManage, PermissionKey::RolesManage, PermissionKey::RolesAssign, PermissionKey::TechnicalAuthorizationsManage);
         $email = 'employee-'.Str::random(8).'@example.test';
         $access = app(ManageEmployeeAccess::class);
-        $token = parse_url($access->issue($admin->user, 'Funcionário fictício', $email), PHP_URL_FRAGMENT);
+        $mail = $this->captureCompanyMail();
+        $access->issue($admin->user, 'Funcionário fictício', $email);
+        preg_match('/#([a-f0-9]{64})/', $mail->messages()->sole()->getOriginalMessage()->getHtmlBody(), $matches);
+        $token = $matches[1];
         $url = route('employee.claim', ['tenant' => $admin->tenant->slug]);
         $password = 'Senha-ficticia-12!';
         $this->post($url, ['token' => $token, 'email' => 'other@example.test', 'password' => $password, 'password_confirmation' => $password])->assertStatus(422);
@@ -199,15 +223,22 @@ class TeamSettingsTest extends AuthorizationTestCase
     public function test_employee_invite_is_scoped_and_revoked_issuer_cannot_be_used(): void
     {
         $admin = TenantMembership::factory()->create();
-        $admin->tenant->update(['slug' => 'ui-preview-team-'.Str::lower(Str::random(8))]);
+        $admin->tenant->update(['slug' => 'empresa-team-'.Str::lower(Str::random(8))]);
         $other = TenantMembership::factory()->create();
-        $other->tenant->update(['slug' => 'ui-preview-team-'.Str::lower(Str::random(8))]);
+        $other->tenant->update(['slug' => 'empresa-team-'.Str::lower(Str::random(8))]);
         $this->activate($admin);
         $this->roleFor($admin, PermissionKey::UsersManage);
         $email = 'employee-'.Str::lower(Str::random(8)).'@example.test';
         $access = app(ManageEmployeeAccess::class);
-        $first = parse_url($access->issue($admin->user, 'Funcionário fictício', $email), PHP_URL_FRAGMENT);
-        $second = parse_url($access->issue($admin->user, 'Funcionário fictício', $email), PHP_URL_FRAGMENT);
+        $mail = $this->captureCompanyMail();
+        $access->issue($admin->user, 'Funcionário fictício', $email);
+        $access->issue($admin->user, 'Funcionário fictício', $email);
+        $this->assertCount(2, $mail->messages());
+        [$first, $second] = $mail->messages()->map(function ($message) {
+            $this->assertSame(1, preg_match('/#([a-f0-9]{64})/', $message->getOriginalMessage()->getHtmlBody(), $matches));
+
+            return $matches[1];
+        })->all();
         $data = ['email' => $email, 'password' => 'Senha-ficticia-12!', 'password_confirmation' => 'Senha-ficticia-12!'];
         $this->post(route('employee.claim', ['tenant' => $other->tenant->slug]), $data + ['token' => $second])->assertStatus(422);
         $this->post(route('employee.claim', ['tenant' => $admin->tenant->slug]), $data + ['token' => $first])->assertStatus(422);

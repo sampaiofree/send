@@ -9,6 +9,7 @@ use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\ServiceCase;
 use App\Models\WorkOrder;
+use App\Services\Certificates\CertificateWorkQueue;
 use App\Services\ServiceCases\CaseAccess;
 use Closure;
 use Filament\Navigation\NavigationBuilder;
@@ -26,7 +27,6 @@ final class CaseNavigation
         'itens' => 'heroicon-o-queue-list',
         'proposta' => 'heroicon-o-document-text',
         'os' => 'heroicon-o-clipboard-document-check',
-        'recebimento' => 'heroicon-o-inbox-arrow-down',
         'execucao' => 'heroicon-o-wrench-screwdriver',
         'certificados' => 'heroicon-o-document-check',
         'documentos' => 'heroicon-o-document-duplicate',
@@ -35,7 +35,7 @@ final class CaseNavigation
 
     public static function areas(?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order, bool $direct = false): array
     {
-        $tabs = CaseAccess::tabs($request, $order, $direct);
+        $tabs = CaseAccess::tabs($request, $order, $direct, $proposal);
         $areas = ['fluxo' => 'Fluxo', 'atendimento' => $tabs['atendimento']];
         if (Gate::allows('viewAny', Customer::class)) {
             $areas['cliente'] = 'Cliente';
@@ -52,6 +52,11 @@ final class CaseNavigation
         }
 
         return $areas + $tabs;
+    }
+
+    public static function itemSections(array $tabs): array
+    {
+        return ['servicos' => 'Serviços'] + array_intersect_key($tabs, ['recebimento' => true]);
     }
 
     /** Jump to the requested block without hiding other fields or splitting validation. */
@@ -76,11 +81,15 @@ final class CaseNavigation
      *
      * @param  array<string, string>  $tabs
      */
-    public static function register(ServiceCase $case, array $tabs, string $active, ?string $proposalPage = null, bool $canEditProposal = false, bool $showDecision = false, bool $showDelivery = false, ?string $orderPage = null): void
+    public static function register(ServiceCase $case, array $tabs, string $active, ?string $proposalPage = null, bool $canEditProposal = false, bool $showDecision = false, bool $showDelivery = false, ?string $orderPage = null, string $itemSection = 'servicos'): void
     {
+        if ($active === 'recebimento') {
+            $active = 'itens';
+            $itemSection = 'recebimento';
+        }
         $items = [];
         foreach ($tabs as $key => $label) {
-            if ($key === 'cliente') {
+            if (in_array($key, ['cliente', 'recebimento'], true)) {
                 continue;
             }
             $fromProposal = $key === 'atendimento' && $proposalPage === 'informacoes' && $canEditProposal;
@@ -88,6 +97,11 @@ final class CaseNavigation
                 ->icon(self::ICONS[$key])
                 ->activeWhen(fn (): bool => $active === $key)
                 ->url(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $key, 'retorno' => $fromProposal ? 'proposta' : null]));
+            if ($key === 'certificados' && $case->work_order_id) {
+                $pending = CertificateWorkQueue::obligations()->where('work_order_id', $case->work_order_id)
+                    ->where('customer_id', $case->customer_id)->whereDoesntHave('certificates')->count();
+                $item->badge($pending ?: null);
+            }
             if ($key === 'atendimento') {
                 $pages = [NavigationItem::make('Resumo')
                     ->icon('heroicon-o-document-text')
@@ -98,6 +112,19 @@ final class CaseNavigation
                         ->icon(self::ICONS['cliente'])
                         ->activeWhen(fn (): bool => $active === 'cliente')
                         ->url(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'cliente']));
+                }
+                $item->childItems($pages);
+            }
+            if ($key === 'itens' && $active === 'itens') {
+                $pages = [];
+                foreach (self::itemSections($tabs) as $section => $title) {
+                    $pages[] = NavigationItem::make($title)
+                        ->icon(match ($section) {
+                            'servicos' => 'heroicon-o-clipboard-document-list',
+                            'recebimento' => 'heroicon-o-inbox-arrow-down',
+                        })
+                        ->activeWhen(fn (): bool => $itemSection === $section)
+                        ->url(ServiceCaseResource::itemsUrl($case, $section));
                 }
                 $item->childItems($pages);
             }

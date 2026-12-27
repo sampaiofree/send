@@ -24,6 +24,7 @@
             @php
                 $superseded = ($certificate->status ?? 'published') === 'superseded';
                 $cancelled = ($certificate->status ?? 'published') === 'cancelled';
+                $archive = ($certificate->origin ?? null) === 'archive';
                 $label = ($certificate->document_kind ?? 'certificate') === 'report' ? 'Laudo' : 'Certificado';
             @endphp
             <section aria-label="Resultado da verificação" class="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -32,9 +33,16 @@
                         <x-filament::icon :icon="$cancelled ? 'heroicon-o-x-circle' : ($superseded ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-shield-check')" class="size-6"/>
                     </div>
                     <div class="min-w-0">
-                        <p class="text-sm font-medium">Registro localizado</p>
-                        <h2 class="mt-1 text-lg font-semibold">{{ $label }} {{ $cancelled ? 'cancelado' : ($superseded ? 'substituído' : 'vigente') }}</h2>
-                        <p class="mt-1 text-sm leading-relaxed">{{ $cancelled ? 'A revisão consultada foi cancelada pela empresa emissora.' : ($superseded ? 'A revisão consultada foi substituída por uma revisão posterior.' : 'A revisão consultada está publicada no sistema.') }}</p>
+                        <p class="text-sm font-medium">{{ $archive ? 'Acervo importado' : 'Registro localizado' }}</p>
+                        <h2 class="mt-1 text-lg font-semibold">{{ $label }} {{ $cancelled ? 'cancelado' : ($superseded ? 'substituído' : 'vigente') }}{{ $archive ? ' no acervo' : '' }}</h2>
+                        <p class="mt-1 text-sm leading-relaxed">
+                            {{ match (true) {
+                                $cancelled => 'A revisão consultada foi cancelada pela empresa emissora.',
+                                $superseded => 'A revisão consultada foi substituída por uma revisão posterior.',
+                                $archive => 'A empresa registrou esta revisão no SEND após a emissão.',
+                                default => 'A revisão consultada está publicada no sistema.',
+                            } }}
+                        </p>
                     </div>
                 </div>
                 <div class="px-5 py-6 sm:px-7 sm:py-8">
@@ -42,12 +50,12 @@
                     <p class="mt-1 break-words text-2xl font-semibold tracking-tight text-[#203B56] sm:text-3xl">{{ $certificate->number }}</p>
                     <dl class="mt-6 grid grid-cols-1 gap-5 border-t border-slate-200 pt-5 sm:grid-cols-2">
                         <div class="sm:col-span-2">
-                            <dt class="text-sm text-slate-600">Empresa emissora</dt>
+                            <dt class="text-sm text-slate-600">{{ $archive ? 'Empresa que importou o documento' : 'Empresa emissora' }}</dt>
                             <dd class="mt-1 break-words font-medium">{{ $certificate->issuer }}</dd>
                         </div>
                         <div>
                             <dt class="text-sm text-slate-600">Revisão</dt>
-                            <dd class="mt-1 font-medium">{{ str_pad((string) $certificate->revision_no, 2, '0', STR_PAD_LEFT) }}</dd>
+                            <dd class="mt-1 break-words font-medium">{{ $archive ? $certificate->original_revision : str_pad((string) $certificate->revision_no, 2, '0', STR_PAD_LEFT) }}</dd>
                         </div>
                         <div>
                             <dt class="text-sm text-slate-600">Data de emissão</dt>
@@ -56,7 +64,7 @@
                     </dl>
                     <div class="mt-6 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                         <x-filament::icon icon="heroicon-o-information-circle" class="mt-0.5 size-5 shrink-0"/>
-                        <p>Documento sem validade técnica.</p>
+                        <p>{{ $archive ? 'A consulta ao acervo não atesta a validade técnica do documento.' : 'Documento sem validade técnica.' }}</p>
                     </div>
                 </div>
             </section>

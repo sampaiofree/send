@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\CustomerRequests;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
@@ -32,8 +31,10 @@ use App\Models\ServiceCategory;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
 use App\Services\Files\PrivateFiles;
+use App\Services\ServiceCases\CaseAccess;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\ToggleButtons;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -45,6 +46,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 
 class CustomerRequestTest extends AuthorizationTestCase
 {
@@ -72,7 +74,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->requests = app(ManageCustomerRequests::class);
         $this->convert = app(ConvertCustomerRequest::class);
         $this->data = ['customer_id' => $customer->id, 'customer_location_id' => $customer->locations()->sole()->id, 'desired_date' => '2027-01-10', 'notes' => 'Cliente aguarda retorno', 'items' => [
-            ['description' => 'O aparelho de medir pressão está com defeito', 'quantity' => '1', 'tag' => 'MAN-10', 'calibration_points' => '2 e 4', 'measurement_range' => '0 a 10 bar'],
+            ['description' => 'O aparelho de medir pressão está com defeito', 'quantity' => '1', 'calibration_points' => '2 e 4', 'measurement_range' => '0 a 10 bar'],
             ['service_id' => $this->service->id, 'quantity' => '2'],
         ]];
     }
@@ -211,6 +213,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(['draft'], array_keys($cards[1]['segments']));
         $this->assertSame([12, 0], array_column($cards, 'count'));
         $data['items'][0]['service_id'] = $this->service->id;
+        $data['items'][0]['classification_hint'] = 'non_accredited';
         $data['items'][0]['unit_price'] = '12.00';
         $proposal = $this->convert->execute($actor, $source->id, $data);
         $this->invalid(fn () => $this->convert->execute($actor, $source->id, $data), 'source');
@@ -281,17 +284,21 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::AssetTypesManage, Key::AssetsManage);
         $actor = $this->staff->user;
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Pressão · Demo', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
         $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Cliente B']);
         $input = ['customer_id' => $this->customer->id, 'items' => [
             ['description' => 'Conferir instrumento', 'asset_id' => $asset->id, 'quantity' => 1],
             ['description' => 'Avaliar lote', 'asset_type_id' => $type->id, 'quantity' => 3],
         ]];
         $this->invalid(fn () => $this->requests->save($actor, ['customer_id' => $other->id] + $input), 'items.0.asset_id');
-        foreach ([0, 1] as $index) {
+        $restricted = Service::factory()->create(['active' => true, 'requires_asset' => false, 'compatibility_mode' => 'specific']);
+        $otherType = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Balança', 'active' => true, 'fields' => []]);
+        $restricted->assetTypeLinks()->create(['asset_type_id' => $otherType->id]);
+        foreach (['asset_id', 'asset_type_id'] as $index => $field) {
             $conflict = $input;
-            $conflict['items'][$index]['service_id'] = $this->service->id;
-            $this->invalid(fn () => $this->requests->save($actor, $conflict), "items.$index.service_id");
+            $conflict['items'][$index]['service_id'] = $restricted->id;
+            $this->invalid(fn () => $this->requests->save($actor, $conflict), "items.$index.$field");
+            $input['items'][$index]['service_id'] = $this->service->id;
         }
         $request = $this->requests->save($actor, $input);
         $this->assertSame($asset->id, $request->items[0]->asset_id);
@@ -316,9 +323,9 @@ class CustomerRequestTest extends AuthorizationTestCase
         $view = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])
             ->assertSee('Itens solicitados (2)')
             ->assertSeeInOrder(['<table aria-label="Itens solicitados"', '<tr id="item-'.$first->id.'"',
-                'MAN-10', '<tr id="item-'.$second->id.'"', '</table>'], false)
+                '0 a 10 bar', '<tr id="item-'.$second->id.'"', '</table>'], false)
             ->assertSee('Tipo de equipamento')->assertSee('A identificar')->assertDontSee('Detalhes do item')
-            ->assertSee('MAN-10')->assertSee('0 a 10 bar')->assertSee('2 e 4')
+            ->assertDontSee('TAG do equipamento')->assertSee('0 a 10 bar')->assertSee('2 e 4')
             ->assertDontSee('Adicionar item')->assertDontSee('98765');
         $this->assertSame(2, substr_count($view->html(false), '<tr id="item-'));
 
@@ -342,21 +349,24 @@ class CustomerRequestTest extends AuthorizationTestCase
         ]);
         $expected = $request->items->mapWithKeys(fn ($item) => [$item->id => $item->only('description', 'quantity', 'notes')]);
         $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])
-            ->assertSee($count === 1 ? '1 item' : "$count itens");
+            ->assertSee($count === 1 ? '1 item' : "$count itens")
+            ->assertSee('Ações do item 01')->assertSee('Editar item 01');
         $items = $form->get('data.items');
         $remove = array_keys($items)[intdiv($count, 2)];
         $expected->forget($items[$remove]['id']);
         $form->callAction(TestAction::make('add')->schemaComponent('items'))->assertDispatched('open-modal');
         $added = array_key_last($form->get('data.items'));
         $form->set("data.items.$added.description", 'Novo medidor')
-            ->set("data.items.$added.tag", '0')->call('applyItemDetails')
-            ->callAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $remove]))
-            ->assertSet("data.items.$added.tag", '0')->assertCount('data.items', $count)
+            ->set("data.items.$added.notes", '0')->call('applyItemDetails')
+            ->mountAction(TestAction::make('delete')->schemaComponent('items')->arguments(['item' => $remove]))
+            ->assertMountedActionModalSee('Excluir item?')->assertCount('data.items', $count + 1)
+            ->callMountedAction()
+            ->assertSet("data.items.$added.notes", '0')->assertCount('data.items', $count)
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
 
         $saved = $request->refresh()->items;
         $this->assertCount($count, $saved);
-        $this->assertSame('0', $saved->sole('description', 'Novo medidor')->tag);
+        $this->assertSame('0', $saved->sole('description', 'Novo medidor')->notes);
         $this->assertSame($expected->all(), $saved->whereIn('id', $expected->keys())
             ->mapWithKeys(fn ($item) => [$item->id => $item->only('description', 'quantity', 'notes')])->all());
     }
@@ -370,7 +380,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertNull($first->refresh()->items->sole()->description);
         $this->assertSame(2, $second->refresh()->items->count());
         $entry = DB::table('activity_logs')->where('tenant_id', $first->tenant_id)->where('subject_id', $first->id)->where('action', 'customer_request.updated')->sole();
-        $this->assertSame('MAN-10', json_decode($entry->before_data, true)['items'][0]['tag']);
+        $this->assertSame('2 e 4', json_decode($entry->before_data, true)['items'][0]['calibration_points']);
         $this->assertCount(1, json_decode($entry->after_data, true)['items']);
     }
 
@@ -411,20 +421,23 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::CustomerRequestsCancel);
         $actor = $this->staff->user;
         $r = $this->requests->save($actor, $this->data);
+        DB::table('customer_request_items')->where(['tenant_id' => $r->tenant_id, 'id' => $r->items->first()->id])->update(['tag' => 'TAG-ANTIGA']);
         $r = $this->requests->submit($actor, $r, 1);
         $before = $r->draftData();
         $this->roleFor($this->staff, Key::CustomerRequestsConvert);
         $this->assertDenied(fn () => $this->convert->prepare($actor, $r->id));
         $this->roleFor($this->staff, Key::ProposalsManage);
         $data = $this->convert->prepare($actor, $r->id) + ['customer_responsibilities' => 'Liberar a sala 7'];
+        $this->assertSame('TAG-ANTIGA', $r->refresh()->items->first()->tag);
         $this->assertSame('98765.43', $data['items'][1]['unit_price']);
         $this->assertNull($data['items'][0]['notes']);
-        $this->assertStringContainsString('MAN-10', $data['items'][0]['technical_instructions']);
+        $this->assertSame("Faixa: 0 a 10 bar\nPontos de calibração: 2 e 4", $data['items'][0]['technical_instructions']);
         $this->invalid(fn () => $this->convert->execute($actor, $r->id, $data), 'items.0.service_id');
         $this->invalid(fn () => $this->convert->execute($actor, $r->id, ['customer_id' => 99999] + $data), 'customer_id');
         $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);
         $this->assertSame(0, Proposal::count());
         $data['items'][0]['service_id'] = $this->service->id;
+        $data['items'][0]['classification_hint'] = 'non_accredited';
         $data['items'][0]['unit_price'] = '12.00';
         $data['items'][0]['description'] = 'Identificação comercial';
         $proposal = $this->convert->execute($actor, $r->id, $data);
@@ -465,6 +478,74 @@ class CustomerRequestTest extends AuthorizationTestCase
         Filament::setTenant($this->staff->tenant);
     }
 
+    public function test_service_item_uses_only_the_selected_customer_equipment_tag(): void
+    {
+        $this->enableCaseCreation();
+        $actor = $this->staff->user;
+        $this->roleFor($this->staff, Key::AssetTypesManage);
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
+        $base = ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active'];
+        $first = AssetFixture::existing(['tag' => 'MAN-123'] + $base);
+        $second = AssetFixture::existing(['tag' => '0'] + $base);
+        $blank = AssetFixture::existing(['tag' => null] + $base);
+        $request = $this->requests->save($actor, $this->data);
+        $editor = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])
+            ->callAction(TestAction::make('add')->schemaComponent('items'));
+        $key = $editor->get('originalItem.key');
+        $path = "data.items.$key";
+        $editor->set("$path.service_id", $this->service->id)
+            ->assertFormFieldDoesNotExist("items.$key.tag")->assertDontSee('TAG do equipamento')
+            ->set("$path.kind", 'type')->set("$path.asset_type_id", $type->id)
+            ->assertFormFieldDoesNotExist("items.$key.tag")->assertDontSee('MAN-123')
+            ->set("$path.kind", 'asset')->set("$path.asset_id", $first->id)
+            ->assertFormFieldDoesNotExist("items.$key.tag")
+            ->assertFormFieldExists("items.$key.asset_id", fn ($field) => str_contains($field->getOptionLabel(), 'TAG MAN-123'))
+            ->set("$path.asset_id", $blank->id)
+            ->assertFormFieldExists("items.$key.asset_id", fn ($field) => ! str_contains($field->getOptionLabel(), 'TAG'))
+            ->set("$path.asset_id", $second->id)
+            ->assertFormFieldExists("items.$key.asset_id", fn ($field) => str_contains($field->getOptionLabel(), 'TAG 0'))
+            ->call('saveCaseItem', $key)->assertHasNoErrors();
+        $item = $request->refresh()->items->last();
+        $this->assertSame($second->id, $item->asset_id);
+        $this->assertNull($item->tag);
+        $this->assertSame('MAN-123', $first->refresh()->tag);
+    }
+
+    public function test_manual_tag_is_rejected_and_legacy_tag_is_audited_but_never_reused(): void
+    {
+        $this->enableCaseCreation();
+        $actor = $this->staff->user;
+        $this->roleFor($this->staff, Key::AssetTypesManage);
+        $forged = $this->data;
+        $forged['items'][0]['tag'] = 'FORJADA';
+        $this->invalid(fn () => $this->requests->save($actor, $forged), 'items.0');
+        $this->assertSame(0, CustomerRequest::count());
+
+        $request = $this->requests->save($actor, $this->data);
+        $id = $request->items->first()->id;
+        // Only historical rows can have this column populated.
+        DB::table('customer_request_items')->where(['tenant_id' => $request->tenant_id, 'id' => $id])->update(['tag' => 'ANTIGA']);
+        $draft = $request->refresh()->draftData();
+        $this->assertArrayNotHasKey('tag', $draft['items'][0]);
+        $search = new CaseAccess($actor);
+        $this->assertFalse($search->search(ServiceCase::query(), 'ANTIGA')->exists());
+        $draft['items'][0]['notes'] = 'Manter instruções';
+        $request = $this->requests->save($actor, $draft, $request, 1);
+        $this->assertSame('ANTIGA', $request->items->first()->tag);
+        $entry = DB::table('activity_logs')->where(['tenant_id' => $request->tenant_id, 'subject_id' => $request->id, 'action' => 'customer_request.updated'])->sole();
+        $this->assertSame('ANTIGA', json_decode($entry->before_data, true)['items'][0]['tag']);
+        $this->assertSame('ANTIGA', json_decode($entry->after_data, true)['items'][0]['tag']);
+
+        $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Sensor', 'active' => true, 'fields' => []]);
+        $asset = AssetFixture::existing(['tag' => 'NOVA', 'customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+        $draft['items'][0]['asset_id'] = $asset->id;
+        $request = $this->requests->save($actor, $draft, $request, 2);
+        $this->assertNull($request->items->first()->tag);
+        $this->assertStringContainsString('NOVA', $request->items->first()->equipment_label);
+        $this->assertSame('NOVA', $asset->refresh()->tag);
+        $this->assertSame($request->id, $search->search(ServiceCase::query(), 'NOVA')->sole()->customer_request_id);
+    }
+
     public function test_reuse_and_search_exclude_inactive_and_foreign_entries_and_respect_the_saved_customer(): void
     {
         $this->enableCaseCreation();
@@ -483,11 +564,11 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertNull($reuse($foreign->id));
         $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Segundo cliente']);
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Pressão', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $other->id, 'asset_type_id' => $type->id, 'tag' => 'MAN-001', 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $other->id, 'asset_type_id' => $type->id, 'tag' => 'MAN-001', 'status' => 'active']);
         $this->assertNull($register->existing($actor, new RequestRegistration($request), Asset::class, $asset->id, $this->customer->id, null));
         $search = new EquipmentOptions($request);
         $this->assertSame([], $search->search($other->id, 'man001'));
-        $own = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'tag' => 'MAN-001', 'status' => 'active']);
+        $own = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'tag' => 'MAN-001', 'status' => 'active']);
         $this->assertSame([$own->id], array_keys($search->search($other->id, 'man001')));
         $this->requests->cancel($actor, $request, $request->version, 'Cancelado');
         $this->assertDenied(fn () => $reuse($this->service->id));
@@ -499,7 +580,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::ServicesManage, Key::AssetTypesManage, Key::AssetsManage);
         $actor = $this->staff->user;
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => 'MAN-001']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => 'MAN-001']);
         $service = Service::factory()->create(['name' => 'Calibração de manômetro', 'active' => true, 'execution_modes' => 'field']);
         $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $request = $this->requests->save($actor, $this->data);
@@ -544,15 +625,15 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->roleFor($this->staff, Key::ServicesManage, Key::AssetTypesManage, Key::AssetsManage);
         $actor = $this->staff->user;
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
         $request = $this->requests->save($actor, ['default_mode' => 'laboratory'] + $this->data);
         $editor = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])
-            ->callAction(TestAction::make('add')->schemaComponent('items'))->assertDontSee('Cadastrar novo serviço');
+            ->callAction(TestAction::make('add')->schemaComponent('items'))->assertSee('Cadastrar novo serviço');
         $key = $editor->get('originalItem.key');
         $path = "data.items.$key";
         $action = TestAction::make('registerService')->schemaComponent("items.$key.service_id");
         $editor->set("$path.kind", 'asset')->set("$path.asset_id", $asset->id)->assertSee('Cadastrar novo serviço')
-            ->assertSet("$path.service_id", null)->set("$path.description", 'Calibrar no cais')->set("$path.notes", 'Convés')
+            ->assertSet("$path.service_id", $this->service->id)->set("$path.description", 'Calibrar no cais')->set("$path.notes", 'Convés')
             ->assertSet("$path.asset_type_id", null)
             ->mountAction($action)->assertActionMounted($action)
             ->assertSet('mountedActions.0.data.compatibility_mode', 'specific')
@@ -561,11 +642,12 @@ class CustomerRequestTest extends AuthorizationTestCase
             ->assertFormFieldExists('billing_unit', fn ($field) => array_keys($field->getOptions()) === ['unidade', 'hora', 'diária', 'km'])
             ->callAction(TestAction::make('registerServiceCategory')->schemaComponent('service_category_id', 'mountedActionSchema0'), ['name' => 'Pressão'])
             ->assertHasNoActionErrors()->assertSet('mountedActions.0.data.name', 'Calibração em campo')
-            ->callMountedAction()->assertHasActionErrors(['prices.non_accredited'])->assertSet("$path.service_id", null)
+            ->callMountedAction()->assertHasActionErrors(['prices.non_accredited'])->assertSet("$path.service_id", $this->service->id)
             ->fillForm(['prices' => ['non_accredited' => '125,33']])->callMountedAction()->assertHasNoActionErrors()
             ->assertNotified('Serviço cadastrado e selecionado')->assertSee('Calibração em campo')
             ->assertSee('Classificação prevista · Não acreditado')
-            ->assertSee('Este serviço está cadastrado para execução exclusiva em campo.')->assertSee('Local solicitado para o serviço')->assertSee('R$ 125,33');
+            ->assertSee('Este serviço está cadastrado para execução exclusiva em local externo.')
+            ->assertFormFieldIsDisabled("items.$key.planned_mode")->assertSee('Local solicitado para o serviço')->assertSee('R$ 125,33');
         $service = Service::whereName('Calibração em campo')->sole();
         $this->assertSame('hora', $service->billing_unit);
         $this->assertSame(ServiceCategory::whereName('Pressão')->sole()->id, $service->service_category_id);
@@ -580,6 +662,35 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame('non_accredited', $request->items->last()->classification_hint);
     }
 
+    public function test_first_type_registered_in_a_service_updates_the_request_item_only_on_save(): void
+    {
+        $this->enableCaseCreation();
+        $this->roleFor($this->staff, Key::ServicesManage, Key::AssetTypesManage);
+        $request = $this->requests->save($this->staff->user, $this->data);
+        $editor = Livewire::test(EditCustomerRequest::class, ['record' => $request->id, 'caseItemsOnly' => true])
+            ->callAction(TestAction::make('add')->schemaComponent('items'));
+        $key = $editor->get('originalItem.key');
+        $path = "data.items.$key";
+        $editor->set("$path.kind", 'none')->set("$path.notes", 'No cais')
+            ->mountAction(TestAction::make('registerService')->schemaComponent("items.$key.service_id"))
+            ->assertSet('mountedActions.0.data.compatibility_mode', 'all')
+            ->fillForm(['name' => 'Inspeção inicial', 'service_category_id' => $this->service->service_category_id])
+            ->assertFormFieldExists('compatibility_mode', fn ($field) => array_keys($field->getEnabledOptions()) === ['all', 'specific'])
+            ->set('mountedActions.0.data.compatibility_mode', 'specific')
+            ->callMountedAction()->assertHasActionErrors(['asset_type_ids'])
+            ->callAction(TestAction::make('registerAssetType')->schemaComponent('asset_type_ids', 'mountedActionSchema0'), ['name' => 'Termômetro'])
+            ->assertHasNoActionErrors()->assertSet("$path.kind", 'none');
+        $type = AssetType::sole();
+        $editor->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
+            ->callMountedAction()->assertHasNoActionErrors()
+            ->assertSet("$path.service_id", Service::whereName('Inspeção inicial')->sole()->id)
+            ->assertSet("$path.kind", 'type')->assertSet("$path.asset_type_id", $type->id)
+            ->assertSet("$path.asset_type_version_id", $type->current_version_id)
+            ->assertSet("$path.notes", 'No cais')
+            ->call('saveCaseItem', $key)->assertHasNoErrors();
+        $this->assertSame($type->id, $request->refresh()->items->last()->asset_type_id);
+    }
+
     public function test_request_service_suggestion_is_editable_and_the_catalog_survives_discard(): void
     {
         $this->enableCaseCreation();
@@ -592,7 +703,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $page->call('openItemDetails', $key)->set("data.items.$key.kind", 'type')->set("data.items.$key.asset_type_id", $type->id)
             ->mountAction($action)->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
             ->fillForm(['name' => 'Descartar este serviço'])->mountAction('discardRegistration')->callMountedAction()
-            ->assertSet("data.items.$key.service_id", null)->assertSet("data.items.$key.quantity", '2')
+            ->assertSet("data.items.$key.service_id", $this->service->id)->assertSet("data.items.$key.quantity", '2')
             ->mountAction($action)->fillForm(['name' => 'Inspeção visual', 'service_category_id' => $this->service->service_category_id])
             ->set('mountedActions.0.data.compatibility_mode', 'all')->callMountedAction()->assertHasNoActionErrors()
             ->call('cancelItemDetails')->callMountedAction()->assertSet("data.items.$key.service_id", $this->service->id);
@@ -667,11 +778,15 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame([], $type->currentVersion->schema['fields']);
         $editor->assertSet("$path.asset_type_id", $type->id)
             ->assertSet("$path.asset_type_version_id", $type->current_version_id)
+            ->assertFormFieldIsVisible("items.$key.equipment_data.manufacturer")
+            ->assertFormFieldIsVisible("items.$key.equipment_data.model")
+            ->set("$path.equipment_data.manufacturer", 'Fábrica A')->set("$path.equipment_data.model", 'S-15')
             ->assertSet("$path.quantity", '3')->assertSet("$path.calibration_points", '10 e 20 °C')
             ->call('saveCaseItem', $key)->assertHasNoErrors();
         $item = $request->items()->where('asset_type_id', $type->id)->sole();
         $this->assertSame($type->current_version_id, $item->asset_type_version_id);
         $this->assertSame('Verificar o sensor', $item->description);
+        $this->assertSame([['Fabricante', 'Fábrica A'], ['Modelo', 'S-15']], $item->reportedFields());
         $this->assertSame(2, $request->items()->whereNull('asset_type_id')->count());
     }
 
@@ -767,12 +882,33 @@ class CustomerRequestTest extends AuthorizationTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function test_new_case_rejects_a_catalog_only_mode_and_saves_the_external_choice(): void
+    {
+        $this->enableCaseCreation();
+        $contact = $this->customer->contacts()->create(['name' => 'Ana Demo']);
+        $page = Livewire::test(CreateCustomerRequest::class)
+            ->assertSeeInOrder(['Modalidade de atendimento', 'Externo', 'Nas instalações do cliente', 'Laboratório', 'Nas instalações permanentes'])
+            ->set('data.customer_id', $this->customer->id)
+            ->assertFormFieldExists('default_mode', fn ($field) => $field instanceof ToggleButtons
+                && array_keys($field->getOptions()) === ['field', 'laboratory'])
+            ->assertSet('data.default_mode', 'laboratory')
+            ->set('data.default_mode', 'both')->call('create')->assertHasFormErrors(['default_mode'])
+            ->assertSet('data.customer_contact_id', $contact->id);
+        $this->assertFalse(CustomerRequest::query()->exists());
+        $this->assertFalse(ServiceCase::query()->exists());
+
+        $page->set('data.default_mode', 'field')->call('create')->assertHasNoFormErrors();
+        $this->assertSame('field', CustomerRequest::sole()->default_mode);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function test_new_case_saves_the_header_and_opens_the_items_tab_without_submitting(): void
     {
         $this->enableCaseCreation();
         $contact = $this->customer->contacts()->create(['name' => 'Ana Demo']);
         $page = Livewire::test(CreateCustomerRequest::class)
-            ->assertSeeInOrder(['Dados do cliente', 'Solicitante', 'Unidade ou instalação', 'Informações do atendimento', 'Modalidade padrão', 'Observações gerais'])
+            ->assertSeeInOrder(['Dados do cliente', 'Solicitante', 'Unidade ou instalação', 'Informações do atendimento', 'Modalidade de atendimento', 'Observações gerais'])
             ->assertFormFieldDoesNotExist('desired_date')
             ->assertDontSee('Contato, local, prazo e observações')->assertFormFieldDoesNotExist('items')
             ->assertDontSee('Encaminhar ao comercial')->assertDontSee('Salvar e gerar proposta')
@@ -792,6 +928,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $case = ServiceCase::sole();
         $this->assertSame($request->id, $case->customer_request_id);
         $this->assertSame($contact->id, $request->customer_contact_id);
+        $this->assertSame('laboratory', $request->default_mode);
         $page->assertRedirect(ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'itens']));
         $this->assertSame(Status::Draft, $request->status);
         $this->assertSame($input['notes'], $request->notes);
@@ -808,7 +945,7 @@ class CustomerRequestTest extends AuthorizationTestCase
             ->assertDontSee('Local solicitado para o serviço')
             ->assertDontSee('Instruções do serviço');
         $key = $editor->get('originalItem.key');
-        $editor->set("data.items.$key.kind", 'none')->assertSet("data.items.$key.service_id", $this->service->id)
+        $editor->set("data.items.$key.kind", 'none')->set("data.items.$key.service_id", $this->service->id)
             ->set("data.items.$key.planned_mode", 'field')
             ->assertSee('Local solicitado para o serviço')->assertSee('Unidade Alfa (padrão)')
             ->set("data.items.$key.customer_location_id", $input['customer_location_id'])
@@ -839,9 +976,25 @@ class CustomerRequestTest extends AuthorizationTestCase
                 ->assertSee('Cadastrar unidade ou instalação')
                 ->mountAction(TestAction::make('registerLocation')->schemaComponent('customer_location_id'))
                 ->assertMountedActionModalSee(['mesmo se você descartar o formulário', 'Salvar e selecionar', 'Cancelar'])
-                ->assertMountedActionModalSee('Nome da unidade ou instalação')->assertMountedActionModalDontSee('Número IMO da embarcação')
-                ->fillForm(['name' => $name])->callMountedAction()->assertHasNoActionErrors();
-            $form->assertSet('data.customer_location_id', $this->customer->locations()->where('name', $name)->sole()->id);
+                ->assertMountedActionModalSee(['Tipo de instalação', 'Endereço da instalação (opcional)', 'Rua, avenida ou outro logradouro'])
+                ->assertMountedActionModalDontSee('Número IMO da embarcação');
+            $schema = $form->instance()->mountedActionSchema0;
+            $address = $schema->getComponentByStatePath('address');
+            $this->assertFalse($address->isCollapsed());
+            $this->assertFalse($address->isCollapsible());
+            $suggestions = $schema->getComponentByStatePath('type_name')->getDatalistOptions();
+            $this->assertContains('Embarcação', $suggestions);
+            if ($page === CreateCustomerRequest::class) {
+                $this->assertNotContains('Base operacional', $suggestions);
+            } else {
+                $this->assertContains('Base operacional', $suggestions);
+            }
+
+            $form->fillForm(['type_name' => 'Base operacional', 'name' => $name])->callMountedAction()->assertHasNoActionErrors();
+            $location = $this->customer->locations()->where('name', $name)->sole();
+            $this->assertSame('Base operacional', $location->type_name);
+            $this->assertNull($location->address);
+            $form->assertSet('data.customer_location_id', $location->id);
         }
         $this->assertSame(1, CustomerRequest::count());
         $this->assertSame(0, Proposal::count());
@@ -857,16 +1010,18 @@ class CustomerRequestTest extends AuthorizationTestCase
         $input = $this->data;
         unset($input['items'][0]['measurement_range']);
         $form = Livewire::test(CreateCustomerRequest::class)->assertSee('Nova solicitação')->assertSee('Data desejada pelo cliente')->assertDontSee('Local solicitado para o serviço')->assertDontSee('Faixa de medição');
-        $form->assertSeeInOrder(['Modalidade padrão', 'Equipamento e serviço', 'data-column="asset_id"', 'Tipo de equipamento', 'data-column="service_id"', 'data-column="tag"', 'data-column="description"', 'send-mode', 'data-column="quantity"', 'Editar item'], false)
+        $form->assertSeeInOrder(['Modalidade de atendimento', 'Equipamento e serviço', 'data-column="asset_id"', 'Tipo de equipamento', 'data-column="service_id"', 'data-column="description"', 'send-mode', 'data-column="quantity"', 'Editar item'], false)
+            ->assertFormFieldExists('default_mode', fn ($field) => $field instanceof ToggleButtons)
             ->assertSee('openItemDetails')->fillForm($input);
         $this->assertDoesNotMatchRegularExpression('/98765|98\.765|suggested_price|unit_price|Descrição exclusiva do comercial|Preço sugerido|registerService/', $form->html(false).json_encode([$form->snapshot, $form->effects], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        $form->call('create')->assertHasNoFormErrors()->assertRedirect();
+        $form->set('data.default_mode', null)->call('create')->assertHasNoFormErrors()->assertRedirect();
         $r = CustomerRequest::sole();
+        $this->assertNull($r->default_mode);
         Livewire::test(EditCustomerRequest::class, ['record' => $r->id])->assertSee('Editar solicitação')->set('data.notes', 'Revisado')->call('save')->assertHasNoFormErrors()->assertRedirect();
         Livewire::test(ListCustomerRequests::class)->assertCanSeeTableRecords([$r])->assertSee('Pendentes')->assertDontSee('98765')
             ->filterTable('status', 'awaiting_proposal')->assertCanNotSeeTableRecords([$r])
             ->removeTableFilter('status')->searchTable('Indústria')->assertCanSeeTableRecords([$r]);
-        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Revisado')->assertSee('Registrado por')->assertSee('TAG do equipamento')->assertSee('MAN-10')->assertDontSee('98765')->callAction('submitRequest')->assertRedirect();
+        Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertSee('Revisado')->assertSee('Registrado por')->assertDontSee('TAG do equipamento')->assertDontSee('98765')->callAction('submitRequest')->assertRedirect();
         $this->assertSame(Status::AwaitingProposal, $r->refresh()->status);
         Livewire::test(ViewCustomerRequest::class, ['record' => $r->id])->assertActionHidden('convert');
         $this->roleFor($this->staff, Key::ProposalsManage, Key::CustomerRequestsConvert);
@@ -947,7 +1102,8 @@ class CustomerRequestTest extends AuthorizationTestCase
         Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionVisible('edit')
             ->assertSee('Editar serviços e valores')->assertActionHidden('submitRequest')->assertActionHidden('attach');
         $stale = $this->convert->prepare($sales->user, $request->id);
-        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertDontSee('Adicionar item');
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id])->assertDontSee('Adicionar item')
+            ->assertSee('Editar item 01')->assertDontSee('Ações do item 01')->assertDontSee('Excluir item');
         [$a,$b] = array_keys($form->get('data.items'));
         $form->assertFormFieldIsDisabled("items.$a.description")->assertFormFieldIsDisabled("items.$a.quantity")
             ->assertFormFieldIsDisabled("items.$a.asset_type_id")
@@ -958,7 +1114,7 @@ class CustomerRequestTest extends AuthorizationTestCase
         $this->assertSame(3, $request->refresh()->version);
         $this->invalid(fn () => $this->convert->execute($sales->user, $request->id, $stale), 'source');
         $this->assertSame(Status::AwaitingProposal, $request->status);
-        $this->assertSame('MAN-10', $request->items[0]->tag);
+        $this->assertSame('2 e 4', $request->items[0]->calibration_points);
         $this->assertSame(['0.00', '1.55'], array_column($this->convert->prepare($sales->user, $request->id)['items'], 'unit_price'));
         $this->invalid(fn () => $this->requests->price($sales->user, $request, 2, []), 'version');
         $this->assertDenied(fn () => $this->requests->save($sales->user, $this->data, $request, 3));

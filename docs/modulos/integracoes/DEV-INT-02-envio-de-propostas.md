@@ -1,8 +1,10 @@
 # SEND | Envio manual de propostas por e-mail e WhatsApp
 
+[Módulos](../README.md) · [Estado atual](../../planejamento/estado-atual.md) · [Evidências locais](../../evidencias/DEV-INT-02/README.md) · [Pendências](../../planejamento/pendencias.md)
+
 **PRD v1.0 · DEV-INT-02 · 20/12/2026 · Implementado localmente**
 
-**Situação em 23/12/2026.** A [política de proposta](../../../app/Policies/ProposalPolicy.php) separa compartilhamento e histórico. A [validação de canais](../../../app/Services/Proposals/ProposalChannels.php) mantém o WhatsApp comercial condicionado à habilitação do Chait. O [PDF compartilhado](../../../app/Services/Proposals/SharedProposalPdf.php) tem restrição de ambiente. A [evidência local](../../evidencias/DEV-INT-02/README.md) não comprova entrega externa. CA-COM-23 continua pendente de homologação.
+**Situação em 23/12/2026.** A [política de proposta](../../../app/Policies/ProposalPolicy.php) separa compartilhamento e histórico. A [validação de canais](../../../app/Services/Proposals/ProposalChannels.php) mantém o WhatsApp comercial condicionado à habilitação do Chait. O [PDF compartilhado](../../../app/Services/Proposals/SharedProposalPdf.php) exige token válido, empresa ativa, revisão vigente e arquivo íntegro. A [evidência local](../../evidencias/DEV-INT-02/README.md) não comprova entrega externa. CA-COM-23 continua pendente de homologação.
 
 **Entrega.** A equipe comercial abre uma proposta emitida, escolhe os destinatários e compartilha o PDF original por e-mail, WhatsApp ou ambos. Também pode copiar o link para compartilhar por conta própria. O administrador define os textos da empresa e decide se a equipe pode personalizá-los em cada envio.
 
@@ -15,7 +17,7 @@
 | Origem | **Comercial → Atendimentos → Proposta → Enviar ao cliente**. Empresas sem a ficha centralizada continuam em **Comercial → Propostas → Detalhes → Enviar ao cliente**. |
 | Canais | SMTP da empresa e webhook do Chait da mesma empresa. Seleção independente. O documento segue por link, sem anexo. |
 | Destinatários | Listar dados do cliente e dos contatos ativos. Permitir seleção múltipla, endereços em cópia e inclusão manual sem atualizar o cadastro. |
-| Mensagens | Um modelo por empresa, evento e canal. O SEND monta o texto final. A personalização por envio começa bloqueada. |
+| Mensagens | Um modelo por empresa e evento, com corpo comum aos dois canais. O SEND monta o texto final. A personalização por envio começa bloqueada. |
 | Acesso | PDF da revisão exata, disponível até o fim da validade comercial. A emissão de outra revisão invalida o link anterior. |
 | Controle | Permissões por papel, histórico na proposta, resultado individual por canal e destinatário, reenvio seletivo e auditoria. |
 
@@ -51,7 +53,7 @@ Após registrar o lote, informar “Solicitação de envio registrada”. Manter
 
 O servidor deve validar antes de confirmar e novamente no processamento.
 
-- Empresa e vínculo ativos, permissão de visualizar a proposta e permissão de compartilhar. Preservar as restrições atuais do ambiente de homologação.
+- Empresa e vínculo ativos, permissão de visualizar a proposta e permissão de compartilhar. O acesso independe do ambiente.
 - Proposta e revisão pertencem ao mesmo cliente e empresa. A revisão selecionada é `current_revision_id`, tem estado `awaiting_approval`, continua no prazo e possui PDF oficial íntegro. Uma revisão em rascunho nunca pode ser enviada.
 - Cada canal escolhido pertence à empresa ativa, está habilitado e tem teste bem-sucedido da configuração vigente. No Chait, o administrador precisa ter colocado o webhook em modo **Ativo** após o teste. A DEV-INT-01 comprova apenas a captura de teste. Mostrar essa orientação, sem afirmar que o SEND consultou o modo remoto.
 - Se um canal escolhido estiver inválido na confirmação, não criar lote parcial silenciosamente. Permitir corrigir ou desmarcar o canal. Após gravar o lote, cada entrega tem resultado próprio.
@@ -63,7 +65,7 @@ O servidor deve validar antes de confirmar e novamente no processamento.
 | --- | --- |
 | Solicitante da proposta | Priorizar o contato vinculado se ainda ativo. Pré-selecionar o e-mail válido. Se houver apenas um telefone, sugeri-lo e pedir confirmação de que recebe WhatsApp. Com vários, exigir escolha. |
 | Cliente e demais contatos | Em cada canal, listar e pesquisar nome, função quando disponível, origem e endereço ou número. Incluir e-mail e telefones da própria empresa cliente e dos contatos ativos do mesmo cliente. |
-| Destino manual | Permitir adicionar nome opcional e e-mail ou telefone com DDI. Marcar “Informado manualmente”. Exigir conferência explícita do destino. Nunca criar contato nem atualizar o cadastro ou a revisão. |
+| Destino manual | Permitir adicionar nome opcional e e-mail ou telefone com DDI. Marcar “Informado manualmente”. Mostrar **Tipo** com **Para** e **Cópia visível** apenas em novos envios por e-mail. No WhatsApp e no reenvio individual, usar **Para** automaticamente. Exigir conferência explícita do destino. Nunca criar contato nem atualizar o cadastro ou a revisão. |
 | Cópia de e-mail | Permitir CC com um único endereço principal. Avisar que todos verão os endereços em cópia. Se houver mais de um principal, orientar o usuário a enviar individualmente ou remover as cópias. |
 
 O SEND guarda telefones sem indicação de WhatsApp. Não presumir que o primeiro número é móvel. Reusar `PhoneNumbers`, normalizar DDI e número e fornecer ao Chait somente dígitos. Validar endereços individualmente e rejeitar injeção de cabeçalhos. Eliminar duplicatas por canal dentro do lote, inclusive entre destinatário principal e CC. Com nomes diferentes para o mesmo destino, pedir escolha do nome antes de enviar.
@@ -76,7 +78,7 @@ Usar os dados atuais do cadastro para oferecer destinos e os dados congelados da
 
 ### RF-COM-04 · Configurações → Comunicações → Edição antes do envio
 
-Em **Modelos de mensagens**, usar **Edição antes do envio → Alterar** para permitir ou bloquear a personalização mediante confirmação. Se o administrador tiver apenas `company.manage`, a preferência fica em **Integrações**. Padrão desligado para empresas novas e existentes. Aplicar a todos os eventos de comunicação que venham a adotar o módulo. O administrador autorizado altera a chave e a operação é auditada.
+Em **Modelos de mensagens**, usar **Edição antes do envio → Alterar** para permitir ou bloquear a personalização mediante confirmação. Se o administrador tiver apenas `company.manage`, a preferência fica em **Integrações**. Padrão desligado para empresas novas e existentes. A chave controla a edição pontual de propostas. Os avisos do portal usam o modelo salvo. O administrador autorizado altera a chave e a operação é auditada.
 
 | Chave | Comportamento no envio |
 | --- | --- |
@@ -87,7 +89,7 @@ A chave rege a personalização pontual, inclusive quando o remetente é adminis
 
 ### RF-COM-05 · Configurações → Comunicações → Modelos de mensagens
 
-Listar **Envio de proposta** com modelos independentes de e-mail e WhatsApp. Mostrar canal, origem do texto (padrão ou personalizado), versão e última alteração. Abrir edição em painel lateral com assunto apenas para e-mail, corpo, atalhos para inserir variáveis, prévia fictícia e **Restaurar padrão** no menu do canal, mediante confirmação. Salvar ou restaurar cria nova versão quando o conteúdo muda. Nenhuma dessas ações envia mensagem.
+Listar **Envio de proposta** e **Certificado disponível no portal**. Cada evento usa o mesmo corpo para e-mail e WhatsApp, com até 4.000 caracteres após expansão. Se as versões antigas de proposta divergirem, manter os textos em uso até a equipe comparar ambos e salvar o texto comum ou restaurar o padrão. Mostrar evento, origem do texto (padrão ou personalizado), versão e última alteração. Abrir edição em painel lateral com assunto apenas para e-mail, corpo, atalhos para inserir variáveis, prévia fictícia e **Restaurar padrão** no menu do evento, mediante confirmação. Salvar ou restaurar cria nova versão quando o conteúdo muda. Nenhuma dessas ações envia mensagem.
 
 A edição por envio trabalha sobre uma cópia do texto com variáveis antes da substituição. O servidor expande os campos separadamente para cada destino. A prévia deve permitir trocar de destinatário, sem precisar redigitar o texto. Para CC, manter a mesma mensagem dirigida ao principal.
 
@@ -104,7 +106,7 @@ A edição por envio trabalha sobre uma cópia do texto com variáveis antes da 
 
 Validar em salvamento, personalização e confirmação. Aceitar somente texto simples e as variáveis da lista. Proibir códigos executáveis, campos desconhecidos, variáveis incompletas, corpo vazio e assunto ausente no e-mail. Sugerem-se limites de 255 caracteres no assunto, 10.000 no corpo de e-mail e 4.000 no WhatsApp, conferidos após expansão, sem truncar a URL. Usar interpolação única, sem interpretar novamente campos vindos do cadastro. Escapar a prévia e qualquer HTML gerado pelo sistema. Omitir valores comerciais dos registros técnicos.
 
-**Modelo inicial de e-mail**
+**Modelo inicial de proposta para e-mail e WhatsApp**
 
 ```text
 Assunto: Proposta comercial {numero_proposta} · {empresa}
@@ -122,16 +124,7 @@ Atenciosamente,
 {empresa}
 ```
 
-**Modelo inicial de WhatsApp**
-
-```text
-Olá, {nome}! Aqui é a equipe da {empresa}.
-
-A proposta {numero_proposta}, revisão {revisao}, já está disponível.
-Você pode consultar o PDF até {validade} pelo link abaixo.
-
-{link_proposta}
-```
+O [aviso de certificado](../portal/SEND-PRD-Portal-do-Cliente-Multiusuario-v1.0.md#42-ações-após-publicação) usa variáveis próprias e direciona ao login do portal. Os eventos não compartilham conteúdo.
 
 ## 4. Link público do PDF
 
@@ -177,7 +170,7 @@ Reutilizar **Configurações → Equipe e permissões → Papéis**, os Gates e 
 
 A edição pontual exige `proposals.share` e a chave empresarial ligada. Reenviar pelo histórico também exige acesso ao histórico. Consultar histórico não concede cópia do link, gestão de propostas ou decisão comercial. Gerenciar modelos não implica acesso a preços reais. A prévia de configuração usa dados fictícios.
 
-Adicionar as novas chaves ao `PermissionKey` e ao catálogo, com rótulos em português. Atualizar provisionamento e empresa fictícia de homologação. Como `TenantRoleSeeder` preserva papéis existentes e a delegação depende das permissões de quem delega, prever atualização idempotente dos administradores empresariais legitimamente identificados. Usar mapa explícito e auditável para os casos sem identificação estável. Não conceder acesso em massa por nome de papel. Preservar as permissões de outros grupos e documentar o caminho de concessão para empresas já criadas.
+Adicionar as novas chaves ao `PermissionKey` e ao catálogo, com rótulos em português. Atualizar o provisionamento e as fixtures de teste. Como `TenantRoleSeeder` preserva papéis existentes e a delegação depende das permissões de quem delega, prever atualização idempotente dos administradores empresariais legitimamente identificados. Usar mapa explícito e auditável para os casos sem identificação estável. Não conceder acesso em massa por nome de papel. Preservar as permissões de outros grupos e documentar o caminho de concessão para empresas já criadas.
 
 O servidor verifica vínculo ativo, escopo e permissões na página, visualização, Livewire, ações, reenvio, revogação e processamento assíncrono. Nenhum operador sem acesso comercial pode obter dados do PDF ou destinatários por manipulação de IDs. O administrador da plataforma não ganha acesso operacional automático.
 
@@ -264,7 +257,7 @@ Adotar migrações incrementais, sem editar registros comerciais congelados. Nom
 | Estrutura | Conteúdo mínimo e restrição |
 | --- | --- |
 | `tenant_settings` | `allow_message_customization` booleano, padrão falso. Preservar os demais campos ao salvar. |
-| `message_templates` | Empresa, evento, canal, versão, assunto opcional, corpo, versão padrão de origem, autor e datas. Unicidade por empresa, evento, canal e versão. Usar padrão versionado da aplicação quando não existir personalização. |
+| `message_templates` | Empresa, evento, canal, versão, assunto opcional, corpo, versão padrão de origem, autor e datas. Novas versões usam `shared`. Preservar versões anteriores por canal e a unicidade por empresa, evento, canal e versão. Usar padrão versionado da aplicação quando não existir personalização. |
 | `proposal_share_links` | Empresa, cliente, proposta, revisão, arquivo e hash do PDF, digest único do token, token cifrado, criador e data, revogação, responsável e motivo. Reusar a validade da revisão. Impedir concorrência de links vigentes com índice único condicional equivalente no MySQL e transação. |
 | `communication_batches` | Empresa, cliente, evento, chave idempotente, identidade protegida da solicitação, operador e instante da confirmação. Unicidade por empresa e chave. |
 | `proposal_communications` | Vínculo 1 para 1 entre lote e proposta, revisão, link e arquivo exatos. Preservar as relações comerciais no banco sem introduzir dependências com outros módulos futuros. |
@@ -341,7 +334,7 @@ Usar dados fictícios em duas empresas. Para o cenário principal, criar uma pro
 
 **Sequência técnica sugerida para a mesma entrega**
 
-1. **Base e administração.** Migrações, regras de acesso e atualização de papéis, modelos por evento/canal, chave empresarial, validação e testes.
+1. **Base e administração.** Migrações, regras de acesso e atualização de papéis, modelos compartilhados por evento, chave empresarial, validação e testes.
 2. **Documento.** Resolver elegibilidade, implementar emissão e revogação de links, consulta do PDF e testes de validade, privacidade e concorrência.
 3. **Envio.** Painel, destinatários, prévias, confirmação idempotente, gravação do lote, fila, transportes, histórico e reenvio seletivo.
 4. **Verificação.** Revisar regressões de segurança e interface. Atualizar PRD, BRD, arquitetura, banco, mapa de telas e planejamento nas partes afetadas. Registrar as evidências em `docs/evidencias/DEV-INT-02/` sem segredos.

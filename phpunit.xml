@@ -19,7 +19,6 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing" force="true"/>
-        <env name="UI_PREVIEW_ENABLED" value="true" force="true"/>
         <env name="APP_LOCALE" value="pt_BR" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
@@ -29,6 +28,7 @@
         <env name="DB_DATABASE" value="send_test" force="true"/>
         <env name="DB_USERNAME" value="send_test" force="true"/>
         <env name="DB_URL" value="" force="true"/>
+        <env name="PRIVATE_FILESYSTEM_DISK" value="private" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

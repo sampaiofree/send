@@ -13,6 +13,15 @@ class CertificateRevisionBuilder extends TenantBuilder
         $this->callScope(fn () => $this->where('status', 'draft'));
     }
 
+    public function synchronizeExecution(array $values): int
+    {
+        throw_unless(isset($values['technical_record_id'], $values['content_hash'])
+            && ! array_diff(array_keys($values), ['technical_record_id', 'technical_snapshot', 'next_due_date', 'due_date_source', 'recurrence_value', 'recurrence_unit', 'due_date_notes', 'content_hash']), AuthorizationException::class);
+
+        return $this->where('status', 'draft')->where('revision_no', 0)->where('origin', 'internal')
+            ->toBase()->update($values + ['updated_at' => now('UTC')->format('Y-m-d H:i:s.u')]);
+    }
+
     public function transition(string $from, string $to, array $values = []): int
     {
         $valid = match ([$from, $to]) {
@@ -22,6 +31,7 @@ class CertificateRevisionBuilder extends TenantBuilder
             ['awaiting_approval', 'approved'] => array_keys($values) === ['approved_event_id'] && $values['approved_event_id'] > 0,
             ['published', 'cancelled'] => $values === [],
             ['published', 'superseded'] => array_keys($values) === ['superseded_by_revision_id'] && $values['superseded_by_revision_id'] > 0,
+            ['approved', 'awaiting_approval'] => $values === ['approved_event_id' => null],
             ['approved', 'published'] => array_keys($values) === ['final_pdf_file_id', 'pdf_sha256', 'published_at', 'published_by_membership_id'],
             ['returned', 'draft'], ['approved', 'draft'] => $values === ['candidate_file_id' => null, 'checked_event_id' => null, 'approved_event_id' => null],
             default => false,

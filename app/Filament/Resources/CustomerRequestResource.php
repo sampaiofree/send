@@ -142,9 +142,11 @@ class CustomerRequestResource extends Resource
                             ->formatStateUsing(fn ($state) => str_contains((string) $state, '.') ? rtrim(rtrim($state, '0'), '.') : $state)
                             ->disabled(fn (Get $get) => $pricing || filled($get('asset_id')))->dehydrated()->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
                         Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->placeholder('Serviço')
-                            ->options(fn (Get $get) => ($get('asset_id') || $get('asset_type_id')
-                                ? $services->where('requires_asset', true)
-                                : $services)->pluck('name', 'id'))->live()
+                            ->options(function (Get $get, $livewire) use ($services) {
+                                $typeId = $get('asset_id') ? ($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null) : $get('asset_type_id');
+
+                                return ($typeId ? $services->filter(fn ($service) => $service->acceptsAssetType((int) $typeId)) : $services)->pluck('name', 'id');
+                            })->live()
                             ->belowContent([$options->plannedClassification(request: true), $registerService])
                             ->afterStateUpdated(function (Get $get, Set $set, $old, $state) use ($commercial, $generate, $services) {
                                 if ((string) $old !== (string) $state) {
@@ -160,8 +162,6 @@ class CustomerRequestResource extends Resource
                                     }
                                 }
                             }),
-                        TextInput::make('tag')->label('TAG do equipamento')->placeholder('TAG')->disabled($pricing)->maxLength(255)
-                            ->visible(fn (Get $get) => ! $caseItems || $get('kind') !== 'none' || filled($get('tag'))),
                         ...ItemModes::fields($services, 'request'),
                         ItemModes::location($options, $pricing, $record?->items->pluck('customer_location_id', 'id')->all() ?? [])
                             ->visible(fn (Get $get) => PlannedMode::resolve($services->get($get('service_id'))?->execution_modes, $get('../../default_mode'), $get('planned_mode')) === 'field'),
@@ -229,11 +229,7 @@ class CustomerRequestResource extends Resource
             ->options(fn (Get $get) => $options->contacts($get('customer_id')))->belowContent($options->contact()->hidden($pricing));
         $location = Select::make('customer_location_id')->label('Unidade ou instalação')->searchable()->live()->disabled(fn (Get $get) => ! $get('customer_id'))
             ->options(fn (Get $get) => $options->locations($get('customer_id')))->belowContent($options->location()->hidden($pricing));
-        $mode = ItemModes::header($services, 'request')
-            ->when($record === null, fn (Select $field) => $field->options([
-                'laboratory' => 'Laboratório (dentro da SEND)',
-                'field' => 'Campo (fora da SEND)',
-            ]));
+        $mode = ItemModes::header($services, 'request', openingRequest: $record === null);
         $notes = Textarea::make('notes')->label('Observações gerais')->rows(2)->maxLength(10000)->columnSpanFull();
         $inCase = ServiceCase::navigation();
         if ($inCase && ! $pricing) {

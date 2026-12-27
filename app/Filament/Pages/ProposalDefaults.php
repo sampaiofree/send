@@ -6,6 +6,7 @@ use App\Actions\Company\UpdateProposalDefaults;
 use App\Enums\PermissionKey;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\ProposalCondition;
+use App\Filament\Support\SettingsNotices;
 use App\Models\TenantSetting;
 use BackedEnum;
 use Filament\Facades\Filament;
@@ -76,6 +77,8 @@ class ProposalDefaults extends Page
             throw FormErrors::forSchema($failure, $this->form);
         }
         $this->rememberData();
+        app(SettingsNotices::class)->forget();
+        $this->dispatch('refresh-sidebar');
         Notification::make()->success()->title('Padrões da proposta salvos')->send();
     }
 }

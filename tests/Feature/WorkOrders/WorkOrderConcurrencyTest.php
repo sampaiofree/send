@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\WorkOrders;
 
+use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Executions\ManageExecutionItem;
+use App\Actions\Executions\RecordExecutionItem;
 use App\Actions\WorkOrders\ReleaseWorkOrder;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
@@ -22,11 +25,113 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Fixtures\AssetFixture;
 use Tests\Fixtures\WorkOrderFixture;
 use Tests\TestCase;
 
 class WorkOrderConcurrencyTest extends TestCase
 {
+    public function test_parallel_links_compete_for_the_last_slot(): void
+    {
+        // Committed test-only fixture so independent processes can see it.
+        // The isolated tenant is deactivated at the end, preserving reservations.
+        $this->seed(PermissionSeeder::class);
+        $tenant = Tenant::factory()->create(['slug' => 'test-work-orders-'.Str::lower(Str::random(20)), 'legal_name' => 'Concorrência Fictícia DEV-014']);
+        $member = TenantMembership::factory()->for($tenant)->create();
+        $context = app(TenantContext::class);
+        $context->activate($member->user, $tenant);
+        $role = Role::factory()->create();
+        foreach ([PermissionKey::WorkOrdersManage, PermissionKey::WorkOrdersRelease, PermissionKey::ExecutionsRecord, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CustomersManage] as $key) {
+            RolePermission::query()->create(['role_id' => $role->id, 'permission_id' => Permission::query()->where('key', $key->value)->sole()->id]);
+        }
+        TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $member->id]);
+        $customer = new Customer(['person_type' => 'company', 'legal_name' => 'Cliente fictício']);
+        $customer->internal_code = 'CLI-DEMO';
+        $customer->save();
+        $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Instrumento', 'active' => true, 'fields' => []]);
+        $assets = collect(['A', 'B'])->map(fn ($tag) => AssetFixture::existing([
+            'customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active', 'tag' => $tag,
+        ]));
+        $service = Service::factory()->create(['requires_asset' => true, 'active' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'field']);
+        $order = WorkOrderFixture::accepted($member->user, [
+            'customer_id' => $customer->id, 'direct_reason' => 'Teste de concorrência', 'scope' => 'Vaga única', 'coordinator_membership_id' => $member->id,
+            'items' => [['service_id' => $service->id, 'quantity' => 1, 'planned_mode' => 'field']],
+        ]);
+        $processes = [];
+        try {
+            DB::beginTransaction();
+            Tenant::whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+            foreach ($assets as $asset) {
+                $worker = new Process([PHP_BINARY, base_path('tests/Fixtures/work-order-worker.php'), $tenant->slug,
+                    (string) $member->user_id, (string) $order->id, 'link-equipment', (string) $asset->id], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
+                $worker->start();
+                $processes[] = $worker;
+            }
+            foreach ($processes as $worker) {
+                $this->assertTrue($worker->waitUntil(fn ($type, $out) => str_contains($out, 'READY:')), $worker->getErrorOutput());
+            }
+            DB::commit();
+            $results = [];
+            foreach ($processes as $worker) {
+                $worker->wait();
+                $this->assertTrue($worker->isSuccessful(), $worker->getErrorOutput());
+                $results[] = trim(Str::after($worker->getOutput(), PHP_EOL));
+            }
+            $this->assertEqualsCanonicalizing(['LINKED', 'FULL'], $results);
+            $this->assertCount(1, $order->initialRevision->items->sole()->equipmentLinks);
+
+            $order = app(ReleaseWorkOrder::class)->execute($member->user, $order->refresh(), $order->fingerprint());
+            $other = TenantMembership::factory()->for($tenant)->create();
+            TenantUserRole::query()->create(['role_id' => $role->id, 'tenant_user_id' => $other->id]);
+            $argument = $order->releasedRevision->items()->sole()->equipmentLinks()->sole()->asset_id;
+            foreach (['start', 'claim'] as $operation) {
+                $processes = [];
+                DB::beginTransaction();
+                Tenant::whereKey($tenant->id)->lockForUpdate()->firstOrFail();
+                foreach ([$member, $other] as $technician) {
+                    $worker = new Process([PHP_BINARY, base_path('tests/Fixtures/work-order-worker.php'), $tenant->slug, (string) $technician->user_id, (string) $order->id, $operation, (string) $argument], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
+                    $worker->start();
+                    $processes[] = $worker;
+                }
+                foreach ($processes as $worker) {
+                    $this->assertTrue($worker->waitUntil(fn ($type, $out) => str_contains($out, 'READY:')), $worker->getErrorOutput());
+                }
+                DB::commit();
+                $results = [];
+                foreach ($processes as $worker) {
+                    $worker->wait();
+                    $this->assertTrue($worker->isSuccessful(), $worker->getErrorOutput().$worker->getOutput());
+                    $results[] = trim(Str::after($worker->getOutput(), PHP_EOL));
+                }
+                $this->assertEqualsCanonicalizing(['OK', 'CONFLICT'], $results);
+                $item = $order->executionItems()->sole();
+                $this->assertFalse($item->queued);
+                if ($operation === 'start') {
+                    $owner = $item->responsible;
+                    $context->clear();
+                    $context->activate($owner->user, $tenant);
+                    $record = app(RecordExecutionItem::class);
+                    $queued = app(ManageExecutionItem::class)->run($owner->user, $item, $record->fingerprint($item), 'release');
+                    $argument = $record->fingerprint($queued);
+                } else {
+                    $this->assertSame(2, $item->assignment_version);
+                }
+            }
+        } finally {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+            foreach ($processes as $process) {
+                if ($process->isRunning()) {
+                    $process->stop(1);
+                }
+            }
+            $context->clear();
+            $member->user->update(['disabled_at' => now()]);
+            $tenant->update(['status' => TenantStatus::Inactive]);
+        }
+    }
+
     public function test_parallel_release_of_same_and_distinct_work_orders(): void
     {
         // Committed test-only fixture so independent processes can see it.

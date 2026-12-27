@@ -17,7 +17,6 @@ final class ProposalChannels
             ! $record->enabled => 'A integração está desativada.',
             ! $record->verified_at => 'Teste a configuração vigente em Comunicações → Integrações.',
             $expected !== null && $record->version !== $expected => 'A integração mudou. Confira novamente.',
-            $channel === Channel::Chait && ! config('services.chait.commercial_enabled') => 'WhatsApp comercial aguarda homologação nesta instalação.',
             default => null,
         };
         if (! $error) {

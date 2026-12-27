@@ -81,6 +81,60 @@ class CustomerRegistryTest extends AuthorizationTestCase
         $this->assertNull($customer->primaryLocation->address);
     }
 
+    public function test_registration_names_lose_only_leading_whitespace_before_validation(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        $spaces = " \t\u{00A0}\u{2003}\u{3000}";
+        $notes = $spaces."Texto  livre\n  Segunda linha";
+        $legalName = str_repeat('Á', 255);
+        $customer = $manage->save($member->user, null, [
+            'person_type' => 'company',
+            'legal_name' => $spaces.$legalName,
+            'trade_name' => $spaces,
+            'notes' => $notes,
+            'new_contacts' => [['name' => $spaces.'Ana  Maria ', 'notes' => $notes]],
+            'new_locations' => [[
+                'name' => $spaces.'Unidade  Sul', 'type' => 'facility',
+                'responsible_name' => $spaces.'João  Silva', 'notes' => $notes,
+            ]],
+        ])->fresh();
+
+        $this->assertSame($legalName, $customer->legal_name);
+        $this->assertNull($customer->trade_name);
+        $this->assertSame($notes, $customer->notes);
+        $contact = $customer->contacts()->sole();
+        $this->assertSame('Ana  Maria ', $contact->name);
+        $this->assertSame($notes, $contact->notes);
+        $location = $customer->locations()->sole();
+        $this->assertSame('Unidade  Sul', $location->name);
+        $this->assertSame('João  Silva', $location->responsible_name);
+        $this->assertSame($notes, $location->notes);
+
+        $location = $manage->saveLocation($member->user, $customer, $location, [
+            'name' => $spaces.'0', 'type' => 'facility', 'responsible_name' => $spaces,
+        ]);
+        $this->assertSame('0', $location->name);
+        $this->assertNull($location->responsible_name);
+    }
+
+    public function test_required_names_cannot_contain_only_unicode_whitespace(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        foreach (['legal_name', 'new_contacts.0.name', 'new_locations.0.name'] as $field) {
+            $data = $this->data();
+            data_set($data, $field, "\u{00A0}\u{2003}");
+            try {
+                $manage->save($member->user, null, $data);
+                $this->fail("Blank name accepted for {$field}.");
+            } catch (ValidationException $failure) {
+                $this->assertArrayHasKey($field, $failure->errors());
+            }
+        }
+        $this->assertSame(0, Customer::query()->count());
+    }
+
     public function test_documents_are_optional_validated_by_type_and_not_unique(): void
     {
         $member = $this->member();
@@ -147,23 +201,46 @@ class CustomerRegistryTest extends AuthorizationTestCase
         }
     }
 
+    public function test_location_type_is_text_and_does_not_trust_browser_classification_or_catalog_ids(): void
+    {
+        $member = $this->member();
+        $manage = app(ManageCustomers::class);
+        $customer = $manage->save($member->user, null, ['legal_name' => 'Cliente', 'person_type' => 'company']);
+        $location = $manage->saveLocation($member->user, $customer, null, [
+            'name' => 'Unidade', 'type' => 'vessel', 'type_name' => '  Terminal   marítimo  ',
+        ]);
+        $this->assertSame('Terminal marítimo', $location->type_name);
+        $this->assertSame('other', $location->type->value);
+        foreach (['type_name' => '   ', 'customer_location_type_id' => 999] as $field => $invalid) {
+            try {
+                $manage->saveLocation($member->user, $customer, $location, [
+                    $field => $invalid, 'name' => 'Alteração indevida',
+                ] + ['type_name' => 'Fábrica']);
+                $this->fail('Invalid installation accepted.');
+            } catch (ValidationException $failure) {
+                $this->assertArrayHasKey($field, $failure->errors());
+            }
+        }
+        $this->assertSame('Terminal marítimo', $location->fresh()->type_name);
+    }
+
     public function test_invalid_additional_record_rolls_back_entire_creation(): void
     {
         $member = $this->member();
         $locationsBefore = DB::table('customer_locations')->count();
         $manage = app(ManageCustomers::class);
         $data = $this->data();
-        $data['new_locations'][] = ['name' => 'Inválida', 'type' => 'invalid'];
+        $data['new_locations'][] = ['name' => 'Inválida', 'type_name' => str_repeat('A', 161)];
         try {
             $manage->save($member->user, null, $data);
             $this->fail('Invalid location accepted.');
         } catch (ValidationException $failure) {
-            $this->assertArrayHasKey('new_locations.1.type', $failure->errors());
+            $this->assertArrayHasKey('new_locations.1.type_name', $failure->errors());
         }
         $this->assertSame(0, Customer::query()->count());
-        $this->assertDatabaseCount('customer_contacts', 0);
+        $this->assertDatabaseMissing('customer_contacts', ['tenant_id' => $member->tenant_id]);
         $this->assertDatabaseCount('customer_locations', $locationsBefore);
-        $this->assertDatabaseMissing('activity_logs', ['subject_type' => 'customer_contact']);
+        $this->assertDatabaseMissing('activity_logs', ['tenant_id' => $member->tenant_id, 'subject_type' => 'customer_contact']);
     }
 
     public function test_customer_codes_are_automatic_and_skip_existing_codes(): void
@@ -196,7 +273,7 @@ class CustomerRegistryTest extends AuthorizationTestCase
         DB::table('customer_locations')->insert([
             'tenant_id' => $customer->tenant_id, 'customer_id' => $customer->id,
             'code' => 'LOC-003', 'name' => 'Local legado', 'type' => 'site', 'active' => false,
-            'customer_location_type_id' => $customer->primaryLocation->customer_location_type_id,
+            'type_name' => 'Unidade',
         ]);
         $location = $manage->saveLocation($member->user, $customer, null, ['name' => 'Novo local', 'type' => 'site', 'code' => 'INDEVIDO']);
         $this->assertSame('LOC-004', $location->code);

@@ -9,6 +9,7 @@
     use App\Enums\WorkOrderStatus;
     use App\Models\Certificate;
     use App\Services\ServiceCases\CaseAccess;
+    use App\Services\Tenancy\TenantContext;
 
     $access = new CaseAccess(auth()->user());
     $sections = [];
@@ -112,9 +113,9 @@
 
     if ($access->orders || isset($tabs['recebimento'])) {
         $sections[] = [
-            'title' => 'Recebimentos e devoluções',
+            'title' => 'Equipamentos',
             'icon' => 'heroicon-o-inbox-arrow-down',
-            'intro' => 'O último evento indica a situação de cada equipamento. O histórico acompanha a passagem da solicitação para a OS. Em campo, o recebimento físico é opcional.',
+            'intro' => 'Equipamentos identificados ou vinculados aparecem como Não recebido até a primeira entrada física. Depois, a situação indica a última movimentação. O histórico acompanha a passagem da solicitação para a OS. Em campo, o recebimento físico é opcional.',
             'statuses' => [
                 [AssetCustodyEventType::Received, 'A empresa recebeu o equipamento. A autorização para executar o serviço depende da OS.'],
                 [AssetCustodyEventType::ConditionChecked, 'A equipe registrou a conferência do equipamento recebido.'],
@@ -136,7 +137,9 @@
             'statuses' => [
                 [CertificateStatus::Draft, 'O documento está em preparação e pode ser editado.'],
                 [CertificateStatus::AwaitingApproval, 'A revisão foi enviada para conferência. Verifique os dados técnicos e registre o resultado.'],
-                [CertificateStatus::AwaitingApproval, 'A conferência foi registrada. A aprovação exige autorização técnica vigente para o conteúdo exato.', CertificateStatus::AwaitingApproval->label(checked: true)],
+                [CertificateStatus::AwaitingApproval, app(TenantContext::class)->tenant()->usesProfileCertificateApproval()
+                    ? 'A conferência foi registrada. Quem tem a permissão Aprovar certificados pode aprovar esta versão e o PDF conferido.'
+                    : 'A conferência foi registrada. A aprovação exige autorização técnica vigente para o serviço e a classificação.', CertificateStatus::AwaitingApproval->label(checked: true)],
                 [CertificateStatus::Returned, 'Há correções a fazer. Retome o rascunho e envie a revisão novamente.'],
                 [CertificateStatus::Approved, 'A aprovação técnica foi registrada. Falta publicar. Alterar o conteúdo invalida a aprovação.'],
                 [CertificateStatus::Published, 'O conteúdo e o PDF são imutáveis. Durante uma correção, a publicação continua vigente até a substituição ou o cancelamento.'],

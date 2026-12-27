@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Models\ServiceExecutionItem;
 use App\Models\User;
 use App\Services\Authorization\TechnicalAuthorizationResolver;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +49,12 @@ final readonly class CertificateWorkQueue
     public static function filterWorkflow(Builder $query, string $value, User $actor): Builder
     {
         if ($value === 'my_approval') {
+            if (app(TenantContext::class)->tenant()->usesProfileCertificateApproval()) {
+                return $actor->hasPermission(PermissionKey::CertificatesApprove)
+                    ? self::filterWorkflow($query, 'to_approve', $actor)
+                    : $query->whereRaw('1 = 0');
+            }
+
             $grants = app(TechnicalAuthorizationResolver::class)->eligibleApprovals($actor)
                 ->join('service_execution_items as approval_item', fn ($join) => $join->on('approval_item.tenant_id', '=', 'technical_authorizations.tenant_id')->on('approval_item.service_id', '=', 'technical_authorizations.service_id'))
                 ->whereColumn('approval_item.id', 'certificate_revisions.execution_item_id')

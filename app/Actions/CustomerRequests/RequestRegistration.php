@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Gate;
 
 final readonly class RequestRegistration implements RegistrationContext
 {
-    public function __construct(private ?CustomerRequest $request) {}
+    public function __construct(public ?CustomerRequest $request) {}
 
     public function authorize(User $actor, string $model, ?int $customerId = null, ?int $serviceId = null): void
     {

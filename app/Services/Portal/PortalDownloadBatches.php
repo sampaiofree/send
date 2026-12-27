@@ -6,8 +6,8 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Files\PrivateFileContents;
+use App\Services\Files\PrivateStorage;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use stdClass;
 use Throwable;
@@ -26,11 +26,11 @@ final readonly class PortalDownloadBatches
         $link = $this->access->revalidate($actor, $tenant, $selection);
         abort_unless(count($ids) > 0 && count($ids) <= self::MAX_ITEMS && count(array_unique($ids)) === count($ids), 422);
         $files = collect($ids)->mapWithKeys(fn ($id) => [(int) $id => $this->certificates->file($link, (int) $id)]);
-        abort_if($files->sum('size_bytes') > self::MAX_BYTES, 422, 'Selecione menos documentos. O limite é 20 MB por lote.');
-        $manifest = $files->map(fn ($file) => ['file_id' => $file->file_id, 'sha256' => $file->sha256])->all();
+        abort_if($files->sum('size_bytes') > self::MAX_BYTES, 422, 'Selecione menos documentos. O limite é 20 MiB por lote.');
+        $manifest = $files->map(fn ($file) => ['policy_version' => $file->policy_version, 'contact_version' => $link->portal_version, 'file_id' => $file->file_id, 'sha256' => $file->sha256])->all();
         $identifier = (string) Str::uuid();
         $disk = config('filesystems.private_disk');
-        abort_unless(in_array($disk, ['private', 's3'], true), 503);
+        $storage = PrivateStorage::disk($disk, $tenant->id);
         $key = "tenants/{$tenant->id}/{$identifier}";
         $batchId = DB::table('portal_download_batches')->insertGetId([
             'tenant_id' => $tenant->id, 'customer_id' => $link->customer_id, 'portal_link_id' => $link->id,
@@ -44,12 +44,12 @@ final readonly class PortalDownloadBatches
             abort_unless($zip->open($temporary, ZipArchive::OVERWRITE) === true, 503);
             foreach ($files as $revisionId => $file) {
                 $bytes = $this->contents->read($tenant->id, $file->identifier, $file->disk, $file->storage_key, $file->size_bytes, $file->sha256);
-                $name = Str::slug($file->number).'-rev-'.str_pad((string) $file->revision_no, 2, '0', STR_PAD_LEFT).'-'.$revisionId.'.pdf';
+                $name = Str::slug($file->number).'-rev-'.($file->original_revision ?? str_pad((string) $file->revision_no, 2, '0', STR_PAD_LEFT)).'-'.$revisionId.'.pdf';
                 abort_unless($zip->addFromString($name, $bytes), 503);
             }
             abort_unless($zip->close(), 503);
             $bytes = file_get_contents($temporary);
-            abort_unless(is_string($bytes) && Storage::disk($disk)->put($key, $bytes, 'private'), 503);
+            abort_unless(is_string($bytes) && $storage->put($key, $bytes, 'private'), 503);
             DB::transaction(function () use ($actor, $tenant, $selection, $manifest, $batchId, $bytes) {
                 $tenant = Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
                 $link = $this->access->revalidate($actor, $tenant, $selection);
@@ -80,11 +80,15 @@ final readonly class PortalDownloadBatches
             ->where('expires_at', '>', now())->whereNotNull('sha256')->first();
         abort_unless($batch, 404);
         $bytes = $this->contents->read($tenant->id, $identifier, $batch->disk, "tenants/{$tenant->id}/{$identifier}", $batch->size_bytes, $batch->sha256);
-        DB::transaction(function () use ($actor, $tenant, $selection, $batch) {
+        $manifest = json_decode($batch->manifest, true, flags: JSON_THROW_ON_ERROR);
+        foreach (array_keys($manifest) as $revisionId) {
+            $file = $this->certificates->file($link, $revisionId);
+            $this->contents->read($tenant->id, $file->identifier, $file->disk, $file->storage_key, $file->size_bytes, $file->sha256);
+        }
+        DB::transaction(function () use ($actor, $tenant, $selection, $batch, $manifest) {
             $tenant = Tenant::query()->whereKey($tenant->id)->lockForUpdate()->firstOrFail();
             $link = $this->access->revalidate($actor, $tenant, $selection);
             abort_unless(DB::table('portal_download_batches')->where('id', $batch->id)->where('expires_at', '>', now())->exists(), 404);
-            $manifest = json_decode($batch->manifest, true, flags: JSON_THROW_ON_ERROR);
             $this->verify($link, $manifest);
             $this->audit->portal($actor, $tenant, $link->customer_id, $link->id, 'portal.zip_downloaded', 'portal_download_batch', $batch->id, ['revision_ids' => array_keys($manifest)]);
         });
@@ -96,6 +100,7 @@ final readonly class PortalDownloadBatches
     {
         foreach ($manifest as $revisionId => $expected) {
             $current = $this->certificates->file($link, $revisionId);
+            abort_unless(($expected['policy_version'] ?? null) === $current->policy_version && ($expected['contact_version'] ?? null) === $link->portal_version, 404);
             abort_unless($current->file_id === $expected['file_id'] && hash_equals($current->sha256, $expected['sha256']), 409);
         }
     }

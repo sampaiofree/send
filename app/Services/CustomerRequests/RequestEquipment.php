@@ -44,8 +44,10 @@ final readonly class RequestEquipment
             $versionId = $unchanged ? $saved->asset_type_version_id : $type?->current_version_id;
             $version = $versions->get($versionId);
             $fields = $version?->requestFields() ?? [];
+            // Only technical fields depend on a particular version. Always check a supplied ID.
+            $hasTechnicalFields = array_any($fields, fn ($field) => $field['show_in_customer_request'] ?? false);
             if (($versionId && ! $version)
-                || (($row['asset_type_version_id'] || $fields) && (int) $row['asset_type_version_id'] !== (int) $versionId)) {
+                || (($row['asset_type_version_id'] || $hasTechnicalFields) && (int) $row['asset_type_version_id'] !== (int) $versionId)) {
                 throw ValidationException::withMessages([$path => 'Os campos do equipamento mudaram. Os valores foram mantidos. Confira a seleção e a versão antes de salvar.']);
             }
             $row['asset_type_version_id'] = $versionId;

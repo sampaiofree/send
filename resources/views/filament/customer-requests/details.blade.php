@@ -68,7 +68,6 @@
                                 $instructions = array_filter([
                                     ...$item->reportedFields(),
                                     ['Faixa informada na solicitação original', $item->measurement_range],
-                                    ['TAG do equipamento', $item->tag],
                                     ['Pontos de calibração', $item->calibration_points],
                                     ['Local solicitado para o serviço', $mode === 'field' ? ($item->location?->name ?? $request->location?->name ?? 'A definir') : null],
                                     ['Local informado originalmente', $item->execution_location],

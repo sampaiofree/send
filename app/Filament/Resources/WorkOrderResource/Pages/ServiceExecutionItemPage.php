@@ -6,29 +6,32 @@ use App\Actions\Executions\ExecutionRegistration;
 use App\Actions\Executions\RecordExecutionItem;
 use App\Enums\ExecutionItemStatus;
 use App\Enums\PermissionKey;
+use App\Enums\ServiceExecutionMode;
 use App\Filament\Resources\AssetCustodyEventResource;
 use App\Filament\Resources\AssetResource;
-use App\Filament\Resources\CertificateResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Resources\WorkOrderResource;
+use App\Filament\Support\CaseNavigation;
 use App\Filament\Support\CatalogFields;
+use App\Filament\Support\ExecutionConflict;
 use App\Filament\Support\FormErrors;
 use App\Filament\Support\OptionalSection;
 use App\Filament\Support\Progressive;
 use App\Filament\Support\RegistrationActions;
 use App\Models\Asset;
-use App\Models\Certificate;
 use App\Models\CustomerLocation;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\ServiceExecutionItem;
 use App\Models\TenantMembership;
-use App\Services\Certificates\CertificateDraftEligibility;
 use App\Services\Executions\RevisionCoverage;
 use App\Services\Files\PrivateFiles;
 use App\Services\Interventions\NextIntervention;
+use App\Services\ServiceCases\CaseAccess;
 use App\Services\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -55,6 +58,7 @@ class ServiceExecutionItemPage extends Page
 {
     use HasUnsavedDataChangesAlert;
     use InteractsWithRecord;
+    use ManagesExecution;
 
     protected static string $resource = WorkOrderResource::class;
 
@@ -78,6 +82,7 @@ class ServiceExecutionItemPage extends Page
     {
         $this->record = $this->resolveRecord($record);
         $this->itemId = $item;
+        $this->returnFilters = request()->only(['responsavelExecucao', 'filtro', 'busca', 'paginaExecucao']);
         $this->authorizeItem();
         if ($item) {
             $execution = $this->item();
@@ -87,12 +92,13 @@ class ServiceExecutionItemPage extends Page
                 $this->suggestedIntervention = NextIntervention::suggest($execution->service_snapshot, $execution->performed_on?->toDateString());
             }
             $this->form->fill($execution->only('classification', 'non_execution_reason', 'notes') + [
-                'status' => $execution->status->value,
+                'status' => $execution->status->value, 'asset_id' => $execution->asset_id,
                 'non_execution_kind' => $execution->discrepancies->contains('kind', 'not_found') ? 'not_found' : 'not_performed',
                 'performed_on' => $execution->performed_on?->toDateString(),
                 'started_at' => $execution->started_at?->setTimezone($timezone)->format('Y-m-d H:i:s'),
                 'ended_at' => $execution->ended_at?->setTimezone($timezone)->format('Y-m-d H:i:s'),
-                'technical' => Arr::except($execution->currentTechnicalRecord?->data ?? [], ['next_intervention']),
+                'technical' => Arr::except($execution->currentTechnicalRecord?->data ?? [], ['next_intervention', 'document']),
+                'document' => ['technical' => $execution->currentTechnicalRecord?->data['document']['technical'] ?? []],
                 'next_intervention' => NextIntervention::fields($execution->currentTechnicalRecord?->data['next_intervention'] ?? []),
             ]);
         } else {
@@ -101,7 +107,7 @@ class ServiceExecutionItemPage extends Page
             $planned ??= request()->integer('planned') ?: null;
             $repeat ??= request()->integer('repeat') ?: null;
             $previous = $repeat ? $this->record->executionItems()->findOrFail($repeat) : null;
-            abort_if($previous && ! $previous->status->final(), 403);
+            abort_if($previous && (! $previous->status->final() || $previous->status === ExecutionItemStatus::Cancelled), 403);
             $planned = $previous ? app(RevisionCoverage::class)->lineForRepeat($revision, $previous)?->id : $planned;
             $line = $planned ? $revision->items()->findOrFail($planned) : null;
             $modes = collect($revision->snapshot['items'])->pluck('planned_mode')->unique();
@@ -111,9 +117,9 @@ class ServiceExecutionItemPage extends Page
             $locationName = ($local['kind'] ?? null) === 'other' ? $local['name'] : null;
             $this->form->fill([
                 'customer_id' => $this->record->customer_id, 'planned_item_id' => $line?->id, 'service_id' => $previous?->service_id ?? $line?->service_id,
-                'asset_id' => $previous?->asset_id ?? $line?->asset_id, 'quantity' => $previous?->quantity ?? 1, 'repeated_from_item_id' => $previous?->id,
+                'asset_id' => $previous?->asset_id ?? $line?->asset_id ?? $line?->equipmentLinks()->where('asset_id', request()->integer('equipment'))->value('asset_id'), 'quantity' => $previous?->quantity ?? 1, 'repeated_from_item_id' => $previous?->id,
                 'mode' => $mode, 'customer_location_id' => $locationId, 'location_name' => $locationName, 'location_kind' => $local['kind'] ?? null, 'responsible_membership_id' => app(TenantContext::class)->membership()->id,
-                'status' => ExecutionItemStatus::Pending->value, 'technical' => [],
+                'status' => $previous ? ExecutionItemStatus::InProgress->value : ExecutionItemStatus::Pending->value, 'started_at' => $previous ? now(app(TenantContext::class)->tenant()->timezone)->format('Y-m-d H:i:s') : null, 'technical' => [],
             ]);
         }
         $this->rememberData();
@@ -134,9 +140,46 @@ class ServiceExecutionItemPage extends Page
         }
     }
 
+    private ?ServiceExecutionItem $loadedExecution = null;
+
     protected function item(): ?ServiceExecutionItem
     {
-        return $this->itemId ? $this->record->executionItems()->with(['currentTechnicalRecord', 'discrepancies', 'plannedItem', 'asset', 'execution', 'responsible.user', 'registeredBy.user', 'attachments.file'])->findOrFail($this->itemId) : null;
+        return $this->loadedExecution ??= $this->itemId ? $this->record->executionItems()->with(['currentTechnicalRecord', 'discrepancies', 'plannedItem', 'asset', 'execution', 'responsible.user', 'registeredBy.user', 'attachments.file', 'service.documentDefaults'])->findOrFail($this->itemId) : null;
+    }
+
+    private function sourceCase(): ?ServiceCase
+    {
+        return once(fn () => ServiceCaseResource::sourceQuery($this->record)?->first());
+    }
+
+    private function caseUrl(): ?string
+    {
+        return ($case = $this->sourceCase())
+            ? ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => 'execucao'] + $this->returnFilters)
+            : null;
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        if (! $case = $this->sourceCase()) {
+            return parent::getBreadcrumbs();
+        }
+
+        return [
+            ServiceCaseResource::getUrl('index', session(ServiceCaseResource::listKey(), [])) => 'Atendimentos',
+            $this->caseUrl() => '#'.$case->display_number.' · Execução',
+            $this->getTitle(),
+        ];
+    }
+
+    protected function getLayoutData(): array
+    {
+        if ($case = $this->sourceCase()) {
+            $areas = CaseNavigation::areas(...(new CaseAccess(auth()->user()))->records($case));
+            CaseNavigation::register($case, $areas, 'execucao');
+        }
+
+        return parent::getLayoutData();
     }
 
     public function getTitle(): string
@@ -177,12 +220,12 @@ class ServiceExecutionItemPage extends Page
         $sections = [];
         if (! $this->itemId) {
             $registrations = new RegistrationActions(new ExecutionRegistration($this->record));
-            $services = Service::query()->orderBy('name')->get(['id', 'name', 'requires_asset'])->keyBy('id');
+            $services = Service::query()->orderBy('name')->pluck('name', 'id');
             $sections[] = Section::make('Equipamento e serviço')->icon('heroicon-o-wrench-screwdriver')->compact()->columns(2)->schema([
                 Hidden::make('customer_id')->dehydrated(false),
                 Hidden::make('repeated_from_item_id'),
-                Select::make('planned_item_id')->label('Item previsto na OS')->placeholder('Equipamento ou serviço adicional')->searchable()->live()
-                    ->options(fn () => $this->record->releasedRevision->items()->get()->mapWithKeys(fn ($line) => [$line->id => $line->line_no.'. '.$line->description.' · '.($line->planning_snapshot['asset']['internal_code'] ?? $line->planning_snapshot['type']['name'] ?? 'Sem equipamento').' ('.$line->quantity.')']))
+                Select::make('planned_item_id')->disabled(fn (Get $get) => filled($get('repeated_from_item_id')))->dehydrated()->label('Item previsto na OS')->placeholder('Equipamento ou serviço adicional')->searchable()->live()
+                    ->options(fn () => $this->record->releasedRevision->items()->get()->mapWithKeys(fn ($line) => [$line->id => $line->line_no.'. '.$line->description.' · '.($line->planning_snapshot['asset']['internal_code'] ?? $line->planning_snapshot['type']['name'] ?? (($line->planning_snapshot['service']['requires_asset'] ?? false) ? 'A identificar' : 'Sem equipamento')).' ('.$line->quantity.')']))
                     ->afterStateUpdated(function (Set $set, $state) {
                         $line = $this->record->releasedRevision->items()->find($state);
                         if ($line) {
@@ -195,23 +238,18 @@ class ServiceExecutionItemPage extends Page
                             $set('location_kind', $local['kind'] ?? null);
                         }
                     })->afterStateUpdated($this->refreshIntervention(...))->columnSpanFull(),
-                Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço desta execução')->options($services->pluck('name', 'id'))->required()->live()
-                    ->afterStateUpdated(function (Set $set, $state) use ($services) {
-                        if ($services->get($state)?->requires_asset === false) {
-                            $set('asset_id', null);
-                        }
-                    })
+                Select::make('service_id')->disabled(fn (Get $get) => filled($get('repeated_from_item_id')))->dehydrated()->tap(CatalogFields::searchable(...))->label('Serviço desta execução')->options($services)->required()->live()
                     ->afterStateUpdated($this->refreshIntervention(...)),
-                Select::make('asset_id')->tap(CatalogFields::searchable(...))->tap($contextSelected)->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
-                    ->visible(fn (Get $get) => $services->get($get('service_id'))?->requires_asset !== false)
+                Select::make('asset_id')->disabled(fn (Get $get) => filled($get('repeated_from_item_id')))->dehydrated()->tap(CatalogFields::searchable(...))->tap($contextSelected)->label('Equipamento')->options(fn () => Asset::query()->where('customer_id', $this->record->customer_id)->orderBy('internal_code')->get()->mapWithKeys(fn ($a) => [$a->id => implode(' · ', array_filter($a->only('internal_code', 'name', 'tag', 'serial_number')))]))
                     ->live()->belowContent($registrations->asset())->afterStateUpdated(fn (Set $set, $state) => filled($state) ? $set('quantity', 1) : null)
                     ->afterStateUpdated($this->refreshIntervention(...)),
                 TextInput::make('quantity')->tap($contextSelected)->label('Quantidade')->required()->default(1)->inputMode('decimal')->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state))
                     ->readOnly(fn (Get $get) => filled($get('asset_id'))),
-                Textarea::make('difference_reason')->tap($contextSelected)->label('Motivo da alteração ou do serviço adicional')->placeholder('O cliente pediu a inclusão de um manômetro no local.')->maxLength(10000)->rows(2)->columnSpanFull(),
+                ExecutionConflict::field($this->record),
+                Textarea::make('difference_reason')->tap($contextSelected)->label(fn (Get $get) => $get('repeated_from_item_id') ? 'Motivo da repetição' : 'Motivo da alteração ou do serviço adicional')->required(fn (Get $get) => filled($get('repeated_from_item_id')))->placeholder('O cliente pediu a inclusão de um manômetro no local.')->maxLength(10000)->rows(2)->columnSpanFull(),
             ]);
             $sections[] = Section::make('Local e responsável')->tap($contextSelected)->icon('heroicon-o-map-pin')->compact()->columns(2)->schema([
-                Select::make('mode')->label('Modalidade')->options(['field' => 'Campo', 'laboratory' => 'Laboratório'])->required()->live()
+                Select::make('mode')->label('Modalidade')->options(ServiceExecutionMode::SINGLE_OPTIONS)->required()->live()
                     ->afterStateUpdated(function (Set $set, $state) {
                         $set('customer_location_id', null);
                         $set('location_name', null);
@@ -222,7 +260,7 @@ class ServiceExecutionItemPage extends Page
                         ->where('status', 'active')->whereNull('disabled_at')->whereHas('user', fn ($q) => $q->whereNull('disabled_at'))
                         ->when(Gate::denies(PermissionKey::WorkOrdersAssign->value), fn ($q) => $q->whereKey(app(TenantContext::class)->membership()->id))
                         ->with('user')->get()->mapWithKeys(fn ($member) => [$member->id => $member->user->name]))
-                    ->disabled(fn () => Gate::denies(PermissionKey::WorkOrdersAssign->value))->dehydrated(),
+                    ->disabled(fn (Get $get) => $get('status') !== 'pending' || Gate::denies(PermissionKey::WorkOrdersAssign->value))->dehydrated(),
                 Select::make('location_kind')->label('Onde ocorreu o atendimento?')->hintIcon('heroicon-o-map-pin', tooltip: 'Confira o local real. Se for diferente do planejado, informe a alteração.')->options(fn (Get $get) => $get('mode') === 'laboratory'
                     ? ['own_laboratory' => 'Laboratório próprio', 'other' => 'Outro local']
                     : ['customer_location' => 'Instalação do cliente', 'other' => 'Outro local'])->live()
@@ -240,14 +278,29 @@ class ServiceExecutionItemPage extends Page
             ]);
 
         }
-        $sections[] = Section::make('Situação do serviço')->tap($contextSelected)->icon('heroicon-o-clipboard-document-check')->compact()->columns(2)->schema([
-            Select::make('status')->label('Situação')->options(collect(ExecutionItemStatus::cases())->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live()
-                ->afterStateUpdated($this->refreshIntervention(...)),
-            Select::make('classification')->label('Acreditação do serviço')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
+        if ($this->item()?->status === ExecutionItemStatus::Pending && $this->item()->asset_id) {
+            $sections[] = Hidden::make('asset_id')->default($this->item()->asset_id)->dehydrated(false);
+            $sections[] = ExecutionConflict::field($this->record, $this->itemId);
+        }
+        $sections[] = Section::make('Situação do serviço')->tap($contextSelected)->disabled(fn () => $this->item()?->status->final() ?? false)->icon('heroicon-o-clipboard-document-check')->compact()->columns(2)->schema([
+            Select::make('status')->label('Situação')
+                ->helperText(fn (Get $get) => $get('status') === 'in_progress' ? 'Para concluir, escolha Executado e informe a data e o término do serviço.' : null)
+                ->options(collect(ExecutionItemStatus::cases())->reject(fn ($case) => $case === ExecutionItemStatus::Pending && $this->item()?->status === ExecutionItemStatus::InProgress)->reject(fn ($case) => $case === ExecutionItemStatus::Cancelled && $this->item()?->status !== $case)->mapWithKeys(fn ($status) => [$status->value => $status->getLabel()])->all())->required()->live()
+                ->afterStateUpdated(function (Get $get, Set $set) {
+                    if (! $this->itemId && $get('status') !== 'pending') {
+                        $set('responsible_membership_id', app(TenantContext::class)->membership()->id);
+                    }
+                    $this->refreshIntervention($get, $set);
+                }),
+            Select::make('classification')->live()->label('Acreditação do serviço')->options(['accredited' => 'Acreditado', 'non_accredited' => 'Não acreditado']),
+            ...($this->itemId ? [Textarea::make('difference_reason')->label('Justificativa da divergência de classificação')->required()->rows(2)->columnSpanFull()
+                ->visible(fn (Get $get) => filled($get('classification')) && in_array($this->item()?->plannedItem?->classification_hint, ['accredited', 'non_accredited'], true) && $get('classification') !== $this->item()?->classification && $get('classification') !== $this->item()?->plannedItem?->classification_hint)] : []),
             DatePicker::make('performed_on')->label('Data de execução do serviço')->hintIcon('heroicon-o-question-mark-circle', tooltip: 'Informe quando o serviço foi realizado, mesmo se estiver registrando depois.')->required(fn (Get $get) => $get('status') === 'performed')
                 ->live(onBlur: true)->afterStateUpdated($this->refreshIntervention(...)),
             DateTimePicker::make('started_at')->label('Início real')->required(fn (Get $get) => $get('status') === 'in_progress')->seconds(false)->format('Y-m-d H:i:s'),
-            DateTimePicker::make('ended_at')->label('Término real')->seconds(false)->format('Y-m-d H:i:s'),
+            DateTimePicker::make('ended_at')->label('Término real')
+                ->required(fn (Get $get) => $this->item()?->status === ExecutionItemStatus::InProgress && $get('status') === 'performed')
+                ->seconds(false)->format('Y-m-d H:i:s'),
             Select::make('non_execution_kind')->label('Situação encontrada')->options(['not_performed' => 'Serviço não realizado por outro motivo', 'not_found' => 'Equipamento não localizado'])
                 ->default('not_performed')->required()->validationMessages(['required' => 'Selecione a situação encontrada.'])->visible(fn (Get $get) => $get('status') === 'not_performed')
                 ->disabled(fn () => $this->itemId && $this->item()?->status->final())->columnSpanFull(),
@@ -276,8 +329,11 @@ class ServiceExecutionItemPage extends Page
                 Select::make('next_intervention.recurrence_unit')->label('Unidade')->options(NextIntervention::UNITS),
                 Textarea::make('next_intervention.notes')->label('Observações ou justificativa')->maxLength(10000)->rows(2)->columnSpanFull(),
             ])->collapsible();
+        if ($execution = $this->item()) {
+            $sections[] = $this->measurements($execution);
+        }
         $sections[] = Textarea::make('change_reason')->label('Motivo da nova versão do registro técnico')->maxLength(10000)->rows(2)
-            ->visible(fn () => $this->item()?->current_technical_record_id !== null);
+            ->visible(fn () => $this->item()?->status->final() && Gate::allows('record', $this->item()))->required();
 
         return $schema->statePath('data')->components($sections)->disabled(fn () => $this->itemId && Gate::denies('record', $this->item()));
     }
@@ -285,8 +341,19 @@ class ServiceExecutionItemPage extends Page
     public function save(): void
     {
         $this->authorizeItem();
+        $correcting = $this->item()?->status->final() ?? false;
         $action = app(RecordExecutionItem::class);
         $data = $this->form->getState();
+        if ($correcting) {
+            $item = $this->item();
+            $zone = app(TenantContext::class)->tenant()->timezone;
+            $data = $item->only('classification', 'non_execution_reason', 'notes') + [
+                'status' => $item->status->value,
+                'performed_on' => $item->performed_on?->toDateString(),
+                'started_at' => $item->started_at?->setTimezone($zone)->format('Y-m-d H:i:s'),
+                'ended_at' => $item->ended_at?->setTimezone($zone)->format('Y-m-d H:i:s'),
+            ] + $data;
+        }
         if (isset($data['next_intervention']) && ! array_filter($data['next_intervention'], filled(...))) {
             if ($this->suggestedIntervention || $this->itemId) {
                 $data['next_intervention'] = [];
@@ -298,11 +365,18 @@ class ServiceExecutionItemPage extends Page
             $item = $this->itemId ? $action->update(Filament::auth()->user(), $this->item(), $this->fingerprint, $data)
                 : $action->create(Filament::auth()->user(), $this->record, $this->registrationKey, $data);
         } catch (ValidationException $failure) {
-            throw FormErrors::forSchema($failure, $this->form);
+            throw $this->executionErrors($failure);
+        }
+        if ($correcting && $item->current_technical_record_id === $this->item()->current_technical_record_id) {
+            throw ValidationException::withMessages(['data.change_reason' => 'Altere o registro técnico ou a próxima intervenção antes de salvar uma nova versão.']);
         }
         $this->rememberData();
-        Notification::make()->success()->title('Execução registrada')->send();
-        $this->redirect(WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'item' => $item->id]));
+        $completed = ! $correcting && $item->status === ExecutionItemStatus::Performed;
+        Notification::make()->success()
+            ->title($correcting ? 'Registro técnico atualizado' : ($completed ? 'Serviço concluído' : 'Execução registrada'))
+            ->body($completed && $item->requires_document ? 'O serviço está disponível para elaboração em Certificados e laudos.' : null)
+            ->send();
+        $this->redirect($this->executionUrl($item));
     }
 
     protected function getViewData(): array
@@ -314,33 +388,23 @@ class ServiceExecutionItemPage extends Page
         $plannedId = $this->data['planned_item_id'] ?? null;
         $line = $item ? $item->plannedItem : (filled($plannedId) ? $this->record->releasedRevision->items()->find($plannedId) : null);
 
-        return ['technicalInstructions' => $line?->planning_snapshot['technical_instructions'] ?? null, 'executionItem' => $item, 'technicalHistory' => $item?->technicalRecords()->latest('version_no')->limit(10)->get(),
+        return ['caseUrl' => $this->caseUrl(), 'correctionReason' => $item?->status === ExecutionItemStatus::Performed ? $item->technicalCorrectionReason() : null, 'technicalInstructions' => $line?->planning_snapshot['technical_instructions'] ?? null, 'executionItem' => $item, 'technicalHistory' => $item?->technicalRecords()->latest('version_no')->limit(10)->get(),
             'custody' => $custody, 'custodyUrl' => AssetCustodyEventResource::forSource($this->record)];
     }
 
     protected function getHeaderActions(): array
     {
-        $back = ServiceCaseResource::forSource($this->record, 'execucao');
+        $back = $this->caseUrl();
 
         return [
+            $this->assignment('claim', 'Assumir', 'Você passará a responder por esta execução.'),
+            ActionGroup::make([
+                $this->assignment('release', 'Devolver à fila', 'O rascunho será salvo. Outro técnico poderá assumir o trabalho com os registros e anexos.'),
+                $this->assignment('reclaim', 'Recolher para a fila', 'O responsável atual perderá a edição. Alterações locais ainda não salvas serão perdidas.'),
+                $this->assignment('change_asset', 'Trocar equipamento', 'A troca ficará no histórico desta execução.'),
+                $this->assignment('cancel', 'Cancelar execução por engano', 'A ficha ficará disponível para consulta. Inicie outra execução para o equipamento correto.'),
+            ])->button()->label('Mais ações')->color('gray'),
             Action::make('case')->label('Voltar ao atendimento')->color('gray')->url($back)->visible((bool) $back),
-            Action::make('certificate')->label(fn () => $this->item()?->certificates()->exists() ? 'Abrir certificado' : 'Elaborar certificado')
-                ->icon('heroicon-o-document-check')
-                ->visible(function () {
-                    $item = $this->item();
-                    if (! $item || Gate::denies('viewAny', Certificate::class)) {
-                        return false;
-                    }
-                    $certificate = $item->certificates()->first();
-
-                    return $certificate ? Gate::allows('view', $certificate) : Gate::allows('create', Certificate::class) && CertificateDraftEligibility::eligible($item);
-                })->url(function () {
-                    $item = $this->item();
-                    $certificate = $item->certificates()->first();
-
-                    return $certificate ? CertificateResource::getUrl('edit', ['record' => $certificate->id])
-                        : CertificateResource::getUrl('index', ['action' => 'createDraft', 'actionArguments' => ['execution_item_id' => $item->id]]);
-                }),
             Action::make('attachEvidence')->label('Anexar arquivo')->icon('heroicon-m-paper-clip')->slideOver()->unsavedChangesAlert()
                 ->visible(fn () => ($item = $this->item()) && Gate::allows('record', $item))
                 ->schema([
@@ -348,18 +412,19 @@ class ServiceExecutionItemPage extends Page
                     Textarea::make('description')->label('Descrição')->maxLength(10000),
                 ])->action(function (array $data) {
                     try {
-                        app(PrivateFiles::class)->uploadExecution(Filament::auth()->user(), $this->item(), $data['file'], $data['description'] ?? null);
+                        app(PrivateFiles::class)->uploadExecution(Filament::auth()->user(), $this->item(), $data['file'], $data['description'] ?? null, $this->fingerprint);
                     } catch (ValidationException $failure) {
                         throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                     }
+                    $this->loadedExecution = null;
                     Notification::make()->success()->title('Arquivo anexado')->send();
                 }),
             Action::make('specifications')->label('Complementar especificações')->color('gray')
                 ->visible(fn () => ($asset = $this->item()?->asset) && Gate::allows('update', $asset))
-                ->url(fn () => AssetResource::getUrl('specifications', ['record' => $this->item()->asset]), shouldOpenInNewTab: true),
+                ->url(fn () => AssetResource::getUrl('specifications', ['record' => $this->item()->asset, 'execucao' => $this->itemId] + $this->returnFilters)),
             Action::make('repeatExecution')->label('Registrar repetição')->color('gray')
-                ->visible(fn () => ($item = $this->item()) && $item->status->final() && Gate::allows('record', $item))
-                ->url(fn () => WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'repeat' => $this->itemId])),
+                ->visible(fn () => ($item = $this->item()) && $item->status->final() && $item->status !== ExecutionItemStatus::Cancelled && Gate::allows('recordExecution', $this->record))
+                ->url(fn () => WorkOrderResource::getUrl('execution-item', ['record' => $this->record, 'repeat' => $this->itemId] + $this->returnFilters)),
         ];
     }
 }

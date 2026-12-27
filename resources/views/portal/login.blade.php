@@ -24,9 +24,9 @@
             </div>
             <button type="submit" class="w-full rounded-lg bg-[#203B56] px-4 py-3 font-medium text-white hover:bg-[#172B3A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56] disabled:opacity-60">Entrar</button>
         </form>
+        <a class="mt-4 inline-block text-sm font-medium underline" href="{{ route('portal.forgot',['tenant'=>$company->slug]) }}">Esqueci minha senha</a>
         <p class="mt-5 border-t border-slate-200 pt-4 text-sm leading-relaxed text-slate-600">Precisa de um acesso ou de ajuda com a sua conta? Entre em contato com a empresa emissora.</p>
     </div>
-    <p class="mt-5 text-center text-xs text-slate-500">Ambiente de demonstração</p>
 </main>
 <script>
     document.getElementById('toggle-password').addEventListener('click', (event) => {

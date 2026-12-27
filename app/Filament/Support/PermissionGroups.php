@@ -19,18 +19,18 @@ final class PermissionGroups
         ]],
         'Recebimento e execução' => ['cube', [Key::CustodyRecord, Key::ExecutionsRecord]],
         'Certificados' => ['document-check', [
-            Key::CertificatesDraft, Key::CertificatesReview, Key::CertificatesApprove,
-            Key::CertificatesPublish, Key::CertificatesRevise, Key::CertificatesCancel,
+            Key::CertificatesImportExisting, Key::CertificatesDraft, Key::CertificatesAssign, Key::CertificatesReview, Key::CertificatesApprove,
+            Key::CertificatesPublish, Key::CertificatesPrintLabel, Key::CertificatesRevise, Key::CertificatesCancel,
         ]],
         'Cadastros' => ['folder-open', [
             Key::CustomersManage, Key::AssetsManage, Key::AssetTypesManage,
-            Key::ServicesManage, Key::LocationCatalogManage, Key::SectorCreate,
+            Key::ServicesManage,
         ]],
         'Administração e equipe' => ['users', [
             Key::UsersManage, Key::RolesManage, Key::RolesAssign, Key::TechnicalAuthorizationsManage, Key::AuditView,
         ]],
         'Configurações da empresa' => ['adjustments-horizontal', [
-            Key::CompanyManage, Key::TemplatesManage, Key::MessageTemplatesManage, Key::NumberingManage,
+            Key::CompanyManage, Key::MessageTemplatesManage, Key::NumberingManage,
         ]],
     ];
 

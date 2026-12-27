@@ -6,6 +6,7 @@ use App\Actions\WorkOrders\WorkOrderRegistration;
 use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\WorkOrderResource\Pages;
+use App\Filament\Support\CaseItemFields;
 use App\Filament\Support\CaseItemsSection;
 use App\Filament\Support\CatalogFields;
 use App\Filament\Support\EditableItems;
@@ -149,7 +150,7 @@ class WorkOrderResource extends Resource
 
         return $schema->components([
             ...$prefix,
-            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->icon('heroicon-o-clipboard-document-list')->compact()->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Homologação com dados fictícios. Salvar o planejamento não autoriza a execução.')->schema([
+            Section::make($revision ? 'Dados da revisão' : 'Dados do atendimento')->icon('heroicon-o-clipboard-document-list')->compact()->description($revision ? 'Planejamento em elaboração. A revisão liberada permanece vigente.' : 'Salvar o planejamento não autoriza a execução.')->schema([
                 Select::make('customer_id')->label('Cliente')->options(fn () => $registrations->customers())->disabled()->dehydrated()->required(),
                 ItemModes::header($registrations->services(), 'order'),
                 $coordinator,
@@ -182,34 +183,34 @@ class WorkOrderResource extends Resource
                     Hidden::make('id'),
                     Select::make('service_id')->tap(CatalogFields::searchable(...))->label('Serviço')->options(fn () => $services->pluck('name', 'id'))->required()->live()
                         ->belowContent([$registrations->plannedClassification(), $registrations->service()])
-                        ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services, $compatible) {
+                        ->afterStateUpdated(function (Set $set, Get $get, $state) use ($services) {
                             $service = $services->get($state);
                             $set('asset_ids', []);
-                            $types = $compatible($get);
-                            $set('asset_type_id', $types->count() === 1 ? $types->keys()->first() : null);
+                            $set('asset_type_id', $service?->soleAssetTypeId());
                             $set('kind', $service && ! $service->requires_asset ? 'none' : 'type');
                             ItemModes::serviceChanged($get, $set, $service, 'order');
                         }),
                     ...ItemModes::fields($services, 'order'),
                     ToggleButtons::make('kind')->label('Como deseja adicionar os equipamentos?')->default('type')->required()->live()->inline()->columnSpanFull()
                         ->visible(fn (Get $get) => filled($get('service_id')))
-                        ->options(fn (Get $get) => $services->get($get('service_id'))?->requires_asset === false
-                            ? ['none' => 'Sem equipamento']
-                            : ['type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamentos'])
+                        ->options(fn (Get $get) => [
+                            ...($services->get($get('service_id'))?->requires_asset === false ? ['none' => 'Identificar depois'] : []),
+                            'type' => 'Por tipo e quantidade', 'asset' => 'Selecionar equipamentos',
+                        ])
                         ->helperText(fn (Get $get) => match ($get('kind')) {
-                            'type' => 'Informe o tipo e a quantidade, sem identificar cada equipamento.',
-                            'asset' => $get('../../customer_id') ? 'Selecione um ou mais equipamentos. Cada um terá seu próprio item na OS.' : 'Escolha o cliente da OS para consultar os equipamentos.',
+                            'type' => 'Informe a quantidade. O tipo é opcional.',
+                            'asset' => $get('../../customer_id') ? 'Vincule até a quantidade contratada nesta linha.' : 'Escolha o cliente da OS para consultar os equipamentos.',
                             default => null,
                         })
-                        ->icons(['type' => 'heroicon-o-queue-list', 'asset' => 'heroicon-o-magnifying-glass', 'none' => 'heroicon-o-minus-circle'])
+                        ->icons(CaseItemFields::EQUIPMENT_ICONS)->extraAttributes(['class' => 'send-choice send-equipment-choice'])
                         ->afterStateUpdated(function (Set $set) {
                             $set('asset_ids', []);
-                            $set('quantity', 1);
+                            $set('asset_type_id', null);
                         }),
                     Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->label('Tipo de equipamento')->belowContent($registrations->assetType(service: 'service_id'))->options($compatible)
-                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'type')->required(),
+                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') === 'type'),
                     TextInput::make('quantity')->label('Quantidade')->default(1)->inputMode('decimal')->required()
-                        ->visible(fn (Get $get) => $get('service_id') && $get('kind') !== 'asset')
+                        ->visible(fn (Get $get) => $get('service_id'))
                         ->dehydrateStateUsing(fn ($state) => str_replace(',', '.', (string) $state)),
                     Select::make('asset_ids')->tap(CatalogFields::searchable(...))->label('Equipamentos do cliente')->multiple()->columnSpanFull()
                         ->placeholder('Pesquise por nome, código, TAG ou série')
@@ -272,7 +273,7 @@ class WorkOrderResource extends Resource
                 SelectFilter::make('coordinator_membership_id')->label('Coordenador da OS')->searchable()->options(fn () => self::activeMembers()),
                 Filter::make('mine')->label('Minhas OS')->query(fn (Builder $query) => $query->where(fn (Builder $q) => $q
                     ->where('coordinator_membership_id', app(TenantContext::class)->membership()->id)
-                    ->orWhereHas('executionItems', fn (Builder $items) => $items->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
+                    ->orWhereHas('executionItems', fn (Builder $items) => $items->where('queued', false)->where('status', '!=', 'cancelled')->where('responsible_membership_id', app(TenantContext::class)->membership()->id)))),
                 Filter::make('delivery')->schema([DatePicker::make('from')->label('Entrega a partir de'), DatePicker::make('until')->label('Entrega até')])
                     ->query(fn (Builder $query, array $data) => $query->whereHas('currentPlanningRevision', fn ($q) => $q->when($data['from'], fn ($q, $date) => $q->where('expected_delivery_date', '>=', $date))->when($data['until'], fn ($q, $date) => $q->where('expected_delivery_date', '<=', $date)))),
             ])->searchPlaceholder('Número, cliente ou pedido')->defaultSort('id', 'desc')->paginated([10, 25, 50])->enforcePaginationPageOptions()->loadingSkeleton()

@@ -12,45 +12,64 @@
 </head>
 <body class="send-portal min-h-screen bg-[#F5F8FB] text-[#172B3A] antialiased">
     <header class="border-b border-slate-200 bg-white">
-        <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-            <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span><span class="text-sm text-slate-600">{{ ($employee ?? false) ? 'Acesso da equipe' : 'Portal do cliente' }}</span></div>
+        <div class="mx-auto flex max-w-[76rem] flex-wrap items-center gap-x-5 px-4 sm:px-8">
+            <div class="min-w-0 flex-1 py-3">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span class="text-xl font-bold tracking-tight text-[#203B56]">SEND</span>
+                    <span class="border-l border-slate-300 pl-3 text-sm font-medium text-slate-600">{{ ($employee ?? false) ? 'Acesso da equipe' : 'Portal do cliente' }}</span>
+                </div>
                 @isset($company)
-                    <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-600">
+                    <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-slate-600">
                         <span>{{ $company->getFilamentName() }}</span>
-                        @isset($link)
-                            <strong class="inline-flex items-center gap-1.5 font-semibold text-[#203B56]">
+                        @if(isset($link) && !isset($hasOtherCustomers))
+                            <strong class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[#203B56]">
                                 <x-filament::icon icon="heroicon-o-building-office-2" class="size-4 shrink-0"/> {{ $link->customer_name }}
                             </strong>
-                        @endisset
+                        @endif
                     </div>
                 @endisset
             </div>
+            @isset($link)
+                <nav aria-label="Navegação do portal" class="order-last flex w-full items-stretch gap-2 self-stretch md:order-none md:w-auto md:gap-4">
+                    @foreach([
+                        'certificates' => ['Certificados', 'heroicon-o-document-check', request()->routeIs('portal.certificates', 'portal.documents', 'portal.certificate-detail', 'portal.batch.*')],
+                        'account' => ['Minha conta', 'heroicon-o-user-circle', request()->routeIs('portal.account*')],
+                    ] as $path => [$title, $icon, $current])
+                        <a href="{{ route('portal.'.$path, ['tenant' => $company->slug]) }}" @if($current) aria-current="page" @endif
+                           class="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 border-b-2 border-transparent px-2 text-sm font-medium whitespace-nowrap text-slate-600 hover:text-[#203B56] aria-[current=page]:border-[#203B56] aria-[current=page]:text-[#203B56]">
+                            <x-filament::icon :icon="$icon" class="size-[1.125rem] shrink-0"/> {{ $title }}
+                        </a>
+                    @endforeach
+                </nav>
+            @endisset
             @isset($actor)
                 <form class="shrink-0" method="post" action="{{ route('portal.logout', ['tenant' => $company->slug]) }}">
                     @csrf
-                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#203B56] hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#203B56]">
+                    <button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#203B56] hover:bg-slate-50">
                         <x-filament::icon icon="heroicon-o-arrow-right-start-on-rectangle" class="size-4"/> Sair
                     </button>
                 </form>
             @endisset
         </div>
-        @isset($link)
-            <nav aria-label="Navegação do portal" class="mx-auto flex max-w-6xl flex-wrap gap-1 px-5 sm:px-8">
-                <a href="{{ route('portal.certificates', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.certificates', 'portal.documents', 'portal.certificate-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-document-check" class="size-4 shrink-0"/> Certificados</a>
-                <a href="{{ route('portal.assets', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.assets', 'portal.asset-detail') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-cube" class="size-4 shrink-0"/> Equipamentos</a>
-                <a href="{{ route('portal.account', ['tenant' => $company->slug]) }}" class="inline-flex items-center gap-1.5 border-b-2 px-2 py-3 text-sm font-medium sm:px-4 {{ request()->routeIs('portal.account') ? 'border-[#203B56] text-[#203B56]' : 'border-transparent text-slate-600 hover:text-[#203B56]' }}"><x-filament::icon icon="heroicon-o-user-circle" class="size-4 shrink-0"/> Minha conta</a>
-            </nav>
-        @endisset
     </header>
     @yield('content')
     <script>
         document.querySelectorAll('form[data-submit-label]').forEach(form => {
-            form.addEventListener('submit', () => {
-                const button = form.querySelector('button[type="submit"]');
-                if (!button) return;
+            const button = form.querySelector('button[type="submit"]');
+            if (!button) return;
+            const label = [...button.childNodes];
+            form.addEventListener('submit', event => {
+                if (event.defaultPrevented) return;
+                if (button.disabled) return event.preventDefault();
+                form.setAttribute('aria-busy', 'true');
                 button.disabled = true;
                 button.textContent = form.dataset.submitLabel;
+            });
+            window.addEventListener('pageshow', event => {
+                if (!event.persisted) return;
+                form.removeAttribute('aria-busy');
+                button.replaceChildren(...label);
+                button.disabled = form.hidden;
             });
         });
     </script>

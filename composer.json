@@ -15,6 +15,7 @@
         "giggsey/libphonenumber-for-php": "^9.0",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
+        "league/flysystem-aws-s3-v3": "^3.25.1",
         "livewire/livewire": "^4.0",
         "setasign/fpdf": "^1.9",
         "setasign/fpdi": "^2.6",

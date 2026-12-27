@@ -10,6 +10,7 @@ use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\StartServiceCase;
 use App\Models\CustomerRequest;
 use App\Models\ServiceCase;
 use Filament\Actions\Action;
@@ -177,6 +178,10 @@ trait SavesRequestDraft
 
             return $manage->save($actor, $data, $request, $version, $key);
         } catch (ValidationException $failure) {
+            if (isset($failure->errors()['setup'])) {
+                StartServiceCase::notify(preserveForm: true);
+                $this->halt();
+            }
             if ($this->editsCaseDetails() && $failure->validator->errors()->hasAny(['items', 'items.*'])) {
                 Notification::make()->danger()->persistent()->title('Confira a aba Equipamentos e serviços')->body($failure->getMessage())->send();
                 $this->halt();

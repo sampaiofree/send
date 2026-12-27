@@ -31,6 +31,9 @@ final class ChangeTenantStatus
             $revoked = 0;
 
             if ($status === TenantStatus::Inactive) {
+                User::query()->whereNotNull('initial_password_hash')->exclusiveForFirstAccess()
+                    ->whereIn('id', $tenant->memberships()->select('user_id'))
+                    ->update(['initial_password_expires_at' => now()]);
                 $revoked = AdministratorInvite::query()->where('tenant_id', $tenant->id)
                     ->whereNull('claimed_at')->whereNull('revoked_at')->update(['revoked_at' => now()]);
             }

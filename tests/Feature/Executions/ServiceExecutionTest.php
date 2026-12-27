@@ -159,7 +159,7 @@ class ServiceExecutionTest extends AuthorizationTestCase
         $item = $this->order->executionItems()->sole();
         $this->assertSame($this->technician->id, $item->responsible_membership_id);
         Livewire::test(ServiceExecutionItemPage::class, ['record' => $this->order->id, 'item' => $item->id])->assertSee('Execução do serviço')
-            ->fillForm(['status' => 'performed', 'performed_on' => '2025-01-03', 'ended_at' => '2025-01-03 11:00:00'])
+            ->fillForm(['status' => 'performed', 'classification' => 'non_accredited', 'performed_on' => '2025-01-03', 'ended_at' => '2025-01-03 11:00:00'])
             ->call('save')->assertHasNoFormErrors()->assertRedirect();
         $this->assertSame(ExecutionItemStatus::Performed, $item->refresh()->status);
         Livewire::test(ViewWorkOrder::class, ['record' => $this->order->id])->set('tab', 'executions')
@@ -189,6 +189,9 @@ class ServiceExecutionTest extends AuthorizationTestCase
         $this->roleFor($this->technician, PermissionKey::WorkOrdersAssign);
         $second = $action->create($actor, $this->order, (string) Str::uuid(), ['responsible_membership_id' => $this->manager->id] + $data);
         $this->assertSame($this->manager->id, $second->responsible_membership_id);
+        $this->assertFalse($actor->can('record', $second));
+        $this->assertFalse($actor->can('record', $second->execution));
+        $this->assertDenied(fn () => $action->create($actor, $this->order, (string) Str::uuid(), ['responsible_membership_id' => $this->manager->id, 'status' => 'in_progress', 'started_at' => '2025-01-03 09:00:00'] + $data));
         $this->assertSame(2, $this->order->executions()->count());
         $this->assertNotSame($first->service_execution_id, $second->service_execution_id);
     }

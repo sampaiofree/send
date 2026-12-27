@@ -30,7 +30,7 @@ final class PhoneNumbers
             'phones' => ['nullable', 'array'],
             'phones.*' => ['required', 'array:country,number'],
             'phones.*.country' => ['required', 'string', 'size:2'],
-            'phones.*.number' => ['required', 'string', 'regex:/^[0-9]{1,15}$/D'],
+            'phones.*.number' => ['required', 'string', 'max:24'],
         ];
     }
 
@@ -40,9 +40,16 @@ final class PhoneNumbers
             'phones.*.country.required' => 'Selecione o país e o DDI.',
             'phones.*.country.size' => 'Selecione um país válido.',
             'phones.*.number.required' => 'Informe o DDD e o número.',
-            'phones.*.number.regex' => 'Informe somente números, incluindo o DDD.',
+            'phones.*.number.max' => 'Confira o DDD e o número do telefone.',
             'phones.*.number.string' => 'Informe somente números, incluindo o DDD.',
         ];
+    }
+
+    public static function brazilianDigits(string $phone): string
+    {
+        $number = str_replace(['(', ')', ' ', '.', '-'], '', $phone);
+
+        return str_starts_with($number, '+55') ? substr($number, 3) : $number;
     }
 
     public static function normalize(array $phones): array
@@ -51,10 +58,14 @@ final class PhoneNumbers
         $normalized = [];
         foreach ($phones as $index => $phone) {
             $country = $phone['country'];
-            $national = $phone['number'];
+            $national = $country === 'BR' ? self::brazilianDigits($phone['number']) : $phone['number'];
             $ddi = $util->getCountryCodeForRegion($country);
             if (! $ddi || ! in_array($country, $util->getSupportedRegions(), true)) {
                 throw ValidationException::withMessages(["phones.$index.country" => 'Selecione um país válido.']);
+            }
+
+            if (! preg_match('/^[0-9]{1,15}$/D', $national)) {
+                throw ValidationException::withMessages(["phones.$index.number" => 'Informe somente números, incluindo o DDD quando aplicável.']);
             }
 
             try {

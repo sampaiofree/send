@@ -6,6 +6,7 @@ use App\Models\Builders\CustomerRequestBuilder;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CustomerRequestItem extends Model
 {
@@ -18,13 +19,18 @@ class CustomerRequestItem extends Model
 
     public $timestamps = false;
 
-    public const FIELDS = ['planned_mode', 'asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'tag', 'calibration_points', 'customer_location_id', 'description', 'notes'];
+    public const FIELDS = ['planned_mode', 'asset_type_version_id', 'equipment_data', 'service_id', 'asset_id', 'asset_type_id', 'quantity', 'measurement_range', 'calibration_points', 'customer_location_id', 'description', 'notes'];
 
     public const PRICES = ['suggested_price', 'negotiated_price'];
 
-    protected $hidden = self::PRICES;
+    protected $hidden = ['tag', ...self::PRICES];
 
     protected $fillable = ['customer_id', 'equipment_label', 'classification_hint', ...self::FIELDS, ...self::PRICES];
+
+    public function equipmentLinks(): HasMany
+    {
+        return $this->hasMany(ServiceItemAsset::class, 'item_id')->where('item_type', static::class)->where('active', true);
+    }
 
     protected function casts(): array
     {
@@ -76,7 +82,7 @@ class CustomerRequestItem extends Model
     {
         $values = $this->equipment_data ?? [];
         $rows = [];
-        foreach ($this->schemaVersion?->requestFields() ?? [] as $field) {
+        foreach ($this->schemaVersion?->requestFields(originalLabels: true) ?? [] as $field) {
             if (! isset($values[$field['key']])) {
                 continue;
             }

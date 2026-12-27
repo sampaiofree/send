@@ -103,7 +103,7 @@ class CustomerPhonesTest extends AuthorizationTestCase
         } catch (ValidationException $failure) {
             $this->assertArrayHasKey('phones.0.number', $failure->errors());
         }
-        $this->assertDatabaseCount('customer_contacts', 0);
+        $this->assertDatabaseMissing('customer_contacts', ['tenant_id' => $member->tenant_id]);
     }
 
     public function test_legacy_data_is_preserved_and_valid_numbers_can_be_replaced(): void

@@ -3,14 +3,11 @@
 namespace App\Filament\Resources\CertificateResource\Pages;
 
 use App\Filament\Resources\CertificateResource;
-use App\Filament\Support\AuthorizedListRecords;
 use Filament\Actions\Action;
 use Filament\Tables\Table;
 
-class ListPublishedCertificates extends AuthorizedListRecords
+class ListPublishedCertificates extends CertificateList
 {
-    protected static string $resource = CertificateResource::class;
-
     protected static ?string $title = 'Certificados publicados';
 
     protected static ?string $breadcrumb = 'Publicados';

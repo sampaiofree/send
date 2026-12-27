@@ -82,7 +82,7 @@
                         @endif
                         @foreach($item->certificates as $certificate)
                             @can('view', $certificate)
-                                <x-filament::link :href="\App\Filament\Resources\CertificateResource::getUrl('edit', ['record' => $certificate->id])">{{ $certificate->number?->display_number ?? 'Abrir certificado' }}</x-filament::link>
+                                <x-filament::link :href="\App\Filament\Resources\CertificateResource::getUrl('edit', ['record' => $certificate->id, 'origem' => ($case ?? null) ? 'certificados' : null])">{{ $certificate->number?->display_number ?? 'Abrir certificado' }}</x-filament::link>
                             @endcan
                         @endforeach
                         @if(!$row['published'] && !$row['destination'] && Gate::allows('reconcile', $this->record))

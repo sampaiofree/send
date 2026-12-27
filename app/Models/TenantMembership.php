@@ -69,6 +69,12 @@ class TenantMembership extends Model
             ->whereHas('user', fn (Builder $users) => $users->whereNull('disabled_at')->where('is_platform_admin', false));
     }
 
+    public function scopeOwnerCandidate(Builder $query): Builder
+    {
+        // A manager-issued password must never grant ownership of a legacy tenant.
+        return $query->eligibleOwner()->whereHas('user', fn (Builder $users) => $users->whereNull('initial_password_hash'));
+    }
+
     public function scopeAuthorizedFor(Builder $query, User $user): Builder
     {
         return $query->where('user_id', $user->getKey())->withActiveAccess();

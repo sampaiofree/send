@@ -8,7 +8,7 @@
 
 **Base** RF-04, RF-05, DEV-029A, DEV-ATD-03 e CA-ATD-19
 
-[Índice](../../README.md) · [Atendimento centralizado](../../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Regras de negócio](../../produto/BRD_2.md) · [Decisões em aberto](#8-decisões-em-aberto)
+[Índice](../../README.md) · [Módulos](../README.md) · [Atendimento centralizado](../atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Regras de negócio](../../produto/BRD_2.md) · [Decisões em aberto](#8-decisões-em-aberto)
 
 ## 1. Resultado esperado
 
@@ -47,7 +47,7 @@ Esta especificação substitui a orientação de leitura da classificação **so
 
 ### PRC-01 · Cadastro de serviço
 
-1. No cadastro completo e no cadastro rápido autorizado, manter **Classificação padrão** e substituir o preço único pelo bloco **Preços sugeridos por classificação**. Selecionar uma unidade de cobrança comum aos valores. As opções são **Unidade (por equipamento)**, **Hora**, **Diária** e **Quilômetro (km)**. A unidade padrão aparece como **Unidade (por equipamento)** ou, na compatibilidade **Não se aplica**, **Unidade (por serviço)**. As duas opções gravam `unidade`. Mudar a unidade mantém os preços informados.
+1. No cadastro completo e no cadastro rápido autorizado, manter **Classificação padrão** e substituir o preço único pelo bloco **Preços sugeridos por classificação**. Selecionar uma unidade de cobrança comum aos valores. As opções são **Unidade (por equipamento)**, **Hora**, **Diária** e **Quilômetro (km)**. A unidade padrão aparece como **Unidade (por equipamento)** ou, com identificação opcional na execução, **Unidade (por serviço)**. As duas opções gravam `unidade`. Mudar a unidade mantém os preços informados.
 2. Exibir campos monetários opcionais para **Acreditado**, **Não acreditado** e **Não aplicável**. Permitir cadastrar apenas as sugestões utilizadas. A ausência de preço não determina quais classificações o serviço pode oferecer.
 3. **A confirmar** representa ausência de classificação. Não tem preço próprio. **Não aplicável** é uma decisão explícita para um serviço ao qual a distinção de acreditação não se aplica.
 4. Aceitar reais com até duas casas decimais e valor não negativo. Campo vazio significa ausência de sugestão. Zero é um valor informado. Mostrar erros junto ao respectivo campo.
@@ -92,7 +92,7 @@ Exemplo após uma negociação:
 | Preço unitário | R$ 235,00 |
 | Ação secundária | Usar preço sugerido |
 
-Mostrar o padrão do serviço quando ele diferir da previsão. Oferecer **Usar preço sugerido** somente quando houver sugestão e a linha estiver em modo manual. A edição direta do preço na tabela tem o mesmo efeito da edição no painel.
+Mostrar o padrão do serviço quando ele diferir da previsão. Oferecer **Usar preço sugerido** somente quando houver sugestão e a linha estiver em modo manual. Na aba Serviços do Atendimento, a tabela mostra os valores gravados. Alterar preço e quantidade somente em **Ações → Editar**.
 
 | Ação | Resultado esperado |
 |---|---|
@@ -101,7 +101,7 @@ Mostrar o padrão do serviço quando ele diferir da previsão. Oferecer **Usar p
 | Alterar o unitário manualmente | Preservar o valor e identificar a origem manual, mesmo que coincida com a sugestão. |
 | Trocar a classificação com preço manual | Manter o valor visível até a decisão do comercial. Oferecer **Manter valor negociado** ou **Usar preço sugerido** conforme D1. |
 | Alterar quantidade, desconto, descrição ou modalidade | Preservar classificação e unitário. Recalcular os totais quando necessário. |
-| Salvar item sem classificação | Impedir a gravação, manter os dados preenchidos e apontar o campo obrigatório. Na edição rápida, abrir o painel do item. |
+| Salvar item sem classificação | Impedir a gravação, manter os dados preenchidos e apontar o campo obrigatório. Manter o painel do item aberto. |
 | Reabrir, salvar outra linha ou alterar o cabeçalho | Manter as escolhas salvas. Não reaplicar preços ou padrões do catálogo. |
 | Cancelar a edição | Restaurar a linha anterior, inclusive classificação, origem e valores. Preservar as demais linhas. |
 
@@ -109,7 +109,7 @@ Mostrar o padrão do serviço quando ele diferir da previsão. Oferecer **Usar p
 
 **Cálculo.** Usar o cálculo decimal existente. Por linha, multiplicar quantidade pelo unitário, arredondar o bruto para centavos e subtrair o desconto monetário da linha. Somar os totais das linhas. Preservar o desconto ao trocar de classificação e apontar o erro se ele superar o novo bruto. Nenhum total negativo ou parcial deve parecer definitivo.
 
-**Interação.** Usar componentes nativos do Filament, suporte a teclado e celular e as proteções de alterações pendentes já existentes. Atualizar o valor e o total na própria linha. A troca de classificação não salva, emite ou encaminha automaticamente. Usar **Salvar item** para gravar a linha. Quando a edição partir da proposta, oferecer também **Salvar e voltar à proposta**.
+**Interação.** Usar componentes nativos do Filament, suporte a teclado e celular e as proteções de alterações pendentes já existentes. Atualizar a prévia no painel e refletir os valores na tabela depois de salvar. A troca de classificação não salva, emite ou encaminha automaticamente. Usar **Salvar item** para gravar a linha. Quando a edição partir da proposta, oferecer também **Salvar e voltar à proposta**.
 
 ### PRC-05 · Validação e emissão
 
@@ -171,7 +171,7 @@ Reutilizar as permissões abaixo e aplicar as Policies no servidor. Não criar p
 | Revisão da proposta | Classificação e valores na comparação de versões, validação de concorrência, auditoria e cópia para nova revisão. Preservar a separação entre informações internas e conteúdo do cliente. |
 | Item do plano da OS | `classification_hint` da linha aceita, sem valores comerciais |
 
-A origem do preço precisa ser explícita. Comparar o unitário ao preço atual do catálogo não identifica uma negociação. A sugestão e seu vínculo com o serviço devem ser determinados no servidor, inclusive na edição rápida e na conversão. Consultar os preços em lote, sem uma consulta por item. Validar o conjunto de classificações permitido e rejeitar dados de outra empresa, item ou revisão.
+A origem do preço precisa ser explícita. Comparar o unitário ao preço atual do catálogo não identifica uma negociação. A sugestão e seu vínculo com o serviço devem ser determinados no servidor, inclusive na edição pelo painel e na conversão. Consultar os preços em lote, sem uma consulta por item. Validar o conjunto de classificações permitido e rejeitar dados de outra empresa, item ou revisão.
 
 **Transição de dados.** Copiar o preço único atual apenas para a classificação padrão definida. Sem padrão confiável, conservar o valor para conferência e listar o serviço como pendente de mapeamento. Não replicar um preço nas demais classes. Preservar valores existentes nas linhas e tratar origem desconhecida como manual. Executar a migração em ambiente de teste com simulação por empresa, contagem de pendências, reexecução idempotente e verificação antes de retirar a leitura antiga. Evitar duas fontes de preço ativas. Não exigir compatibilidade visual com PDFs de demonstração antigos.
 
@@ -195,8 +195,8 @@ Usar empresas, usuários, clientes e serviços fictícios. Executar testes de in
 | CA-PRC-04 | Negociar R$ 140,00 na solicitação e iniciar a proposta | Preservar R$ 140,00 como manual e R$ 150,00 como sugestão de referência. A solicitação original permanece íntegra. |
 | CA-PRC-05 | Mudar a classificação da linha negociada para **Acreditado** | Conforme D1, oferecer manter R$ 140,00 ou usar R$ 250,00. Cancelar restaura a condição inicial. Cada escolha permanece após salvar e reabrir. |
 | CA-PRC-06 | Escolher classificação sem preço cadastrado | Nenhum reaproveitamento automático de outra classe. Informar valor manual permite prosseguir. R$ 0,00 explícito é distinto de vazio. |
-| CA-PRC-07 | Editar item importado sem classificação e com preço válido | O painel, a edição rápida e o servidor bloqueiam o salvamento da linha até escolher a classificação. É possível corrigir outra linha. A emissão pela barra, pela folha e pelo servidor continua bloqueada sem reservar número. |
-| CA-PRC-08 | Alterar quantidade ou desconto e salvar outra linha | Previsão e negociação permanecem. Desconto acima do bruto, valor negativo ou com três casas decimais gera erro localizado. |
+| CA-PRC-07 | Editar item importado sem classificação e com preço válido | O painel e o servidor bloqueiam o salvamento da linha até escolher a classificação. É possível corrigir outra linha. A emissão pela barra, pela folha e pelo servidor continua bloqueada sem reservar número. |
+| CA-PRC-08 | Salvar quantidade ou desconto e depois editar outra linha | Previsão e negociação permanecem. Desconto acima do bruto, valor negativo ou com três casas decimais gera erro localizado. |
 | CA-PRC-09 | Alterar padrão e preço no catálogo e reabrir o rascunho | Valores e classificações já salvos permanecem. Uma inclusão nova usa o catálogo atualizado. |
 | CA-PRC-10 | Substituir o serviço e descartar a edição | O novo serviço usa seu próprio padrão durante a edição. O descarte restaura o serviço, a previsão e o preço anteriores. |
 | CA-PRC-11 | Revisar uma proposta emitida mudando somente preço | A revisão anterior permanece intacta e a OS não muda. |

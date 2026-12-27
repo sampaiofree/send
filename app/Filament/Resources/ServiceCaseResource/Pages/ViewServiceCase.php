@@ -6,7 +6,6 @@ use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\ServiceCases\EditCase;
 use App\Actions\ServiceCases\StartCaseReceipt;
 use App\Actions\WorkOrders\GenerateOrderPdf;
-use App\Enums\PermissionKey;
 use App\Enums\WorkOrderStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\CustomerRequestResource\HandlesRequestActions;
@@ -30,6 +29,7 @@ use App\Models\Certificate;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
 use App\Models\WorkOrder;
+use App\Services\Executions\CommercialNotices;
 use App\Services\ServiceCases\CaseAccess;
 use App\Services\ServiceCases\CaseFlow;
 use App\Services\ServiceCases\CaseImpact;
@@ -61,8 +61,10 @@ class ViewServiceCase extends ViewRecord
         HandlesRequestActions::cancelRequestAction as private cancelOriginalRequest;
     }
     use ManagesCaseCustomer;
+    use ManagesItemEquipment;
     use ReleasesWorkOrder;
     use RendersPermissionSnapshot;
+    use StartsService;
 
     protected static string $resource = ServiceCaseResource::class;
 
@@ -74,11 +76,17 @@ class ViewServiceCase extends ViewRecord
     #[Url(as: 'subaba')]
     public string $subTab = '';
 
+    #[Url(as: 'custodia')]
+    public string $custodyPage = '';
+
     #[Url(as: 'retorno')]
     public string $returnTo = '';
 
     #[Locked]
     public bool $editingRequest = false;
+
+    #[Locked]
+    public bool $focusNotes = false;
 
     #[Locked]
     public int $version;
@@ -118,6 +126,21 @@ class ViewServiceCase extends ViewRecord
             default => $order->operational_status === WorkOrderStatus::Planning && $this->releaseBlocker($order)
                 ? 'informacoes' : 'visualizar',
         };
+    }
+
+    public function readCommercialNotice(int $id, bool $redeliver = false): void
+    {
+        $order = $this->records()[2];
+        abort_unless($order, 404);
+        Gate::authorize('reconcile', $order);
+        $difference = $order->executionDiscrepancies()->where('commercial_addition', true)->findOrFail($id);
+        $notices = app(CommercialNotices::class);
+        if ($redeliver) {
+            $notices->deliver($difference->id);
+
+            return;
+        }
+        $notices->read($difference->id);
     }
 
     private function records(): array
@@ -175,13 +198,20 @@ class ViewServiceCase extends ViewRecord
 
     public function editRequestAction(): Action
     {
-        return Action::make('editRequest')->label('Editar')->labeledFrom('sm')->color('gray')->size('sm')->icon('heroicon-o-pencil-square')
+        return Action::make('editRequest')->label('Editar')->color('gray')->size('sm')->icon('heroicon-o-pencil-square')
             ->extraAttributes(['aria-label' => 'Editar solicitante e local'])
             ->authorize(fn () => $this->tab === 'atendimento' && ! $this->editingRequest
                 && ($request = $this->requestForActions()) && CustomerRequestResource::canEditCaseDetails($this->record, $request))
-            ->action(function () {
+            ->action(function (array $arguments) {
+                $this->focusNotes = ($arguments['focusNotes'] ?? false) === true;
                 $this->editingRequest = true;
             });
+    }
+
+    public function editProposalContact(): void
+    {
+        abort_unless($this->tab === 'atendimento' && $this->editLinks('atendimento', ...$this->records())['contact'], 403);
+        $this->editingRequest = true;
     }
 
     private function editLinks(string $tab, ?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): array
@@ -287,7 +317,7 @@ class ViewServiceCase extends ViewRecord
             ->modalDescription('Será criado o registro de custódia do pedido. Cada entrada física será registrada separadamente.')->modalSubmitActionLabel('Iniciar recebimento')
             ->action(function () {
                 app(StartCaseReceipt::class)->execute(auth()->user(), $this->record->id);
-                $this->redirect(ServiceCaseResource::getUrl('view', ['record' => $this->record, 'aba' => 'recebimento']));
+                $this->redirect(ServiceCaseResource::itemsUrl($this->record, 'recebimento'));
             });
     }
 
@@ -416,12 +446,17 @@ class ViewServiceCase extends ViewRecord
         $case = $this->record;
         Gate::authorize('view', $case);
         [$request,$proposal,$order] = $this->records();
-        $direct = $case->allowsChanges() && $proposal && ! $order && ! $case->customer_request_id && Gate::allows('create', CustomerRequest::class) && Gate::allows(PermissionKey::CustodyRecord->value) && Proposal::whereKey($proposal->id)->pendingFirstAcceptance()->exists();
+        $direct = CaseAccess::canStartReceipt($case, $proposal, $order);
         $tabs = CaseNavigation::areas($request, $proposal, $order, $direct);
         if ($this->tab === 'cliente') {
             Gate::authorize('view', $case->customer);
         }
         $active = isset($tabs[$this->tab]) ? $this->tab : array_key_first($tabs);
+        $itemSections = CaseNavigation::itemSections($tabs);
+        $itemSection = $active === 'recebimento' ? 'recebimento' : (isset($itemSections[$this->subTab]) ? $this->subTab : 'servicos');
+        if ($active === 'itens' && $itemSection === 'recebimento') {
+            $active = 'recebimento';
+        }
         $edit = in_array($active, ['atendimento', 'itens', 'proposta', 'os'], true)
             ? $this->editLinks($active, $request, $proposal, $order) : [];
         $zone = app(TenantContext::class)->tenant()->timezone;
@@ -491,6 +526,7 @@ class ViewServiceCase extends ViewRecord
         $orderPage = $active === 'os' && $order && $plan ? $this->orderPage($order) : null;
         CaseNavigation::register($case, $tabs, $active,
             orderPage: $orderPage,
+            itemSection: $itemSection,
             proposalPage: $active === 'proposta' && $working ? ($showProposalForm ? 'informacoes' : 'visualizar') : null,
             canEditProposal: ! empty($edit['proposal']),
             showDecision: $showDecision,
@@ -544,6 +580,6 @@ class ViewServiceCase extends ViewRecord
             }
         }
 
-        return compact('case', 'orderPage', 'terms', 'flow', 'current', 'advance', 'advanceDescription', 'showProposalForm', 'edit', 'contactName', 'locationName', 'sheet', 'applicationPending', 'request', 'proposal', 'order', 'direct', 'zone', 'active', 'working', 'issued', 'released', 'approved', 'commercial', 'operational', 'plan', 'lines', 'workingData', 'planning', 'certificates');
+        return compact('case', 'itemSection', 'orderPage', 'terms', 'flow', 'current', 'advance', 'advanceDescription', 'showProposalForm', 'edit', 'contactName', 'locationName', 'sheet', 'applicationPending', 'request', 'proposal', 'order', 'direct', 'zone', 'active', 'working', 'issued', 'released', 'approved', 'commercial', 'operational', 'plan', 'lines', 'workingData', 'planning', 'certificates');
     }
 }

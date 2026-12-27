@@ -12,12 +12,17 @@ const puppeteer = require('puppeteer');
     const itemsTab = stage.startsWith('itens') || stage === 'os-locais-itens';
     const order = stage.startsWith('os-');
     const sheet = order || stage.startsWith('proposta');
-    const operations = ['recebimento', 'certificados'].includes(stage);
-    const output = process.env.CASE_CAPTURE_DIR || 'docs/evidencias/DEV-ATD/' + (operations ? 'operacao' : order ? 'os' : sheet ? 'abas-proposta' : 'proposta');
+    const receiptSelection = stage === 'recibos-emissao';
+    const receiptList = stage === 'recibos-lista';
+    const rendersNavigation = stage === 'proposta-retorno' || receiptSelection;
+    const operations = ['recebimento', 'certificados', 'recibos-emissao', 'recibos-lista'].includes(stage);
+    const output = process.env.CASE_CAPTURE_DIR || (stage.startsWith('execucao-') ? 'docs/evidencias/Execucao-de-servicos' : 'docs/evidencias/DEV-ATD/' + (operations ? 'operacao' : order ? 'os' : sheet ? 'abas-proposta' : 'proposta'));
     fs.mkdirSync(output, {recursive: true});
     const browser = await puppeteer.launch({ headless: true });
     try {
         const sizes = [[1366,768],[820,1024],[390,844]];
+        // Only the desktop editor saves changes. Use the shared initial revision before that save.
+        if (stage === 'editor') sizes.push(sizes.shift());
         if (stage === 'proposta' || stage === 'os-liberada') sizes.push([1920,1080]);
         const selectedSizes = sizes.filter(([width]) =>
             !process.env.CASE_CAPTURE_WIDTH || width === Number(process.env.CASE_CAPTURE_WIDTH));
@@ -26,6 +31,11 @@ const puppeteer = require('puppeteer');
             const page = await browser.newPage();
             page.setDefaultTimeout(stage === 'proposta-retorno' ? 15000 : 8000);
             const nativeDialogs = [];
+            const editorErrors = [];
+            if (stage === 'editor') page.on('pageerror', error => editorErrors.push(error.message));
+            let delayReceiptExit = false;
+            let draftHtml;
+            let simulateChangedDraft = width === 820;
             page.on('dialog', async dialog => {
                 nativeDialogs.push(dialog.type());
                 await dialog.dismiss();
@@ -39,6 +49,18 @@ const puppeteer = require('puppeteer');
                 const url = new URL(request.url());
                 if (url.protocol === 'data:') return request.continue();
                 if (url.hostname !== 'localhost') return request.abort();
+                if (stage === 'editor' && url.pathname.startsWith('/certificate-drafts/')) {
+                    assert.equal(url.searchParams.get('revision'), '0');
+                    responses = responses.then(async () => {
+                        console.log(JSON.stringify({preview: url.pathname + url.search}));
+                        const {body, revision} = JSON.parse((await lines.next()).value);
+                        draftHtml = body;
+                        const fingerprint = simulateChangedDraft ? 'changed' : revision;
+                        simulateChangedDraft = false;
+                        await request.respond({contentType: 'text/html; charset=utf-8', headers: {'X-Certificate-Draft': fingerprint}, body});
+                    });
+                    return;
+                }
                 if (request.method() === 'POST') {
                     responses = responses.then(async () => {
                         console.log(request.postData());
@@ -48,10 +70,11 @@ const puppeteer = require('puppeteer');
                     return;
                 }
                 if (request.isNavigationRequest()) {
-                    if (stage === 'proposta-retorno') {
+                    if (rendersNavigation) {
                         responses = responses.then(async () => {
                             console.log(JSON.stringify({navigate: url.pathname === '/fixture' ? html : url.pathname + url.search}));
                             const body = JSON.parse((await lines.next()).value);
+                            if (delayReceiptExit) await new Promise(resolve => setTimeout(resolve, 1400));
                             await request.respond({contentType:'text/html; charset=utf-8',body});
                         });
                         return;
@@ -85,6 +108,38 @@ const puppeteer = require('puppeteer');
                         );
                 });
             }
+            async function rowMenu(tag = null, keyboard = true) {
+                const trigger = await page.evaluateHandle(tag => {
+                    if (!tag) return document.querySelector('.case-items-table [data-item-actions]');
+                    const row = [...document.querySelectorAll('tr.fi-ta-row')].find(el => el.innerText.includes(tag));
+                    return row.querySelector('[data-equipment-actions]');
+                }, tag);
+                assert.equal(await trigger.evaluate(el => el.innerText.trim()), 'Ações');
+                if (keyboard) {
+                    await trigger.asElement().focus();
+                    await page.keyboard.press('Enter');
+                } else {
+                    await page.locator('.case-items-table [data-item-actions]').click();
+                }
+                const panel = '#' + await trigger.evaluate(el => el.getAttribute('aria-controls'));
+                await page.waitForFunction((selector, keyboard) => {
+                    const menu = document.querySelector(selector);
+                    return menu?.offsetWidth && (!keyboard || menu.contains(document.activeElement)) && getComputedStyle(menu).opacity === '1';
+                }, {}, panel, keyboard);
+                assert(await page.$eval(panel, menu => {
+                    const rect = menu.getBoundingClientRect();
+                    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+                        && [...menu.querySelectorAll('[role="menuitem"]')].filter(el => el.offsetWidth).every(el => {
+                            const box = el.getBoundingClientRect();
+                            return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                        });
+                }), 'O menu da linha deve ficar visível e acessível por inteiro.');
+                return panel;
+            }
+            async function editFirstItem() {
+                const panel = await rowMenu(null, false);
+                await page.locator(panel+' [aria-label="Editar item 01"]').click();
+            }
             async function settleMenu() {
                 if (mobile) return;
                 await openMenu();
@@ -95,6 +150,281 @@ const puppeteer = require('puppeteer');
                     // Let Chrome paint the final state of the fixed sidebar before a full-page capture.
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
                 });
+            }
+            if (stage === 'documentos-servico') {
+                await settleMenu();
+                await page.evaluate(() => document.fonts.ready);
+                const preview = '.fi-ta a[href$="origem=certificados#pdf"]';
+                await page.waitForSelector(preview, {visible:true});
+                const links = await page.$$eval('.fi-ta a[href*="/revisions/0/edit"]', nodes =>
+                    nodes.filter(n => n.offsetWidth).map(n => [n.innerText.trim(), n.getBoundingClientRect().right]));
+                assert.deepEqual(links.map(([label]) => label), ['Continuar edição', 'Visualizar']);
+                assert(links.every(([, right]) => right <= width));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                await page.close();
+                continue;
+            }
+            if (stage === 'editor' || stage === 'especificacoes') {
+                assert(await page.$(areas), 'Navegação do atendimento ausente em ' + stage);
+                assert(await page.evaluate(() => !!window.Livewire && !!document.querySelector('link[rel=stylesheet][href*="theme-"]')?.sheet),
+                    'Falha ao carregar recursos ' + await page.evaluate(() => JSON.stringify([...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(n=>new URL(n.src || n.href).pathname))));
+                await page.evaluate(() => document.fonts.ready);
+                await settleMenu();
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                assert.equal(await page.$eval(areas + ' [aria-current="page"] .fi-sidebar-item-label', el => el.textContent.trim()), stage === 'editor' ? 'Dados gerais' : 'Certificados e laudos');
+                assert.equal((await page.$$('[data-discard-changes]')).length, 1);
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                const editor = stage === 'editor';
+                const field = editor ? 'input[id$=".procedure_code"]' : 'input[id*="specifications."]';
+                const cancel = editor ? '.send-certificate-form a.fi-btn[href*="/certificates/queue"]' : 'a.fi-btn[href*="origem=certificados"]';
+                const modal = '[data-discard-changes].fi-modal-open .fi-modal-window';
+                async function switchSection(key) {
+                    await openMenu();
+                    const selector = areas + ' a[href="#' + key + '"]';
+                    await page.focus(selector);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(selector + '[aria-current="page"]');
+                    if (mobile) await page.waitForSelector('#fi-main-sidebar.fi-sidebar-open', {hidden: true});
+                    assert.equal(await page.$(modal), null);
+                }
+                if (editor) {
+                    assert(await page.evaluate(() => document.body.innerText.includes('Responsável pela elaboração')));
+                    assert.equal(await page.$eval(cancel, el => el.innerText.trim()), 'Voltar à fila');
+                    assert.equal(await page.$('iframe[title^="PDF da revisão"]'), null);
+                    await switchSection('pdf');
+                    const sheets = '[data-certificate-sheets]';
+                    const zoom = '[data-sheet-zoom]';
+                    if (width === 820) {
+                        await page.waitForFunction(() => document.body.innerText.includes('Não foi possível exibir a prévia'));
+                        assert.equal(await page.$eval(sheets, el => el.shadowRoot), null);
+                        await page.locator('[data-certificate-retry]').click();
+                    }
+                    await page.waitForFunction(() => document.querySelector('[data-certificate-sheets]')?.shadowRoot?.querySelector('article')?.innerText.includes('MAN-DOC'));
+                    await page.waitForSelector(zoom, {visible:true});
+                    assert.equal(await page.$('iframe[title^="PDF da revisão"]'), null);
+                    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+                    const fitted = await page.$eval(sheets, el => el.getBoundingClientRect().width);
+                    await page.screenshot({path:output+'/previa-'+width+'.png', fullPage:true});
+                    await page.locator(zoom).click();
+                    assert.equal(await page.$eval(zoom, el => el.textContent.trim()), 'Ajustar à largura');
+                    assert(await page.$eval(sheets, el => el.getBoundingClientRect().width) > fitted);
+                    await page.locator(zoom).click();
+                    assert.equal(await page.$eval(sheets, el => el.getBoundingClientRect().width), fitted);
+                    if (width === 1366) {
+                        const pagination = await page.evaluate(html => {
+                            const draft = new DOMParser().parseFromString(html, 'text/html');
+                            const rows = draft.querySelector('tbody');
+                            const sample = rows.rows[0];
+                            rows.replaceChildren();
+                            for (let i = 1; i <= 100; i++) {
+                                const row = sample.cloneNode(true);
+                                row.cells[0].textContent = String(i);
+                                rows.append(row);
+                            }
+                            const text = 'Observação com acentos e quebra de linha.\n'.repeat(280);
+                            draft.querySelector('.manual').textContent = text;
+                            const host = document.createElement('div');
+                            document.body.append(host);
+                            const root = host.attachShadow({mode: 'open'});
+                            root.append(draft.querySelector('style'));
+                            paginateCertificate(root, draft.body);
+                            const pages = [...root.querySelectorAll('article')];
+                            const result = {
+                                multiple: pages.length > 2,
+                                a4: pages.every(page => page.offsetHeight === pages[0].offsetHeight),
+                                rows: [...root.querySelectorAll('tbody tr')].map(row => Number(row.cells[0].textContent)),
+                                headers: root.querySelectorAll('thead').length > 1,
+                                intact: [...root.querySelectorAll('.manual')].map(el => el.textContent).join('') === text,
+                            };
+                            host.remove();
+                            return result;
+                        }, draftHtml);
+                        assert.deepEqual(pagination, {multiple:true, a4:true, rows:Array.from({length:100}, (_, i) => i+1), headers:true, intact:true});
+                    }
+                    await switchSection('historico');
+                    await page.waitForFunction(() => document.body.innerText.includes('Histórico da revisão'));
+                    await switchSection('procedimento');
+                    await page.waitForSelector(field, {visible:true});
+                    if (width === 1366) {
+                        await page.screenshot({path:output+'/procedimento-1366.png'});
+                        const temperature = 'input[id$=".temperature"]';
+                        await page.locator(temperature).fill('erro');
+                        await switchSection('pdf');
+                        await page.locator('.send-certificate-form button[type="submit"]').click();
+                        await page.waitForSelector('.send-certificate-form [data-validation-error]', {visible:true});
+                        assert.equal(new URL(page.url()).hash, '#procedimento');
+                        await page.locator(temperature).fill('24');
+                        await switchSection('pdf');
+                        await page.locator('.send-certificate-form button[type="submit"]').click();
+                        await page.waitForFunction(() => document.querySelector('[data-certificate-sheets]')?.shadowRoot?.querySelector('.conditions')?.innerText.includes('24'));
+                        await switchSection('procedimento');
+                        assert.equal(await page.$eval(temperature, el => el.value), '24');
+                    }
+                }
+                if (editor && width === 820) {
+                    await page.focus(cancel);
+                    await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+                } else {
+                    await page.locator(field).fill('42');
+                    if (editor) {
+                        await switchSection('padroes');
+                        await page.waitForFunction(() => document.body.innerText.includes('Padrões e rastreabilidade'));
+                        await switchSection('resultados');
+                        await page.waitForFunction(() => document.body.innerText.includes('Pontos de medição'));
+                        await switchSection('pdf');
+                        await page.waitForFunction(() => document.body.innerText.includes('Há alterações não salvas'));
+                        assert.equal(await page.$('[data-certificate-sheets]'), null);
+                        await switchSection('procedimento');
+                        assert.equal(await page.$eval(field, el => el.value), '42');
+                    }
+                    for (const action of ['continue', 'escape', 'discard']) {
+                        await page.locator(cancel).click();
+                        await page.waitForSelector(modal, {visible:true});
+                        if (action === 'discard') {
+                            await Promise.all([page.waitForNavigation(), page.locator(modal + ' .fi-color-danger.fi-btn').click()]);
+                            break;
+                        }
+                        if (action === 'escape') await page.keyboard.press('Escape');
+                        else await page.locator(modal + ' .fi-modal-footer button:not(.fi-color-danger)').click();
+                        await page.waitForSelector(modal, {hidden:true});
+                        assert.equal(await page.$eval(field, el => el.value), '42');
+                    }
+                }
+                const destination = new URL(page.url());
+                if (editor) assert(destination.pathname.endsWith('/certificates/queue'));
+                else {
+                    assert.equal(destination.searchParams.get('origem'), 'certificados');
+                    assert.equal(destination.searchParams.get('lista'), 'queue');
+                }
+                assert.equal(destination.searchParams.get('search'), 'MAN-DOC');
+                assert.equal(destination.searchParams.get('filters[state][value]'), 'draft');
+                assert.deepEqual(nativeDialogs, []);
+                assert.deepEqual(editorErrors, []);
+                await page.close();
+                continue;
+            }
+            if (receiptList) {
+                await settleMenu();
+                const section = '#case-custody';
+                assert(await page.$eval(section, element => element.innerText.includes('2 equipamentos')));
+                assert.equal(await page.$eval(section + ' a[target="_blank"]', link => link.innerText.trim()), 'Visualizar PDF');
+                assert.equal(await page.$eval(section + ' a[download]', link => link.innerText.trim()), 'Baixar PDF');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage: true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (receiptSelection) {
+                await settleMenu();
+                const cancel = '#case-custody form a[href*="custodia=recibos"]';
+                const selected = '#case-custody form input[type="checkbox"]:checked';
+                const modal = '#discard-changes .fi-modal-window';
+                const emit = '#case-custody a[href*="custodia=emitir"]';
+                const discard = '#discard-changes .fi-color-danger.fi-btn';
+                await page.waitForSelector(cancel, {visible: true});
+                assert.equal((await page.$$(selected)).length, 2);
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage: true});
+
+                await page.locator(cancel).click();
+                await page.waitForSelector(emit, {visible: true});
+                await page.locator(emit).click();
+                await page.waitForSelector(selected);
+                await page.focus(selected);
+                await page.keyboard.press('Space');
+                await page.waitForFunction(() => document.querySelector('#case-custody [role="status"]')?.innerText === '1 entrada selecionada');
+                for (const dismiss of ['Escape', 'continue']) {
+                    await page.locator(cancel).click();
+                    await page.waitForSelector(modal, {visible: true});
+                    if (dismiss === 'Escape') await page.keyboard.press('Escape');
+                    else await page.locator('#discard-changes button.fi-btn:not(.fi-color-danger)').click();
+                    await page.waitForSelector(modal, {hidden: true});
+                    assert.equal((await page.$$(selected)).length, 1);
+                }
+                await page.locator(cancel).click();
+                await page.waitForSelector(modal, {visible: true});
+                delayReceiptExit = true;
+                await page.locator(discard).click();
+                await page.waitForSelector(emit, {visible: true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.waitForNetworkIdle();
+                await responses;
+                await page.close();
+                continue;
+            }
+            if (stage.startsWith('execucao-')) {
+                await page.evaluate(() => document.fonts.ready);
+                if (stage !== 'execucao-ficha') await settleMenu();
+                await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                const text = await page.evaluate(() => document.body.innerText);
+                assert(text.includes('M01'));
+                if (stage === 'execucao-tabela') {
+                    assert(['M02', 'João de Teste', 'Iniciar serviço', 'Continuar', 'Vincular equipamento'].every(label => text.includes(label)));
+                    assert(!['M03', 'Por equipamento', 'Por serviço', 'Sem serviço vinculado', 'Continuar execução'].some(label => text.includes(label)));
+                    assert.equal((await page.$$('.execution-row')).length, 3);
+                    assert.equal((await page.$$('.execution-row[data-execution-status="pending"]')).length, 2);
+                    assert.deepEqual(await page.$$eval('.execution-table thead th', cells => cells.map(cell => cell.textContent.trim())), ['Serviço', 'Equipamento', 'Status', 'Responsável', 'Ação']);
+                    assert(await page.$$eval('.execution-row', rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)));
+                }
+                assert(!text.includes('165,50'));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                if (stage === 'execucao-tabela') {
+                    const trigger = '[data-start-service][data-linked="yes"]';
+                    assert.equal((await page.$$(trigger)).length, 1);
+                    await page.focus(trigger);
+                    await page.keyboard.press('Enter');
+                    const drawer = '.fi-modal-open .fi-modal-window';
+                    const waitForPanel = () => page.waitForFunction(selector => {
+                        const panel = document.querySelector(selector);
+                        return panel && panel.getBoundingClientRect().right <= innerWidth + 1
+                            && panel.getBoundingClientRect().width > 0 && !panel.getAnimations().length;
+                    }, {}, drawer);
+                    await page.waitForSelector(drawer, {visible:true});
+                    await responses;
+                    await waitForPanel();
+                    assert(await page.$eval(drawer, panel => panel.innerText.includes('Iniciar serviço') && panel.scrollWidth <= panel.clientWidth + 1));
+                    assert(await page.$eval(drawer, panel => panel.innerText.includes('Calibração de pressão') && !panel.innerText.includes('Quantidade')));
+                    await page.screenshot({path:output+'/inicio-vinculado-'+width+'.png'});
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector(drawer, {hidden:true});
+                    await responses;
+                    await page.locator('[data-link-equipment]').click();
+                    await page.waitForFunction(selector => document.querySelector(selector)?.innerText.includes('Vincular equipamento'), {}, drawer);
+                    await responses;
+                    await waitForPanel();
+                    await page.screenshot({path:output+'/vinculo-'+width+'.png'});
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector(drawer, {hidden:true});
+                    await responses;
+                    await page.locator('[data-execution-filter="mine"]').click();
+                    await page.waitForFunction(() => document.querySelectorAll('.execution-row').length === 1 && document.querySelector('.execution-row').innerText.includes('M01'));
+                    await page.locator('[data-execution-filter="all"]').click();
+                    await page.waitForSelector('[data-start-service][data-linked="no"]');
+                    await page.locator('[data-start-service][data-linked="no"]').click();
+                    await page.waitForSelector(drawer, {visible:true});
+                    await responses;
+                    await page.waitForFunction(selector => document.querySelector(selector)?.innerText.includes('Equipamento'), {}, drawer);
+                    await waitForPanel();
+                    await page.screenshot({path:output+'/inicio-sem-vinculo-'+width+'.png'});
+                    const notes = '.fi-modal-open textarea';
+                    await page.type(notes, 'Justificativa de teste');
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Continuar editando)').click();
+                    await page.waitForSelector(notes, {visible:true});
+                    assert.equal(await page.$eval(notes, field => field.value), 'Justificativa de teste');
+                    await page.focus(notes);
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Descartar)').click();
+                    await page.waitForSelector(drawer, {hidden:true});
+                    await responses;
+                    assert.equal((await page.$$('.execution-row[data-execution-status="pending"]')).length, 2);
+                }
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
             }
             if (stage === 'solicitacao' || stage === 'execucoes') {
                 await page.evaluate(() => document.fonts.ready);
@@ -116,7 +446,7 @@ const puppeteer = require('puppeteer');
                 await page.evaluate(() => document.fonts.ready);
                 await settleMenu();
                 assert.deepEqual(await page.$$eval('[data-item-place]', nodes => nodes.map(node => node.innerText.trim())),
-                    ['Campo · Navio I', 'Campo · Navio II', 'Laboratório']);
+                    ['Externo · Navio I', 'Externo · Navio II', 'Laboratório']);
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
                 const trigger = '[aria-label="Ver detalhes do item 02"]';
@@ -192,7 +522,7 @@ const puppeteer = require('puppeteer');
                 const content = await page.$eval('[data-order-view="informacoes"]', node => node.innerText);
                 assert.doesNotMatch(content, /Solicitante|Escopo do serviço|Responsabilidades das partes|Local de execução|Modalidade padrão|Local previsto para os serviços|Unidade ou instalação/);
                 assert.deepEqual(await page.$$eval(editor + ' .fi-section-header-heading', nodes => nodes.map(node => node.innerText.trim())),
-                    ['Planejamento operacional', 'Equipamentos e serviços', 'Observações']);
+                    ['Planejamento operacional', 'Serviços', 'Observações']);
                 await page.waitForNetworkIdle();
                 await settleMenu();
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
@@ -286,7 +616,7 @@ const puppeteer = require('puppeteer');
                 const drawer = '#case-item-drawer.fi-modal-open';
                 const classification = drawer+' select[id$=".classification_hint"]';
                 const price = drawer+' input[id$=".unit_price"]';
-                await page.locator('[aria-label="Editar item 01"]').click();
+                await editFirstItem();
                 await page.waitForSelector(classification, {visible:true});
                 if (stage === 'itens-classificacao') {
                     assert.equal(await page.$eval(classification, el => el.value), '');
@@ -386,29 +716,76 @@ const puppeteer = require('puppeteer');
             }
             if (stage === 'itens-inclusao') {
                 const drawer = '#case-item-drawer.fi-modal-open';
-                await page.locator('::-p-text(Adicionar item)').click();
-                await page.waitForSelector(drawer+' label[for$=".kind-none"]', {visible:true});
+                await page.locator(() => [...document.querySelectorAll('.case-items-editor button')]
+                    .find(button => button.innerText.trim() === 'Adicionar serviço')).click();
+                await page.waitForSelector(drawer+' .fi-modal-window', {visible:true});
                 await page.waitForNetworkIdle();
-                assert.equal(await page.$(drawer+' textarea, '+drawer+' .fi-fo-select'), null);
+                await page.waitForSelector(drawer+' .fi-fo-select', {visible:true});
+                await page.waitForSelector(drawer+' textarea[id$=".description"]', {visible:true});
                 assert(!await page.$eval(drawer, el => el.innerText.includes('Classificação prevista')));
-                assert(await page.$eval(drawer+' .fi-modal-footer .fi-color-primary', el => el.disabled));
+                assert(await page.$eval(drawer+' .fi-modal-footer .fi-color-primary', el => !el.disabled));
                 assert(await page.$eval(drawer, el => el.scrollWidth <= el.clientWidth));
+                const choices = await page.$$eval(drawer+' .send-equipment-choice .fi-btn', buttons =>
+                    buttons.map(el => [el.clientWidth, el.clientHeight, !!el.querySelector('svg'), el.scrollWidth]));
+                assert.equal(choices.length, 3);
+                assert(choices.every(([w, h, icon, text]) => icon && text <= w + 1 && h >= 44 && Math.abs(w - choices[0][0]) <= 1));
                 await page.screenshot({path:output+'/inicial-'+width+'.png'});
-                await page.locator(drawer+' label[for$=".kind-type"]').click();
+                await page.locator(() => [...document.querySelectorAll('#case-item-drawer .fi-fo-toggle-buttons-btn-ctn :is(label,button)')].find(el => el.innerText.trim() === 'Por tipo')).click();
                 await page.waitForSelector(drawer+' [wire\\:key*=".asset_type_id"]', {visible:true});
                 await page.waitForNetworkIdle();
-                assert.equal(await page.$$eval(drawer+' [wire\\:key*=".service_id"]', nodes => nodes.some(el => el.offsetWidth > 0)), false);
-                await page.locator(drawer+' label[for$=".kind-none"]').click();
+                assert.equal(await page.$$eval(drawer+' [wire\\:key*=".service_id"]', nodes => nodes.some(el => el.offsetWidth > 0)), true);
+                await page.locator(() => [...document.querySelectorAll('#case-item-drawer .fi-fo-toggle-buttons-btn-ctn :is(label,button)')].find(el => el.innerText.trim() === 'Identificar depois')).click();
                 await page.waitForSelector(drawer+' textarea[id$=".description"]', {visible:true});
                 await page.waitForNetworkIdle();
-                assert(await page.$eval(drawer, el => el.innerText.includes('Parecer técnico') && el.innerText.includes('Pontos de calibração') && !el.innerText.includes('TAG do equipamento')));
-                const warning = drawer+' .fi-callout.fi-color-warning[role="status"]';
-                await page.waitForSelector(warning+' .fi-callout-icon', {visible:true});
-                assert(await page.$eval(warning+' .fi-callout-heading', el => el.innerText.includes('Apenas um serviço compatível com a seleção atual.')));
-                assert.equal(await page.$eval(warning+' .fi-callout-description', el => el.innerText.trim()), 'Para consultar outros serviços, altere o equipamento.');
-                assert(await page.$eval(drawer, el => el.innerText.includes('Classificação prevista · Não aplicável') && el.scrollWidth <= el.clientWidth));
+                assert(!await page.$eval(drawer, el => el.innerText.includes('Apenas um serviço compatível')));
+                await page.locator(drawer+' [wire\\:key*=".service_id"] .fi-select-input-btn').click();
+                await page.waitForSelector('.fi-select-input-option', {visible:true});
+                const options = await page.$$eval('.fi-select-input-option', els => els.filter(el => el.offsetWidth).map(el => el.innerText.trim()));
+                assert.deepEqual(options.sort(), ['Parecer técnico', 'Serviço fictício']);
+                await page.screenshot({path:output+'/servicos-'+width+'.png'});
+                await page.locator('.fi-select-input-option ::-p-text(Parecer técnico)').click();
+                await page.waitForFunction(selector => document.querySelector(selector)?.innerText.includes('Classificação prevista · Não aplicável'), {}, drawer);
+                assert(await page.$eval(drawer, el => el.innerText.includes('Pontos de calibração') && !el.innerText.includes('TAG do equipamento') && el.scrollWidth <= el.clientWidth));
                 assert(await page.$eval(drawer+' .fi-modal-footer .fi-color-primary', el => !el.disabled));
-                await page.screenshot({path:output+'/sem-equipamento-'+width+'.png'});
+                await page.screenshot({path:output+'/identificar-depois-'+width+'.png'});
+                const chooseEquipment = label => page.locator(drawer+' .fi-fo-toggle-buttons-btn-ctn ::-p-text('+label+')').click();
+                const tagInput = drawer+' input[id$=".tag"]';
+                await chooseEquipment('Por tipo');
+                await page.waitForSelector(drawer+' [wire\\:key*=".asset_type_id"]', {visible:true});
+                await page.waitForNetworkIdle();
+                assert.equal(await page.$(tagInput), null);
+                await page.screenshot({path:output+'/por-tipo-'+width+'.png'});
+                await chooseEquipment('Equipamento do cliente');
+                const asset = drawer+' [wire\\:key*=".asset_id"] .fi-select-input-btn';
+                await page.locator(asset).click();
+                await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
+                await page.keyboard.type('MAN-025');
+                await page.locator('.fi-select-input-option ::-p-text(TAG MAN-025)').click();
+                await page.waitForNetworkIdle();
+                await page.waitForFunction(selector => document.querySelector(selector)?.innerText.includes('TAG MAN-025'), {}, asset);
+                assert.equal(await page.$(tagInput), null);
+                assert(await page.$eval(drawer, el => el.scrollWidth <= el.clientWidth));
+                assert(await page.$eval(drawer, el => el.innerText.includes('Parecer técnico')));
+                await page.screenshot({path:output+'/equipamento-'+width+'.png'});
+                const manufacturer = drawer+' input[id$=".equipment_data.manufacturer"]';
+                const model = drawer+' input[id$=".equipment_data.model"]';
+                await page.locator(drawer+' ::-p-text(Dados do equipamento)').click();
+                await page.waitForSelector(manufacturer, {visible:true});
+                await page.waitForSelector(model, {visible:true});
+                for (const selector of [manufacturer, model]) {
+                    const input = await page.$(selector);
+                    assert.equal(await input.evaluate(el => el.required || el.disabled), false);
+                    await input.focus();
+                    await page.keyboard.type(selector === model ? 'M-12' : 'Instrumentos Demo');
+                }
+                await page.$eval(model, el => el.scrollIntoView({block:'center'}));
+                await page.waitForNetworkIdle();
+                assert(await page.$eval(drawer, el => el.scrollWidth <= el.clientWidth));
+                await page.screenshot({path:output+'/dados-basicos-'+width+'.png'});
+                await chooseEquipment('Identificar depois');
+                await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Confirmar troca)').click();
+                await page.waitForNetworkIdle();
+                assert(!await page.$eval(drawer, el => el.innerText.includes('MAN-025')));
                 assert.deepEqual(nativeDialogs, []);
                 await page.close();
                 continue;
@@ -416,7 +793,8 @@ const puppeteer = require('puppeteer');
             if (stage === 'itens-avanco') {
                 const advance = '.case-advance-button button';
                 const pending = '.case-advance-button[inert]';
-                const quantity = '.case-items-table .ci-qty input';
+                const drawer = '#case-item-drawer.fi-modal-open';
+                const quantity = drawer+' input[id$=".quantity"]';
                 const errors = [];
                 page.on('pageerror', error => errors.push(error.message));
                 assert.equal(await page.$$eval('.case-advance', nodes => nodes.length), 1);
@@ -425,32 +803,25 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$(pending), null);
                 await page.evaluate(() => document.fonts.ready);
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
-                const changeQuantity = async (index, value) => {
-                    const field = (await page.$$(quantity))[index];
-                    await field.evaluate(el => { el.focus(); el.select(); });
-                    await page.keyboard.type(value);
-                    await page.keyboard.press('Tab');
-                    await page.waitForNetworkIdle();
-                };
-                await changeQuantity(0, '3');
+                await editFirstItem();
+                await page.waitForSelector(quantity, {visible:true});
+                await page.$eval(quantity, el => { el.focus(); el.select(); });
+                await page.keyboard.type('3');
+                await page.keyboard.press('Tab');
+                await page.waitForNetworkIdle();
                 await page.waitForSelector(pending);
                 assert(await page.evaluate(() => document.body.innerText.includes('Salve ou descarte as alterações')));
-                const box = await (await page.$(advance)).boundingBox();
-                await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-                await page.waitForNetworkIdle();
-                assert.equal(await page.$('.fi-modal-open'), null);
+                assert.equal(await page.$eval('td.ci-qty', el => el.textContent.trim()), '1');
                 if (width === 390) {
-                    await changeQuantity(1, '4');
-                    await page.locator('[aria-label="Salvar item 01"]').click();
-                    await page.waitForNetworkIdle();
-                    assert(await page.$(pending));
-                    assert.equal(await page.$$eval(quantity, rows => rows[1].value), '4');
-                    await page.locator('[aria-label="Salvar item 02"]').click();
-                    await page.waitForNetworkIdle();
+                    await page.locator(drawer+' .fi-modal-footer .fi-btn.fi-color-primary').click();
                 } else {
-                    await changeQuantity(0, '1');
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open:not(#case-item-drawer) .fi-modal-footer .fi-btn.fi-color-danger').click();
                 }
+                await page.waitForSelector(drawer, {hidden:true});
+                await page.waitForNetworkIdle();
                 await page.waitForSelector(pending, {hidden:true});
+                assert.deepEqual(await page.$$eval('td.ci-qty', rows => rows.map(el => el.textContent.trim())), [width === 390 ? '3' : '1', '2']);
                 await page.focus(advance);
                 await page.keyboard.press('Enter');
                 await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
@@ -471,13 +842,164 @@ const puppeteer = require('puppeteer');
                 await page.close();
                 continue;
             }
+            if (['itens-vazio', 'itens-parcial'].includes(stage)) {
+                await settleMenu();
+                const empty = stage === 'itens-vazio';
+                await page.waitForFunction(() => !document.querySelector('.fi-no-notification'));
+                assert.equal((await page.$$('tr.fi-ta-row')).length, empty ? 0 : 2);
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                if (empty) {
+                    await page.locator('button::-p-text(Adicionar equipamento)').click();
+                    const addOnly = '.fi-dropdown-panel ::-p-text(Apenas adicionar)';
+                    await page.waitForSelector(addOnly, {visible:true});
+                    await page.waitForNetworkIdle();
+                    await page.screenshot({path:output+'/opcoes-'+width+'.png'});
+                    await page.locator(addOnly).click();
+                } else {
+                    const menu = await rowMenu('CAMPO-02');
+                    await page.screenshot({path:output+'/acoes-equipamento-'+width+'.png'});
+                    await page.focus(menu+' [data-link-service]');
+                    await page.keyboard.press('Enter');
+                }
+                await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
+                await page.waitForNetworkIdle();
+                assert(await page.$eval('.fi-modal-open', (el, text) => el.innerText.includes(text), empty ? 'sem recebimento' : 'CAMPO-02'));
+                await page.screenshot({path:output+'/'+(empty ? 'apenas-adicionar' : 'vincular-servico')+'-'+width+'.png'});
+                if (empty) {
+                    const register = '.fi-modal-open ::-p-text(Cadastrar novo equipamento)';
+                    const name = '.fi-modal-open input[id$=".name"]';
+                    await page.locator(register).click();
+                    await page.waitForSelector(name, {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(await page.evaluate(() => document.body.innerText.includes('Cadastrar e adicionar ao atendimento')));
+                    assert(await page.$eval(name, el => {
+                        const drawer = el.closest('.fi-modal-window');
+                        return drawer.innerText.includes('mesmo se você descartar')
+                            && drawer.scrollWidth <= drawer.clientWidth;
+                    }));
+                    await page.screenshot({path:output+'/cadastro-equipamento-'+width+'.png'});
+                    await page.type(name, 'Cadastro temporário');
+                    await page.waitForNetworkIdle();
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Continuar editando)').click();
+                    await page.waitForSelector(name, {visible:true});
+                    assert.equal(await page.$eval(name, el => el.value), 'Cadastro temporário');
+                    await page.focus(name);
+                    await page.keyboard.press('Escape');
+                    await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Descartar cadastro)').click();
+                    await page.waitForSelector(name, {hidden:true});
+                    await page.waitForSelector(register, {visible:true});
+                    await page.waitForNetworkIdle();
+                }
+                if (!empty && width === 390) {
+                    await page.locator('.fi-modal-open .fi-select-input-btn').click();
+                    await page.locator('.fi-select-input-option ::-p-text(Saldo 2)').click();
+                    await page.locator('.fi-modal-open .fi-modal-footer .fi-btn.fi-color-primary').click();
+                    await page.waitForFunction(() => [...document.querySelectorAll('tr.fi-ta-row')].every(row => row.innerText.includes('1 serviço')));
+                } else {
+                    await page.keyboard.press('Escape');
+                }
+                await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (stage === 'equipamentos') {
+                await settleMenu();
+                assert.equal(await page.$eval(areas + ' [aria-current="page"]', el => el.textContent.trim()), 'Equipamentos');
+                assert.deepEqual(await page.$$eval('#case-custody .fi-tabs a', links => links.map(el => el.textContent.trim())),
+                    ['Equipamentos', 'Recibos de entrega']);
+                const rows = await page.$$('tr.fi-ta-row');
+                assert.equal(rows.length, 3);
+                assert.equal(await page.$$eval('tr.fi-ta-row', rows => rows.filter(row => row.innerText.includes('Não recebido')).length), 2);
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                await page.waitForFunction(() => !document.body.innerText.includes('Vínculos atualizados'));
+                await page.screenshot({path:output+'/equipamentos-'+width+'.png', fullPage:true});
+                const menu = await rowMenu('VINCULADO-01');
+                await page.$eval(menu, el => [...el.querySelectorAll('[role="menuitem"]')].find(item => item.innerText.trim() === 'Receber').focus());
+                await page.keyboard.press('Enter');
+                await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
+                await page.waitForNetworkIdle();
+                assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('VINCULADO-01') && el.innerText.includes('1 selecionado')));
+                await page.screenshot({path:output+'/receber-'+width+'.png'});
+                await page.keyboard.press('Escape');
+                await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                assert.deepEqual(nativeDialogs, []);
+                await page.close();
+                continue;
+            }
+            if (['itens-servicos', 'itens-vincular', 'recebimento'].includes(stage)) {
+                await settleMenu();
+                const current = {'itens-servicos':'Serviços', 'itens-vincular':'Serviços', recebimento:'Equipamentos'}[stage];
+                assert.deepEqual(await page.$$eval(areas + ' a[href*="aba=itens"]', links => links.map(el => el.textContent.trim())),
+                    ['Equipamentos e serviços', 'Serviços', 'Equipamentos']);
+                assert.equal(await page.$eval(areas + ' [aria-current="page"]', el => el.textContent.trim()), current);
+                assert.equal(await page.$('main .fi-tabs[aria-label="Equipamentos e serviços"]'), null);
+                if (stage === 'itens-vincular' && mobile) {
+                    await openMenu();
+                    await page.screenshot({path:output+'/menu-itens-'+width+'.png'});
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector('#fi-main-sidebar[inert]');
+                    await page.waitForNetworkIdle();
+                }
+                assert.equal(await page.$('a[href*="subaba=vinculos"]'), null);
+                assert.equal(Boolean(await page.$('.case-items-table')), stage !== 'recebimento');
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                if (stage !== 'recebimento') {
+                    await page.screenshot({path:output+'/'+stage+'-'+width+'.png', fullPage:true});
+                    assert.equal(await page.$eval('.case-editable .fi-section-header-heading', el => el.innerText.trim()), 'Serviços');
+                    assert.equal(await page.$('.ci-links button, .ci-mobile-links button'), null);
+                    assert.equal((await page.$$('.case-items-table [data-item-actions]')).length, stage === 'itens-vincular' ? 1 : 2);
+                    const menu = await rowMenu();
+                    assert.equal(await page.$eval('.case-items-scroll', el => el.scrollLeft), 0);
+                    const labels = await page.$$eval(menu+' [role="menuitem"]', nodes => nodes.map(el => el.innerText.trim()));
+                    assert.deepEqual(labels, ['Editar', stage === 'itens-vincular' ? 'Gerenciar vínculos' : 'Ver equipamentos', 'Excluir']);
+                    if (stage === 'itens-vincular') await page.screenshot({path:output+'/acoes-servico-'+width+'.png'});
+                    await page.keyboard.press('ArrowDown');
+                    assert(await page.evaluate(() => document.activeElement.matches('[data-equipment-counter]')));
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(await page.$eval('.fi-modal-open', (el, text) => el.innerText.includes(text), stage === 'itens-vincular' ? 'CAMPO-01' : 'LOTE-1'));
+                    await page.screenshot({path:output+'/painel-'+stage+'-'+width+'.png'});
+                    if (stage === 'itens-vincular') {
+                        const register = '.fi-modal-open ::-p-text(Cadastrar novo equipamento)';
+                        await page.waitForSelector(register, {visible:true});
+                        assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('não registram o recebimento')));
+                        await page.locator(register).click();
+                        await page.waitForSelector('.fi-modal-open input[id$=".name"]', {visible:true});
+                        await page.waitForNetworkIdle();
+                        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                        await page.keyboard.press('Escape');
+                        await page.waitForSelector(register, {visible:true});
+                        await page.waitForNetworkIdle();
+                    }
+                    if (stage === 'itens-vincular' && width === 390) {
+                        await page.locator('.fi-modal-open .fi-select-input-btn').click();
+                        await page.locator('.fi-select-input-option ::-p-text(CAMPO-02)').click();
+                        await page.locator('.fi-modal-open .fi-modal-heading').click();
+                        await page.keyboard.press('Escape');
+                        await page.locator('.fi-modal-open .fi-modal-footer ::-p-text(Continuar editando)').click();
+                        await page.waitForFunction(() => document.querySelector('.fi-modal-open .fi-select-input-value-ctn')?.innerText.includes('CAMPO-02'));
+                        await page.locator('.fi-modal-open .fi-modal-footer .fi-btn.fi-color-primary').click();
+                        await page.waitForFunction(() => document.querySelector('.case-items-table')?.innerText.includes('2/3'));
+                    } else {
+                        await page.keyboard.press('Escape');
+                    }
+                    await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                    assert.deepEqual(nativeDialogs, []);
+                    await page.close();
+                    continue;
+                }
+            }
             if (operations) {
                 await page.waitForSelector('.fi-ta', {visible: true});
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-                assert.equal(await page.$eval(areas + ' [aria-current="page"]', e => e.textContent.trim()),
-                    stage === 'recebimento' ? 'Recebimentos e devoluções' : 'Certificados');
-                assert.deepEqual(await page.$$eval(areas + ' a', links => links.map(a => a.textContent.trim()).slice(-5)),
-                    ['Recebimentos e devoluções', 'Execução', 'Certificados', 'Documentos', 'Histórico']);
+                assert.equal(await page.$eval(areas + ' [aria-current="page"] .fi-sidebar-item-label', e => e.textContent.trim()),
+                    stage === 'recebimento' ? 'Equipamentos' : 'Certificados e laudos');
+                assert.deepEqual(await page.$$eval(areas + ' a .fi-sidebar-item-label', links => links.map(a => a.textContent.trim()).slice(-4)),
+                    ['Execução', 'Certificados e laudos', 'Documentos', 'Histórico']);
                 assert(await page.evaluate(() => ['PAQ-01','PAQ-02'].every(tag => document.body.innerText.includes(tag))));
                 await openMenu();
                 await page.waitForNetworkIdle();
@@ -495,20 +1017,25 @@ const puppeteer = require('puppeteer');
                     if (stage === 'certificados') await page.screenshot({path:output+'/menu-'+width+'.png'});
                     await page.keyboard.press('Escape');
                     await page.waitForSelector('#fi-main-sidebar[inert]');
-                    await page.waitForFunction(() => document.querySelector('#fi-main-sidebar').getBoundingClientRect().right <= 0);
+                    await page.waitForFunction(() => {
+                        const sidebar = document.querySelector('#fi-main-sidebar');
+                        return !sidebar.classList.contains('fi-sidebar-open') && !sidebar.getAnimations().length
+                            && !sidebar.contains(document.elementFromPoint(10, 100));
+                    });
                 }
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png'});
                 if (stage === 'recebimento') {
-                    const button = await page.$('button::-p-text(Registrar recebimento)');
-                    assert(button);
-                    await button.focus();
-                    await page.keyboard.press('Enter');
+                    await page.locator('button::-p-text(Adicionar equipamento)').click();
+                    await page.locator('.fi-dropdown-panel ::-p-text(Adicionar e receber)').click();
                     await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
                     assert(!await page.evaluate(() => document.body.innerText.includes('Vincular recebimento a')));
                     await page.keyboard.press('Escape');
                     await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                    await page.waitForNetworkIdle();
                     await page.locator('tr.fi-ta-row .fi-dropdown-trigger button').click();
-                    await page.locator('.fi-dropdown-panel ::-p-text(Registrar devolução)').click();
+                    const returnAction = await page.waitForSelector('.fi-dropdown-panel ::-p-text(Registrar devolução)', {visible:true});
+                    await returnAction.evaluate(el => el.closest('button, a').focus());
+                    await page.keyboard.press('Enter');
                     const notes = '.fi-modal-open textarea';
                     await page.waitForSelector(notes, {visible:true});
                     await page.type(notes, 'Devolução parcial');
@@ -608,7 +1135,7 @@ const puppeteer = require('puppeteer');
                     [editing ? 'Informações' : 'Visualizar']);
             }
             if (stage === 'itens-equipamentos') {
-                await page.locator('[aria-label="Editar item 01"]').click();
+                await editFirstItem();
                 const drawer = '#case-item-drawer.fi-modal-open';
                 await page.waitForSelector(drawer+' .fi-fo-toggle-buttons-wrp', {visible:true});
                 for (const [kind, label] of [['type', 'Tipo de equipamento'], ['asset', 'Equipamento do cliente']]) {
@@ -790,6 +1317,7 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$('[data-proposal-editor] :is([aria-label="Dados do atendimento"], [data-proposal-destination="atendimento"])'), null);
                 assert(await page.$eval(table, el => el.scrollWidth <= el.clientWidth), 'Resumo de itens ultrapassa o cartão');
                 await openMenu();
+                assert.equal(await page.$eval('[data-proposal-items] h2', el => el.innerText.trim()), 'Serviços');
                 const caption = tab+' .fi-sidebar-item-label';
                 assert(await page.$eval(caption, el => el.innerText.trim() === 'Equipamentos e serviços'
                     && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
@@ -805,7 +1333,7 @@ const puppeteer = require('puppeteer');
                     const totals = document.querySelector('.send-proposal-totals').getBoundingClientRect();
                     const terms = document.querySelector('#case-scope').getBoundingClientRect();
                     return items.bottom <= totals.top && totals.bottom <= terms.top;
-                }), 'Resumo financeiro deve ficar entre Equipamentos e serviços e Escopo e condições');
+                }), 'Resumo financeiro deve ficar entre Serviços e Escopo e condições');
                 assert.equal(await page.$('.proposal-paper'), null);
                 assert.equal(await page.$$eval('[data-discard-changes]', els => els.length), 1);
                 assert.equal(await page.$(table+' :is(input,select,textarea), #case-item-drawer, [aria-label="Editar item 01"]'), null);
@@ -855,7 +1383,7 @@ const puppeteer = require('puppeteer');
                     await page.waitForSelector(modal, {visible:true});
                     await navigate(modal+' ::-p-text(Salvar e continuar)');
                     assert.equal(new URL(page.url()).searchParams.get('aba'), 'itens');
-                    await page.locator('[aria-label="Editar item 01"]').click();
+                    await editFirstItem();
                     const drawer = '#case-item-drawer.fi-modal-open';
                     const price = drawer+' input[id$=".unit_price"]';
                     await page.waitForSelector(price, {visible:true});
@@ -897,13 +1425,13 @@ const puppeteer = require('puppeteer');
                     assert.equal(await page.$('[id="form.customer_contact_id"]'), null);
                     await settleLayout();
                     await page.screenshot({path:output+'/atendimento-proposta-'+width+'.png',fullPage:mobile});
-                    const editContact = '.case-customer-actions ' + (width < 640 ? '.fi-icon-btn' : '.fi-btn') + '[href$="#case-contact"]';
+                    const editContact = '.case-customer-actions .fi-btn[href$="#case-contact"]';
                     assert(await page.$eval(editContact, el => el.href.includes('retorno=proposta') && !el.closest('[inert]')));
-                    await navigate(editContact);
-                    assert(await page.$('[id="form.customer_contact_id"]'));
+                    await page.locator(editContact).click();
+                    await page.waitForSelector('#case-request-drawer.fi-modal-open [id="form.customer_contact_id"]', {visible:true});
+                    assert.equal(await page.$('[data-request-editor] textarea[id$=".notes"]'), null);
                     assert.equal(await page.$(field), null);
                     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-                    if (!mobile) await openMenu();
                     await settleLayout();
                     await page.screenshot({path:output+'/solicitante-'+width+'.png',fullPage:mobile});
                     await navigate('button ::-p-text(Salvar e voltar à proposta)');
@@ -976,7 +1504,9 @@ const puppeteer = require('puppeteer');
                 } else {
                     assert.equal((await page.$$('.proposal-paper .pp-sign')).length, 1);
                     assert(await page.$$eval('.proposal-paper', papers => papers.every(p => p.offsetHeight <= 1123)));
-                    if (stage === 'proposta-compacta') {
+                    if (stage.startsWith('proposta-vinculos-')) {
+                        assert.equal((await page.$$('.proposal-paper tbody tr:not([aria-hidden])')).length, 2);
+                    } else if (stage === 'proposta-compacta') {
                         assert(rowCount >= 2 && rowCount < 12);
                         assert.equal((await page.$$('.proposal-paper tbody tr:not([aria-hidden])')).length, 2);
                         assert.equal(await page.$eval('.pp-technical', el => el.textContent), 'Condição técnica.\n'.repeat(16)+'Fim do escopo');
@@ -992,6 +1522,15 @@ const puppeteer = require('puppeteer');
                 await page.waitForNetworkIdle();
                 await settleMenu();
                 await page.screenshot({path:output+'/'+stage+'-'+width+'.png',fullPage:true});
+                if (stage.includes('-vinculos-')) {
+                    const paper = await page.$('.proposal-paper');
+                    const image = await paper.evaluate(el => JSON.stringify([el.innerText, ...Array.from(el.querySelectorAll('tr,header,footer,img'), n => [n.offsetWidth,n.offsetHeight,n.offsetTop]) ]));
+                    const reference = output+'/'+stage.split('-')[0]+'-referencia-'+width+'.json';
+                    if (stage.endsWith('-antes')) fs.writeFileSync(reference, image);
+                    else assert.equal(image, fs.readFileSync(reference, 'utf8'));
+                    await page.close();
+                    continue;
+                }
                 if (order) {
                     await page.locator('[data-sheet-zoom]').click();
                     await page.waitForSelector('[data-sheet-zoom][aria-pressed=true]');
@@ -1049,14 +1588,47 @@ const puppeteer = require('puppeteer');
                 assert(await page.$(areas + ' a[aria-current="page"][href*="aba=cliente"]'));
                 const details = '[data-customer-details]';
                 assert(await page.$eval(details, el => el.innerText.includes('Solicitante deste atendimento')));
-                for (const href of ['tel:+551133334444', 'mailto:ana@example.test', 'tel:+551133335555', 'mailto:porto@example.test']) {
+                for (const title of ['Pessoas de contato (2)', 'Unidades e instalações (2)']) {
+                    assert(await page.$eval(details, (el, text) => el.innerText.includes(text), title));
+                }
+                for (const href of ['tel:+551133334444', 'tel:+5511999998888', 'mailto:ana@example.test']) {
                     assert(await page.$(details + ' a[href="' + href + '"]'));
+                }
+                for (const row of ['[data-case-contact]', '[data-case-location]']) {
+                    assert.equal((await page.$$(row)).length, 2);
+                    assert(await page.$$eval(row, (rows, stacked) => rows.every(el => {
+                        const [name, field] = el.cells;
+                        const buttons = el.querySelectorAll('button');
+                        return el.scrollWidth <= el.clientWidth + 1 && buttons.length === 2
+                            && (stacked ? name.offsetLeft === field.offsetLeft && buttons[0].offsetHeight >= 44
+                                : name.offsetTop === field.offsetTop);
+                    }), width === 390));
                 }
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
                 if (!mobile) await page.screenshot({path:output+'/menu-cliente-'+width+'.png'});
                 await page.screenshot({path:output+'/cliente-'+width+'.png',fullPage:true});
-                for (const [label, field] of [['Editar cadastro','legal_name'], ['Editar contato','name'], ['Editar instalação','name']]) {
-                    await page.locator(details + ' button ::-p-text(' + label + ')').click();
+                const dialog = '.fi-modal-open .fi-modal-window';
+                for (const [label, heading, note, links, file] of [
+                    ['Ver contato', 'Detalhes do contato', 'Disponível pela manhã.', ['tel:+5511999998888', 'tel:+551133336666', 'mailto:ana@example.test'], 'contato'],
+                    ['Ver instalação', 'Detalhes da instalação', 'Acesso pela portaria 2.', ['tel:+551133335555', 'mailto:porto@example.test'], 'unidade'],
+                ]) {
+                    const trigger = details + ' button[aria-label="' + label + '"]';
+                    await page.focus(trigger);
+                    await page.keyboard.press('Enter');
+                    await page.waitForSelector(dialog, {visible:true});
+                    await page.waitForNetworkIdle();
+                    assert(await page.$eval(dialog, (el, heading, note) => el.innerText.includes(heading)
+                        && el.innerText.includes(note) && el.scrollWidth <= el.clientWidth, heading, note));
+                    assert.equal(await page.$(dialog + ' :is(textarea,select,input:not([type=hidden]))'), null);
+                    for (const href of links) assert(await page.$(dialog + ' a[href="' + href + '"]'));
+                    await page.screenshot({path:output+'/ver-'+file+'-'+width+'.png'});
+                    if (file === 'contato') await page.keyboard.press('Escape');
+                    else await page.locator(dialog + ' button ::-p-text(Fechar)').click();
+                    await page.waitForSelector(dialog, {hidden:true});
+                    await page.waitForNetworkIdle();
+                }
+                for (const [button, field] of [['button ::-p-text(Editar cadastro)','legal_name'], ['button[aria-label="Editar contato"]','name'], ['button[aria-label="Editar instalação"]','name']]) {
+                    await page.locator(details + ' ' + button).click();
                     const input = '.fi-modal-open input[id$=".' + field + '"]';
                     await page.waitForSelector(input, {visible:true});
                     await page.waitForNetworkIdle();
@@ -1080,7 +1652,7 @@ const puppeteer = require('puppeteer');
                 }
                 assert(await page.$eval(details, el => el.innerText.includes('Brisa Naval Engenharia Ltda.')));
                 if (width === selectedSizes.at(-1)[0]) {
-                    await page.locator(details + ' button ::-p-text(Editar contato)').click();
+                    await page.locator(details + ' button[aria-label="Editar contato"]').click();
                     const field = '.fi-modal-open input[id$=".position"]';
                     await page.waitForSelector(field, {visible:true});
                     await page.locator(field).fill('Compras e contratos');
@@ -1098,14 +1670,17 @@ const puppeteer = require('puppeteer');
                 assert.equal(await page.$(areas), null);
             } else {
                 await openMenu();
-                const sections = ['Fluxo', 'Atendimento', ...(itemsTab ? [] : ['Resumo', 'Cliente']), 'Equipamentos e serviços', 'Proposta', 'Ordem de serviço', 'Recebimentos e devoluções', 'Execução', 'Documentos', 'Histórico'];
+                const sections = ['Fluxo', 'Atendimento', ...(itemsTab ? [] : ['Resumo', 'Cliente']), 'Equipamentos e serviços', ...(itemsTab ? ['Serviços', 'Equipamentos'] : []), 'Proposta', 'Ordem de serviço', 'Execução', 'Documentos', 'Histórico'];
                 assert.deepEqual(await page.$$eval(areas + ' a', links => links.map(a => a.innerText.trim())),
                     stage.endsWith('pedido') ? sections.filter(label => label !== 'Execução') : sections);
-                assert.equal(await page.$eval(areas + ' [aria-current="page"]', e => e.innerText.trim()), itemsTab ? 'Equipamentos e serviços' : 'Resumo');
+                assert.equal(await page.$eval(areas + ' [aria-current="page"]', e => e.innerText.trim()), itemsTab ? 'Serviços' : 'Resumo');
                 if (itemsTab) {
                     assert.equal(await page.$$eval('.case-items-table tbody tr', rows => rows.length), stage === 'itens' ? 1 : 2);
                     assert(await page.$$eval('.ci-item-name', labels => labels.every(label => label.offsetHeight <= 24)));
-                    assert.equal(await page.$('.case-items-table select, .case-items-table textarea'), null);
+                    assert.equal(await page.$('.case-items-table :is(input, select, textarea, [contenteditable], [aria-label^="Salvar item"])'), null);
+                    if (width >= 820) {
+                        assert(await page.$eval('.case-items-scroll', el => el.scrollWidth <= el.clientWidth), 'A coluna Ações encobre o total');
+                    }
                     assert.equal(await page.$('[aria-label="Editar itens"]'), null);
                     assert.equal((await page.$$('[data-discard-changes]')).length, 1);
                     if (stage === 'itens') assert(await page.$eval('.case-items-table', e => e.innerText.includes('R$ 120,00')));
@@ -1152,7 +1727,7 @@ const puppeteer = require('puppeteer');
                 });
             }
             if (['pedido', 'liberada'].includes(stage)) {
-                const blocks = ['Informações do atendimento', 'Equipamentos e serviços'];
+                const blocks = ['Informações do atendimento', 'Serviços'];
                 if (stage === 'pedido') blocks.push('Observações gerais');
                 if (stage === 'liberada') blocks.push('Proposta comercial', 'Ordem de serviço');
                 assert.deepEqual(await page.$$eval('[data-case-summary] .fi-section-header-heading', nodes => nodes.map(n => n.innerText.trim())), blocks);
@@ -1191,9 +1766,18 @@ const puppeteer = require('puppeteer');
                 await page.waitForSelector('#case-item-details.fi-modal-open .fi-modal-window', {visible:true});
                 await page.keyboard.press('Escape');
                 await page.waitForSelector('#case-item-details', {hidden:true});
-                const edit = '[aria-label="Editar item 01"]';
-                assert(await page.$eval(edit, e => e.getBoundingClientRect().right <= innerWidth));
-                await page.locator(edit).click();
+                await page.waitForFunction(selector => document.activeElement.matches(selector), {}, summary);
+                if (stage === 'itens-pedido') {
+                    const menu = await rowMenu(null, false);
+                    await page.locator(menu+' ::-p-text(Excluir)').click();
+                    await page.waitForSelector('.fi-modal-open .fi-modal-window', {visible:true});
+                    assert(await page.$eval('.fi-modal-open', el => el.innerText.includes('Excluir item?')));
+                    await page.keyboard.press('Escape');
+                    await page.waitForSelector('.fi-modal-open .fi-modal-window', {hidden:true});
+                    await page.waitForNetworkIdle();
+                    assert.equal((await page.$$('.case-items-table tbody tr')).length, 2);
+                }
+                await editFirstItem();
                 await page.waitForSelector('#case-item-drawer.fi-modal-open .fi-modal-window', {visible:true});
                 await page.waitForNetworkIdle();
                 assert(await page.$eval('#case-item-drawer', e => e.innerText.includes('Salvar item') && e.innerText.includes('Modalidade')));
@@ -1278,70 +1862,76 @@ const puppeteer = require('puppeteer');
                 await page.waitForSelector('#case-item-drawer.fi-modal-open', {hidden:true});
                 await page.waitForNetworkIdle();
                 await responses;
-                const price = '.case-items-table .ci-price input';
+                const drawer = '#case-item-drawer.fi-modal-open';
+                const price = drawer + (stage === 'itens' ? ' input[id$=".unit_price"]' : ' input[id$=".negotiated_price"]');
+                const saved = stage === 'itens' ? 'R$ 120,00' : 'R$ 10,00';
+                const dialog = '.case-items-editor .fi-modal-open:not(#case-item-drawer) .fi-modal-window';
+                assert.equal(await page.$eval('td.ci-price', el => el.textContent.trim()), saved);
+                await editFirstItem();
                 await page.waitForSelector(price, {visible:true});
-                if (stage === 'itens-pedido' && width === 390) {
-                    const save = '[aria-label="Salvar item 01"]';
-                    await page.$eval(price, e => {e.focus(); e.select();});
-                    await page.keyboard.type('11');
-                    await page.waitForSelector(save, {visible:true});
-                    await page.locator(save).click();
-                    await page.waitForSelector(save, {hidden:true});
-                    await page.waitForNetworkIdle();
-                    assert.equal(await page.$eval('td.ci-total', e => e.innerText.trim()), 'R$ 11,00');
-                    await page.locator(edit).click();
-                    const drawerPrice = '#case-item-drawer.fi-modal-open input[id$=".negotiated_price"]';
-                    await page.waitForSelector(drawerPrice, {visible:true});
-                    await page.$eval(drawerPrice, e => {e.focus(); e.select();});
-                    await page.keyboard.type('10');
-                    await page.locator('#case-item-drawer .fi-modal-footer .fi-btn.fi-color-primary').click();
-                    await page.waitForSelector('#case-item-drawer.fi-modal-open', {hidden:true});
-                    await page.waitForNetworkIdle();
-                    assert.equal(await page.$eval('td.ci-total', e => e.innerText.trim()), 'R$ 10,00');
-                }
+                await page.waitForNetworkIdle();
                 await page.$eval(price, e => {e.focus(); e.select();});
                 await page.keyboard.type('150');
                 await page.keyboard.press('Tab');
                 await page.waitForNetworkIdle();
-                await responses;
-                await page.waitForSelector('[aria-label="Salvar item 01"]', {visible:true});
-                assert.equal(await page.$eval('[aria-label="Salvar item 01"]', e => e.innerText.trim()), 'Salvar');
+                await page.waitForFunction(selector => document.querySelector(selector).innerText.includes('R$ 150,00'), {}, drawer);
+                assert.equal(await page.$eval('td.ci-price', el => el.textContent.trim()), saved);
                 if (stage === 'itens') {
-                    await page.locator('[aria-label="Salvar item 01"]').click();
-                    const confirmation = '.case-items-editor .fi-modal-open .fi-modal-window';
-                    await page.waitForSelector(confirmation, {visible: true});
+                    await page.$eval(price, el => el.scrollIntoView({block:'center', behavior:'instant'}));
+                    await page.screenshot({path:output+'/itens-valores-'+width+'.png'});
+                    await page.locator(drawer+' .fi-modal-footer .fi-btn.fi-color-primary').click();
+                    await page.waitForSelector(dialog, {visible:true});
                     await page.waitForNetworkIdle();
-                    const content = await page.$eval(confirmation, e => e.innerText);
+                    const content = await page.$eval(dialog, e => e.innerText);
                     assert(content.includes('A proposta precisará de revisão') && content.includes('R$ 120,00') && content.includes('R$ 150,00'));
                     assert(!content.includes('revisão da OS'));
                     await page.screenshot({path:output+'/confirmar-preco-'+width+'.png'});
                     await page.keyboard.press('Escape');
-                    await page.waitForSelector(confirmation, {hidden:true});
+                    await page.waitForSelector(dialog, {hidden:true});
                     await page.waitForNetworkIdle();
-                    assert.equal(await page.$eval(price, e => parseFloat(e.value)), 150);
                 }
-                if (stage === 'itens-pedido') {
-                    await page.waitForSelector('.fi-no-notification', {hidden:true});
-                    await page.screenshot({path:output+'/'+stage+'-salvar-'+width+'.png'});
+                for (const action of ['escape', 'continue', 'finish']) {
+                    if (action === 'finish' && stage === 'itens-pedido' && width === 390) {
+                        await page.locator(drawer+' .fi-modal-footer .fi-btn.fi-color-primary').click();
+                        break;
+                    }
+                    await page.locator(drawer+' .fi-modal-footer ::-p-text(Cancelar)').click();
+                    await page.waitForSelector(dialog, {visible:true});
+                    assert(await page.$eval(dialog, el => el.innerText.includes('Descartar alterações do item?')));
+                    if (action === 'escape') await page.keyboard.press('Escape');
+                    else await page.locator(dialog+' .fi-modal-footer ::-p-text('+(action === 'continue' ? 'Continuar editando' : 'Descartar alterações')+')').click();
+                    await page.waitForSelector(dialog, {hidden:true});
+                    await page.waitForNetworkIdle();
+                    if (action !== 'finish') assert.equal(await page.$eval(price, el => parseFloat(el.value)), 150);
                 }
+                await page.waitForSelector(drawer, {hidden:true});
+                await page.waitForNetworkIdle();
+                const expected = stage === 'itens-pedido' && width === 390 ? 'R$ 150,00' : saved;
+                assert.equal(await page.$eval('td.ci-price', el => el.textContent.trim()), expected);
+                assert.equal(await page.$eval('td.ci-total', el => el.textContent.trim()), expected);
+                await openMenu();
+                await Promise.all([page.waitForNavigation(), page.locator(areas+' a[href*="aba=atendimento"]').click()]);
+                assert.equal(await page.$('.fi-modal-open'), null);
             }
-            if (itemsTab || stage === 'pedido') {
+            if (stage === 'pedido') {
                 const modal = '#discard-changes.fi-modal-open .fi-modal-window';
-                const input = itemsTab ? '.case-items-table .ci-price input' : '[data-request-editor] textarea[id$=".notes"]';
-                if (!itemsTab) {
-                    await customerButton('Editar solicitante e local').click();
-                    await page.waitForSelector(input, {visible:true});
-                    assert.deepEqual(await page.$$eval('[data-request-editor] form .fi-btn', buttons => buttons.filter(b => b.offsetWidth).map(b => b.innerText.trim())), ['Salvar']);
-                    assert.equal((await page.$$('[data-discard-changes]')).length, 1);
-                    await page.$eval(input, e => {e.focus(); e.select();});
-                    await page.keyboard.type('Conferir o pedido');
-                    await page.waitForSelector('.case-advance-button[inert]');
-                    assert(await page.$('[inert] [aria-label="Mais opções do atendimento"]'));
-                }
+                const input = '[data-request-editor] textarea[id$=".notes"]';
+                assert(await page.$('[data-case-summary] a[href*="subaba=servicos"]'));
+                await page.locator('[aria-label="Editar observações gerais"]').click();
+                await page.waitForFunction(selector => document.activeElement.matches(selector), {}, input);
+                await page.waitForNetworkIdle();
+                await page.screenshot({path:output+'/informacoes-'+width+'.png'});
+                await page.waitForSelector(input, {visible:true});
+                assert.deepEqual(await page.$$eval('#case-request-drawer .fi-modal-footer .fi-btn', buttons => buttons.filter(b => b.offsetWidth).map(b => b.innerText.trim())), ['Cancelar','Salvar']);
+                assert.equal((await page.$$('[data-discard-changes]')).length, 1);
+                await page.$eval(input, e => {e.focus(); e.select();});
+                await page.keyboard.type('Conferir o pedido');
+                await page.waitForSelector('.case-advance-button[inert]');
+                assert(await page.$('[inert] [aria-label="Mais opções do atendimento"]'));
                 for (const action of ['escape','continue','discard']) {
-                    await openMenu();
-                    await page.$eval(tab, e => e.scrollIntoView({block: 'center'}));
-                    await page.locator(tab).click();
+                    if (action === 'escape') await page.keyboard.press('Escape');
+                    else if (action === 'continue') await page.locator('#case-request-drawer .fi-modal-close-btn').click();
+                    else await page.locator('#case-request-drawer a[x-ref="cancelRequest"]').click();
                     await page.waitForSelector(modal, {visible:true});
                     assert.equal((await page.$$(modal)).length, 1);
                     if (action === 'discard') {
@@ -1356,14 +1946,19 @@ const puppeteer = require('puppeteer');
                         await page.locator(keep).click();
                     }
                     await page.waitForSelector('#discard-changes .fi-modal-window', {hidden:true});
-                    if (itemsTab) assert.equal(await page.$eval(input, e => parseFloat(e.value)), 150);
-                    else assert.equal(await page.$eval(input, e => e.value), 'Conferir o pedido');
+                    assert.equal(await page.$eval(input, e => e.value), 'Conferir o pedido');
                 }
-                if (stage === 'pedido' && width === sizes.at(-1)[0]) {
+                if (width === sizes.at(-1)[0]) {
                     await page.goto('https://localhost/fixture', {waitUntil:'networkidle0'});
-                    await customerButton('Editar solicitante e local').click();
+                    await page.locator('[aria-label="Editar solicitante e local"]').click();
                     await page.waitForSelector(input, {visible:true});
-                    assert.deepEqual(await page.$$eval('[data-request-editor] form .fi-btn', buttons => buttons.filter(b => b.offsetWidth).map(b => b.innerText.trim())), ['Salvar']);
+                    await Promise.all([page.waitForNavigation(), page.locator('#case-request-drawer a[x-ref="cancelRequest"]').click()]);
+                    assert.equal(new URL(page.url()).searchParams.get('aba'), 'atendimento');
+
+                    await page.goto('https://localhost/fixture', {waitUntil:'networkidle0'});
+                    await page.locator('[aria-label="Editar solicitante e local"]').click();
+                    await page.waitForSelector(input, {visible:true});
+                    assert.deepEqual(await page.$$eval('#case-request-drawer .fi-modal-footer .fi-btn', buttons => buttons.filter(b => b.offsetWidth).map(b => b.innerText.trim())), ['Cancelar','Salvar']);
                     assert.equal((await page.$$('[data-discard-changes]')).length, 1);
                     await page.$eval(input, e => {e.focus(); e.select();});
                     await page.keyboard.type('Salvar sem encaminhar');
@@ -1385,5 +1980,7 @@ const puppeteer = require('puppeteer');
         reader.close();
         process.stdin.destroy();
         await browser.close();
+        // PHPUnit keeps its navigation bridge open for the duration of these captures.
+        if (receiptSelection || receiptList || stage === 'editor') process.exit(process.exitCode ?? 0);
     }
 })().catch(error=>{console.error(error);process.exitCode=1;});

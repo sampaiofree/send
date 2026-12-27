@@ -104,8 +104,18 @@ class CustomerRequest extends Model
 
     public function draftData(bool $includePrices = false): array
     {
+        return $this->requestData($includePrices ? ['classification_hint', ...CustomerRequestItem::PRICES] : []);
+    }
+
+    public function auditData(): array
+    {
+        return $this->requestData(['tag', 'classification_hint', ...CustomerRequestItem::PRICES]);
+    }
+
+    private function requestData(array $additionalItemFields): array
+    {
         return ['desired_date' => $this->desired_date?->toDateString()] + $this->only(self::FIELDS) + [
-            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS, ...($includePrices ? ['classification_hint', ...CustomerRequestItem::PRICES] : [])]))->all(),
+            'items' => $this->items->map(fn ($item) => $item->only(['id', ...CustomerRequestItem::FIELDS, ...$additionalItemFields]))->all(),
         ];
     }
 }

@@ -1,6 +1,7 @@
 @php
     use App\Enums\CustomerPersonType;
     use App\Filament\Resources\CustomerResource;
+    use App\Services\Customers\PhoneNumbers;
     use App\Services\Customers\TaxIdentifier;
 
     $individual = $customer->person_type === CustomerPersonType::Individual;
@@ -32,63 +33,125 @@
             @endif
         </dl>
     </x-filament::section>
-    <x-filament::section compact collapsible heading="Pessoas de contato" icon="heroicon-o-users">
+    <x-filament::section compact collapsible :has-content-el="false" class="case-client-records"
+        heading="Pessoas de contato ({{ $contacts->count() }})" icon="heroicon-o-users">
         <x-slot name="afterHeader">{{ $this->manageContactAction }}</x-slot>
-        <div class="divide-y divide-gray-200 dark:divide-white/10">
-            @forelse($contacts as $contact)
-                <div class="space-y-3 py-4 first:pt-0 last:pb-0" wire:key="case-contact-{{ $contact->id }}">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <strong class="font-semibold">{{ $contact->name }}</strong>
-                        @if($contact->id === $contactId)<x-filament::badge color="info">Solicitante deste atendimento</x-filament::badge>@endif
-                        @if(!$contact->active)<x-filament::badge color="gray">Inativo</x-filament::badge>
-                        @elseif($contact->is_primary)<x-filament::badge>Principal</x-filament::badge>@endif
-                        @if(filled($contact->position))<span class="text-gray-600 dark:text-gray-400">{{ $contact->position }}</span>@endif
-                        <div class="sm:ms-auto">{{ ($this->manageContactAction)(['id' => $contact->id]) }}</div>
-                    </div>
-                    <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        @include('filament.service-cases.customer-channels', ['person' => $contact])
-                        @if(filled($contact->notes))
-                            <div class="sm:col-span-2"><dt>Observações</dt><dd class="whitespace-pre-line">{{ $contact->notes }}</dd></div>
-                        @endif
-                    </dl>
-                </div>
-            @empty
-                <p>Nenhum contato cadastrado.</p>
-            @endforelse
-        </div>
+        @if($contacts->isEmpty())
+            <p class="p-4">Nenhum contato cadastrado.</p>
+        @else
+            <table aria-label="Pessoas de contato">
+                <thead>
+                    <tr>
+                        <th scope="col">Contato</th>
+                        <th scope="col">Telefone</th>
+                        <th scope="col">E-mail</th>
+                        <th scope="col">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($contacts as $contact)
+                        @php
+                            $phones = PhoneNumbers::display($contact->phones, $contact->phone);
+                            $firstPhone = $phones[0] ?? null;
+                        @endphp
+                        <tr wire:key="case-contact-{{ $contact->id }}" data-case-contact="{{ $contact->id }}">
+                            <th scope="row">
+                                <strong class="font-semibold">{{ $contact->name }}</strong>
+                                @if(filled($contact->position))
+                                    <span class="block text-gray-600 dark:text-gray-400">{{ $contact->position }}</span>
+                                @endif
+                                <div class="case-client-badges">
+                                    @if($contact->id === $contactId)
+                                        <x-filament::badge color="info">Solicitante deste atendimento</x-filament::badge>
+                                    @endif
+                                    @if(!$contact->active)
+                                        <x-filament::badge color="gray">Inativo</x-filament::badge>
+                                    @elseif($contact->is_primary)
+                                        <x-filament::badge>Principal</x-filament::badge>
+                                    @endif
+                                </div>
+                            </th>
+                            <td>
+                                <span class="case-client-label" aria-hidden="true">Telefone</span>
+                                @if($firstPhone && preg_match('/^\+[0-9 ().-]+$/D', $firstPhone))
+                                    <a href="tel:+{{ preg_replace('/\D/', '', $firstPhone) }}">{{ $firstPhone }}</a>
+                                @else
+                                    {{ $firstPhone ?? '—' }}
+                                @endif
+                                @if(count($phones) > 1)
+                                    <x-filament::badge color="gray" size="sm">
+                                        +{{ count($phones) - 1 }}
+                                        <span class="sr-only">{{ count($phones) === 2 ? 'telefone adicional' : 'telefones adicionais' }} nos detalhes</span>
+                                    </x-filament::badge>
+                                @endif
+                            </td>
+                            <td>
+                                <span class="case-client-label" aria-hidden="true">E-mail</span>
+                                @if(filled($contact->email))
+                                    <a href="mailto:{{ $contact->email }}">{{ $contact->email }}</a>
+                                @else
+                                    —
+                                @endif
+                            </td>
+                            <td>
+                                <div class="case-client-actions">
+                                    {{ ($this->viewContactAction)(['id' => $contact->id]) }}
+                                    {{ ($this->manageContactAction)(['id' => $contact->id]) }}
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
     </x-filament::section>
-    <x-filament::section compact collapsible heading="Unidades e instalações" icon="heroicon-o-building-office-2">
+    <x-filament::section compact collapsible :has-content-el="false" class="case-client-records"
+        heading="Unidades e instalações ({{ $locations->count() }})" icon="heroicon-o-building-office-2">
         <x-slot name="afterHeader">{{ $this->manageLocationAction }}</x-slot>
-        <div class="divide-y divide-gray-200 dark:divide-white/10">
-            @forelse($locations as $location)
-                <div class="space-y-3 py-4 first:pt-0 last:pb-0" wire:key="case-location-{{ $location->id }}">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <strong class="font-semibold">{{ $location->name }}</strong>
-                        @if($location->id === $locationId)<x-filament::badge color="info">Local deste atendimento</x-filament::badge>@endif
-                        <x-filament::badge color="gray">{{ $location->locationType?->name ?? $location->type->getLabel() }}</x-filament::badge>
-                        @if(!$location->active)<x-filament::badge color="warning">Inativa</x-filament::badge>@endif
-                        <div class="sm:ms-auto">{{ ($this->manageLocationAction)(['id' => $location->id]) }}</div>
-                    </div>
-                    <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                        @foreach(['code' => 'Código da instalação', 'external_code' => 'Código no cliente', 'vessel_type' => 'Tipo de embarcação', 'imo_number' => 'Número IMO', 'responsible_name' => 'Responsável no local'] as $field => $label)
-                            @if(filled($location->$field))
-                                <div><dt>{{ $label }}</dt><dd>{{ $location->$field }}</dd></div>
-                            @endif
-                        @endforeach
-                        @if(filled($location->phone) || filled($location->email))
-                            @include('filament.service-cases.customer-channels', ['person' => $location])
-                        @endif
-                        @if(filled($address = CustomerResource::addressSummary($location->address)))
-                            <div class="col-span-full"><dt>Endereço</dt><dd>{{ $address }}</dd></div>
-                        @endif
-                        @if(filled($location->notes))
-                            <div class="sm:col-span-2"><dt>Observações</dt><dd class="whitespace-pre-line">{{ $location->notes }}</dd></div>
-                        @endif
-                    </dl>
-                </div>
-            @empty
-                <p>Nenhuma unidade ou instalação adicional.</p>
-            @endforelse
-        </div>
+        @if($locations->isEmpty())
+            <p class="p-4">Nenhuma unidade ou instalação adicional.</p>
+        @else
+            <table aria-label="Unidades e instalações">
+                <thead>
+                    <tr>
+                        <th scope="col">Unidade</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Cidade/UF</th>
+                        <th scope="col">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($locations as $location)
+                        <tr wire:key="case-location-{{ $location->id }}" data-case-location="{{ $location->id }}">
+                            <th scope="row">
+                                <strong class="font-semibold">{{ $location->name }}</strong>
+                                <div class="case-client-badges">
+                                    @if($location->id === $locationId)
+                                        <x-filament::badge color="info">Local deste atendimento</x-filament::badge>
+                                    @endif
+                                    @if(!$location->active)
+                                        <x-filament::badge color="warning">Inativa</x-filament::badge>
+                                    @endif
+                                </div>
+                            </th>
+                            <td>
+                                <span class="case-client-label" aria-hidden="true">Tipo</span>
+                                {{ $location->type_name ?: '—' }}
+                            </td>
+                            <td>
+                                <span class="case-client-label" aria-hidden="true">Cidade/UF</span>
+                                {{ implode(' / ', array_filter([$location->address['city'] ?? null, $location->address['state'] ?? null], filled(...))) ?: '—' }}
+                            </td>
+                            <td>
+                                <div class="case-client-actions">
+                                    {{ ($this->viewLocationAction)(['id' => $location->id]) }}
+                                    {{ ($this->manageLocationAction)(['id' => $location->id]) }}
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
     </x-filament::section>
 </div>

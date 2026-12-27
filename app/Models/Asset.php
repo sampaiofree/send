@@ -18,15 +18,17 @@ class Asset extends Model
     }
 
     protected $fillable = [
-        'customer_id', 'customer_location_id', 'customer_location_sector_id', 'asset_type_id', 'asset_type_version_id',
+        'customer_id', 'customer_location_id', 'asset_type_id', 'asset_type_version_id',
         'name', 'tag', 'serial_number', 'manufacturer', 'model', 'location_detail',
         'specifications', 'status', 'notes',
     ];
 
+    protected $hidden = ['legacy_customer_location_sector_id', 'legacy_location_detail'];
+
     protected function casts(): array
     {
         return [
-            'customer_id' => 'integer', 'customer_location_id' => 'integer', 'customer_location_sector_id' => 'integer',
+            'customer_id' => 'integer', 'customer_location_id' => 'integer',
             'asset_type_id' => 'integer', 'asset_type_version_id' => 'integer',
             'specifications' => 'array', 'status' => AssetStatus::class,
         ];
@@ -59,11 +61,6 @@ class Asset extends Model
         return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
     }
 
-    public function locationSector(): BelongsTo
-    {
-        return $this->belongsTo(CustomerLocationSector::class, 'customer_location_sector_id');
-    }
-
     public function executionItems(): HasMany
     {
         return $this->hasMany(ServiceExecutionItem::class);
@@ -71,7 +68,7 @@ class Asset extends Model
 
     public function locationFingerprint(): string
     {
-        return hash('sha256', json_encode($this->only('id', 'customer_location_id', 'customer_location_sector_id', 'location_detail'), JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode($this->only('id', 'customer_location_id', 'location_detail'), JSON_THROW_ON_ERROR));
     }
 
     public function locationMovements(): HasMany

@@ -46,7 +46,7 @@
                     @foreach($snapshot['items'] as $item)
                         <div class="py-3 text-sm"><p class="font-medium">Item {{ $item['line_no'] }} · {{ $item['service']['name'] }}</p>
                             <p>{{ $item['asset']['internal_code'] ?? $item['type']['name'] ?? 'Sem equipamento' }} {{ $item['asset']['tag'] ?? '' }} · Quantidade {{ str_replace('.', ',', rtrim(rtrim(bcadd($item['quantity'], '0', 3), '0'), '.')) }}</p>
-                            <p class="text-gray-500 dark:text-gray-400">{{ $item['planned_mode'] === 'field' ? 'Campo' : 'Laboratório' }} · {{ $item['location']['name'] ?? '—' }}</p>
+                            <p class="text-gray-500 dark:text-gray-400">{{ \App\Services\PlannedMode::OPTIONS[$item['planned_mode']] ?? 'A definir' }} · {{ $item['location']['name'] ?? '—' }}</p>
                             <p class="whitespace-pre-line wrap-anywhere">{{ $item['description'] }}</p>
                             @if($item['notes'])<p class="text-gray-500 whitespace-pre-line wrap-anywhere dark:text-gray-400">{{ $item['notes'] }}</p>@endif
                             @if(filled($item['technical_instructions'] ?? null))<p class="mt-2 whitespace-pre-line wrap-anywhere"><strong>Instruções técnicas</strong><br>{{ $item['technical_instructions'] }}</p>@endif

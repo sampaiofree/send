@@ -230,6 +230,33 @@ class IntegrationSettingsTest extends AuthorizationTestCase
         $this->assertStringNotContainsString(self::URL, $this->events().json_encode(session()->all()).$page->html());
     }
 
+    public function test_integration_test_results_refresh_the_menu_and_page_without_disclosing_credentials(): void
+    {
+        $this->manage->save(Channel::Smtp, 0, self::SMTP);
+        $args = ['channel' => 'smtp', 'version' => 1];
+        $this->process->result = 'auth_failed';
+        $page = Livewire::test(IntegrationSettings::class)
+            ->assertSee('data-settings-callout="communications"', false)
+            ->mountAction('test', arguments: $args)->setActionData(['recipient' => self::RECIPIENT])
+            ->callMountedAction()->assertDispatched('refresh-sidebar')
+            ->assertSee('data-level="danger"', false)->assertDontSee('distinctive-PaSsWoRd');
+        $this->get('https://localhost/app/'.$this->member->tenant->slug)->assertOk()
+            ->assertSee('data-settings-notice="communications"', false)->assertSee('data-level="danger"', false)
+            ->assertDontSee('distinctive-PaSsWoRd')->assertDontSee(self::RECIPIENT);
+
+        $this->activate($this->member);
+        Filament::setTenant($this->member->tenant);
+        $this->process->result = 'success';
+        $page->mountAction('test', arguments: $args)->setActionData(['recipient' => self::RECIPIENT])
+            ->callMountedAction()->assertDispatched('refresh-sidebar')
+            ->assertDontSee('data-settings-callout="communications"', false);
+        $page->mountAction('disable', arguments: $args)->callMountedAction()->assertDispatched('refresh-sidebar')
+            ->assertSee('data-settings-callout="communications"', false)->assertSee('data-level="warning"', false);
+        $args['version']++;
+        $page->mountAction('enable', arguments: $args)->callMountedAction()->assertDispatched('refresh-sidebar')
+            ->assertSee('Pendente de teste');
+    }
+
     public function test_smtp_lifecycle_and_isolation_in_one_process(): void
     {
         $global = config('mail');

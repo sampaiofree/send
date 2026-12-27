@@ -2,8 +2,10 @@
 
 namespace App\Actions\CustomerRequests;
 
+use App\Actions\ServiceCases\ItemEquipment;
 use App\Enums\AssetCustodyEventType;
 use App\Enums\CustomerRequestStatus as Status;
+use App\Models\Asset;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\CustomerRequestItem;
@@ -13,6 +15,7 @@ use App\Models\ServiceCase;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
+use App\Services\Company\CompanyReadiness;
 use App\Services\CustomerRequests\RequestEquipment;
 use App\Services\PlannedMode;
 use App\Services\Proposals\ProposalTotals;
@@ -56,7 +59,7 @@ final readonly class ManageCustomerRequests
         return $this->transaction->run(function () use ($actor, $input, $record, $version, $registrationKey) {
             if ($record) {
                 $request = $this->locked($actor, $record, 'update', $version);
-                $before = $request->draftData(includePrices: true);
+                $before = $request->auditData();
             } else {
                 Gate::forUser($actor)->authorize('create', CustomerRequest::class);
                 $request = new CustomerRequest;
@@ -70,6 +73,7 @@ final readonly class ManageCustomerRequests
                     }
                     $request->registration_key = $registrationKey;
                 }
+                app(CompanyReadiness::class)->assertCanStart();
                 $request->created_by_membership_id = $this->context->membership()->id;
                 $before = [];
             }
@@ -88,7 +92,14 @@ final readonly class ManageCustomerRequests
             foreach ($data['items'] as $row) {
                 $id = Arr::pull($row, 'id');
                 if ($id) {
-                    $existing->pull($id)->fill($row)->save();
+                    $item = $existing->pull($id);
+                    $item->fill($row);
+                    // A legacy manual tag belongs only to the original equipment selection.
+                    if ($item->isDirty(['asset_id', 'asset_type_id'])) {
+                        $item->tag = null;
+                    }
+                    $item->save();
+                    ItemEquipment::add($item);
                 } else {
                     // Bulk insert bypasses Eloquent casts. Serialize through the same model as updates.
                     $newItems[] = ['customer_request_id' => $request->id]
@@ -97,10 +108,11 @@ final readonly class ManageCustomerRequests
             }
             CustomerRequestItem::query()->insert($newItems);
             if ($existing->isNotEmpty()) {
+                ItemEquipment::guardRemoval($existing);
                 $request->items()->whereKey($existing->modelKeys())->delete();
             }
             $request->refresh();
-            $this->audit->current($actor, $record ? 'customer_request.updated' : 'customer_request.created', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
+            $this->audit->current($actor, $record ? 'customer_request.updated' : 'customer_request.created', 'customer_request', $request->id, $before, $request->auditData(), customerId: $request->customer_id);
 
             return $request;
         });
@@ -112,7 +124,7 @@ final readonly class ManageCustomerRequests
         return $this->transaction->run(function () use ($actor, $record, $version, $items) {
             throw_if(ServiceCase::enabled(), AuthorizationException::class);
             $request = $this->locked($actor, $record, 'convert', $version);
-            $before = $request->draftData(includePrices: true);
+            $before = $request->auditData();
             Validator::make(['items' => $items], [
                 'items' => 'required|array|list|size:'.$request->items->count(),
                 'items.*' => 'array:id,service_id,planned_mode,negotiated_price',
@@ -133,11 +145,11 @@ final readonly class ManageCustomerRequests
                 }
             }
             unset($item);
-            CustomerRequestItem::query()->priceSubmittedItems($request, $this->resolveItems($items, $request, $request->default_mode));
+            CustomerRequestItem::query()->priceSubmittedItems($request, $this->resolveItems($items, $request, $request->default_mode, $request->customer_id));
             $request->version++;
             $request->save();
             $request->refresh();
-            $this->audit->current($actor, 'customer_request.updated', 'customer_request', $request->id, $before, $request->draftData(includePrices: true), customerId: $request->customer_id);
+            $this->audit->current($actor, 'customer_request.updated', 'customer_request', $request->id, $before, $request->auditData(), customerId: $request->customer_id);
 
             return $request;
         });
@@ -251,8 +263,12 @@ final readonly class ManageCustomerRequests
             'items.*.planned_mode' => 'nullable|in:field,laboratory',
             'items.*.service_id' => 'nullable|integer|min:1', 'items.*.asset_id' => 'nullable|integer|min:1', 'items.*.asset_type_id' => 'nullable|integer|min:1',
             'items.*.quantity' => ['required', 'regex:'.ProposalTotals::QUANTITY_PATTERN, 'numeric', 'gt:0'],
-            'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.tag' => 'nullable|string|max:255', 'items.*.customer_location_id' => 'nullable|integer|min:1', 'items.*.calibration_points' => 'nullable|string|max:2000',
-        ], ['items.*.quantity.gt' => 'Informe uma quantidade positiva.', 'items.*.quantity.regex' => 'Use até nove dígitos e três casas decimais.'])->validate();
+            'items.*.description' => 'nullable|string|max:10000', 'items.*.notes' => 'nullable|string|max:5000', 'items.*.measurement_range' => 'nullable|string|max:255', 'items.*.customer_location_id' => 'nullable|integer|min:1', 'items.*.calibration_points' => 'nullable|string|max:2000',
+        ], [
+            'items.*.array' => 'O item contém campos inválidos. Reabra a solicitação e confira os dados.',
+            'items.*.quantity.gt' => 'Informe uma quantidade positiva.',
+            'items.*.quantity.regex' => 'Use até nove dígitos e três casas decimais.',
+        ])->validate();
         $data += array_fill_keys(CustomerRequest::FIELDS, null);
         $customer = Customer::query()->where('active', true)->lockForUpdate()->find($data['customer_id']) ?? $this->invalid('customer_id');
         foreach (['customer_contact_id' => 'contacts', 'customer_location_id' => 'locations'] as $key => $relation) {
@@ -277,7 +293,7 @@ final readonly class ManageCustomerRequests
         }
 
         unset($item);
-        $items = $this->resolveItems($data['items'], $request, $data['default_mode']);
+        $items = $this->resolveItems($data['items'], $request, $data['default_mode'], $customer->id);
         $ids = array_filter(array_column($items, 'customer_location_id'));
         if ($ids) {
             $locations = $customer->locations()->whereKey($ids)->lockForUpdate()->get(['id', 'active'])->keyBy('id');
@@ -296,11 +312,13 @@ final readonly class ManageCustomerRequests
         return $data;
     }
 
-    private function resolveItems(array $items, ?CustomerRequest $request, ?string $defaultMode): array
+    private function resolveItems(array $items, ?CustomerRequest $request, ?string $defaultMode, int $customerId): array
     {
         $saved = $request?->items->keyBy('id') ?? collect();
         $services = Service::query()->where('active', true)->whereKey(collect($items)->pluck('service_id')->filter()->all())
-            ->lockForUpdate()->get(['id', 'execution_modes', 'default_classification', 'requires_asset'])->keyBy('id');
+            ->with('assetTypeLinks')->lockForUpdate()->get(['id', 'execution_modes', 'default_classification', 'requires_asset', 'compatibility_mode'])->keyBy('id');
+        $assetIds = collect($items)->pluck('asset_id')->concat($saved->pluck('asset_id'))->filter()->unique();
+        $assetTypes = Asset::where('customer_id', $customerId)->whereKey($assetIds->all())->lockForUpdate()->pluck('asset_type_id', 'id');
         $newServices = [];
         foreach ($items as $row) {
             $previous = $saved->get($row['id'] ?? null);
@@ -319,9 +337,23 @@ final readonly class ManageCustomerRequests
             $previous = $saved->get($item['id'] ?? null);
             $assetId = array_key_exists('asset_id', $item) ? $item['asset_id'] : $previous?->asset_id;
             $typeId = array_key_exists('asset_type_id', $item) ? $item['asset_type_id'] : $previous?->asset_type_id;
-            if ($service?->requires_asset === false && ($assetId || $typeId)
-                && ($serviceId !== $previous?->service_id || (int) $assetId !== (int) $previous?->asset_id || (int) $typeId !== (int) $previous?->asset_type_id)) {
-                $this->invalid("items.$index.service_id", 'Este serviço não se aplica a equipamentos. Selecione outro serviço ou remova o equipamento.');
+            if ($assetId && ! $assetTypes->has($assetId)) {
+                $this->invalid("items.$index.asset_id", 'Selecione um equipamento deste cliente.');
+            }
+            if ($service && $assetId && ! $service->acceptsAssetType($assetTypes->get($assetId))
+                && ($serviceId !== $previous?->service_id || (int) $assetId !== (int) $previous?->asset_id)) {
+                $this->invalid("items.$index.asset_id", 'Equipamento incompatível com o serviço.');
+            }
+            if ($service?->requires_asset && isset($item['quantity'])) {
+                if (bccomp((string) $item['quantity'], (string) (int) $item['quantity'], 3)) {
+                    $this->invalid("items.$index.quantity", 'Informe uma quantidade inteira de equipamentos.');
+                }
+                if (! $assetId && ! $typeId) {
+                    $item['asset_type_id'] = $service->soleAssetTypeId();
+                }
+            }
+            if ($service && $typeId && ! $service->acceptsAssetType((int) $typeId) && ($previous?->service_id !== $serviceId || $previous?->asset_type_id != $typeId)) {
+                $this->invalid("items.$index.asset_type_id", 'Tipo incompatível com o serviço.');
             }
             $modes = $service?->execution_modes;
             $fixed = PlannedMode::fixed($modes);

@@ -4,7 +4,7 @@ namespace App\Enums;
 
 enum PermissionKey: string
 {
-    public const RETIRED = ['service_cases.complete', 'service_cases.cancel'];
+    public const RETIRED = ['templates.manage', 'service_cases.complete', 'service_cases.cancel', 'location_catalog.manage', 'sectors.create'];
 
     case CompanyManage = 'company.manage';
     case UsersManage = 'users.manage';
@@ -13,13 +13,10 @@ enum PermissionKey: string
     case TechnicalAuthorizationsManage = 'technical_authorizations.manage';
     case AssetTypesManage = 'asset_types.manage';
     case ServicesManage = 'services.manage';
-    case TemplatesManage = 'templates.manage';
     case NumberingManage = 'numbering.manage';
     case AuditView = 'audit.view';
     case CustomersManage = 'customers.manage';
     case AssetsManage = 'assets.manage';
-    case LocationCatalogManage = 'location_catalog.manage';
-    case SectorCreate = 'sectors.create';
     case CustomerRequestsView = 'customer_requests.view';
     case CustomerRequestsManage = 'customer_requests.manage';
     case CustomerRequestsCancel = 'customer_requests.cancel';
@@ -38,10 +35,13 @@ enum PermissionKey: string
     case WorkOrdersAssign = 'work_orders.assign';
     case CustodyRecord = 'asset_custody.record';
     case ExecutionsRecord = 'executions.record';
+    case CertificatesImportExisting = 'certificates.import_existing';
     case CertificatesDraft = 'certificates.draft';
+    case CertificatesAssign = 'certificates.assign';
     case CertificatesReview = 'certificates.review';
     case CertificatesApprove = 'certificates.approve';
     case CertificatesPublish = 'certificates.publish';
+    case CertificatesPrintLabel = 'certificates.print_label';
     case CertificatesRevise = 'certificates.revise';
     case CertificatesCancel = 'certificates.cancel';
 
@@ -55,13 +55,10 @@ enum PermissionKey: string
             self::TechnicalAuthorizationsManage => 'Gerenciar autorizações técnicas',
             self::AssetTypesManage => 'Gerenciar tipos de equipamento',
             self::ServicesManage => 'Gerenciar o catálogo de serviços',
-            self::TemplatesManage => 'Testar modelos de PDF',
             self::NumberingManage => 'Configurar a numeração de documentos',
             self::AuditView => 'Consultar o histórico de auditoria',
             self::CustomersManage => 'Gerenciar clientes',
             self::AssetsManage => 'Gerenciar equipamentos',
-            self::LocationCatalogManage => 'Gerenciar tipos de instalação e setores',
-            self::SectorCreate => 'Cadastrar novos setores',
             self::CustomerRequestsView => 'Consultar solicitações de clientes',
             self::CustomerRequestsManage => 'Gerenciar solicitações de clientes',
             self::CustomerRequestsCancel => 'Cancelar solicitações de clientes',
@@ -80,37 +77,37 @@ enum PermissionKey: string
             self::WorkOrdersAssign => 'Definir responsáveis pela OS e pela execução',
             self::CustodyRecord => 'Registrar recebimento e devolução de equipamentos',
             self::ExecutionsRecord => 'Registrar a execução dos serviços',
-            self::CertificatesDraft => 'Elaborar certificados',
+            self::CertificatesImportExisting => 'Importar certificados já emitidos',
+            self::CertificatesDraft => 'Elaborar certificados e laudos',
+            self::CertificatesAssign => 'Transferir elaboração de certificados e laudos',
             self::CertificatesReview => 'Conferir certificados',
             self::CertificatesApprove => 'Aprovar certificados',
             self::CertificatesPublish => 'Publicar certificados',
+            self::CertificatesPrintLabel => 'Imprimir etiquetas de calibração',
             self::CertificatesRevise => 'Criar revisões de certificados',
             self::CertificatesCancel => 'Cancelar certificados',
         };
     }
 
-    public function description(): string
+    public function description(bool $profileApproval = false): string
     {
         return match ($this) {
             self::CompanyManage => 'Altera dados cadastrais, logotipo, configurações e integrações da empresa.',
-            self::UsersManage => 'Convida pessoas, revoga convites e ativa ou desativa o acesso à empresa.',
+            self::UsersManage => 'Gerencia convites e ativa ou desativa acessos. Com permissão para atribuir perfis, também cadastra usuários e gera senhas temporárias para o primeiro acesso.',
             self::RolesManage => 'Cria, edita, desativa e exclui perfis. Para excluir um perfil em uso, também é preciso poder revogá-lo.',
             self::RolesAssign => 'Adiciona ou remove perfis de outros usuários. Só pode delegar permissões que já possui.',
-            self::TechnicalAuthorizationsManage => 'Concede e revoga autorizações de outros profissionais por serviço, classificação e período.',
+            self::TechnicalAuthorizationsManage => 'Consulta o critério de aprovação. No modo por serviço, concede e revoga autorizações de outros profissionais por serviço, classificação e período.',
             self::AssetTypesManage => 'Define os tipos de equipamento e os campos das especificações técnicas de cada tipo.',
             self::ServicesManage => 'Cadastra serviços e categorias, define preços sugeridos, modalidades e periodicidade dos serviços.',
-            self::TemplatesManage => 'Gera e consulta PDFs de demonstração para conferir o modelo antes do uso.',
             self::NumberingManage => 'Define as séries e sequências usadas para numerar documentos da empresa.',
             self::AuditView => 'Consulta quem realizou cada ação registrada, quando e o que mudou.',
-            self::CustomersManage => 'Cadastra e atualiza clientes, contatos e unidades. Também gerencia o acesso ao portal quando disponível.',
-            self::AssetsManage => 'Cadastra equipamentos dos clientes e atualiza sua localização e especificações técnicas.',
-            self::LocationCatalogManage => 'Cria e atualiza as opções de instalação e setor usadas nos cadastros dos clientes.',
-            self::SectorCreate => 'Inclui setores durante o cadastro de locais, sem permitir a edição dos setores existentes.',
+            self::CustomersManage => 'Cadastra e atualiza clientes, contatos e unidades. Gerencia convites, revogações e acesso restrito ou total ao portal.',
+            self::AssetsManage => 'Edita equipamentos, localização e especificações. Permite cadastrar em atendimento salvo ou na importação de certificados, com autorização para a operação.',
             self::CustomerRequestsView => 'Consulta o pedido, os itens, os anexos e o andamento.',
             self::CustomerRequestsManage => 'Cria, edita e encaminha solicitações em rascunho. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsCancel => 'Cancela solicitações em rascunho com justificativa, preservando o histórico. Exige acesso à consulta de solicitações.',
             self::CustomerRequestsConvert => 'Aproveita os itens do pedido para montar uma proposta. Exige consultar solicitações e elaborar propostas.',
-            self::MessageTemplatesManage => 'Cria e edita os textos usados para enviar propostas aos clientes.',
+            self::MessageTemplatesManage => 'Edita e restaura os modelos de propostas e avisos de certificados usados por e-mail e WhatsApp.',
             self::ProposalsShare => 'Envia propostas ao cliente e cria ou revoga links de acesso. Exige acesso à proposta.',
             self::ProposalsDeliveryHistory => 'Consulta as tentativas de envio e a situação de cada entrega. Exige acesso à proposta.',
             self::ProposalsManage => 'Prepara valores e condições comerciais, emite propostas e cria novas versões.',
@@ -118,16 +115,21 @@ enum PermissionKey: string
             self::WorkOrdersManage => 'Permite abrir e planejar a OS e ser indicado como coordenador. A liberação exige outra permissão.',
             self::WorkOrdersRelease => 'Libera a OS ou uma revisão para execução após a conferência das pendências.',
             self::WorkOrdersRevise => 'Prepara uma nova versão do planejamento da OS e preserva as versões anteriores.',
-            self::WorkOrdersReconcile => 'Compara a OS com o serviço realizado e registra como tratar cada diferença.',
+            self::WorkOrdersReconcile => 'Recebe avisos de adicionais, compara a OS com o serviço realizado e registra como tratar cada diferença.',
             self::WorkOrdersCancel => 'Interrompe a operação com justificativa, preservando o histórico e as devoluções.',
             self::WorkOrdersClose => 'Confere as pendências e encerra a OS quando os requisitos de conclusão forem atendidos.',
-            self::WorkOrdersAssign => 'Permite indicar outro coordenador habilitado ao preparar a OS e definir quem executa o serviço.',
+            self::WorkOrdersAssign => 'Permite indicar outro coordenador habilitado e recolher serviços para a fila com justificativa. A edição exige assumir o serviço.',
             self::CustodyRecord => 'Registra a entrada, a conferência e a devolução de equipamentos. O recebimento não libera a OS.',
-            self::ExecutionsRecord => 'Registra o trabalho, os equipamentos, as evidências e as divergências. Ajusta a próxima intervenção e confirma o prazo ao concluir serviços sem documento.',
-            self::CertificatesDraft => 'Preenche o rascunho do certificado e envia o documento para conferência.',
+            self::ExecutionsRecord => 'Inicia, assume e devolve serviços à fila. Registra evidências, prazos, divergências e repetições. Somente o responsável edita e conclui a execução.',
+            self::CertificatesImportExisting => 'Prepara o QR Code, importa certificados, seleciona unidade e equipamento e define o acesso e os avisos iniciais, incluindo o convite restrito.',
+            self::CertificatesDraft => 'Cria, assume e devolve rascunhos à fila. Somente o elaborador responsável pode editar e encaminhar o documento.',
+            self::CertificatesAssign => 'Transfere rascunhos de certificados e laudos para elaboradores habilitados da empresa. Não permite editar ou aprovar documentos.',
             self::CertificatesReview => 'Confere os dados e o PDF, encaminha para aprovação ou devolve para correção.',
-            self::CertificatesApprove => 'Aprova a versão conferida. Exige autorização técnica vigente para o serviço e a classificação.',
-            self::CertificatesPublish => 'Publica a versão aprovada e disponibiliza o certificado ao cliente autorizado.',
+            self::CertificatesApprove => $profileApproval
+                ? 'Aprova certificados e laudos conferidos de todos os serviços, acreditados ou não acreditados.'
+                : 'Aprova certificados e laudos conferidos. Exige autorização técnica vigente para o serviço e a classificação.',
+            self::CertificatesPublish => 'Publica a revisão aprovada, libera ou retém certificados, gerencia acessos individuais e em lote e solicita envios aos contatos autorizados.',
+            self::CertificatesPrintLabel => 'Gera a prova de etiqueta de uma calibração publicada vigente. Exige acesso à consulta de certificados internos e não autoriza publicação.',
             self::CertificatesRevise => 'Inicia uma nova versão para corrigir um certificado publicado, preservando o original.',
             self::CertificatesCancel => 'Cancela o certificado publicado com justificativa, sem reativar versões anteriores.',
         };

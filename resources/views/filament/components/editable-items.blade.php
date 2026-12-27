@@ -13,7 +13,10 @@
         x-on:form-validation-error.window="$nextTick(() => {
             if ($event.detail.livewireId !== $wire.$id || $wire.originalItem) return
             const error = $wire.$el.querySelector('[data-validation-error]')
-            error?.closest('.send-item-actions')?.querySelector('.send-details')?.click()
+            const item = error?.closest('.send-item-actions')
+            if (item?.dataset.itemKey && !item.querySelector('.send-details')?.disabled) {
+                $wire.openItemDetails(item.dataset.itemKey)
+            }
         })"
     >
         <div class="send-items-header">
@@ -79,7 +82,8 @@
                                 @foreach ($editors as $name)
                                     @continue($name === 'kind')
                                     @isset($lineFields[$name])
-                                        <div data-column="{{ $name }}" wire:key="{{ $item->getLivewireKey() }}.inline.{{ $name }}">
+                                        <div data-column="{{ $name }}" wire:key="{{ $item->getLivewireKey() }}.inline.{{ $name }}"
+                                            @class(['col-span-full' => $itemKind === 'request' && $name === 'service_id'])>
                                             {!! $lineFields[$name]->toSchemaHtml() !!}
                                         </div>
                                     @endisset
@@ -109,17 +113,18 @@
                                 @endisset
                             </div>
                         @endforeach
-                        <div role="cell" class="send-item-actions">
-                            <x-filament::button :disabled="$field->isDisabled()" wire:click="openItemDetails({{ \Illuminate\Support\Js::from((string) $key) }})" wire:loading.attr="disabled"
-                                :color="$detailErrors ? 'danger' : 'primary'" outlined
-                                :icon="$detailErrors ? 'heroicon-o-exclamation-circle' : 'heroicon-o-adjustments-horizontal'"
-                                :class="$hasDetails ? 'send-details has-values' : 'send-details'"
-                                title="Editar item {{ $number }}"
-                                aria-label="Editar item {{ $number }}{{ $detailErrors ? ' com erros' : ($hasDetails ? ' preenchidos' : '') }}">
-                                <span>Editar</span>
-                            </x-filament::button>
+                        <div role="cell" class="send-item-actions" data-item-key="{{ $key }}">
                             @if ($isDeletable() && $remove->isVisible())
-                                {{ $remove }}
+                                @include('filament.components.item-actions', ['counter' => null])
+                            @else
+                                <x-filament::button :disabled="$field->isDisabled()" wire:click="openItemDetails({{ \Illuminate\Support\Js::from((string) $key) }})" wire:loading.attr="disabled"
+                                    :color="$detailErrors ? 'danger' : 'primary'" outlined
+                                    :icon="$detailErrors ? 'heroicon-o-exclamation-circle' : 'heroicon-o-adjustments-horizontal'"
+                                    :class="$hasDetails ? 'send-details has-values' : 'send-details'"
+                                    title="Editar item {{ $number }}" data-edit-item
+                                    aria-label="Editar item {{ $number }}{{ $detailErrors ? ' com erros' : ($hasDetails ? ' preenchidos' : '') }}">
+                                    <span>Editar</span>
+                                </x-filament::button>
                             @endif
                             <x-filament::modal id="details-{{ $key }}" slide-over width="2xl" sticky-header sticky-footer
                                 :close-by-clicking-away="false" heading="Editar item {{ $number }}"

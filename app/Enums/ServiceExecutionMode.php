@@ -10,12 +10,13 @@ enum ServiceExecutionMode: string implements HasLabel
     case Laboratory = 'laboratory';
     case Both = 'both';
 
+    public const SINGLE_OPTIONS = [
+        self::Laboratory->value => 'Laboratório',
+        self::Field->value => 'Externo',
+    ];
+
     public function getLabel(): string
     {
-        return match ($this) {
-            self::Field => 'Campo',
-            self::Laboratory => 'Laboratório',
-            self::Both => 'Campo e laboratório',
-        };
+        return $this === self::Both ? 'Externo e laboratório' : self::SINGLE_OPTIONS[$this->value];
     }
 }

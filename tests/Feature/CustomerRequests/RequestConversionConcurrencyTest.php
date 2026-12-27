@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\CustomerRequests;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Proposals\IssueProposalRevision;
@@ -10,6 +9,7 @@ use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Models\AssetCustodyEvent;
 use App\Models\CommunicationBatch;
+use App\Models\CustodyReceipt;
 use App\Models\Customer;
 use App\Models\CustomerRequest;
 use App\Models\DocumentNumber;
@@ -19,6 +19,7 @@ use App\Models\ProposalShareLink;
 use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\Service;
+use App\Models\ServiceCase;
 use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\TenantUserRole;
@@ -29,6 +30,7 @@ use Database\Seeders\PermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Fixtures\AssetFixture;
 use Tests\TestCase;
 
 class RequestConversionConcurrencyTest extends TestCase
@@ -57,7 +59,7 @@ class RequestConversionConcurrencyTest extends TestCase
         $requests->submit($member->user, $request, 1);
         try {
             $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Instrumento fictício', 'active' => true, 'fields' => []]);
-            $asset = app(SaveAsset::class)->execute($member->user, null, ['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
+            $asset = AssetFixture::existing(['customer_id' => $customer->id, 'asset_type_id' => $type->id, 'status' => 'active']);
             $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'receipt', (string) $asset->id));
             $this->assertSame(1, AssetCustodyEvent::count());
             $this->assertEqualsCanonicalizing(['created', 'rejected'], $this->race($tenant, $member, $request->id, 'convert'));
@@ -93,6 +95,17 @@ class RequestConversionConcurrencyTest extends TestCase
             $tenant->save();
             $this->assertEqualsCanonicalizing(['100', '101'], $this->race($tenant, $member, $request->id, 'case'));
             $this->assertSame(['102', '102'], $this->race($tenant, $member, $request->id, 'replay', (string) Str::uuid()));
+            $case = ServiceCase::create([
+                'customer_request_id' => $request->id, 'proposal_id' => $request->proposals()->sole()->id, 'work_order_id' => $order->id,
+                'customer_id' => $customer->id, 'owner_id' => $member->id, 'display_number' => 'RECIBO-TESTE',
+                'normalized_number' => 'RECIBOTESTE', 'origin_key' => 'customer_request_id:'.$request->id,
+            ]);
+            $entry = AssetCustodyEvent::sole();
+            $this->assertEqualsCanonicalizing(['issued', 'rejected'], $this->race($tenant, $member, $request->id, 'receipt-document', (string) $entry->id));
+            $receipt = CustodyReceipt::sole();
+            $this->assertSame($case->id, $receipt->service_case_id);
+            $this->assertNotNull($receipt->stored_file_id);
+            $this->assertSame(1, DB::table('custody_receipt_entries')->where('tenant_id', $tenant->id)->count());
         } finally {
             $context->clear();
             $member->user->update(['disabled_at' => now()]);

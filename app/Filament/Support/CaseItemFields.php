@@ -15,6 +15,12 @@ use Filament\Schemas\Components\Utilities\Set;
 /** Shared drawer for the request and proposal in an Atendimento. */
 final class CaseItemFields
 {
+    public const EQUIPMENT_ICONS = [
+        'none' => 'heroicon-o-minus-circle',
+        'type' => 'heroicon-o-queue-list',
+        'asset' => 'heroicon-o-magnifying-glass',
+    ];
+
     public static function schema(array $fields, RegistrationActions $catalog, bool $request): array
     {
         $hidden = $details = $selectors = [];
@@ -28,9 +34,10 @@ final class CaseItemFields
             }
         }
 
-        $kind = ToggleButtons::make('kind')->label('Equipamento')->required()->inline()->live()->columnSpanFull()
-            ->options(['type' => 'Por tipo', 'asset' => 'Equipamento do cliente', 'none' => 'Sem equipamento']);
-        $type = $selectors['asset_type_id']->visible(fn (Get $get) => $get('kind') === 'type')->required()->columnSpanFull();
+        $kind = ToggleButtons::make('kind')->label('Equipamento (opcional)')->default('none')->required(! $request)->markAsRequired(false)->inline()->live()->columnSpanFull()
+            ->options(['none' => 'Identificar depois', 'type' => 'Por tipo', 'asset' => 'Equipamento do cliente'])
+            ->icons(self::EQUIPMENT_ICONS)->extraAttributes(['class' => 'send-choice send-equipment-choice']);
+        $type = $selectors['asset_type_id']->visible(fn (Get $get) => $get('kind') === 'type')->required(false)->columnSpanFull();
         $asset = $selectors['asset_id']->visible(fn (Get $get) => $get('kind') === 'asset')->required()->columnSpanFull();
 
         if ($request) {
@@ -46,16 +53,13 @@ final class CaseItemFields
             }
         }
 
-        $ready = fn (Get $get) => match ($get('kind')) {
-            'asset' => filled($get('asset_id')),
-            'type' => filled($get('asset_type_id')),
-            'none' => true,
-            default => false,
-        };
-        $options = function (Get $get, $livewire) use ($catalog, $request) {
-            $none = $get('kind') === 'none';
+        $hasEquipment = fn (Get $get) => filled($get('asset_id')) || filled($get('asset_type_id'));
+        $options = function (Get $get, $livewire) use ($catalog, $request, $hasEquipment) {
+            if (! $hasEquipment($get)) {
+                return $catalog->services()->pluck('name', 'id')->all();
+            }
             $typeId = $get('asset_type_id');
-            if ($get('kind') === 'asset') {
+            if ($get('asset_id')) {
                 $typeId = $request
                     ? ($livewire->equipmentVersions[$get('asset_type_version_id')] ?? null)
                     : $catalog->assetTypeId($livewire->getRecord()->customer_id, $get('asset_id'));
@@ -66,43 +70,45 @@ final class CaseItemFields
             $original = $saved && $saved->asset_id == $get('asset_id') && $saved->asset_type_id == $get('asset_type_id')
                 && $saved->service_id == $get('service_id') ? $saved->service_id : null;
 
-            return $catalog->services()->filter(fn (Service $service) => $service->id === $original || ($none
-                ? ! $service->requires_asset
-                : $typeId && $service->acceptsAssetType((int) $typeId)))->pluck('name', 'id')->all();
+            return $catalog->services()->filter(fn (Service $service) => $service->id === $original
+                || ($typeId && $service->acceptsAssetType((int) $typeId)))->pluck('name', 'id')->all();
         };
         $adding = fn (Field|Group $component, $livewire) => ($livewire->originalItem['new'] ?? false)
             && $component->getContainer()->getStatePath() === 'data.items.'.$livewire->originalItem['key'];
         $showDetails = fn ($component, Get $get, $livewire) => ! $adding($component, $livewire)
-            || ($ready($get) && (filled($get('service_id')) || ($request && $get('kind') !== 'none' && ! $options($get, $livewire))));
-        $service = $selectors['service_id']->columnSpanFull()->visible($ready)->options($options)
-            ->required(fn (Get $get, $livewire) => ! $request || ($get('kind') !== 'none' && blank($get('description')) && $options($get, $livewire)))
+            || filled($get('service_id'))
+            || ($request && $hasEquipment($get))
+            || ($request && filled($get('description')))
+            || ($request && ! $options($get, $livewire));
+        $service = $selectors['service_id']->columnSpanFull()->visible(true)->options($options)
+            ->afterStateUpdated(function (Get $get, Set $set, $state) use ($catalog, $hasEquipment) {
+                if ($get('kind') !== 'asset' && ! $hasEquipment($get) && ($id = $catalog->services()->get($state)?->soleAssetTypeId())) {
+                    $set('kind', 'type');
+                    $set('asset_type_id', $id, shouldCallUpdatedHooks: true);
+                }
+            })
+            ->required(! $request)
             ->hint(fn (Get $get, $livewire) => ! $options($get, $livewire)
                 ? ($request ? 'Nenhum serviço compatível. Você pode salvar apenas a descrição.' : 'Nenhum serviço compatível com esta escolha.')
-                : ($request && $get('kind') === 'none' ? 'Opcional se você informar a descrição.' : null));
-        $invalidService = fn (Get $get) => ! $request && $get('kind') !== 'none'
-            && $catalog->services()->get($get('service_id'))?->requires_asset === false;
-        $serviceNotice = Callout::make(fn (Get $get) => $invalidService($get)
-            ? $catalog->services()->get($get('service_id'))->name.' não se aplica a equipamentos.'
+                : ($request ? 'Opcional se você informar a descrição.' : null));
+        $invalidService = fn (Get $get, $livewire) => ! $request && $get('service_id') && ! isset($options($get, $livewire)[$get('service_id')]);
+        $serviceNotice = Callout::make(fn (Get $get, $livewire) => $invalidService($get, $livewire)
+            ? 'O serviço escolhido é incompatível com o equipamento.'
             : 'Apenas um serviço compatível com a seleção atual.')
-            ->description(fn (Get $get) => $invalidService($get)
-                ? 'Escolha outro serviço ou selecione Sem equipamento.'
-                : 'Para consultar outros serviços, altere o equipamento.')
+            ->description('Para consultar outros serviços, altere o equipamento ou escolha Identificar depois.')
             ->warning()
             ->extraAttributes(['role' => 'status'])
             ->columnSpanFull()
-            ->visible(fn (Get $get, $livewire) => $ready($get) && ($invalidService($get) || count($options($get, $livewire)) === 1));
-        $description = $selectors['description']->visible(fn ($component, Get $get, $livewire) => $get('kind') === 'none'
-            || $showDetails($component, $get, $livewire));
-
-        $classification = $request ? [] : [
-            $selectors['classification_hint']->hidden(fn (Get $get) => ! $ready($get)),
-        ];
+            ->visible(fn (Get $get, $livewire) => $hasEquipment($get) && ($invalidService($get, $livewire) || count($options($get, $livewire)) === 1));
+        $description = $selectors['description']->visible(fn ($component, Get $get, $livewire) => $request || $showDetails($component, $get, $livewire));
+        if ($request) {
+            $description->live(onBlur: true);
+        }
 
         return [
-            ...$hidden, $kind, $type, $asset,
-            Group::make(fn (Get $get) => $get('kind') === 'none'
-                ? [clone $description, clone $service, clone $serviceNotice, ...$classification]
-                : [clone $service, clone $serviceNotice, ...$classification, clone $description])->columnSpanFull(),
+            ...$hidden, $service, $kind, $type, $asset, $serviceNotice,
+            ...($request ? [] : [$selectors['classification_hint']]),
+            $description,
             Group::make($details)->columns(2)->columnSpanFull()->visible($showDetails),
         ];
     }
@@ -118,7 +124,9 @@ final class CaseItemFields
         if (isset($options[$current])) {
             return;
         }
-        $next = count($options) === 1 ? array_key_first($options) : null;
+        $get = $service->makeGetUtility();
+        $hasScope = $get('asset_id') || $get('asset_type_id');
+        $next = $hasScope && count($options) === 1 ? array_key_first($options) : null;
         if ($current || $next) {
             $field->getLivewire()->updatingInteractsWithSchemas($service->getStatePath());
             $service->makeSetUtility()('service_id', $next, shouldCallUpdatedHooks: true);

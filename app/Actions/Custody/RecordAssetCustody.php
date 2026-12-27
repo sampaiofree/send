@@ -2,6 +2,7 @@
 
 namespace App\Actions\Custody;
 
+use App\Actions\ServiceCases\ItemEquipment;
 use App\Enums\AssetCustodyEventType;
 use App\Models\Asset;
 use App\Models\AssetCustodyEvent;
@@ -36,6 +37,9 @@ final readonly class RecordAssetCustody
         $data = Validator::make(array_merge($input, ['registration_key' => $key]), [
             'work_order_id' => 'missing', 'customer_request_id' => 'missing', 'tenant_id' => 'missing', 'customer_id' => 'missing', 'execution_item_id' => 'missing', 'evidence_file_id' => 'missing',
             'registration_key' => 'required|uuid', 'asset_ids' => 'required|array|min:1|max:100', 'asset_ids.*' => 'required|integer|min:1|distinct',
+            'links' => $type === AssetCustodyEventType::Received ? 'sometimes|array|max:100' : 'missing',
+            'links.*' => 'nullable|array|max:100',
+            'links.*.*' => 'integer|min:1',
             'occurred_at' => 'required|date_format:Y-m-d H:i:s',
             'external_person_name' => 'nullable|string|max:255',
             'condition_notes' => [$type === AssetCustodyEventType::ConditionChecked ? 'required' : 'nullable', 'string', 'max:10000'],
@@ -112,6 +116,25 @@ final readonly class RecordAssetCustody
                     'work_order_id' => $orderId, 'customer_request_id' => $requestId, 'asset_id' => $asset->id, 'event_type' => $type->value, 'occurred_at' => $actual->toIso8601String(),
                 ], customerId: $context->customer_id);
                 $events->push($event);
+            }
+
+            if ($requested = array_filter($data['links'] ?? [])) {
+                $lines = ItemEquipment::receiptLines($context);
+                foreach ($requested as $key => $ids) {
+                    $line = $lines->get($key);
+                    if (! $line || array_diff($ids, $data['asset_ids'])) {
+                        $this->invalid('asset_ids', 'Confira os equipamentos e os serviços deste recebimento.');
+                    }
+                    $line = $line->newQuery()->lockForUpdate()->findOrFail($line->id);
+                    $existing = $line->equipmentLinks()->lockForUpdate()->pluck('asset_id');
+                    $new = array_values(array_diff($ids, $existing->all()));
+                    if (count($new) + $existing->count() > ItemEquipment::capacity($line)) {
+                        $events->first()->linkCapacityExceeded = true;
+
+                        continue;
+                    }
+                    ItemEquipment::add($line, $new, 'receipt', "links.$key");
+                }
             }
 
             return $events;

@@ -5,21 +5,34 @@ namespace App\Filament\Support;
 use App\Services\PlannedMode;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Support\Enums\GridDirection;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 
 final class ItemModes
 {
-    public static function defaultMode(): Select
+    public static function defaultMode(bool $openingRequest = false): Select|ToggleButtons
     {
-        return Select::make('default_mode')->label('Modalidade padrão')
-            ->options(PlannedMode::OPTIONS)->default('laboratory')->placeholder('A definir')->live();
+        $field = $openingRequest
+            ? ToggleButtons::make('default_mode')->label('Modalidade de atendimento')
+                ->options([
+                    'field' => new HtmlString('<span>'.e(PlannedMode::OPTIONS['field']).' <small>Nas instalações do cliente</small></span>'),
+                    'laboratory' => new HtmlString('<span>'.e(PlannedMode::OPTIONS['laboratory']).' <small>Nas instalações permanentes</small></span>'),
+                ])
+                ->icons(['field' => 'heroicon-o-building-office-2', 'laboratory' => 'heroicon-o-beaker'])
+                ->columns(['default' => 2])->gridDirection(GridDirection::Row)->fullWidth()->columnSpanFull()
+                ->extraAttributes(['class' => 'send-request-mode'])
+            : Select::make('default_mode')->label('Modalidade padrão')->options(PlannedMode::OPTIONS)->placeholder('A definir');
+
+        return $field->default('laboratory')->live();
     }
 
-    public static function header(Collection $services, string $kind): Select
+    public static function header(Collection $services, string $kind, bool $openingRequest = false): Select|ToggleButtons
     {
-        return self::defaultMode()
+        return self::defaultMode($openingRequest)
             ->afterStateUpdated(function (Get $get, Set $set, ?string $state) use ($services, $kind) {
                 foreach ($get('items') ?? [] as $key => $row) {
                     $mode = $services->get($row['service_id'] ?? null)?->execution_modes;
@@ -52,7 +65,7 @@ final class ItemModes
 
                 return match ($fixed($get)) {
                     'laboratory' => 'Este serviço está cadastrado para execução exclusiva em laboratório.',
-                    'field' => 'Este serviço está cadastrado para execução exclusiva em campo.',
+                    'field' => 'Este serviço está cadastrado para execução exclusiva em local externo.',
                     default => $state ? 'Definida neste item.' : null,
                 };
             })

@@ -2,11 +2,10 @@
 
 namespace App\Filament\Resources\ServiceCaseResource\Pages;
 
-use App\Filament\Resources\CustomerRequestResource;
-use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\AuthorizedListRecords;
-use Filament\Actions\Action;
+use App\Filament\Support\StartServiceCase;
+use Illuminate\Contracts\Support\Htmlable;
 
 class ListServiceCases extends AuthorizedListRecords
 {
@@ -14,15 +13,12 @@ class ListServiceCases extends AuthorizedListRecords
 
     protected function getHeaderActions(): array
     {
-        $canStartRequest = CustomerRequestResource::canCreate();
+        return [StartServiceCase::make('start')];
+    }
 
-        return [
-            Action::make('start')
-                ->label('Novo atendimento')
-                ->icon('heroicon-m-plus')
-                ->visible($canStartRequest || ProposalResource::canCreate())
-                ->url(fn () => $canStartRequest ? CustomerRequestResource::getUrl('create') : ProposalResource::getUrl('create')),
-        ];
+    public function getSubheading(): ?Htmlable
+    {
+        return StartServiceCase::listNotice();
     }
 
     public function dehydrate(): void

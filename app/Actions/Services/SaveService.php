@@ -73,6 +73,7 @@ final readonly class SaveService
                 'execution_modes' => ['required', Rule::enum(ServiceExecutionMode::class)],
                 'compatibility_mode' => ['required', Rule::enum(ServiceCompatibility::class)],
                 'asset_type_ids' => ['present', 'array', 'required_if:compatibility_mode,specific'],
+                'requires_asset' => ['sometimes', 'boolean'],
                 'asset_type_ids.*' => ['required', 'integer', 'distinct'],
                 'default_classification' => ['nullable', Rule::enum(ServiceClassification::class)],
                 'requires_document' => ['required', 'boolean'],
@@ -103,9 +104,7 @@ final readonly class SaveService
             if ($compatibility !== ServiceCompatibility::Specific && $ids !== []) {
                 throw ValidationException::withMessages(['asset_type_ids' => 'Selecione Tipos específicos para vincular tipos de equipamento.']);
             }
-            // Keep the two existing database columns in sync from a single catalog choice.
-            $validated['requires_asset'] = $compatibility !== ServiceCompatibility::NotApplicable;
-            $validated['compatibility_mode'] = $compatibility === ServiceCompatibility::Specific ? 'specific' : 'all';
+            $validated['requires_asset'] ??= $service->requires_asset ?? true;
             $existingIds = $before['asset_type_ids'] ?? [];
             $validTypes = AssetType::query()->whereIn('id', $ids)
                 ->where(fn ($query) => $query->where('active', true)->orWhereIn('id', $existingIds))->count();
@@ -133,8 +132,8 @@ final readonly class SaveService
                 if (($kinds[$classification] ?? null) !== 'certificate') {
                     $template = null;
                 }
-                if ($template && (! PressureGaugeTemplate::available() || ! $validated['requires_asset'] || count($ids) !== 1)) {
-                    throw ValidationException::withMessages([$field => 'O modelo de demonstração exige um serviço de certificado com um tipo de manômetro selecionado.']);
+                if ($template && (! $validated['requires_asset'] || count($ids) !== 1)) {
+                    throw ValidationException::withMessages([$field => 'O modelo exige um serviço de certificado com um tipo de manômetro selecionado.']);
                 }
                 $templates[$classification] = $template;
             }

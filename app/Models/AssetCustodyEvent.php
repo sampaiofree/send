@@ -13,6 +13,8 @@ class AssetCustodyEvent extends Model
 {
     use BelongsToTenant;
 
+    public bool $linkCapacityExceeded = false;
+
     public const UPDATED_AT = null;
 
     protected $fillable = ['customer_request_id', 'work_order_id', 'customer_id', 'asset_id', 'execution_item_id', 'event_type', 'occurred_at', 'recorded_by_membership_id', 'external_person_name', 'condition_notes', 'asset_snapshot', 'evidence_file_id', 'registration_key'];

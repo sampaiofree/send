@@ -3,6 +3,7 @@
 namespace Tests\Feature\Numbering;
 
 use App\Actions\Numbering\ConfigureDocumentNumbering;
+use App\Actions\Numbering\ConfigureServiceCaseNumbering;
 use App\Actions\Numbering\SaveDocumentSequence;
 use App\Enums\DocumentNumberState;
 use App\Enums\DocumentType;
@@ -16,6 +17,7 @@ use App\Models\DocumentSequenceCounter;
 use App\Models\TenantMembership;
 use App\Services\Numbering\DocumentNumberAllocator;
 use App\Services\Numbering\NumberFormat;
+use App\Services\Numbering\NumberingDefaults;
 use App\Services\Numbering\SequenceCounters;
 use Filament\Facades\Filament;
 use Illuminate\Database\QueryException;
@@ -35,6 +37,32 @@ class DocumentNumberingTest extends AuthorizationTestCase
         $this->roleFor($member, PermissionKey::NumberingManage);
 
         return $member;
+    }
+
+    public function test_service_case_settings_recheck_permissions_and_lock_after_first_use(): void
+    {
+        $member = $this->manager();
+        $member->tenant->service_case_format = NumberingDefaults::SERVICE_CASE;
+        $member->tenant->save();
+        $this->activate($member);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $format = ['prefix' => 'AT-', 'initial_counter' => 20, 'padding' => 4] + $member->tenant->service_case_format;
+        Livewire::test(NumberingSettings::class)
+            ->assertSeeInOrder(['Atendimentos', 'Numeração contínua', 'Editar', 'Certificados', 'Editar', 'Laudos', 'Editar'])
+            ->callAction('configureCases', data: $format)
+            ->assertHasNoActionErrors()->assertSee('AT-0020');
+        $this->assertEquals($format, $member->tenant->fresh()->service_case_format);
+        $this->assertDatabaseMissing('service_case_counters', ['tenant_id' => $member->tenant_id]);
+        $configure = app(ConfigureServiceCaseNumbering::class);
+        $this->invalid(fn () => $configure->execute($member->user, ['reset_annually' => true] + $format), 'year_format');
+        DB::table('service_case_counters')->insert(['tenant_id' => $member->tenant_id, 'period_key' => 0, 'last_allocated' => 20]);
+        $this->invalid(fn () => $configure->execute($member->user, $format), 'initial_counter');
+        $other = TenantMembership::factory()->create();
+        $this->activate($other);
+        $this->assertDenied(fn () => $configure->execute($other->user, $format));
+        $this->assertNull($other->tenant->fresh()->service_case_format);
     }
 
     private function data(array $overrides = []): array
@@ -456,7 +484,6 @@ class DocumentNumberingTest extends AuthorizationTestCase
         ];
         $member->tenant->save();
         $this->activate($member);
-        config(['ui.service_cases' => false]);
         $this->actingAs($member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);

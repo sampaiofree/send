@@ -20,6 +20,7 @@
     </x-filament::tabs>
 
     @if ($integrations)
+        @include('filament.components.settings-callout', ['key' => 'communications'])
         @include('filament.integrations.overview')
         @include('filament.integrations.queue')
     @else
@@ -36,7 +37,7 @@
                         {{ $allowed ? 'Permitida' : 'Bloqueada' }}
                     </x-filament::badge>
                     <p class="text-gray-600 dark:text-gray-300">
-                        {{ $allowed ? 'A equipe pode ajustar o texto de cada envio sem alterar os modelos.' : 'A equipe só pode enviar propostas com o texto dos modelos da empresa.' }}
+                        {{ $allowed ? 'A equipe pode ajustar o texto de cada proposta antes de enviar. O modelo da empresa fica preservado.' : 'A equipe só pode enviar propostas com o texto dos modelos da empresa.' }}
                     </p>
                 </div>
                 {{ $this->customizationAction }}

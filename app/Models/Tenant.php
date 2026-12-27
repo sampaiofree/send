@@ -4,7 +4,6 @@ namespace App\Models;
 
 use App\Enums\TenantStatus;
 use App\Models\Builders\CompanyBuilder;
-use App\Services\Locations\LocationCatalogDefaults;
 use Database\Factories\TenantFactory;
 use Filament\Models\Contracts\HasName;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -21,13 +20,13 @@ class Tenant extends Model implements HasName
         'slug', 'legal_name', 'trade_name', 'tax_id', 'state_registration', 'email', 'phone', 'website', 'address', 'timezone', 'status',
     ];
 
-    protected $attributes = ['status' => 'active', 'next_customer_number' => 1, 'next_asset_number' => 1];
+    protected $attributes = ['certificate_approval_mode' => 'profile', 'certificate_approval_version' => 1, 'status' => 'active', 'next_customer_number' => 1, 'next_asset_number' => 1];
 
     protected $hidden = ['next_customer_number', 'next_asset_number'];
 
     protected function casts(): array
     {
-        return ['service_case_format' => 'array', 'address' => 'array', 'status' => TenantStatus::class];
+        return ['setup_required_since' => 'datetime', 'numbering_confirmed_at' => 'datetime', 'certificate_approval_version' => 'integer', 'service_case_format' => 'array', 'address' => 'array', 'status' => TenantStatus::class];
     }
 
     public function newEloquentBuilder($query): CompanyBuilder
@@ -42,11 +41,11 @@ class Tenant extends Model implements HasName
                 throw new AuthorizationException;
             }
         });
+    }
 
-        static::created(function (Tenant $tenant): void {
-            LocationCatalogDefaults::provisionTypes($tenant->id);
-            LocationCatalogDefaults::provisionSectors($tenant->id);
-        });
+    public function usesProfileCertificateApproval(): bool
+    {
+        return $this->certificate_approval_mode === 'profile';
     }
 
     public function customers(): HasMany

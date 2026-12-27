@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\Certificate;
 use App\Models\CustomerRequest;
 use App\Models\Proposal;
+use App\Models\ProposalRevision;
 use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -103,7 +104,7 @@ final readonly class CaseAccess
         return $query->where(function ($q) use ($like, $asset) {
             $q->where('display_number', 'like', $like)->orWhereHas('customer', fn ($q) => $q->where(fn ($q) => $q->where('legal_name', 'like', $like)->orWhere('trade_name', 'like', $like)));
             if ($this->requests) {
-                $q->orWhereHas('customerRequest.items', fn ($q) => $q->where(fn ($q) => $q->where('tag', 'like', $like)->orWhereHas('asset', $asset)));
+                $q->orWhereHas('customerRequest.items.asset', $asset);
             }
             if ($this->commercial) {
                 $q->orWhereHas('proposal.number', fn ($q) => $q->where('display_number', 'like', $like))->orWhereHas('proposal.revisions.items.asset', $asset);
@@ -116,16 +117,55 @@ final readonly class CaseAccess
         });
     }
 
-    public static function tabs(?CustomerRequest $request, ?WorkOrder $order, bool $direct): array
+    public static function canStartReceipt(ServiceCase $case, ?Proposal $proposal, ?WorkOrder $order): bool
+    {
+        return $case->allowsChanges() && $proposal && ! $order && ! $case->customer_request_id
+            && Gate::allows('create', CustomerRequest::class) && Gate::allows(PermissionKey::CustodyRecord->value)
+            && Proposal::whereKey($proposal->id)->pendingFirstAcceptance()->exists();
+    }
+
+    public static function equipmentSource(ServiceCase $case, ?CustomerRequest $request, ?Proposal $proposal, ?WorkOrder $order): array
+    {
+        if ($case->work_order_id) {
+            return [$order, $order?->releasedRevision ?? $order?->initialRevision];
+        }
+        if ($case->proposal_id) {
+            return [$proposal, $proposal?->draftRevision ?? $proposal?->currentRevision];
+        }
+
+        return [$request, $request];
+    }
+
+    /** Custody operators can see equipment allocated to the request without commercial terms. */
+    public static function receiptRevision(ServiceCase $case, CustomerRequest $request): ?ProposalRevision
+    {
+        if ($case->work_order_id || ! $case->proposal_id || $case->customer_request_id !== $request->id || Gate::denies('receive', $request)) {
+            return null;
+        }
+
+        $proposal = $request->proposals()->whereKey($case->proposal_id)->where('proposals.customer_id', $case->customer_id)
+            ->first(['proposals.id', 'proposals.current_revision_id']);
+
+        return $proposal?->draftRevision()->first(['id']) ?? $proposal?->currentRevision()->first(['id']);
+    }
+
+    public static function mayLink(ServiceCase $case, CustomerRequest|Proposal|WorkOrder|null $source): bool
+    {
+        return $source && $case->allowsChanges() && (Gate::allows('update', $source)
+            || (! ($source instanceof Proposal) && Gate::allows('receive', $source))
+            || ($source instanceof WorkOrder && Gate::allows('recordExecution', $source)));
+    }
+
+    public static function tabs(?CustomerRequest $request, ?WorkOrder $order, bool $direct, ?Proposal $proposal = null): array
     {
         $tabs = ['atendimento' => 'Atendimento'];
-        if ($order || ($request && Gate::allows('recordCustody', $request)) || $direct) {
-            $tabs['recebimento'] = 'Recebimentos e devoluções';
+        if ($order || ($request && Gate::any(['recordCustody', 'update'], $request)) || $direct || ($proposal && Gate::allows('update', $proposal))) {
+            $tabs['recebimento'] = 'Equipamentos';
         }
         if ($order) {
             $tabs['execucao'] = 'Execução';
             if (Gate::allows('viewAny', Certificate::class)) {
-                $tabs['certificados'] = 'Certificados';
+                $tabs['certificados'] = 'Certificados e laudos';
             }
         }
 

@@ -14,11 +14,11 @@ class DocumentSequenceCounter extends Model
         setKeysForSaveQuery as private setCatalogKeysForSaveQuery;
     }
 
-    protected $fillable = ['period_key', 'last_allocated'];
+    protected $fillable = ['period_key', 'last_allocated', 'archive_limit'];
 
     protected function casts(): array
     {
-        return ['period_key' => 'integer', 'last_allocated' => 'integer'];
+        return ['period_key' => 'integer', 'last_allocated' => 'integer', 'archive_limit' => 'integer'];
     }
 
     public function newEloquentBuilder($query): DocumentCounterBuilder

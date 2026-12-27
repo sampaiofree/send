@@ -25,6 +25,9 @@ trait EmbedsProposalForm
     public bool $caseContactOnly = false;
 
     #[Locked]
+    public bool $contactDrawer = false;
+
+    #[Locked]
     public bool $returnToProposal = false;
 
     #[Locked]
@@ -35,16 +38,17 @@ trait EmbedsProposalForm
     protected function caseFields(array $data): ?array
     {
         if (! ServiceCase::navigation() || ! ($case = $this->editingCase())) {
-            abort_if($this->proposalCaseId, 403);
+            abort_if($this->proposalCaseId || $this->contactDrawer, 403);
 
             return null;
         }
 
         abort_if($this->proposalCaseId && ($this->proposalCaseId !== $case->id || $this->caseItemsOnly), 403);
+        abort_if($this->contactDrawer && ($this->caseItemsOnly || $this->proposalCaseId), 403);
         Gate::authorize('view', $case);
         $this->linkedCaseId = $case->id;
         if (! $this->proposalCaseId && ! $this->caseItemsOnly) {
-            $this->caseContactOnly = request()->query('aba') === 'atendimento';
+            $this->caseContactOnly = $this->contactDrawer || request()->query('aba') === 'atendimento';
             if (! $this->caseContactOnly && request()->query('aba') !== 'itens') {
                 $this->redirect(ServiceCaseResource::proposalUrl($case, 'informacoes'));
             }
@@ -89,7 +93,7 @@ trait EmbedsProposalForm
 
     protected function getFormActions(): array
     {
-        if (! $this->proposalCaseId) {
+        if (! $this->proposalCaseId && ! $this->contactDrawer) {
             return parent::getFormActions();
         }
 

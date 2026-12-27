@@ -49,6 +49,17 @@ class WorkOrderRevisionItem extends Model
         return $this->executionItems->concat($this->carriedExecutions)->unique('id')->values();
     }
 
+    public function equipmentLinks(): HasMany
+    {
+        return $this->hasMany(ServiceItemAsset::class, 'item_id')->where('item_type', static::class)->where('active', true);
+    }
+
+    public function requiresEquipment(): bool
+    {
+        return $this->asset_id || $this->asset_type_id || ($this->planning_snapshot['service']['requires_asset'] ?? false)
+            || ($this->exists && $this->equipmentLinks->isNotEmpty());
+    }
+
     protected function casts(): array
     {
         return ['planning_snapshot' => 'array', 'quantity' => 'decimal:3'];

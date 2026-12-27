@@ -20,6 +20,21 @@ class Certificate extends Model
         return new CertificateBuilder($query);
     }
 
+    public function asset(): BelongsTo
+    {
+        return $this->belongsTo(Asset::class);
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(CustomerLocation::class, 'customer_location_id');
+    }
+
     public function item(): BelongsTo
     {
         return $this->belongsTo(ServiceExecutionItem::class, 'execution_item_id');

@@ -30,7 +30,7 @@ class ServiceCaseEntryTest extends TestCase
     public function test_one_entry_routes_to_an_authorized_form(array $allowed, ?string $target): void
     {
         Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant(new Tenant(['slug' => 'ui-preview-atlas']), isQuiet: true);
+        Filament::setTenant(new Tenant(['slug' => 'empresa-atlas']), isQuiet: true);
         $this->actingAs(new User);
         Gate::before(fn ($user, $ability, $arguments) => $ability === 'create'
             ? in_array($arguments[0], $allowed, true) : null);

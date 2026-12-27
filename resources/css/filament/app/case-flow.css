@@ -104,3 +104,58 @@
         }
     }
 }
+
+@layer components {
+    .case-execution {
+        container-type: inline-size;
+        & .fi-section-header-content { @apply flex-wrap items-center gap-3; }
+        & .fi-section-header-text-ctn { flex: 1 1 15rem; }
+    }
+    .execution-toolbar {
+        @apply grid items-center gap-3;
+        grid-template-columns: minmax(0, 1fr) minmax(14rem, 30%);
+        & .fi-input-wrp { @apply min-w-0; }
+    }
+    .execution-table {
+        @apply w-full table-fixed text-start wrap-anywhere;
+        & th, & td { @apply px-3 py-3 align-middle; }
+        & th { @apply text-start font-semibold; }
+        & thead { @apply bg-gray-50 dark:bg-white/5; }
+        & thead th:first-child { @apply w-1/4 rounded-s-lg; }
+        & thead th:nth-child(2) { @apply w-1/4; }
+        & thead th:last-child { @apply w-[16%] rounded-e-lg text-end; }
+        & .fi-link { @apply max-w-full text-start; }
+        & .fi-badge-label { @apply whitespace-normal; }
+    }
+    .execution-row {
+        @apply border-b border-gray-200 hover:bg-gray-50/60 dark:border-white/10 dark:hover:bg-white/5;
+        & .execution-actions { @apply text-end; }
+        & .execution-actions .fi-link { @apply text-end; }
+        & .execution-mobile-label { @apply hidden; }
+        & .execution-no-owner { @apply sr-only; }
+    }
+    @container (max-width: 44rem) {
+        .execution-table {
+            @apply block;
+            & thead { @apply sr-only; }
+            & tbody { @apply block border-t border-gray-200 dark:border-white/10; }
+            & th, & td { @apply min-w-0 p-0; }
+            & .fi-link { @apply min-h-11; }
+            & .fi-link > .fi-link-label { @apply self-center; }
+        }
+        .execution-row {
+            @apply grid items-center gap-x-3 gap-y-1 py-3;
+            grid-template-columns: minmax(0, 1fr) auto;
+            & .execution-status { @apply col-start-2 row-start-1 max-w-32 text-end; }
+            & .execution-equipment { @apply col-span-2 text-gray-600 dark:text-gray-400; }
+            & .execution-actions { @apply max-w-32; }
+            & .execution-responsible { @apply text-xs text-gray-600 dark:text-gray-400; }
+            & .execution-mobile-label { @apply inline; }
+            & .execution-no-owner { @apply not-sr-only; }
+            & .execution-no-owner + span { @apply hidden; }
+        }
+    }
+    @container (max-width: 36rem) {
+        .execution-toolbar { @apply grid-cols-1 gap-2; }
+    }
+}

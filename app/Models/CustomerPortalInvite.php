@@ -9,7 +9,7 @@ class CustomerPortalInvite extends Model
 {
     use PreservesCustomerRecord;
 
-    protected $fillable = ['customer_id', 'requested_by_membership_id', 'recipient_user_id', 'recipient_name', 'recipient_email', 'token_hash', 'expires_at', 'claimed_at', 'revoked_at', 'claimed_portal_link_id'];
+    protected $fillable = ['customer_contact_id', 'customer_id', 'requested_by_membership_id', 'recipient_user_id', 'recipient_name', 'recipient_email', 'token_hash', 'expires_at', 'claimed_at', 'revoked_at', 'claimed_portal_link_id'];
 
     protected $hidden = ['token_hash'];
 

@@ -1,6 +1,6 @@
 @php
     use App\Filament\Resources\ServiceCaseResource;
-    $link = fn ($tab) => ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $tab]);
+    $link = fn ($tab) => $tab === 'recebimento' ? ServiceCaseResource::itemsUrl($case, 'recebimento') : ServiceCaseResource::getUrl('view', ['record' => $case, 'aba' => $tab]);
     $current = $flow['current'];
     $equipment = $flow['equipment'];
     $certificates = $flow['certificates'];
@@ -9,7 +9,7 @@
     if ($execution) {
         $metrics[] = ['Serviços do plano executados', $execution['executed'], $execution['planned'], 'execucao'];
     }
-    if ($equipment && $equipment['total']) {
+    if ($equipment && ($equipment['total'] || $equipment['received'])) {
         $metrics[] = ['Equipamentos recebidos', $equipment['received'], $equipment['total'], 'recebimento'];
     }
     if ($certificates) {
@@ -30,8 +30,8 @@
                 @foreach($metrics as [$label, $value, $total, $tab])
                     <a href="{{ $link($tab) }}">
                         <span>{{ $label }}</span>
-                        <strong>{{ $quantity($value) }} <small>/ {{ $quantity($total) }}</small></strong>
-                        <progress aria-label="{{ $label }}" max="{{ $total }}" value="{{ $value }}"></progress>
+                        <strong>{{ $quantity($value) }} @if($total !== null)<small>/ {{ $quantity($total) }}</small>@endif</strong>
+                        @if($total !== null)<progress aria-label="{{ $label }}" max="{{ $total }}" value="{{ $value }}"></progress>@endif
                     </a>
                 @endforeach
             </div>
@@ -106,7 +106,7 @@
                             </ol>
                         </details>
                     @endif
-                    <x-filament::link :href="$link('recebimento')">Ver recebimento e devoluções</x-filament::link>
+                    <x-filament::link :href="$link('recebimento')">Ver equipamentos</x-filament::link>
                 </x-filament::section>
             @endif
             @if($certificates)

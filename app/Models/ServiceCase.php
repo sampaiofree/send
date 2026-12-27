@@ -49,7 +49,7 @@ class ServiceCase extends Model
 
     public static function navigation(): bool
     {
-        return self::enabled() && config('ui.service_cases');
+        return self::enabled();
     }
 
     public function customer(): BelongsTo

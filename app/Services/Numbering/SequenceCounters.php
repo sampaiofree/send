@@ -2,6 +2,7 @@
 
 namespace App\Services\Numbering;
 
+use App\Enums\DocumentType;
 use App\Models\DocumentSequence;
 use App\Models\DocumentSequenceCounter;
 use App\Models\Tenant;
@@ -52,6 +53,7 @@ final readonly class SequenceCounters
     {
         return $this->lockExisting($sequence, $year) ?? $sequence->counters()->create([
             'period_key' => NumberFormat::period($sequence, $year),
+            'archive_limit' => $sequence->document_type === DocumentType::Certificate ? $sequence->initial_counter - 1 : null,
             'last_allocated' => $sequence->initial_counter - 1,
         ]);
     }

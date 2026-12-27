@@ -6,7 +6,6 @@ use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
-use App\Actions\Locations\ManageLocationCatalog;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\MoveProposalAsset;
 use App\Actions\Proposals\SaveProposalDraft;
@@ -38,6 +37,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 
 class ProposalDraftTest extends AuthorizationTestCase
 {
@@ -190,7 +190,7 @@ class ProposalDraftTest extends AuthorizationTestCase
     {
         $save = app(SaveProposalDraft::class);
         $actor = $this->member->user;
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active', 'tag' => 'DEMO-01']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active', 'tag' => 'DEMO-01']);
         $data = $this->data;
         $data['items'][0]['discount'] = '9999.00';
         $this->invalid(fn () => $this->proposalFromRequest($data), 'items.0.discount');
@@ -207,7 +207,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame($asset->id, $proposal->draftRevision->items[0]->asset_id);
 
         $foreignCustomer = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente']);
-        $foreignAsset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $foreignCustomer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $foreignAsset = AssetFixture::existing(['customer_id' => $foreignCustomer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $edit = $proposal->draftData();
         $edit['items'][0]['asset_id'] = $foreignAsset->id;
         $this->invalid(fn () => $save->execute($actor, $edit, $proposal, $proposal->fingerprint()), 'items.0.asset_id');
@@ -336,6 +336,8 @@ class ProposalDraftTest extends AuthorizationTestCase
             ->set('data.model_type', 'commercial')
             ->assertFormFieldIsVisible('supplier_responsibilities')
             ->assertFormFieldIsVisible('customer_responsibilities')
+            ->set('data.payment_terms', '30 dias')
+            ->set('data.delivery_terms', '5 dias úteis')
             ->set('data.valid_until', now()->addDays(30)->toDateString())
             ->set('data.technical_scope', 'Calibração fictícia')
             ->set('data.customer_responsibilities', 'Disponibilizar equipamentos')->assertSee('Proposta técnico-comercial');
@@ -367,10 +369,8 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
-        $this->roleFor($this->member, PermissionKey::LocationCatalogManage);
         $site = $this->customer->locations()->sole();
-        $sector = app(ManageLocationCatalog::class)->saveSector($actor, $site->customer_location_type_id, null, ['name' => 'Oficina de teste']);
-        $asset = app(SaveAsset::class)->execute($actor, null, [
+        $asset = AssetFixture::existing([
             'customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active',
             'tag' => 'TAG-23', 'serial_number' => 'SER-23', 'manufacturer' => 'Fabricante', 'model' => 'Teste', 'location_detail' => 'Piso antigo',
         ]);
@@ -379,7 +379,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $action = TestAction::make('moveAsset')->schemaComponent('items.0.equipment_location');
         $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)->fillForm(['customer_id' => $this->customer->id, 'items' => [$line, $line]])
             ->set('data.technical_scope', 'Preservar texto em edição')
-            ->assertSee('Localização não cadastrada')->assertSee('Piso antigo')->assertSee('Cadastrar localização')
+            ->assertSee('Piso antigo')->assertSee('Editar localização do equipamento')
             ->assertFormFieldIsVisible('items.0.customer_location_id')
             ->mountAction($action)->assertMountedActionModalSee('Salvar localização no equipamento')
             ->assertMountedActionModalSee('permanecerá mesmo se você descartar a proposta.')
@@ -388,11 +388,11 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame('Piso antigo', $asset->refresh()->location_detail);
         $this->assertSame(0, $asset->locationMovements()->count());
         $page->mountAction($action)->fillForm(['customer_location_id' => $site->id])
-            ->fillForm(['sector_catalog_id' => $sector->id, 'location_detail' => 'Painel de teste', 'movement_reason' => 'Transferência'])
+            ->fillForm(['location_detail' => 'Oficina de teste – Painel de teste', 'movement_reason' => 'Transferência'])
             ->callMountedAction()->assertHasNoActionErrors()->assertActionNotMounted()
             ->assertNotified('Localização salva no equipamento')->assertSee('Editar localização do equipamento')
             ->assertSet('data.technical_scope', 'Preservar texto em edição')->assertSet('data.items.1.unit_price', '101.50');
-        $this->assertSame(2, substr_count($page->html(), 'Instalação demo · Oficina de teste · Painel de teste'));
+        $this->assertSame(2, substr_count($page->html(), 'Instalação demo · Oficina de teste – Painel de teste'));
         $page->mountAction($action)->callMountedAction()->assertHasNoActionErrors();
         $this->assertEquals($before, $asset->refresh()->only(array_keys($before)));
         $movement = $asset->locationMovements()->sole();
@@ -403,7 +403,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame($site->id, $movement->new_location['installation']['id']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'asset.location_moved', 'subject_id' => $movement->id]);
         $page->set('data.items.0.kind', 'type')->assertFormFieldIsVisible('items.0.customer_location_id')
-            ->callAction(TestAction::make('registerLocation')->schemaComponent('items.0.customer_location_id'), ['name' => 'Novo local da proposta'])
+            ->callAction(TestAction::make('registerLocation')->schemaComponent('items.0.customer_location_id'), ['name' => 'Novo local da proposta', 'type_name' => 'Loja'])
             ->assertHasNoActionErrors()
             ->assertSet('data.items.0.customer_location_id', $this->customer->locations()->where('name', 'Novo local da proposta')->sole()->id)
             ->set('data.items.0.customer_location_id', $site->id)
@@ -413,7 +413,7 @@ class ProposalDraftTest extends AuthorizationTestCase
             ->assertSet('data.items.0.customer_location_id', null);
         unset($page);
         $this->assertSame(0, Proposal::count());
-        $this->assertSame('Painel de teste', $asset->refresh()->location_detail);
+        $this->assertSame('Oficina de teste – Painel de teste', $asset->refresh()->location_detail);
     }
 
     public function test_location_change_requires_asset_permission_matching_customer_service_and_unchanged_selection(): void
@@ -425,13 +425,13 @@ class ProposalDraftTest extends AuthorizationTestCase
         $service = $this->service;
         $site = $this->customer->locations()->sole();
         $save = app(SaveAsset::class);
-        $asset = $save->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $line = ['service_id' => $service->id, 'planned_mode' => 'field', 'kind' => 'asset', 'asset_id' => $asset->id];
         $proposal = $this->proposalFromRequest();
         $change = app(MoveProposalAsset::class);
         $move = fn ($user, $item, $data) => $change->execute($user, $proposal, null, $this->customer->id, $item, $asset->locationFingerprint(), $data);
         $other = app(ManageCustomers::class)->save($actor, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente', 'new_locations' => [['name' => 'Outro local', 'type' => 'site']]]);
-        $another = $save->execute($actor, null, ['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $another = AssetFixture::existing(['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $this->invalid(fn () => $move($actor, $line, ['customer_location_id' => $other->locations()->sole()->id]), 'customer_location_id');
         $this->invalid(fn () => $change->execute($actor, $proposal, null, $other->id, ['asset_id' => $another->id] + $line, $another->locationFingerprint(), []), 'customer_id');
         $this->assertDenied(fn () => $move($actor, ['asset_id' => $another->id] + $line, []));
@@ -458,19 +458,19 @@ class ProposalDraftTest extends AuthorizationTestCase
         $this->assertSame(1, $asset->locationMovements()->count());
     }
 
-    public function test_quick_registration_and_request_conversion_keep_permanent_and_requested_locations_separate(): void
+    public function test_existing_asset_and_request_conversion_keep_permanent_and_requested_locations_separate(): void
     {
         $actor = $this->member->user;
         $this->actingAs($actor);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->member->tenant);
         $site = $this->customer->locations()->sole();
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id,
+            'tag' => 'RAPIDO', 'customer_location_id' => $site->id, 'location_detail' => 'Piso único']);
         $page = Livewire::withQueryParams(['source_request' => $this->submittedRequest()->id])->test(CreateProposal::class)
             ->set('data.items.0.service_id', $this->service->id)->set('data.items.0.kind', 'asset')
-            ->callAction(TestAction::make('registerAsset')->schemaComponent('items.0.asset_id'), [
-                'tag' => 'RAPIDO', 'customer_location_id' => $site->id, 'location_detail' => 'Piso único',
-            ])->assertHasNoActionErrors()->assertSee('Instalação demo · Piso único');
-        $asset = Asset::sole();
+            ->assertDontSee('Cadastrar novo equipamento')
+            ->set('data.items.0.asset_id', $asset->id)->assertSee('Instalação demo · Piso único');
         $page->assertSet('data.items.0.asset_id', $asset->id)->call('create')->assertHasNoFormErrors()->assertRedirect();
         $this->assertNull(Proposal::sole()->draftRevision->items->sole()->customer_location_id);
 
@@ -496,7 +496,7 @@ class ProposalDraftTest extends AuthorizationTestCase
         Filament::setTenant($this->member->tenant);
         $site = $this->customer->locations()->sole();
         $assets = app(SaveAsset::class);
-        $asset = $assets->execute($actor, null, ['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $this->data['items'][0] = ['quantity' => 1, 'asset_id' => $asset->id] + $this->data['items'][0];
         $proposal = $this->proposalFromRequest();
         $draft = $proposal->draftRevision;

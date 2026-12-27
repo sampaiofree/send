@@ -7,7 +7,7 @@ use Illuminate\Validation\ValidationException;
 
 final class PlannedMode
 {
-    public const OPTIONS = ['laboratory' => 'Laboratório', 'field' => 'Campo'];
+    public const OPTIONS = ServiceExecutionMode::SINGLE_OPTIONS;
 
     public static function fixed(?ServiceExecutionMode $mode): ?string
     {

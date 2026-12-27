@@ -7,6 +7,7 @@ use App\Actions\Proposals\ShareProposal;
 use App\Enums\IntegrationChannel as Channel;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\RegistrationFields;
 use App\Models\CommunicationDelivery;
 use App\Models\ProposalShareLink;
 use App\Models\TenantSetting;
@@ -16,6 +17,7 @@ use App\Services\Proposals\ProposalRecipients;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -290,8 +292,11 @@ trait SharesProposals
             $fields[] = Repeater::make($id.'_manual')->label('Informado manualmente')->defaultItems(0)->addActionLabel('Adicionar destino manual')
                 ->reorderable(false)->visible($visible)->schema([
                     TextInput::make('name')->label('Nome (opcional)')->maxLength(255),
-                    TextInput::make('address')->label($smtp ? 'E-mail' : 'Telefone com + e DDI')->required(),
-                    Select::make('kind')->label('Tipo')->options($smtp && ! $prior ? ['to' => 'Para', 'cc' => 'Cópia visível'] : ['to' => 'Para'])->default('to')->required(),
+                    $smtp ? RegistrationFields::email('address')->required()->autocomplete('off')
+                        : RegistrationFields::phone('address', whatsApp: true)->label('Telefone com + e DDI')->required()->autocomplete('off'),
+                    $smtp && ! $prior
+                        ? Select::make('kind')->label('Tipo')->options(['to' => 'Para', 'cc' => 'Cópia visível'])->default('to')->required()
+                        : Hidden::make('kind')->default('to'),
                     Checkbox::make('confirmed')->label('Conferi este destino manual')->accepted(),
                 ]);
             if (array_filter($options[$id], fn ($o) => $o['changed'])) {

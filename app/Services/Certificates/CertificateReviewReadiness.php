@@ -14,7 +14,7 @@ final readonly class CertificateReviewReadiness
 {
     public function __construct(private SpecificationValidator $specifications, private NextIntervention $nextIntervention) {}
 
-    /** Provisional completeness criteria for the individual demonstration model (PV-03/PV-04). */
+    /** Provisional completeness criteria for the individual reference model (PV-03/PV-04). */
     public function issues(CertificateRevision $revision, bool $forIdentification = false): array
     {
         $issues = [];
@@ -25,6 +25,9 @@ final readonly class CertificateReviewReadiness
             || $item->performed_on?->toDateString() !== $revision->performed_on->toDateString()) {
             $issues[] = 'Confira a correspondência com a execução realizada, equipamento, cliente, serviço, classificação e data real.';
         }
+        if ($revision->revision_no === 0 && $item && ($item->technicalCorrectionReason() || $item->current_technical_record_id !== $revision->technical_record_id)) {
+            $issues[] = 'Aguarde a correção técnica da execução e confira o rascunho atualizado.';
+        }
         $native = $revision->generation_mode === 'native';
         if ($native) {
             try {
@@ -32,15 +35,8 @@ final readonly class CertificateReviewReadiness
             } catch (ValidationException) {
                 $issues[] = 'O modelo versionado está indisponível.';
             }
-        } elseif (! $forIdentification) {
-            $source = $revision->sourcePdf;
-            if (! $source || $source->purpose !== FilePurpose::CertificateSource || $source->status !== 'ready' || $source->customer_id !== $revision->customer_id || ! hash_equals($source->sha256, $revision->source_pdf_sha256 ?? '')) {
-                $issues[] = 'Importe o PDF da revisão com a identidade e o QR correspondentes.';
-            } elseif ($revision->import_status !== 'ready') {
-                $issues[] = 'O arquivo original preservado aguarda tratamento ou conferência de identidade e QR.';
-            } elseif (! hash_equals($revision->source_identity_hash ?? '', CertificateContent::importIdentityHash($revision))) {
-                $issues[] = 'Os dados do documento mudaram. Importe e confirme novamente o PDF correspondente.';
-            }
+        } elseif (! $forIdentification && ($issue = self::importIssue($revision))) {
+            $issues[] = $issue;
         }
         if (! hash_equals($revision->content_hash, CertificateContent::hash($revision))) {
             $issues[] = 'A integridade do conteúdo salvo não foi confirmada.';
@@ -110,6 +106,20 @@ final readonly class CertificateReviewReadiness
         }
 
         return array_values(array_unique($issues));
+    }
+
+    public static function importIssue(CertificateRevision $revision): ?string
+    {
+        $source = $revision->sourcePdf;
+        if (! $source || $source->purpose !== FilePurpose::CertificateSource || $source->status !== 'ready' || $source->customer_id !== $revision->customer_id || ! hash_equals($source->sha256, $revision->source_pdf_sha256 ?? '')) {
+            return 'Importe o PDF da revisão com a identidade e o QR correspondentes.';
+        }
+        if ($revision->import_status !== 'ready') {
+            return 'O arquivo original preservado aguarda tratamento ou conferência de identidade e QR.';
+        }
+
+        return hash_equals($revision->source_identity_hash ?? '', CertificateContent::importIdentityHash($revision))
+            ? null : 'Os dados do documento mudaram. Importe e confirme novamente o PDF correspondente.';
     }
 
     public function assertReady(CertificateRevision $revision, bool $forIdentification = false): void

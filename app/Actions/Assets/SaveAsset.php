@@ -2,12 +2,16 @@
 
 namespace App\Actions\Assets;
 
+use App\Actions\Certificates\ArchiveRegistration;
+use App\Actions\Registrations\RegistrationContext;
+use App\Actions\ServiceCases\IdentifyCaseEquipment;
 use App\Enums\AssetStatus;
 use App\Models\Asset;
 use App\Models\AssetLocationMovement;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
+use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\AssetTypes\SpecificationValidator;
@@ -24,21 +28,35 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class SaveAsset
 {
+    private const LOCATION_RULES = [
+        'customer_location_id' => 'nullable|integer|min:1',
+        'location_detail' => 'nullable|string|max:512',
+        'movement_reason' => 'nullable|string|max:10000',
+        'customer_location_sector_id' => 'prohibited',
+        'sector_catalog_id' => 'prohibited',
+    ];
+
     public function __construct(private AuthorizationTransaction $transaction, private SpecificationValidator $validator, private ActivityRecorder $audit) {}
 
-    public function execute(User $actor, ?Asset $record, array $data): Asset
+    public function execute(User $actor, ?Asset $record, array $data, ?RegistrationContext $context = null, ?int $serviceId = null): Asset
     {
-        return $this->transaction->run(function () use ($actor, $record, $data) {
+        return $this->transaction->run(function () use ($actor, $record, $data, $context, $serviceId) {
             $creating = $record === null;
             $asset = $creating ? new Asset : Asset::query()->lockForUpdate()->findOrFail($record->id);
-            Gate::forUser($actor)->authorize($creating ? 'create' : 'update', $creating ? Asset::class : $asset);
+            Gate::forUser($actor)->authorize($creating ? 'create' : 'update', $creating ? [Asset::class, $context] : $asset);
+            if ($creating) {
+                $context->authorize($actor, Asset::class, (int) ($data['customer_id'] ?? 0), $serviceId);
+                if ($serviceId !== null) {
+                    $service = Service::query()->where('active', true)->lockForUpdate()->find($serviceId);
+                    if (! $service || ! $service->acceptsAssetType((int) ($data['asset_type_id'] ?? 0))) {
+                        $this->fail('asset_type_id', 'Confira o serviço e selecione um tipo compatível.');
+                    }
+                }
+            }
 
             $validated = Validator::make($data, [
                 'customer_id' => ['required', 'integer', 'min:1'],
-                'customer_location_id' => ['nullable', 'integer', 'min:1'],
-                'customer_location_sector_id' => ['nullable', 'integer', 'min:1'],
-                'sector_catalog_id' => ['nullable', 'integer', 'min:1'],
-                'movement_reason' => ['nullable', 'string', 'max:10000'],
+                ...self::LOCATION_RULES,
                 'asset_type_id' => ['required', 'integer', 'min:1'],
                 'asset_type_version_id' => [Rule::requiredIf(array_key_exists('specifications', $data)), 'integer', 'min:1'],
                 'name' => ['nullable', 'string', 'max:255'],
@@ -46,7 +64,6 @@ final readonly class SaveAsset
                 'serial_number' => ['nullable', 'string', 'max:120'],
                 'manufacturer' => ['nullable', 'string', 'max:160'],
                 'model' => ['nullable', 'string', 'max:160'],
-                'location_detail' => ['nullable', 'string', 'max:255'],
                 'specifications' => ['sometimes', 'array'],
                 'status' => [$creating ? 'required' : 'sometimes', Rule::enum(AssetStatus::class)],
                 'notes' => ['nullable', 'string', 'max:10000'],
@@ -54,30 +71,27 @@ final readonly class SaveAsset
                 'confirm_type_change' => ['sometimes', 'boolean'],
             ])->validate();
 
-            $customer = Customer::query()->find($validated['customer_id']);
+            $customer = Customer::query()->when($creating, fn ($query) => $query->lockForUpdate())->find($validated['customer_id']);
             if (! $customer || (! $customer->active && $asset->customer_id !== $customer->id)) {
                 $this->fail('customer_id', 'Selecione um cliente ativo e disponível.');
             }
             if (! $creating && $asset->customer_id !== $customer->id) {
                 $this->fail('customer_id', 'O equipamento deve permanecer vinculado ao mesmo cliente.');
             }
-            $locationId = $validated['customer_location_id'] ?? null;
+            $locationId = Arr::get($validated, 'customer_location_id', $asset->customer_location_id);
             $location = null;
             if ($locationId !== null) {
                 $location = CustomerLocation::query()->where('customer_id', $customer->id)->find($locationId);
-                if (! $location || ((! $location->active || ! $location->locationType->active) && $asset->customer_location_id !== $location->id)) {
+                if (! $location || (! $location->active && $asset->customer_location_id !== $location->id)) {
                     $this->fail('customer_location_id', 'Selecione uma localização ativa deste cliente.');
                 }
             }
 
             $locations = app(AssetLocation::class);
             $previousLocation = $creating ? null : $locations->snapshot($asset);
-            $sectorId = $validated['customer_location_sector_id'] ?? null;
-            if (! array_key_exists('sector_catalog_id', $validated) && ! array_key_exists('customer_location_sector_id', $validated) && $asset->customer_location_id == $locationId) {
-                $sectorId = $asset->customer_location_sector_id;
+            if ($asset->customer_location_id === $location?->id) {
+                $validated += ['location_detail' => $asset->location_detail];
             }
-            $sector = $locations->sector($location, isset($validated['sector_catalog_id']) ? (int) $validated['sector_catalog_id'] : null, $sectorId ? (int) $sectorId : null, $asset);
-            $validated['customer_location_sector_id'] = $sector?->id;
 
             $type = AssetType::query()->lockForUpdate()->find($validated['asset_type_id']);
             if (! $type || (! $type->active && $asset->asset_type_id !== $type->id)) {
@@ -109,22 +123,26 @@ final readonly class SaveAsset
             if (! $creating) {
                 ksort($before['specifications']);
             }
-            $asset->fill(Arr::except($validated, ['confirm_duplicates', 'confirm_type_change', 'sector_catalog_id', 'movement_reason']));
+            $asset->fill(Arr::only($validated, $asset->getFillable()));
+            $asset->unsetRelation('location');
             if ($creating) {
                 $tenant = Tenant::query()->findOrFail(app(TenantContext::class)->tenantId());
                 $asset->internal_code = sprintf('EQP-%06d', $tenant->next_asset_number);
                 $tenant->next_asset_number++;
                 $tenant->save();
             }
-            $locationChanged = ! $creating && $asset->isDirty(['customer_location_id', 'customer_location_sector_id', 'location_detail']);
+            $locationChanged = ! $creating && $asset->isDirty(['customer_location_id', 'location_detail']);
             $asset->save();
             if ($locationChanged) {
-                $this->recordMovement($actor, $asset, $previousLocation, $locations->snapshot($asset), $validated['movement_reason'] ?? null);
+                $this->recordMovement($actor, $asset, $previousLocation, $locations->snapshotValues($location, $asset->location_detail), $validated['movement_reason'] ?? null);
             }
             $after = $asset->only([...$asset->getFillable(), 'internal_code']);
             ksort($after['specifications']);
             if ($before !== $after) {
                 $this->audit->current($actor, $creating ? 'asset.created' : 'asset.updated', 'asset', $asset->id, $before, $after, $review, $customer->id);
+            }
+            if ($creating && ! $context instanceof ArchiveRegistration) {
+                app(IdentifyCaseEquipment::class)->execute($actor, $context, [$asset->id]);
             }
 
             return $asset;
@@ -134,34 +152,29 @@ final readonly class SaveAsset
     public function move(User $actor, array $ids, array $data): void
     {
         $this->transaction->run(function () use ($actor, $ids, $data) {
-            $assets = Asset::query()->whereKey(array_unique($ids))->orderBy('id')->lockForUpdate()->get();
+            $assets = Asset::query()->with('location')->whereKey(array_unique($ids))->orderBy('id')->lockForUpdate()->get();
             if ($assets->isEmpty() || $assets->count() !== count(array_unique($ids)) || $assets->pluck('customer_id')->unique()->count() !== 1) {
                 $this->fail('customer_location_id', 'Selecione equipamentos do mesmo cliente.');
             }
             $locations = app(AssetLocation::class);
-            $validated = Validator::make($data, [
-                'customer_location_id' => 'nullable|integer|min:1',
-                'sector_catalog_id' => 'nullable|integer|min:1',
-                'location_detail' => 'nullable|string|max:255',
-                'movement_reason' => 'nullable|string|max:10000',
-            ])->validate();
+            $validated = Validator::make($data, self::LOCATION_RULES)->validate();
             $location = filled($validated['customer_location_id'] ?? null)
                 ? CustomerLocation::query()->where('customer_id', $assets->first()->customer_id)->find($validated['customer_location_id']) : null;
             if (filled($validated['customer_location_id'] ?? null) && ! $location) {
                 $this->fail('customer_location_id', 'Selecione uma instalação ativa deste cliente.');
             }
+            $detail = filled($validated['location_detail'] ?? null) ? trim($validated['location_detail']) : null;
+            $destination = $locations->snapshotValues($location, $detail);
             foreach ($assets as $asset) {
                 Gate::forUser($actor)->authorize('update', $asset);
-                if ($location && (! $location->active || ! $location->locationType->active) && $asset->customer_location_id !== $location->id) {
-                    $this->fail('customer_location_id', 'A instalação ou o tipo da instalação está inativo.');
+                if ($location && ! $location->active && $asset->customer_location_id !== $location->id) {
+                    $this->fail('customer_location_id', 'A instalação está inativa.');
                 }
                 $before = $locations->snapshot($asset);
-                $sector = $locations->sector($location, isset($validated['sector_catalog_id']) ? (int) $validated['sector_catalog_id'] : null, null, $asset);
-                $asset->fill(['customer_location_id' => $location?->id, 'customer_location_sector_id' => $sector?->id,
-                    'location_detail' => filled($validated['location_detail'] ?? null) ? trim($validated['location_detail']) : null]);
+                $asset->fill(['customer_location_id' => $location?->id, 'location_detail' => $detail]);
                 if ($asset->isDirty()) {
                     $asset->save();
-                    $this->recordMovement($actor, $asset, $before, $locations->snapshot($asset), $validated['movement_reason'] ?? null);
+                    $this->recordMovement($actor, $asset, $before, $destination, $validated['movement_reason'] ?? null);
                 }
             }
         });

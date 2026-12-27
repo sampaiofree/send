@@ -16,8 +16,7 @@ final class PortalAccess
 {
     public static function available(Tenant $tenant): bool
     {
-        return app()->environment(['local', 'testing']) && config('ui.preview_enabled')
-            && $tenant->status === TenantStatus::Active && str_starts_with($tenant->slug, 'ui-preview-');
+        return $tenant->status === TenantStatus::Active && ! DB::table('portal_transition_reports')->where('tenant_id', $tenant->id)->where('blocked', true)->exists();
     }
 
     public function tenant(string $slug): Tenant
@@ -39,10 +38,16 @@ final class PortalAccess
             })
             ->join('tenants as tenant', 'link.tenant_id', '=', 'tenant.id')
             ->join('users as user', 'link.user_id', '=', 'user.id')
+            ->join('customer_contacts as contact', function (JoinClause $join) {
+                $join->on('contact.tenant_id', '=', 'link.tenant_id')->on('contact.customer_id', '=', 'link.customer_id')->on('contact.id', '=', 'link.customer_contact_id');
+            })
+            ->where('contact.active', true)->whereNull('contact.portal_revoked_at')->where('user.is_platform_admin', false)
+            ->whereRaw('LOWER(TRIM(contact.email)) = user.email')
+            ->whereNotExists(fn (Builder $q) => $q->from('customer_contacts as duplicate')->whereColumn('duplicate.tenant_id', 'link.tenant_id')->whereColumn('duplicate.customer_id', 'link.customer_id')->whereColumn('duplicate.id', '!=', 'contact.id')->whereRaw('LOWER(TRIM(duplicate.email)) = user.email'))
             ->where('link.tenant_id', $tenant->id)->where('link.user_id', $actor->id)
             ->where('tenant.status', 'active')->where('customer.active', true)->whereNull('user.disabled_at')
             ->where('link.status', 'active')->whereNull('link.disabled_at')
-            ->select('link.id', 'link.tenant_id', 'link.customer_id', 'link.user_id', 'link.access_version', 'customer.legal_name as customer_name');
+            ->select('link.customer_contact_id', 'contact.portal_full_access', 'contact.portal_version', 'link.id', 'link.tenant_id', 'link.customer_id', 'link.user_id', 'link.access_version', 'customer.legal_name as customer_name');
     }
 
     public function revalidate(User $actor, Tenant $tenant, stdClass $selection): stdClass

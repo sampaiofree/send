@@ -5,19 +5,41 @@ namespace App\Models;
 use App\Enums\ExecutionItemStatus;
 use App\Models\Builders\ExecutionRecordBuilder;
 use App\Models\Concerns\BelongsToTenant;
+use App\Services\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ServiceExecutionItem extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['customer_id', 'work_order_id', 'service_execution_id', 'reference_work_order_revision_id', 'planned_item_id', 'asset_id', 'service_id', 'responsible_membership_id', 'repeated_from_item_id', 'quantity', 'status', 'classification', 'requires_document', 'requires_technical_approval', 'performed_on', 'started_at', 'ended_at', 'asset_snapshot', 'service_snapshot', 'location_snapshot', 'non_execution_reason', 'notes', 'current_technical_record_id', 'created_by_membership_id', 'registration_key'];
+    protected $fillable = ['owns_equipment_link', 'customer_id', 'work_order_id', 'service_execution_id', 'reference_work_order_revision_id', 'planned_item_id', 'asset_id', 'service_id', 'responsible_membership_id', 'repeated_from_item_id', 'quantity', 'status', 'classification', 'requires_document', 'requires_technical_approval', 'performed_on', 'started_at', 'ended_at', 'asset_snapshot', 'service_snapshot', 'location_snapshot', 'non_execution_reason', 'notes', 'current_technical_record_id', 'created_by_membership_id', 'registration_key'];
+
+    public function latestCorrectionRequest(): HasOne
+    {
+        return $this->hasOne(ActivityLog::class, 'subject_id')
+            ->ofMany(['id' => 'max'], fn ($log) => $log->where([
+                'tenant_id' => app(TenantContext::class)->tenantId(),
+                'action' => 'execution.correction_requested',
+                'subject_type' => 'service_execution_item',
+            ]));
+    }
+
+    public function technicalCorrectionReason(): ?string
+    {
+        $request = $this->relationLoaded('latestCorrectionRequest')
+            ? $this->latestCorrectionRequest : $this->latestCorrectionRequest()->first();
+
+        return $request && $request->customer_id === $this->customer_id
+            && $request->after_data['technical_record_id'] === $this->current_technical_record_id
+            ? $request->after_data['reason'] : null;
+    }
 
     protected function casts(): array
     {
-        return ['status' => ExecutionItemStatus::class, 'quantity' => 'decimal:3', 'requires_document' => 'boolean', 'requires_technical_approval' => 'boolean', 'performed_on' => 'immutable_date', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime', 'asset_snapshot' => 'array', 'service_snapshot' => 'array', 'location_snapshot' => 'array'];
+        return ['queued' => 'boolean', 'status' => ExecutionItemStatus::class, 'quantity' => 'decimal:3', 'requires_document' => 'boolean', 'requires_technical_approval' => 'boolean', 'performed_on' => 'immutable_date', 'started_at' => 'immutable_datetime', 'ended_at' => 'immutable_datetime', 'asset_snapshot' => 'array', 'service_snapshot' => 'array', 'location_snapshot' => 'array'];
     }
 
     public function getDateFormat(): string

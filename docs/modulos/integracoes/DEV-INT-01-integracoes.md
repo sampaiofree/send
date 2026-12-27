@@ -1,5 +1,9 @@
 **DEV-INT-01 · PRD v1.0 · 20/12/2026 · Configurações → Comunicações → Integrações**
 
+**Operação empresarial · 24/12/2026.** SMTP ativo e verificado atende a equipe, o portal e propostas. O Chait ativo e verificado atende propostas e avisos de certificados. O domínio autorizado, a resolução de destinos públicos e as permissões continuam obrigatórios.
+
+[Módulos](../README.md) · [Estado atual](../../planejamento/estado-atual.md) · [Evidências locais](../../evidencias/DEV-INT-01/README.md) · [Pendências](../../planejamento/pendencias.md)
+
 **Situação em 23/12/2026.** A configuração e os testes manuais por empresa têm [implementação local](../../evidencias/DEV-INT-01/README.md). As restrições de escopo deste PRD se aplicam ao teste dos canais. O [envio comercial](DEV-INT-02-envio-de-propostas.md) é uma entrega posterior, com permissões próprias. A homologação dos provedores permanece [pendente](../../planejamento/pendencias.md).
 
 Cada empresa prestadora poderá configurar e testar **uma conta SMTP e um webhook externo do Chait**. Os dois canais são independentes. O SEND continua operando normalmente com apenas um canal configurado ou com ambos ausentes.
@@ -36,6 +40,8 @@ Mantém-se o adiamento de WhatsApp automático e avisos previsto na seção 9 do
 ## RF-INT-01 · Acesso e visão geral
 
 A aba **Integrações** de **Comunicações** mantém o endereço `/app/{tenant}/settings/integrations`. Exigir conta, empresa e vínculo ativos e a permissão `company.manage`. O administrador global do SaaS só acessa essa área com vínculo empresarial autorizado. Um perfil de cliente, técnico ou comercial por si só não concede acesso.
+
+Para quem administra a empresa, [os avisos de Configurações](../../evidencias/Avisos-configuracoes/README.md) indicam ausência de canal habilitado, teste pendente ou falha. O aviso usa os estados da tabela abaixo e é independente da fila de envios. Um canal habilitado e verificado basta quando o outro está ausente ou desativado. A empresa pode continuar operando sem integrar canais.
 
 Apresentar duas linhas fixas, adaptadas a cartões em telas pequenas. Mostrar canal, situação por extenso, data e hora do último teste da versão vigente no fuso da empresa e ações disponíveis. No SMTP, mostrar o remetente. No Chait, indicar apenas “Webhook cadastrado” ou “Webhook ausente”. Abrir a página não cria registros. A seção **Fila de envios** informa se o processador consultou a fila no último minuto, mostra as contagens de pendências e envios em processamento da empresa ativa e destaca envios sem atualização há mais de dois minutos. Não mostrar dados de destinatários nem oferecer reenvio nessa seção.
 

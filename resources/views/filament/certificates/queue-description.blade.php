@@ -7,6 +7,12 @@
     <div class="md:hidden">
         <x-filament::badge :color="$state['color']">{{ $state['label'] }}</x-filament::badge>
     </div>
+    @if($drafter)
+        <div>{{ $drafter }}</div>
+    @endif
+    @if($record->technicalCorrectionReason())
+        <div class="text-warning-700 dark:text-warning-400">Aguardando correção técnica</div>
+    @endif
     @if($returnReason)
         <div class="line-clamp-2 wrap-anywhere text-danger-700 dark:text-danger-400">{{ $returnReason }}</div>
     @endif

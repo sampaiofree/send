@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\FilePurpose;
 use App\Models\CertificateRevisionFile;
 use App\Models\CustodyHistory;
+use App\Models\CustodyReceipt;
 use App\Models\CustomerRequest;
 use App\Models\DiscrepancyEvent;
 use App\Models\ExecutionAttachment;
@@ -21,18 +22,23 @@ class StoredFilePolicy
 
     public function upload(User $actor, FilePurpose $purpose): bool
     {
-        return ! in_array($purpose, [FilePurpose::WorkOrderPdf, FilePurpose::CustomerRequestAttachment, FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
-    }
-
-    public function generateDemoPdf(User $actor): bool
-    {
-        return app()->environment(['local', 'testing'])
-            && $this->permissions->allows($actor, FilePurpose::DemoPdf->permission());
+        return ! in_array($purpose, [FilePurpose::WorkOrderPdf, FilePurpose::CustomerRequestAttachment, FilePurpose::DemoPdf, FilePurpose::ExecutionAttachment, FilePurpose::CustodyEvidence, FilePurpose::CustodyReceiptPdf, FilePurpose::CertificateSource, FilePurpose::CertificateCandidate, FilePurpose::CertificateFinal, FilePurpose::DiscrepancyEvidence, FilePurpose::ProposalPdf, FilePurpose::ProposalDecisionEvidence], true) && $this->permissions->allows($actor, $purpose->permission());
     }
 
     public function download(User $actor, StoredFile $file): bool
     {
         $membership = $this->permissions->activeMembership($actor);
+
+        if ($file->purpose === FilePurpose::CustodyReceiptPdf) {
+            if (! $membership || $file->tenant_id !== $membership->tenant_id || $file->status !== 'ready') {
+                return false;
+            }
+
+            $receipt = CustodyReceipt::query()->where('stored_file_id', $file->id)
+                ->where('customer_id', $file->customer_id)->whereNotNull('issued_at')->first();
+
+            return $receipt && $actor->can('viewCustodyReceipts', $receipt->serviceCase);
+        }
 
         if ($file->purpose === FilePurpose::WorkOrderPdf) {
             if (! $membership || $file->tenant_id !== $membership->tenant_id || $file->status !== 'ready') {
@@ -89,8 +95,6 @@ class StoredFilePolicy
 
         return $membership !== null && $file->tenant_id === $membership->tenant_id
             && $file->customer_id === null && $file->status === 'ready'
-            && ($file->purpose === FilePurpose::DemoPdf
-                ? $this->generateDemoPdf($actor)
-                : $this->upload($actor, $file->purpose));
+            && $this->upload($actor, $file->purpose);
     }
 }

@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class ProposalRegistration implements RegistrationContext
 {
-    public function __construct(private ?Proposal $proposal) {}
+    public function __construct(public ?Proposal $proposal) {}
 
     public function authorize(User $actor, string $model, ?int $customerId = null, ?int $serviceId = null): void
     {

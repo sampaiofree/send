@@ -7,6 +7,8 @@ use Filament\Schemas\Components\Section;
 /** Keep the original item schema for validation in both the full form and the row editor. */
 final class CaseItemsSection extends Section
 {
+    public const string TITLE = 'Serviços';
+
     public function toEmbeddedHtml(): string
     {
         $page = $this->getLivewire();

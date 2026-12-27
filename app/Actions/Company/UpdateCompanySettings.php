@@ -27,7 +27,7 @@ final class UpdateCompanySettings
             Gate::forUser($actor)->authorize(PermissionKey::CompanyManage->value);
 
             $tenant = Tenant::query()->findOrFail($this->context->tenantId());
-            $profile = TenantProfile::validate($data);
+            $profile = TenantProfile::validate($data, current: $tenant);
             $settings = Validator::make($data, [
                 'accreditation_profile' => ['nullable', 'array:organization,identifier,reference,approved_text,responsible_name,responsible_registration'],
                 'accreditation_profile.organization' => ['nullable', 'string', 'max:160'],

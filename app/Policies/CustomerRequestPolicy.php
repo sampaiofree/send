@@ -18,7 +18,6 @@ final readonly class CustomerRequestPolicy
     public function viewAny(User $actor): bool
     {
         return $this->permissions->activeMembership($actor) !== null
-            && (app()->runningUnitTests() || (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($this->context->tenant()->slug, 'ui-preview-')))
             && $this->permissions->allows($actor, Key::CustomerRequestsView);
     }
 

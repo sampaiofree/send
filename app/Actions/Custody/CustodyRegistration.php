@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class CustodyRegistration implements RegistrationContext
 {
-    public function __construct(private ?int $orderId, private ?int $requestId = null) {}
+    public function __construct(public ?int $orderId, public ?int $requestId = null) {}
 
     public function authorize(User $actor, string $model, ?int $customerId = null, ?int $serviceId = null): void
     {

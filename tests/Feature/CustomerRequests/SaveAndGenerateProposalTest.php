@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\CustomerRequests;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
@@ -28,6 +27,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 
 class SaveAndGenerateProposalTest extends AuthorizationTestCase
 {
@@ -56,7 +56,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->input = [
             'customer_id' => $customer->id, 'customer_contact_id' => $customer->contacts()->create(['name' => 'João Demo'])->id,
             'customer_location_id' => $customer->locations()->sole()->id, 'desired_date' => '2027-02-16', 'notes' => 'Contato por telefone',
-            'items' => [['description' => 'Ajuste', 'service_id' => $this->service->id, 'quantity' => 2, 'notes' => 'Selo azul', 'tag' => 'EX-123']],
+            'items' => [['description' => 'Ajuste', 'service_id' => $this->service->id, 'quantity' => 2, 'notes' => 'Selo azul']],
         ];
         $this->requests = app(ManageCustomerRequests::class);
         $this->converter = app(ConvertCustomerRequest::class);
@@ -94,7 +94,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage, Key::AssetsManage, Key::AssetTypesManage);
         $actor = $this->member->user;
         $type = app(SaveAssetType::class)->execute($actor, null, ['name' => 'Tipo demo', 'active' => true, 'fields' => []]);
-        $asset = app(SaveAsset::class)->execute($actor, null, ['customer_id' => $this->input['customer_id'], 'asset_type_id' => $type->id, 'status' => 'active']);
+        $asset = AssetFixture::existing(['customer_id' => $this->input['customer_id'], 'asset_type_id' => $type->id, 'status' => 'active']);
         $calibration = Service::factory()->create(['active' => true, 'requires_asset' => true, 'execution_modes' => 'laboratory', 'compatibility_mode' => 'all', 'default_classification' => 'non_accredited']);
         $calibration->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '1234.56']);
         $this->input['items'][0]['negotiated_price'] = '0';
@@ -118,7 +118,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame('2.000', $revision->items[0]->quantity);
         $this->assertSame($asset->id, $revision->items[1]->asset_id);
         $this->assertSame($request->items->modelKeys(), $revision->items->pluck('source_request_item_id')->all());
-        $this->assertSame("TAG: EX-123\nSelo azul", $revision->items[0]->technical_instructions);
+        $this->assertSame('Selo azul', $revision->items[0]->technical_instructions);
         $this->assertSame($this->input['customer_contact_id'], $revision->customer_contact_id);
         $this->assertSame($this->input['customer_location_id'], $revision->customer_location_id);
         $this->assertSame('Contato por telefone', $revision->notes);
@@ -213,7 +213,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $this->assertSame('field', Proposal::sole()->draftRevision->items->sole()->planned_mode);
     }
 
-    public function test_sales_can_supply_a_required_equipment_type_for_the_proposal_without_changing_the_submitted_item(): void
+    public function test_sales_can_supply_an_optional_equipment_type_for_the_proposal_without_changing_the_submitted_item(): void
     {
         $actor = $this->member->user;
         $this->roleFor($this->member, Key::CustomerRequestsConvert, Key::ProposalsManage, Key::AssetTypesManage);
@@ -222,10 +222,7 @@ class SaveAndGenerateProposalTest extends AuthorizationTestCase
         $request = $this->requests->saveAndSubmit($actor, $this->input, null, null, (string) Str::uuid());
         $page = Livewire::test(EditCustomerRequest::class, ['record' => $request->id]);
         $key = array_key_first($page->get('data.items'));
-        $page->call('saveAndGenerate')->assertHasFormErrors(["items.$key.proposal_asset_type_id"])
-            ->assertSeeInOrder(['send-item-fields', 'Tipo de equipamento na proposta', 'Editar item 01'])
-            ->assertDontSee('Editar item 01 com erros')
-            ->assertDontSee('Detalhes do item')->set("data.items.$key.proposal_asset_type_id", $type->id)
+        $page->set("data.items.$key.proposal_asset_type_id", $type->id)
             ->call('saveAndGenerate')->assertHasNoFormErrors()->assertRedirect();
         $this->assertNull($request->refresh()->items->sole()->asset_type_id);
         $this->assertSame($type->id, Proposal::sole()->draftRevision->items->sole()->asset_type_id);

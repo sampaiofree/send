@@ -49,17 +49,19 @@ class PlatformAdministrationTest extends TestCase
     {
         $actor = User::factory()->platformAdmin()->create();
         $save = app(SaveTenant::class);
-        $tenant = $save->execute($actor, null, [
+        $tenant = $save->create($actor, [
+            'owner_name' => 'Ana', 'owner_email' => 'ana@example.test',
             'slug' => 'empresa-exemplo', 'legal_name' => 'Empresa Exemplo', 'timezone' => 'America/Sao_Paulo',
-            'tax_id' => '12.345.678/0001-90', 'status' => 'inactive',
-        ]);
+            'tax_id' => '12.345.678/0001-95', 'status' => 'inactive',
+        ])['tenant'];
 
-        $this->assertSame('12345678000190', $tenant->tax_id);
+        $this->assertSame('12345678000195', $tenant->tax_id);
         $this->assertSame(TenantStatus::Active, $tenant->status);
         $this->assertFalse($actor->canAccessTenant($tenant));
         $this->assertDatabaseHas('activity_logs', ['tenant_id' => $tenant->id, 'action' => 'tenant.created', 'actor_user_id' => $actor->id]);
 
-        $save->execute($actor, $tenant, ['legal_name' => 'Empresa Renomeada', 'timezone' => 'America/Sao_Paulo', 'slug' => 'adulterado']);
+        $save->execute($actor, $tenant, ['legal_name' => '  Empresa Renomeada', 'timezone' => 'America/Sao_Paulo', 'slug' => 'adulterado']);
+        $this->assertSame('Empresa Renomeada', $tenant->fresh()->legal_name);
         $this->assertSame('empresa-exemplo', $tenant->fresh()->slug);
 
         $membership = TenantMembership::factory()->for($tenant)->create();
@@ -103,7 +105,7 @@ class PlatformAdministrationTest extends TestCase
 
         $settings = app(UpdateCompanySettings::class)->execute($first->user, [
             'tenant_id' => $second->tenant_id,
-            'legal_name' => 'Perfil atualizado', 'state_registration' => '  001.234-5 ', 'website' => 'empresa.example', 'timezone' => 'America/Sao_Paulo',
+            'legal_name' => 'Perfil atualizado', 'state_registration' => '  001.234.567.890 ', 'website' => 'empresa.example', 'timezone' => 'America/Sao_Paulo',
             'address' => ['city' => 'São Paulo', 'state' => 'SP'],
             'accreditation_profile' => ['responsible_name' => 'Responsável fictício'],
             'document_defaults' => ['footer' => 'Rodapé fictício'],
@@ -111,7 +113,7 @@ class PlatformAdministrationTest extends TestCase
 
         $this->assertSame($first->tenant_id, $settings->tenant_id);
         $this->assertSame('Perfil atualizado', $first->tenant->fresh()->legal_name);
-        $this->assertSame('001.234-5', $first->tenant->fresh()->state_registration);
+        $this->assertSame('001.234.567.890', $first->tenant->fresh()->state_registration);
         $this->assertNull($second->tenant->fresh()->state_registration);
         $this->assertSame('https://empresa.example', $first->tenant->fresh()->website);
         $this->assertNull($second->tenant->fresh()->website);
@@ -162,11 +164,24 @@ class PlatformAdministrationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ListTenants::class)->callAction('createTenant', data: [
+            'owner_name' => 'Lia', 'owner_email' => 'lia@example.test',
             'slug' => 'empresa-painel', 'legal_name' => 'Empresa Painel', 'timezone' => 'America/Sao_Paulo',
-            'state_registration' => '001.234-5', 'website' => 'https://empresa.example',
-        ])->assertHasNoActionErrors();
+            'tax_id' => '12.345.678/0001-90', 'phone' => '(11) 123', 'email' => 'nome@incompleto',
+        ])->assertHasActionErrors(['tax_id', 'phone', 'email']);
 
-        $this->assertDatabaseHas('tenants', ['slug' => 'empresa-painel', 'state_registration' => '001.234-5', 'website' => 'https://empresa.example']);
+        Livewire::test(ListTenants::class)->callAction('createTenant', data: [
+            'owner_name' => "\u{00A0}  Lia", 'owner_email' => 'lia@example.test',
+            'tax_id' => '12.ABC.345/01DE-35', 'phone' => '(11) 3333-4444',
+            'slug' => 'empresa-painel', 'legal_name' => '  Empresa  Painel', 'trade_name' => "\t Painel", 'timezone' => 'America/Sao_Paulo',
+            'state_registration' => '001.234-5', 'website' => 'https://empresa.example',
+        ])->assertHasNoActionErrors()->assertDispatched('owner-credentials');
+
+        $this->assertDatabaseHas('tenants', [
+            'slug' => 'empresa-painel', 'legal_name' => 'Empresa  Painel', 'trade_name' => 'Painel',
+            'tax_id' => '12ABC34501DE35', 'phone' => '1133334444',
+            'state_registration' => '001.234-5', 'website' => 'https://empresa.example',
+        ]);
+        $this->assertDatabaseHas('users', ['name' => 'Lia', 'email' => 'lia@example.test']);
     }
 
     public function test_invite_delivery_refuses_log_transport(): void
@@ -195,7 +210,7 @@ class PlatformAdministrationTest extends TestCase
     public function test_audit_log_rejects_ordinary_application_mutations(): void
     {
         $actor = User::factory()->platformAdmin()->create();
-        $tenant = app(SaveTenant::class)->execute($actor, null, ['slug' => 'auditavel', 'legal_name' => 'Auditável', 'timezone' => 'UTC']);
+        $tenant = app(SaveTenant::class)->create($actor, ['slug' => 'auditavel', 'legal_name' => 'Auditável', 'timezone' => 'UTC', 'owner_name' => 'Bia', 'owner_email' => 'bia@example.test'])['tenant'];
         $id = ActivityLog::query()->where('tenant_id', $tenant->id)->value('id');
         foreach ([
             fn () => ActivityLog::query()->where('id', $id)->update(['action' => 'forged']),

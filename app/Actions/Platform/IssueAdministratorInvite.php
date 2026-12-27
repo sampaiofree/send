@@ -56,8 +56,10 @@ final class IssueAdministratorInvite
             }
 
             $hasMemberships = $tenant->memberships()->exists();
+            $pendingOwner = $tenant->owner_membership_id && $tenant->memberships()->whereKey($tenant->owner_membership_id)
+                ->whereHas('user', fn ($query) => $query->whereNotNull('initial_password_hash'))->exists();
             if ($tenant->status !== TenantStatus::Active || ($purpose === AdministratorInvitePurpose::Provision && ($hasMemberships || $tenant->owner_membership_id !== null))
-                || ($purpose === AdministratorInvitePurpose::Recovery && ! $hasMemberships)) {
+                || ($purpose === AdministratorInvitePurpose::Recovery && (! $hasMemberships || $pendingOwner))) {
                 throw ValidationException::withMessages(['recipient_email' => 'O estado atual da empresa não permite este tipo de convite.']);
             }
 

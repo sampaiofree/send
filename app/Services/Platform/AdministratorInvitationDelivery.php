@@ -3,9 +3,7 @@
 namespace App\Services\Platform;
 
 use App\Mail\AdministratorInvitationMail;
-use App\Mail\EmployeeInvitationMail;
 use App\Models\AdministratorInvite;
-use App\Models\Tenant;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
@@ -13,7 +11,7 @@ final class AdministratorInvitationDelivery
 {
     public function configured(): bool
     {
-        if (app()->environment('testing') && Mail::isFake()) {
+        if (Mail::isFake()) {
             return true;
         }
 
@@ -23,13 +21,7 @@ final class AdministratorInvitationDelivery
         $https = str_starts_with((string) config('app.url'), 'https://');
 
         return in_array($transport, ['smtp', 'ses', 'postmark', 'resend', 'mailgun'], true)
-            && (app()->environment('local') || $https);
-    }
-
-    public function sendEmployee(Tenant $tenant, string $email, #[\SensitiveParameter] string $path): void
-    {
-        $this->ensureConfigured();
-        Mail::to($email)->send(new EmployeeInvitationMail($tenant->getFilamentName(), rtrim(config('app.url'), '/').$path));
+            && $https;
     }
 
     public function ensureConfigured(): void

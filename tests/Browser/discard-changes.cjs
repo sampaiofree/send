@@ -21,9 +21,8 @@ async function testViewport(browser, width, form, html) {
         proposalDefaults: 'textarea[id="form.technical_scope"]',
         proposal: 'textarea[id="form.technical_scope"]',
         visit: 'textarea',
-        preview: 'input[id="form.title"]',
     }[form] ?? 'input[id="form.legal_name"]';
-    const cancelLink = ['visit', 'preview', 'proposalDefaults', 'company'].includes(form);
+    const cancelLink = ['customerEdit', 'visit', 'proposalDefaults', 'company'].includes(form);
     const cancelButton = cancelLink ? 'form a.fi-btn' : '[data-cancel-form]';
     const page = await browser.newPage();
     const dialogs = [];
@@ -42,6 +41,15 @@ async function testViewport(browser, width, form, html) {
             const url = new URL(request.url());
             if (url.protocol === 'data:') return request.continue();
             if (url.origin !== origin) return request.abort();
+            if (form === 'customerEdit' && request.method() === 'POST') {
+                // Static fixture with no queued notifications.
+                const {components} = JSON.parse(request.postData());
+                const results = components.map(({snapshot, calls}) => {
+                    assert.deepEqual(calls.map(call => call.method), ['pullNotifications']);
+                    return {snapshot, effects: {returns: [null]}};
+                });
+                return request.respond({contentType: 'application/json', body: JSON.stringify({components: results})});
+            }
             if (request.isNavigationRequest()) {
                 return request.respond({
                     contentType: 'text/html',
@@ -68,20 +76,29 @@ async function testViewport(browser, width, form, html) {
             await page.waitForSelector(table, { visible: true });
             assert.equal(await page.$eval(table + ' td[data-label="Tipo de equipamento"]', el => el.innerText), 'Manômetro digital');
             const text = await page.$eval(table, el => el.innerText);
-            assert.match(text, /MED-01/);
+            assert.match(text, /Conferir pressão/);
             assert.match(text, /R\$ 260,00/);
             assert.doesNotMatch(text, /Detalhes/);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
             assert.deepEqual(errors, []);
             return;
         }
+        if (form === 'request' || form === 'newCase') {
+            const modes = await page.$$eval('.send-request-mode button', buttons => buttons.map(button => [
+                button.id, button.textContent.trim().replace(/\s+/g, ' '), button.getAttribute('aria-pressed'),
+            ]));
+            assert.deepEqual(modes, [
+                ['form.default_mode-field', 'Externo Nas instalações do cliente', 'false'],
+                ['form.default_mode-laboratory', 'Laboratório Nas instalações permanentes', 'true'],
+            ]);
+        }
         if (form === 'pricing' || form === 'request') {
             assert.ok(await page.$('.send-details'));
-            const modes = await page.$$eval('select[id$=".default_mode"] option', options =>
-                options.filter(option => option.value).map(option => [option.value, option.text.trim()]));
-            assert.deepEqual(modes, form === 'request'
-                ? [['laboratory', 'Laboratório (dentro da SEND)'], ['field', 'Campo (fora da SEND)']]
-                : [['laboratory', 'Laboratório'], ['field', 'Campo']]);
+            if (form === 'pricing') {
+                const modes = await page.$$eval('select[id$=".default_mode"] option', options =>
+                    options.filter(option => option.value).map(option => [option.value, option.text.trim()]));
+                assert.deepEqual(modes, [['laboratory', 'Laboratório'], ['field', 'Externo']]);
+            }
             const actions = '[id="content.form-actions"]';
             await page.waitForSelector(actions, { visible: true });
             await page.$eval(actions, el => el.scrollIntoView({ block: 'end' }));
@@ -112,7 +129,7 @@ async function testViewport(browser, width, form, html) {
             const fields = '.send-item-fields';
             await page.waitForSelector(fields + ' button[id$=".asset_type_id"]', { visible: true });
             assert.match(await page.$eval(fields + ' button[id$=".asset_type_id"]', el => el.innerText), /Manômetro digital/);
-            assert.equal(await page.$eval(fields + ' input[id$=".tag"]', el => el.value), 'MED-01');
+            assert.equal(await page.$(fields + ' input[id$=".tag"]'), null);
             assert.equal(await page.$eval(fields + ' textarea[id$=".description"]', el => el.value), 'Conferir pressão');
             for (const name of ['asset_id', 'asset_type_id', 'service_id']) {
                 const selector = fields + ' button[id$=".' + name + '"]';
@@ -120,20 +137,30 @@ async function testViewport(browser, width, form, html) {
                 assert.equal(await page.$eval(selector, button => button.disabled), false);
             }
             await page.waitForSelector('.send-mode select[id$=".planned_mode"]', { visible: true });
-            await page.type(fields + ' input[id$=".tag"]', '-B');
-            assert.equal(await page.$eval(fields + ' input[id$=".tag"]', el => el.value), 'MED-01-B');
+            const description = fields + ' textarea[id$=".description"]';
+            await page.focus(description);
+            await page.keyboard.press('End');
+            await page.keyboard.type(' no local');
+            assert.equal(await page.$eval(description, el => el.value), 'Conferir pressão no local');
             await page.focus('input[id$=".quantity"]');
             await page.keyboard.press('Tab');
             assert.match(await page.evaluate(() => document.activeElement.id), /\.negotiated_price$/);
             await page.keyboard.press('Tab');
-            assert.ok(await page.evaluate(() => document.activeElement.matches('.send-details')));
+            assert.ok(await page.evaluate(() => document.activeElement.matches('[data-item-actions]')));
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('[data-edit-item]', {visible: true});
+            assert.deepEqual(await page.$$eval('.fi-dropdown-panel [role="menuitem"]', items =>
+                items.filter(el => el.offsetWidth).map(el => el.innerText.trim())), ['Editar', 'Excluir']);
+            await page.keyboard.press('Escape');
+            await page.waitForSelector('[data-edit-item]', {hidden: true});
+            assert.ok(await page.evaluate(() => document.activeElement.matches('[data-item-actions]')));
             assert.deepEqual(errors, []);
             return;
         }
         if (form === 'newCase') {
             await page.waitForSelector('button[id="form.customer_id"]', { visible: true });
             await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
-            const fields = ['customer_contact_id', 'customer_location_id', 'default_mode', 'notes'];
+            const fields = ['customer_contact_id', 'customer_location_id', 'default_mode-field', 'default_mode-laboratory', 'notes'];
             assert.equal(await page.$('[id="form.desired_date"]'), null);
             for (const key of fields) {
                 assert.equal(await page.$eval(`[id="form.${key}"]`, field => field.offsetWidth), 0);
@@ -182,6 +209,49 @@ async function testViewport(browser, width, form, html) {
         }
         await page.waitForSelector(input, { visible: true });
         await page.waitForFunction(() => window.Livewire?.all().some(component => component.$wire.savedDataHash));
+        if (form === 'customerEdit') {
+            assert(await page.$('.customer-areas .fi-active a[href*="aba=dados"]'));
+            assert(await page.$('.customer-areas a[href*="aba=contatos"]'));
+            assert(await page.$('form a[href*="aba=contatos"]'));
+            assert(await page.evaluate(() => document.body.innerText.includes('Ana Fictícia')));
+            await page.waitForFunction(() => document.querySelector('input[id$=".tax_id"]').value === '12.345.678/0001-95');
+            const phones = 'input[data-registration-mask="number"]';
+            assert.deepEqual(await page.$$eval(phones, fields => fields.map(el => el.value)), ['(11) 91234-5678', '2025550123']);
+            assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+            if (process.env.CUSTOMER_CAPTURE_DIR) {
+                await page.evaluate(() => document.fonts.ready);
+                await page.setViewport({width, height: await page.evaluate(() => document.documentElement.scrollHeight)});
+                await page.screenshot({path: path.join(process.env.CUSTOMER_CAPTURE_DIR, 'edicao-' + width + '.png')});
+                await page.setViewport({width, height: 844});
+            }
+            assert(!await page.evaluate(() => document.body.innerText.includes('Não foi possível concluir')));
+            if (width < 1024) {
+                await page.locator('.fi-topbar-open-sidebar-btn').click();
+                // Wait until the sidebar has taken its initial focus before choosing a link.
+                await page.waitForFunction(() => {
+                    const sidebar = document.querySelector('#fi-main-sidebar.fi-sidebar-open');
+                    return sidebar && !sidebar.inert && sidebar.getBoundingClientRect().left >= 0 &&
+                        !sidebar.querySelector('.fi-transition-enter') &&
+                        getComputedStyle(sidebar.querySelector('.fi-sidebar-item-label')).opacity === '1';
+                });
+            }
+            const contacts = '.customer-areas a[href*="aba=contatos"]';
+            await page.waitForSelector(contacts, {visible: true});
+            await page.focus(contacts);
+            assert(await page.$eval(contacts, link => link === document.activeElement));
+            await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+            assert.equal(new URL(page.url()).searchParams.get('aba'), 'contatos');
+            await page.goto(fixtureUrl);
+            await page.waitForSelector(input, {visible: true});
+        }
+        if (form === 'company') {
+            const address = '.fi-section:has(input[id$=".address.street"])';
+            assert.equal(await page.$(address + ' .fi-section-collapse-btn'), null);
+            for (const field of ['street', 'number', 'complement', 'district', 'city', 'state', 'postal_code', 'country']) {
+                const tag = ['country', 'state', 'city'].includes(field) ? 'button' : 'input';
+                await page.waitForSelector(`${tag}[id$=".address.${field}"]`, { visible: true });
+            }
+        }
         if (form === 'proposal') {
             const supplier = 'textarea[id="form.supplier_responsibilities"]';
             const toggle = '.fi-section:has(' + supplier + ') > .fi-section-header .fi-section-collapse-btn';
@@ -206,7 +276,7 @@ async function testViewport(browser, width, form, html) {
             return button && !button.classList.contains('fi-disabled') && !button.hasAttribute('aria-disabled');
         }, {}, cancelButton);
 
-        await page.click(cancelButton);
+        await page.click(form === 'customerEdit' ? 'form a[href*="aba=contatos"]' : cancelButton);
         await page.waitForSelector(modal + ' .fi-modal-window', { visible: true });
         await page.keyboard.press('Escape');
         await page.waitForSelector('#discard-changes .fi-modal-window', { hidden: true });
@@ -246,6 +316,7 @@ async function testViewport(browser, width, form, html) {
         assert.notEqual(page.url(), fixtureUrl);
         assert.deepEqual(dialogs, []);
         assert.deepEqual(errors, []);
+        if (form === 'customerEdit') assert.equal(new URL(page.url()).searchParams.get('aba'), 'contatos');
         if (form === 'customer') assert.equal(page.url(), origin + '/previous');
         console.log(`Descarte sem aviso duplicado em ${form}, ${width}px.`);
     } catch (error) {

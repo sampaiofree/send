@@ -6,16 +6,17 @@ use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Authorization\SwitchActingMode;
 use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Customers\ManageCustomers;
+use App\Actions\Integrations\SaveMessageTemplate;
 use App\Actions\Platform\DefineTenantOwner;
 use App\Actions\Proposals\CreateProposalRevision;
 use App\Actions\Proposals\IssueProposalRevision;
 use App\Actions\Proposals\RecordProposalDecision;
-use App\Actions\Proposals\SaveMessageTemplate;
 use App\Actions\Proposals\SendProposal;
 use App\Actions\Proposals\ShareProposal;
 use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\DeliveryStatus;
 use App\Enums\IntegrationChannel as Channel;
+use App\Enums\MessageEvent;
 use App\Enums\PermissionKey;
 use App\Enums\TenantStatus;
 use App\Filament\Pages\MessageTemplates;
@@ -43,7 +44,10 @@ use App\Services\Integrations\SmtpTest;
 use App\Services\Proposals\ProposalMessage;
 use App\Services\Proposals\ProposalRecipients;
 use App\Services\Tenancy\TenantContext;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -110,7 +114,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $this->bytes = $pdf->Output('S');
         $this->mock(PdfRenderer::class, fn ($mock) => $mock->shouldReceive('renderProposal')->andReturn($this->bytes));
         Queue::fake([DeliverProposal::class]);
-        config(['services.proposal_origin' => 'https://localhost', 'services.chait.allowed_hosts' => ['hooks.example.com'], 'services.chait.commercial_enabled' => true]);
+        config(['services.proposal_origin' => 'https://localhost', 'services.chait.allowed_hosts' => ['hooks.example.com']]);
         $this->proposal = $this->issue($this->proposalFromRequest());
         $this->revision = $this->proposal->currentRevision;
         $this->share = app(ShareProposal::class);
@@ -197,6 +201,42 @@ class ProposalSharingTest extends AuthorizationTestCase
         Livewire::withQueryParams(['reenviar' => $delivery->id])->test(CaseProposalDelivery::class, $params)
             ->assertSee('Reenvio individual')->assertSet('data.smtp', true)->call('review')->assertActionMounted('confirmDelivery');
         Queue::assertPushed(DeliverProposal::class, 1);
+    }
+
+    public function test_manual_recipient_type_is_selectable_only_for_new_email_deliveries(): void
+    {
+        $this->channels();
+        $case = $this->enableCase();
+        $params = ['caseId' => $case->id, 'revisionId' => $this->revision->id];
+        $page = Livewire::test(CaseProposalDelivery::class, $params)
+            ->assertSet('unavailable', null)
+            ->set('data.smtp', true)->callAction(TestAction::make('add')->schemaComponent('smtp_manual'))
+            ->set('data.chait', true)->callAction(TestAction::make('add')->schemaComponent('chait_manual'));
+        $email = array_key_first($page->get('data.smtp_manual'));
+        $phone = array_key_first($page->get('data.chait_manual'));
+        $page->assertFormFieldExists("smtp_manual.$email.kind", fn (Select $field) => array_keys($field->getOptions()) === ['to', 'cc'])
+            ->assertFormFieldExists("chait_manual.$phone.kind", fn ($field) => $field instanceof Hidden)
+            ->assertSet("data.chait_manual.$phone.kind", 'to')
+            ->set("data.smtp_manual.$email.address", 'copia@example.com')
+            ->set("data.smtp_manual.$email.kind", 'cc')
+            ->set("data.smtp_manual.$email.confirmed", true)
+            ->set("data.chait_manual.$phone.address", '+55 (11) 91234-5678')
+            ->set("data.chait_manual.$phone.confirmed", true)
+            ->set('data.chait_confirm', true)
+            ->call('review')->assertHasNoErrors()->assertActionMounted('confirmDelivery');
+        Queue::assertNothingPushed();
+
+        [$delivery] = $this->batch(['smtp' => true, 'smtp_manual' => [
+            ['address' => 'manual@example.com', 'kind' => 'to', 'confirmed' => true],
+        ]]);
+        $this->runDelivery($delivery);
+        $retry = Livewire::withQueryParams(['reenviar' => $delivery->id])->test(CaseProposalDelivery::class, $params);
+        $key = array_key_first($retry->get('data.smtp_manual'));
+        $retry->assertFormFieldExists("smtp_manual.$key.kind", fn ($field) => $field instanceof Hidden)
+            ->assertSet("data.smtp_manual.$key.kind", 'to')
+            ->assertSet("data.smtp_manual.$key.confirmed", false)
+            ->set("data.smtp_manual.$key.confirmed", true)
+            ->call('review')->assertHasNoErrors()->assertActionMounted('confirmDelivery');
     }
 
     public function test_case_delivery_requires_separate_grants_and_the_current_revision(): void
@@ -423,7 +463,7 @@ class ProposalSharingTest extends AuthorizationTestCase
 
     public function test_template_page_and_validation(): void
     {
-        $args = ['channel' => 'smtp'];
+        $args = ['event' => MessageEvent::Proposal->value];
         $page = Livewire::test(MessageTemplates::class)->assertSee('Envio de proposta')
             ->mountAction('editTemplate', $args)->assertActionMounted('editTemplate')
             ->set('mountedActions.0.data.body', 'Oi {nome} {link_proposta}')->callMountedAction()->assertHasNoErrors()->assertSee('Personalizado');
@@ -431,7 +471,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $page->mountAction('restoreTemplate', $args)->callMountedAction()->assertHasNoErrors();
         $this->assertSame(3, ProposalMessage::current(Channel::Smtp)['version']);
         $this->assertFalse(ProposalMessage::current(Channel::Smtp)['custom']);
-        $this->invalid(fn () => app(SaveMessageTemplate::class)->execute(Channel::Smtp, 1, ProposalMessage::defaults(Channel::Smtp)), 'body');
+        $this->invalid(fn () => app(SaveMessageTemplate::class)->execute(MessageEvent::Proposal, 1, ProposalMessage::defaults(Channel::Smtp)), 'body');
         foreach (['{nome}', '{abc} {link_proposta}', '<script> {link_proposta}', '{{nome}} {link_proposta}'] as $body) {
             $this->invalid(fn () => ProposalMessage::render(Channel::Chait, ['body' => $body]), 'body');
         }
@@ -530,6 +570,7 @@ class ProposalSharingTest extends AuthorizationTestCase
             $this->assertStringContainsString('To: ana@example.com', $envelope['message']);
             $this->assertStringContainsString('Cc: carlos@example.com, bruna@example.com', $envelope['message']);
         }
+        $this->invalid(fn () => $this->batch(['smtp' => true, 'smtp_to' => [$a], 'smtp_manual' => [$manual]], $carlos->id), 'review');
         [$again] = $this->batch(['smtp' => true, 'smtp_to' => [$b]], $carlos->id);
         $this->runDelivery($again);
         $this->assertStringNotContainsString('Cc:', $this->process->sent[3]['message']);
@@ -556,7 +597,7 @@ class ProposalSharingTest extends AuthorizationTestCase
         $policy = TenantSetting::firstOrCreate([]);
         $policy->update(['allow_message_customization' => true]);
         $signature = $this->send->preview(...[...$args, $single])['signature'];
-        app(SaveMessageTemplate::class)->execute(Channel::Smtp, 1, ['subject' => 'Atualizado', 'body' => 'Nova mensagem {link_proposta}']);
+        app(SaveMessageTemplate::class)->execute(MessageEvent::Proposal, 1, ['subject' => 'Atualizado', 'body' => 'Nova mensagem {link_proposta}']);
         $this->invalid(fn () => $this->send->confirm(...[...$args, $single, (string) Str::uuid(), $signature]), 'review');
         [$one] = $this->batch($custom);
         $policy->update(['allow_message_customization' => false]);
@@ -742,7 +783,7 @@ class ProposalSharingTest extends AuthorizationTestCase
     {
         $this->channels();
         [$first] = $this->batch(['smtp' => true, 'smtp_to' => [$this->input['smtp_to'][0]]]);
-        app(SaveMessageTemplate::class)->execute(Channel::Smtp, 1, ['subject' => 'Assunto de A', 'body' => 'Só em A {link_proposta}']);
+        app(SaveMessageTemplate::class)->execute(MessageEvent::Proposal, 1, ['subject' => 'Assunto de A', 'body' => 'Só em A {link_proposta}']);
         $firstMember = $this->member;
         $this->member = $second = TenantMembership::factory()->create();
         $this->activate($second);
@@ -799,12 +840,10 @@ class ProposalSharingTest extends AuthorizationTestCase
         $manual = ['address' => '+55 (11) 91234-5678', 'kind' => 'to', 'confirmed' => true, 'name' => 'Ana'];
         $data = $this->input + ['chait_manual' => [$manual]];
         $this->invalid(fn () => $this->batch(['chait_confirm' => false] + $data), 'chait_confirm');
+        $this->invalid(fn () => $this->batch(['chait_manual' => [['kind' => 'cc'] + $manual]] + $data), 'chait_manual.0.kind');
         $this->invalid(fn () => $this->batch(['chait_manual' => [['confirmed' => false] + $manual]] + $data), 'chait_manual.0.confirmed');
-        config(['services.chait.commercial_enabled' => false]);
-        $this->invalid(fn () => $this->batch($data), 'chait');
         $this->assertSame(0, ProposalShareLink::count());
         Queue::assertNotPushed(DeliverProposal::class);
-        config(['services.chait.commercial_enabled' => true]);
         $this->assertCount(3, $this->batch($data));
     }
 }

@@ -13,7 +13,6 @@ use App\Models\AssetTypeVersion;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
-use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -23,6 +22,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
@@ -62,9 +62,6 @@ class AssetTypeResource extends Resource
         return $schema->components([
             Section::make('Identificação')->compact()->icon('heroicon-o-cube')->schema(self::identificationFields())->columns(2)->columnSpanFull(),
             Section::make('Campos técnicos')->tap(Progressive::after('name'))->compact()->icon('heroicon-o-adjustments-horizontal')->schema([
-                CheckboxList::make('request_attributes')->label('Dados básicos na solicitação')
-                    ->options(AssetTypeVersion::REQUEST_ATTRIBUTES)->columns(2)
-                    ->helperText('Selecione os dados do cadastro que deseja consultar no primeiro contato. Todos os campos são opcionais na solicitação.'),
                 Repeater::make('fields')->label('Campos')->hiddenLabel()->defaultItems(0)->addActionLabel('Adicionar campo')
                     ->schema([
                         Hidden::make('key'),
@@ -87,18 +84,19 @@ class AssetTypeResource extends Resource
             ])->columnSpanFull()->headerActions([
                 Action::make('preview')->label('Prévia do formulário')->icon('heroicon-o-eye')
                     ->modalHeading('Prévia dos campos técnicos')->modalWidth('lg')->modalSubmitAction(false)->modalCancelActionLabel('Fechar')
-                    ->schema(fn (Get $get) => self::previewFields($get('fields') ?? [], $get('request_attributes') ?? [])),
+                    ->schema(fn (Get $get) => self::previewFields($get('fields') ?? [])),
             ]),
             Textarea::make('change_reason')->label('Motivo da alteração')->maxLength(10000)->rows(2)->columnSpanFull(),
         ]);
     }
 
-    public static function previewFields(array $fields, array $attributes = []): array
+    public static function previewFields(array $fields): array
     {
-        $components = [];
-        foreach (array_intersect_key(AssetTypeVersion::REQUEST_ATTRIBUTES, array_flip($attributes)) as $key => $label) {
-            $components[] = TextInput::make('preview_'.$key)->label($label)->hint('Na solicitação');
+        if (! $fields) {
+            return [Text::make('Nenhum campo técnico configurado para este tipo.')];
         }
+
+        $components = [];
         foreach (array_values($fields) as $index => $field) {
             $name = 'preview_'.$index;
             $component = match ($field['type'] ?? 'string') {
@@ -119,7 +117,10 @@ class AssetTypeResource extends Resource
                 }
                 $component->belowContent(implode(' · ', $limits));
             }
-            $components[] = $component->label(($field['label'] ?? null) ?: 'Novo campo')->hint(($field['show_in_customer_request'] ?? false) ? 'Na solicitação' : null)
+            $label = ($field['label'] ?? null) ?: 'Novo campo';
+            $inRequest = $field['show_in_customer_request'] ?? false;
+            $components[] = $component->label($inRequest ? AssetTypeVersion::requestTechnicalLabel($label) : $label)
+                ->hint($inRequest ? 'Na solicitação' : null)
                 ->helperText(($field['required'] ?? false) ? 'Obrigatório na conferência e aprovação' : null);
         }
 

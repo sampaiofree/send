@@ -10,11 +10,11 @@ class CertificatePublicationRequest extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['customer_id', 'certificate_revision_id', 'candidate_file_id', 'approved_event_id', 'requested_by_membership_id', 'request_key', 'status', 'failure_message', 'completed_at'];
+    protected $fillable = ['portal_options', 'customer_id', 'certificate_revision_id', 'candidate_file_id', 'approved_event_id', 'requested_by_membership_id', 'request_key', 'status', 'failure_message', 'completed_at'];
 
     protected function casts(): array
     {
-        return ['completed_at' => 'immutable_datetime'];
+        return ['portal_options' => 'array', 'completed_at' => 'immutable_datetime'];
     }
 
     public function getDateFormat(): string

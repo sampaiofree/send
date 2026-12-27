@@ -20,11 +20,12 @@ final readonly class WorkOrderClosureReadiness
     public function inspect(WorkOrder $order): array
     {
         $revision = $order->releasedRevision;
-        $lines = $revision->items()->with(['executionItems', 'carriedExecutions'])->orderBy('line_no')->get();
+        $lines = $revision->items()->with(['executionItems', 'carriedExecutions', 'equipmentLinks'])->orderBy('line_no')->get();
         $items = $order->executionItems()->with(['certificates.publishedRevision.finalPdf', 'certificates.workingRevision', 'certificates.number'])->get()->keyBy('id');
         $differences = $order->executionDiscrepancies()->with(['currentResolution.authorization', 'plannedItem', 'affectedItems'])->get()->keyBy('id');
         $destinations = WorkOrderItemDisposition::query()->where('work_order_id', $order->id)->active()->with(['authorization', 'actor.user'])->get();
         $historicLines = WorkOrderRevisionItem::query()->where('work_order_id', $order->id)->whereIn('work_order_revision_id', $order->revisions()->whereIn('status', ['released', 'superseded'])->select('id'))->get()->keyBy('id');
+        $this->progress->loadDestinations($lines, $destinations, $historicLines);
         $documentDestinations = DocumentDisposition::query()->where('work_order_id', $order->id)->active()->with(['authorization', 'actor.user'])->get()->groupBy('execution_item_id');
         $blockers = [];
         if (($acceptance = $order->latestCommercialAcceptance()->first()) && (! $acceptance->latestApplication || in_array($acceptance->latestApplication->revision->status, ['draft', 'abandoned'], true))) {
@@ -42,15 +43,7 @@ final readonly class WorkOrderClosureReadiness
         $planning = [];
         foreach ($lines as $line) {
             $progress = $this->progress->calculate($line, $line->coveredExecutions());
-            // A destination follows an unchanged planning lineage. A changed scope
-            // must be evaluated again, while its old decision stays in history.
-            $lineageIds = [$line->id];
-            $previous = $historicLines->get($line->previous_item_id);
-            while ($previous && $this->sameScope($line, $previous)) {
-                $lineageIds[] = $previous->id;
-                $previous = $historicLines->get($previous->previous_item_id);
-            }
-            $active = $destinations->whereIn('work_order_revision_item_id', $lineageIds);
+            $active = $line->getRelation('activeDestinations');
             $disposed = '0.000';
             foreach ($active as $event) {
                 if ($event->disposition === 'substituted') {
@@ -91,7 +84,7 @@ final readonly class WorkOrderClosureReadiness
             }
             $published = $item->certificates->contains(fn ($certificate) => $certificate->publishedRevision?->status === 'published' && $certificate->publishedRevision->finalPdf?->status === 'ready');
             $destination = $documentDestinations->get($item->id, collect())->first();
-            $blocked = $destination !== null || $differences->contains(fn ($difference) => in_array($difference->blocking_status, ['unassessed', 'blocking'], true)
+            $blocked = $destination !== null || $differences->contains(fn ($difference) => $difference->blocksPublication()
                 && ($difference->execution_item_id === $item->id || $difference->scope === 'whole_order' || $difference->affectedItems->contains('execution_item_id', $item->id)));
             $documents[$item->id] = ['item' => $item, 'published' => $published, 'destination' => $destination, 'blocked' => $blocked];
             if (! $published && ! $destination) {
@@ -107,19 +100,12 @@ final readonly class WorkOrderClosureReadiness
         return ['planning' => $planning, 'documents' => $documents, 'blockers' => $blockers, 'used_substitutions' => array_keys($substitutions), 'fulfilled_assets' => $fulfilledAssets];
     }
 
-    private function sameScope(WorkOrderRevisionItem $line, WorkOrderRevisionItem $previous): bool
-    {
-        $fields = ['lineage_key', 'service_id', 'asset_id', 'asset_type_id', 'planned_mode'];
-
-        return $line->only($fields) === $previous->only($fields) && ($line->planning_snapshot['location']['id'] ?? null) === ($previous->planning_snapshot['location']['id'] ?? null);
-    }
-
     public function publicationBlocked(ServiceExecutionItem $item, ?bool $disposed = null): bool
     {
         return ($disposed ?? DocumentDisposition::query()->where('execution_item_id', $item->id)->active()->exists())
             || ExecutionDiscrepancy::query()->where('work_order_id', $item->work_order_id)->where('customer_id', $item->customer_id)
                 ->where(fn ($q) => $q->where('execution_item_id', $item->id)->orWhere('scope', 'whole_order')
                     ->orWhereHas('affectedItems', fn ($affected) => $affected->where('execution_item_id', $item->id)))
-                ->whereIn('blocking_status', ['unassessed', 'blocking'])->exists();
+                ->blockingPublication()->exists();
     }
 }

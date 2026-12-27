@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Filament;
 
-use App\Actions\AssetTypes\SaveAssetType;
 use App\Enums\PermissionKey;
 use App\Models\Customer;
 use App\Models\Service;
@@ -20,7 +19,7 @@ class RegistrationActionsTest extends AuthorizationTestCase
 {
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function test_five_actions_work_without_work_order_access_or_resource_page_conventions(): void
+    public function test_generic_form_registers_related_options_but_cannot_create_equipment(): void
     {
         $member = TenantMembership::factory()->create();
         $this->activate($member);
@@ -29,26 +28,35 @@ class RegistrationActionsTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
         $this->assertFalse($member->user->can('create', WorkOrder::class));
-        $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Balança demo', 'active' => true, 'fields' => []]);
         $category = Service::factory()->create()->service_category_id;
 
         $page = Livewire::test(RegistrationForm::class)
             ->assertDontSee('Cadastrar novo contato')->assertDontSee('Cadastrar novo equipamento')
-            ->callAction(TestAction::make('registerCustomer')->schemaComponent('company'), ['legal_name' => 'Cliente demo'])
+            ->callAction(TestAction::make('registerCustomer')->schemaComponent('company'), [
+                'legal_name' => '  Cliente demo', 'tax_id' => '12.345.678/0001-95',
+                'phones' => [['country' => 'BR', 'number' => '(11) 91234-5678']],
+            ])
             ->assertHasNoActionErrors();
         $company = Customer::sole();
+        $this->assertSame('Cliente demo', $company->legal_name);
+        $this->assertSame('12345678000195', $company->tax_id);
+        $this->assertSame('5511912345678', $company->phones[0]['number']);
         $contact = TestAction::make('registerContact')->schemaComponent('people');
         $page->assertSet('fields.company', $company->id)
-            ->callAction($contact, ['name' => 'Ana Demo'])->assertHasNoActionErrors()
+            ->callAction($contact, ['name' => "\u{00A0}  Ana  Demo", 'phones' => [['country' => 'BR', 'number' => '(21) 3333-4444']]])->assertHasNoActionErrors()
             ->callAction($contact, ['name' => 'Bia Demo'])->assertHasNoActionErrors()
-            ->callAction(TestAction::make('registerLocation')->schemaComponent('site'), ['name' => 'Sede demo'])->assertHasNoActionErrors()
-            ->callAction(TestAction::make('registerAsset')->schemaComponent('instrument'), ['asset_type_id' => $type->id, 'tag' => 'B-1'])->assertHasNoActionErrors()
+            ->callAction(TestAction::make('registerLocation')->schemaComponent('site'), ['type_name' => 'Matriz', 'name' => '  Sede demo'])->assertHasNoActionErrors()
+            ->assertDontSee('Cadastrar novo equipamento')
             ->callAction(TestAction::make('registerService')->schemaComponent('procedure'), ['service_category_id' => $category, 'name' => 'Ensaio demo'])->assertHasNoActionErrors();
 
+        $this->assertSame(['Ana  Demo', 'Bia Demo'], $company->contacts()->orderBy('id')->pluck('name')->all());
+        $this->assertSame('552133334444', $company->contacts()->oldest('id')->first()->phones[0]['number']);
+        $this->assertSame('Sede demo', $company->locations()->sole()->name);
         $page->assertSet('fields.people', $company->contacts()->orderBy('id')->pluck('id')->all())
             ->assertSet('fields.site', $company->locations()->sole()->id)
-            ->assertSet('fields.instrument', $company->assets()->sole()->id)
+            ->assertSet('fields.instrument', null)
             ->assertSet('fields.procedure', Service::where('name', 'Ensaio demo')->sole()->id);
+        $this->assertSame(0, $company->assets()->count());
         $this->assertSame(0, WorkOrder::count());
     }
 

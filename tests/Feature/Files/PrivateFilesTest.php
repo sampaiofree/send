@@ -16,8 +16,10 @@ use App\Services\Files\PrivateFiles;
 use DOMDocument;
 use DOMXPath;
 use Filament\Facades\Filament;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -96,9 +98,11 @@ class PrivateFilesTest extends AuthorizationTestCase
         $this->activate($manager);
         $this->roleFor($manager, PermissionKey::CompanyManage);
         $logo = app(PrivateFiles::class)->upload($manager->user, FilePurpose::CompanyLogo, UploadedFile::fake()->image('logo.png', 600, 240));
+        Cache::put("tenants:{$logo->tenant_id}:logo:{$logo->identifier}:{$logo->sha256}", 'old-thumbnail', 3600);
         $preview = CompanyLogoPreview::image($logo, compact: true);
         $this->assertNotNull($preview);
-        $this->assertSame([112, 45], array_slice(getimagesizefromstring(base64_decode(explode(',', $preview)[1])), 0, 2));
+        $this->assertNotSame('old-thumbnail', $preview);
+        $this->assertSame([330, 132], array_slice(getimagesizefromstring(base64_decode(explode(',', $preview)[1])), 0, 2));
 
         $reader = TenantMembership::factory()->for($manager->tenant)->create();
         $other = TenantMembership::factory()->for($reader->user)->create();
@@ -123,6 +127,31 @@ class PrivateFilesTest extends AuthorizationTestCase
         $this->assertNull(CompanyLogoPreview::image($logo, compact: true));
     }
 
+    public function test_navigation_preview_preserves_transparency_and_does_not_enlarge_small_logos(): void
+    {
+        Storage::fake('private');
+        $member = TenantMembership::factory()->create();
+        $this->activate($member);
+        $this->roleFor($member, PermissionKey::CompanyManage);
+        foreach ([[1008, 240, 336, 80], [64, 32, 64, 32]] as [$width, $height, $expectedWidth, $expectedHeight]) {
+            $source = imagecreatetruecolor($width, $height);
+            imagealphablending($source, false);
+            imagesavealpha($source, true);
+            imagefill($source, 0, 0, imagecolorallocatealpha($source, 0, 0, 0, 127));
+            imagefilledrectangle($source, 0, 0, intdiv($width, 2), $height - 1, imagecolorallocate($source, 10, 20, 30));
+            ob_start();
+            imagepng($source);
+            $bytes = ob_get_clean();
+            $logo = app(PrivateFiles::class)->upload($member->user, FilePurpose::CompanyLogo, UploadedFile::fake()->createWithContent('logo.png', $bytes));
+            $preview = CompanyLogoPreview::image($logo, compact: true);
+            $image = imagecreatefromstring(base64_decode(explode(',', $preview)[1]));
+            $this->assertSame([$expectedWidth, $expectedHeight], [imagesx($image), imagesy($image)]);
+            $this->assertSame(0, imagecolorat($image, 0, 0) >> 24);
+            $this->assertSame(127, imagecolorat($image, $expectedWidth - 1, 0) >> 24);
+            $this->assertSame($bytes, Storage::disk('private')->get($logo->storage_key));
+        }
+    }
+
     public function test_invalid_uploads_and_storage_failure_leave_no_records(): void
     {
         $filesBefore = DB::table('stored_files')->count();
@@ -140,18 +169,10 @@ class PrivateFilesTest extends AuthorizationTestCase
             }
         }
         $this->assertDatabaseCount('stored_files', $filesBefore);
-        Storage::shouldReceive('disk')->with('private')->andReturn(new class
-        {
-            public function put(...$args)
-            {
-                return false;
-            }
-
-            public function delete(...$args)
-            {
-                return true;
-            }
-        });
+        $failed = \Mockery::mock(Filesystem::class);
+        $failed->shouldReceive('put')->once()->andReturn(false);
+        $failed->shouldReceive('delete')->once()->andReturn(true);
+        Storage::shouldReceive('disk')->with('private')->andReturn($failed);
         try {
             $service->upload($member->user, FilePurpose::CompanyLogo, UploadedFile::fake()->image('logo.png'));
             $this->fail('Storage failure accepted');
@@ -184,7 +205,7 @@ class PrivateFilesTest extends AuthorizationTestCase
     public function test_nonexistent_customer_and_cross_tenant_evidence_are_rejected_by_mysql(): void
     {
         Storage::fake('private');
-        $owner = TenantMembership::factory()->create();
+        $owner = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($owner);
         $this->roleFor($owner, PermissionKey::TechnicalAuthorizationsManage);
         $file = app(PrivateFiles::class)->upload($owner->user, FilePurpose::TechnicalEvidence, UploadedFile::fake()->image('evidence.png'));
@@ -194,7 +215,7 @@ class PrivateFilesTest extends AuthorizationTestCase
         } catch (QueryException) {
             $this->addToAssertionCount(1);
         }
-        $other = TenantMembership::factory()->create();
+        $other = TenantMembership::factory()->withServiceApproval()->create();
         $target = TenantMembership::factory()->for($other->tenant)->create();
         $this->activate($other);
         $this->roleFor($other, PermissionKey::TechnicalAuthorizationsManage);
@@ -208,7 +229,7 @@ class PrivateFilesTest extends AuthorizationTestCase
     public function test_evidence_is_purpose_scoped_and_composite_foreign_keys_are_enforced(): void
     {
         Storage::fake('private');
-        $member = TenantMembership::factory()->create();
+        $member = TenantMembership::factory()->withServiceApproval()->create();
         $target = TenantMembership::factory()->for($member->tenant)->create();
         $this->activate($member);
         $this->roleFor($member, PermissionKey::TechnicalAuthorizationsManage);

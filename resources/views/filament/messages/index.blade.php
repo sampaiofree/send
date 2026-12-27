@@ -1,23 +1,25 @@
-@use(App\Enums\IntegrationChannel)
-@use(App\Services\Proposals\ProposalMessage)
+@use(App\Enums\MessageEvent)
 @use(App\Services\Tenancy\TenantContext)
 
 <x-filament::section icon="heroicon-o-chat-bubble-left-right" compact>
-    <x-slot name="heading">Envio de proposta</x-slot>
-    <x-slot name="description">Edite o texto de cada canal e confira a prévia com dados fictícios. Salvar não envia mensagens.</x-slot>
-    <div class="divide-y divide-gray-200 dark:divide-white/10">
-        @foreach(IntegrationChannel::cases() as $channel)
+    <x-slot name="heading">Modelos de mensagens</x-slot>
+    <x-slot name="description">Cada modelo usa a mesma mensagem no e-mail e no WhatsApp. Só o e-mail tem assunto.</x-slot>
+    <div class="@container divide-y divide-gray-200 dark:divide-white/10">
+        @foreach(MessageEvent::cases() as $event)
             @php
-                $current = ProposalMessage::current($channel);
-                $arguments = ['channel' => $channel->value];
+                $current = $this->template($event);
+                $arguments = ['event' => $event->value];
             @endphp
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-5 text-sm first:pt-0 last:pb-0" wire:key="template-{{ $channel->value }}-{{ $current['version'] }}">
+            <div class="grid grid-cols-1 items-center gap-3 py-5 text-sm first:pt-0 last:pb-0 @sm:grid-cols-[minmax(0,1fr)_auto]" wire:key="template-{{ $event->value }}-{{ $current['version'] }}">
                 <div class="flex min-w-0 items-start gap-3">
                     <div class="shrink-0 rounded-lg bg-primary-50 p-2 text-primary-600 dark:bg-primary-800 dark:text-primary-300">
-                        <x-filament::icon :icon="$channel === IntegrationChannel::Smtp ? 'heroicon-o-envelope' : 'heroicon-o-chat-bubble-left-right'" class="size-5" />
+                        <x-filament::icon :icon="$event === MessageEvent::Proposal ? 'heroicon-o-document-text' : 'heroicon-o-document-check'" class="size-5" />
                     </div>
                     <div class="space-y-1">
-                        <h2 class="font-semibold">{{ $channel->label() }}</h2>
+                        <h2 class="font-semibold">{{ $event->label() }}</h2>
+                        @if ($current['legacy'] !== null)
+                            <p class="text-sm text-warning-700 dark:text-warning-300">Os textos anteriores são diferentes. Revise e salve para unificar.</p>
+                        @endif
                         <div class="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
                             <x-filament::badge :color="$current['custom'] ? 'primary' : 'gray'">{{ $current['custom'] ? 'Personalizado' : 'Padrão' }}</x-filament::badge>
                             <span>Versão {{ $current['version'] }}</span>
@@ -27,12 +29,12 @@
                         </div>
                     </div>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-3 ps-12 @sm:ps-0" data-message-event="{{ $event->value }}">
                     {{ ($this->editTemplateAction)($arguments) }}
                     @if ($current['custom'])
                         <x-filament::dropdown placement="bottom-end">
                             <x-slot name="trigger">
-                                <x-filament::icon-button icon="heroicon-m-ellipsis-vertical" color="gray" label="Ações de {{ $channel->label() }}" />
+                                <x-filament::icon-button icon="heroicon-m-ellipsis-vertical" color="gray" label="Ações de {{ $event->label() }}" />
                             </x-slot>
                             <x-filament::dropdown.list>
                                 {{ ($this->restoreTemplateAction)($arguments) }}

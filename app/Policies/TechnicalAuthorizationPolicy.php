@@ -8,10 +8,11 @@ use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
+use App\Services\Tenancy\TenantContext;
 
 class TechnicalAuthorizationPolicy
 {
-    public function __construct(private PermissionResolver $permissions) {}
+    public function __construct(private PermissionResolver $permissions, private TenantContext $context) {}
 
     public function viewAny(User $actor): bool
     {
@@ -27,7 +28,7 @@ class TechnicalAuthorizationPolicy
 
     public function create(User $actor): bool
     {
-        return $this->viewAny($actor);
+        return $this->viewAny($actor) && ! $this->context->tenant()->usesProfileCertificateApproval();
     }
 
     public function grant(User $actor, TenantMembership $target, Service $service): bool
@@ -45,6 +46,6 @@ class TechnicalAuthorizationPolicy
 
     public function revoke(User $actor, TechnicalAuthorization $authorization): bool
     {
-        return $this->view($actor, $authorization);
+        return $this->create($actor) && $this->view($actor, $authorization);
     }
 }

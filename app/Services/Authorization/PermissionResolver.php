@@ -88,6 +88,18 @@ final class PermissionResolver
             && $this->hasCurrentGrant($membership, $permission);
     }
 
+    /** An approval made in a restricted role must not inherit full owner access at publication. */
+    public function allowsRecordedApproval(TenantMembership $membership, ?int $actingRoleId): bool
+    {
+        if (! $this->allowsMembership($membership, PermissionKey::CertificatesApprove)) {
+            return false;
+        }
+
+        return $actingRoleId === null || ($this->context->tenant()->owner_membership_id === $membership->id
+            && $this->roleGrants($membership->tenant_id, $actingRoleId)
+                ->where('permission.key', PermissionKey::CertificatesApprove->value)->exists());
+    }
+
     /** Read the existing grant for an identified membership without activating it. */
     public function hasCurrentGrant(TenantMembership $membership, PermissionKey $permission): bool
     {
@@ -154,6 +166,12 @@ final class PermissionResolver
     public function canDelegate(User $actor, array $keys): bool
     {
         return $this->activeMembership($actor) !== null
-            && array_diff($keys, PermissionKey::RETIRED, $this->effectiveKeys($actor)) === [];
+            && array_diff($keys, $this->delegableKeys($actor)) === [];
+    }
+
+    /** @return list<string> Includes inert historical grants retained on custom roles. */
+    public function delegableKeys(User $actor): array
+    {
+        return [...$this->effectiveKeys($actor), ...PermissionKey::RETIRED];
     }
 }

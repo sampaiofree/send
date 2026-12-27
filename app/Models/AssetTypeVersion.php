@@ -13,15 +13,29 @@ class AssetTypeVersion extends Model
 
     public const REQUEST_ATTRIBUTES = ['manufacturer' => 'Fabricante', 'model' => 'Modelo'];
 
-    public function requestFields(): array
+    public function requestFields(bool $originalLabels = false): array
     {
-        $schema = $this->schema;
         $fields = [];
-        foreach ($schema['request_attributes'] ?? [] as $key) {
-            $fields[] = ['key' => $key, 'label' => self::REQUEST_ATTRIBUTES[$key], 'type' => 'string', 'max_length' => 160, 'required' => false];
+        foreach (self::REQUEST_ATTRIBUTES as $key => $label) {
+            $fields[] = ['key' => $key, 'label' => $label, 'type' => 'string', 'max_length' => 160, 'required' => false];
+        }
+        foreach ($this->schema['fields'] as $field) {
+            if (! ($field['show_in_customer_request'] ?? false)) {
+                continue;
+            }
+            if (! $originalLabels) {
+                $field['label'] = self::requestTechnicalLabel($field['label']);
+            }
+            $fields[] = $field;
         }
 
-        return [...$fields, ...array_filter($schema['fields'], fn ($field) => $field['show_in_customer_request'] ?? false)];
+        return $fields;
+    }
+
+    public static function requestTechnicalLabel(string $label): string
+    {
+        return array_any(self::REQUEST_ATTRIBUTES, fn ($basic) => mb_strtolower($basic) === mb_strtolower(trim($label)))
+            ? $label.' (campo técnico)' : $label;
     }
 
     protected $fillable = ['version_no', 'schema', 'created_by_membership_id', 'change_reason'];

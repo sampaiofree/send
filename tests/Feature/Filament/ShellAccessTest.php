@@ -3,8 +3,6 @@
 namespace Tests\Feature\Filament;
 
 use App\Enums\PermissionKey;
-use App\Filament\Pages\Preview\ComponentList;
-use App\Filament\Pages\Preview\FormExample;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
 use App\Models\Permission;
 use App\Models\Role;
@@ -13,6 +11,7 @@ use App\Models\Tenant;
 use App\Models\TenantMembership;
 use App\Models\TenantUserRole;
 use App\Models\User;
+use App\Services\Numbering\NumberingDefaults;
 use App\Services\Tenancy\TenantContext;
 use Database\Seeders\PermissionSeeder;
 use DOMDocument;
@@ -44,9 +43,12 @@ class ShellAccessTest extends TestCase
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
         if ($panel === 'app') {
             $member = $this->membership('tema', User::factory()->create(['name' => 'Operadora de teste']));
-            $member->tenant->update(['trade_name' => 'Laboratório de Metrologia e Engenharia de Demonstração Ltda.']);
+            $member->tenant->service_case_format = NumberingDefaults::SERVICE_CASE;
+            $member->tenant->update(['trade_name' => 'Laboratório de Metrologia e Engenharia de Instrumentos Ltda.']);
             $this->membership('segunda', $member->user);
-            $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomersManage, PermissionKey::AssetsManage);
+            $this->grant($member, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CertificatesDraft,
+                PermissionKey::CustomersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::ServicesManage,
+                PermissionKey::CompanyManage, PermissionKey::NumberingManage, PermissionKey::UsersManage, PermissionKey::AuditView);
             $page = $this->actingAs($member->user)->get('/app/'.$member->tenant->slug);
         } else {
             $page = $this->actingAs(User::factory()->platformAdmin()->create(['name' => 'Administrador de teste']), 'platform')
@@ -93,32 +95,43 @@ class ShellAccessTest extends TestCase
             ->assertDontSee('Listagem de exemplo')->assertDontSee('Formulário completo')
             ->assertDontSee('Estados da interface')->assertDontSee('/preview/');
 
-        $this->get('/app/'.$first->tenant->slug.'/preview/listagem')
-            ->assertOk()->assertSee('Listagem de exemplo')->assertDontSee('Formulário completo')
-            ->assertSee($first->tenant->legal_name)->assertSee($second->tenant->legal_name)
-            ->assertDontSee('Ordens de serviço');
-
-        $this->get('/app/'.$second->tenant->slug.'/preview/listagem')
-            ->assertOk()->assertDontSee('Formulário completo')->assertSee('Listagem de exemplo');
-
-        $this->get('/app/'.$second->tenant->slug.'/preview/formulario')->assertForbidden();
-        $this->get('/app/'.$first->tenant->slug.'/preview/formulario')->assertOk();
+        $this->get('/app/'.$first->tenant->slug.'/settings/users')->assertOk();
+        $this->get('/app/'.$second->tenant->slug.'/settings/users')->assertForbidden();
+        $this->get('/app/'.$first->tenant->slug.'/preview/formulario')->assertNotFound();
+        $this->get('/app/'.$first->tenant->slug.'/preview/listagem')->assertNotFound();
     }
 
     public function test_registry_navigation_only_exposes_implemented_authorized_modules(): void
     {
         $member = $this->membership('registro-amplo');
-        $this->grant($member, PermissionKey::CustomersManage, PermissionKey::AssetsManage, PermissionKey::AssetTypesManage, PermissionKey::CompanyManage);
+        $this->grant($member, PermissionKey::CustomersManage, PermissionKey::AssetsManage,
+            PermissionKey::AssetTypesManage, PermissionKey::ServicesManage, PermissionKey::CompanyManage);
         $url = '/app/'.$member->tenant->slug;
         $this->actingAs($member->user)->get($url)->assertOk()
-            ->assertSeeInOrder(['Cadastros', 'Clientes', 'Equipamentos e Instrumentos', 'Configurações', 'Empresa', 'Padrões da proposta', 'Comunicações'])
+            ->assertSeeInOrder(['Cadastros', 'Clientes', 'Equipamentos e Instrumentos', 'Tipos de equipamentos',
+                'Catálogo de serviços', 'Configurações', 'Empresa', 'Padrões da proposta', 'Comunicações'])
+            ->assertDontSee('/settings/locations')->assertDontSee('/settings/services/categories')
             ->assertDontSee('Recebimento de equipamentos')->assertDontSee('Ordens de serviço')
             ->assertDontSee('Propostas')->assertDontSee('Certificados');
 
+        $this->get($url.'/settings/locations')->assertNotFound();
+        $this->get($url.'/settings/asset-types')->assertOk()->assertSee('Tipos de Equipamentos e Instrumentos');
+        $this->get($url.'/settings/services')->assertOk()->assertSee('/settings/services/categories');
+
+        $catalog = $this->membership('somente-servicos', $member->user);
+        $this->grant($catalog, PermissionKey::ServicesManage);
+        $this->get('/app/'.$catalog->tenant->slug)->assertOk()
+            ->assertSeeInOrder(['Cadastros', 'Catálogo de serviços'])->assertDontSee('Configurações')
+            ->assertDontSee('/settings/locations')->assertDontSee('/settings/asset-types');
+
         $limited = $this->membership('registro-limitado', $member->user);
         $this->grant($limited, PermissionKey::CompanyManage);
-        $this->get('/app/'.$limited->tenant->slug)->assertOk()
+        $url = '/app/'.$limited->tenant->slug;
+        $this->get($url)->assertOk()
             ->assertDontSee('Cadastros')->assertDontSee('Equipamentos e Instrumentos')->assertSee('Configurações');
+        foreach (['asset-types', 'services', 'services/categories'] as $path) {
+            $this->get($url.'/settings/'.$path)->assertForbidden();
+        }
     }
 
     public function test_communications_has_one_menu_entry_and_opens_the_first_permitted_tab(): void
@@ -130,12 +143,15 @@ class ShellAccessTest extends TestCase
         $this->grant($editor, PermissionKey::MessageTemplatesManage);
         $this->actingAs($both->user);
         $this->get('/app/'.$both->tenant->slug)->assertOk()->assertSee('Comunicações')
-            ->assertSee('/settings/integrations')->assertDontSee('/settings/message-templates');
+            ->assertSee('/settings/integrations')->assertDontSee('/settings/message-templates')
+            ->assertSee('data-settings-notice="proposal"', false)->assertSee('data-settings-notice="communications"', false);
         $url = '/app/'.$editor->tenant->slug;
         $this->get($url)->assertOk()->assertSee('Comunicações')
-            ->assertSee('/settings/message-templates')->assertDontSee('/settings/integrations');
+            ->assertSee('/settings/message-templates')->assertDontSee('/settings/integrations')
+            ->assertDontSee('data-settings-notice=', false);
         $this->get($url.'/settings/message-templates')->assertOk()->assertSee('Envio de proposta')
-            ->assertDontSee('Canais da empresa')->assertDontSee('Fila de envios');
+            ->assertDontSee('Canais da empresa')->assertDontSee('Fila de envios')
+            ->assertDontSee('data-settings-callout=', false)->assertDontSee('data-settings-notice=', false);
         $this->get($url.'/settings/integrations')->assertForbidden();
         $url = '/app/'.$neither->tenant->slug;
         $this->get($url)->assertOk()->assertDontSee('Comunicações');
@@ -150,22 +166,22 @@ class ShellAccessTest extends TestCase
         $this->grant($first, PermissionKey::CompanyManage);
 
         $this->actingAs($first->user);
-        $response = $this->get('/app/'.$other->tenant->slug.'/preview/listagem');
+        $response = $this->get('/app/'.$other->tenant->slug.'/settings/company');
         $this->assertContains($response->status(), [403, 404]);
-        $this->get('/app/'.$first->tenant->slug.'/preview/listagem?tenant_id='.$other->tenant_id)
+        $this->get('/app/'.$first->tenant->slug.'/settings/company?tenant_id='.$other->tenant_id)
             ->assertOk()->assertDontSee($other->tenant->legal_name);
 
         $realTenant = TenantMembership::factory()->for($first->user)->create();
         $this->grant($realTenant, PermissionKey::CompanyManage, PermissionKey::UsersManage);
         $this->get('/app/'.$realTenant->tenant->slug)->assertOk()->assertDontSee('Listagem de exemplo');
-        $this->get('/app/'.$realTenant->tenant->slug.'/preview/listagem')->assertForbidden();
+        $this->get('/app/'.$realTenant->tenant->slug.'/preview/listagem')->assertNotFound();
     }
 
     public function test_disabled_membership_and_platform_administrator_without_membership_cannot_open_shell(): void
     {
         $first = $this->membership('atlas');
         $this->grant($first, PermissionKey::CompanyManage);
-        $url = '/app/'.$first->tenant->slug.'/preview/listagem';
+        $url = '/app/'.$first->tenant->slug.'/settings/company';
         $this->actingAs($first->user)->get($url)->assertOk();
 
         $first->update(['disabled_at' => now()]);
@@ -181,7 +197,7 @@ class ShellAccessTest extends TestCase
         $membership = $this->membership('atlas');
         $role = $this->grant($membership, PermissionKey::CompanyManage);
         $html = $this->actingAs($membership->user)
-            ->get('/app/'.$membership->tenant->slug.'/preview/estados')->assertOk()->getContent();
+            ->get('/app/'.$membership->tenant->slug.'/settings/company')->assertOk()->getContent();
 
         $document = new DOMDocument;
         @$document->loadHTML($html);
@@ -190,7 +206,7 @@ class ShellAccessTest extends TestCase
         foreach ($snapshots as $node) {
             $candidate = $node->getAttribute('wire:snapshot');
             $decoded = json_decode($candidate, true);
-            if (str_contains(strtolower(str_replace('-', '', $decoded['memo']['name'] ?? '')), 'interfacestates')) {
+            if (str_contains(strtolower(str_replace('-', '', $decoded['memo']['name'] ?? '')), 'companysettings')) {
                 $snapshot = $candidate;
                 break;
             }
@@ -199,7 +215,7 @@ class ShellAccessTest extends TestCase
         $payload = ['components' => [[
             'snapshot' => $snapshot,
             'updates' => [],
-            'calls' => [['path' => '', 'method' => 'retry', 'params' => []]],
+            'calls' => [['path' => '', 'method' => '$refresh', 'params' => []]],
         ]]];
 
         $this->withHeader('X-Livewire', 'true')->postJson(app('livewire')->getUpdateUri(), $payload)->assertOk();
@@ -225,46 +241,9 @@ class ShellAccessTest extends TestCase
         $page->set('tableSearch', 'teste')->assertForbidden();
     }
 
-    public function test_demo_form_actions_validate_and_store_only_temporary_records(): void
-    {
-        $membership = $this->membership('atlas');
-        $this->grant($membership, PermissionKey::CompanyManage, PermissionKey::UsersManage);
-        $this->actingAs($membership->user);
-        Filament::setCurrentPanel(Filament::getPanel('app'));
-        Filament::setTenant($membership->tenant);
-        app(TenantContext::class)->activate($membership->user, $membership->tenant);
-
-        $component = Livewire::test(ComponentList::class)
-            ->callAction('newSample', data: [
-                'title' => 'Amostra de teste', 'category' => 'Interface',
-                'person' => 'Pessoa fictícia', 'status' => 'draft',
-            ])
-            ->assertHasNoActionErrors();
-
-        $samples = $component->get('samples');
-        $sample = collect($samples)->firstWhere('title', 'Amostra de teste');
-        $this->assertNotNull($sample);
-        $this->assertSame('draft', $sample['status']);
-        $this->assertCount(31, $samples);
-
-        $component->call('loadTable')
-            ->callTableAction('editSample', $sample['__key'], data: [
-                'title' => 'Amostra editada', 'category' => 'Navegação',
-                'person' => 'Pessoa fictícia', 'status' => 'complete',
-            ])->assertHasNoActionErrors();
-        $this->assertSame('complete', $component->get('samples')[$sample['__key']]['status']);
-        $component->callTableAction('removeSample', $sample['__key'])->assertHasNoActionErrors();
-        $this->assertCount(30, $component->get('samples'));
-
-        Livewire::test(FormExample::class)
-            ->call('save')->assertHasFormErrors(['summary' => 'required'])
-            ->fillForm(['summary' => 'Descrição fictícia'])
-            ->call('save')->assertHasNoFormErrors();
-    }
-
     private function membership(string $slug, ?User $user = null): TenantMembership
     {
-        $tenant = Tenant::factory()->create(['slug' => 'ui-preview-'.$slug, 'legal_name' => ucfirst($slug).' Fictícia']);
+        $tenant = Tenant::factory()->create(['slug' => 'empresa-'.$slug, 'legal_name' => ucfirst($slug).' Fictícia']);
 
         return TenantMembership::factory()->for($tenant)->for($user ?? User::factory()->create())->create();
     }

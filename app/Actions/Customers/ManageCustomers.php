@@ -2,6 +2,7 @@
 
 namespace App\Actions\Customers;
 
+use App\Actions\Portal\ManageCustomerPortal;
 use App\Enums\CustomerLocationType;
 use App\Models\Customer;
 use App\Models\CustomerContact;
@@ -31,7 +32,10 @@ final readonly class ManageCustomers
                 $customer = $this->authorizedCustomer($actor, $customer);
             }
 
-            $validated = $this->preserveUncorrectedPhone($customer, CustomerData::profile($data));
+            $location = $customer->primary_location_id && array_key_exists('primary_address', $data)
+                ? $customer->primaryLocation()->first()
+                : null;
+            $validated = $this->preserveUncorrectedPhone($customer, CustomerData::profile($data, $customer, $location?->address));
             $customer->fill(Arr::except($validated, ['primary_address', 'new_contacts', 'new_locations']));
             if ($creating) {
                 $customer->internal_code = $this->allocateCustomerCode();
@@ -41,13 +45,12 @@ final readonly class ManageCustomers
 
             if (array_key_exists('primary_address', $validated)) {
                 $address = CustomerData::normalizeAddress($validated['primary_address']);
-                $location = $customer->primaryLocation()->first();
                 if ($location || $address !== null) {
                     if (! $location) {
                         $location = $customer->locations()->make([
                             'name' => 'Endereço principal',
                             'type' => CustomerLocationType::Site,
-                            'customer_location_type_id' => \App\Models\CustomerLocationType::query()->where('code', 'site')->sole()->id,
+                            'type_name' => CustomerLocationType::Site->getLabel(),
                         ]);
                         $location->code = $this->allocateLocationCode($customer);
                     }
@@ -111,6 +114,9 @@ final readonly class ManageCustomers
                 return;
             }
 
+            if (! $active && $record instanceof CustomerContact) {
+                app(ManageCustomerPortal::class)->invalidate($actor, $customer, $record);
+            }
             $before = $record->active;
             $record->active = $active;
             $record->save();
@@ -130,9 +136,12 @@ final readonly class ManageCustomers
 
     private function persistContact(User $actor, Customer $customer, ?CustomerContact $contact, array $data): CustomerContact
     {
-        $contact = $contact ? $customer->contacts()->findOrFail($contact->id) : $customer->contacts()->make();
+        $contact = $contact ? $customer->contacts()->lockForUpdate()->findOrFail($contact->id) : $customer->contacts()->make();
         $creating = ! $contact->exists;
-        $contact->fill($this->preserveUncorrectedPhone($contact, CustomerData::contact($data)));
+        $contact->fill($this->preserveUncorrectedPhone($contact, CustomerData::contact($data, $contact->email)));
+        if (! $creating && mb_strtolower(trim((string) $contact->getOriginal('email'))) !== mb_strtolower(trim((string) $contact->email))) {
+            app(ManageCustomerPortal::class)->emailChanged($actor, $customer, $contact);
+        }
         $fields = array_keys($contact->getDirty());
         $contact->save();
         $this->auditChange($actor, $customer, $contact, $creating, $fields);
@@ -147,25 +156,9 @@ final readonly class ManageCustomers
             throw ValidationException::withMessages(['address' => 'Edite o endereço principal no cadastro do cliente.']);
         }
         $creating = ! $location->exists;
-        $validated = CustomerData::location($data);
-        $catalog = \App\Models\CustomerLocationType::query();
-        $legacyType = $validated['type'] ?? null;
-        $legacyType = $legacyType instanceof CustomerLocationType ? $legacyType->value : $legacyType;
-        $type = isset($validated['customer_location_type_id'])
-            ? $catalog->find($validated['customer_location_type_id'])
-            : ($location->exists && $location->type->value === $legacyType
-                ? $location->locationType
-                : $catalog->where('code', $legacyType)->first());
-        if (! $type || (! $type->active && $location->customer_location_type_id !== $type->id)) {
-            throw ValidationException::withMessages(['customer_location_type_id' => 'Selecione um tipo de instalação ativo.']);
-        }
-        if ($location->exists && $location->customer_location_type_id !== $type->id && $location->sectors()->exists()) {
-            throw ValidationException::withMessages(['customer_location_type_id' => 'Esta instalação possui setores vinculados. Preserve o tipo para manter o histórico.']);
-        }
-        $validated['customer_location_type_id'] = $type->id;
-        $validated['type'] = $type->type;
-        if ($type->type !== CustomerLocationType::Vessel) {
-            $validated['vessel_type'] = $validated['imo_number'] = null;
+        $validated = CustomerData::location($data, $location);
+        if ($validated['type'] !== CustomerLocationType::Vessel) {
+            unset($validated['vessel_type'], $validated['imo_number']);
         }
         $location->fill($validated);
         if ($creating) {

@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Actions\Authorization\ImportRoleTemplates;
 use App\Enums\PermissionKey as Key;
 use App\Models\Permission;
 use App\Models\Role;
@@ -12,18 +13,18 @@ use RuntimeException;
 
 class TenantRoleSeeder extends Seeder
 {
-    /**
-     * Trusted provisioning entry point, with an explicit authorized context.
-     * Never assign roles to users or overwrite existing configured roles.
-     */
+    /** Preserve the original templates for pending legacy invitations. */
     public function run(AuthorizationTransaction $transaction): void
     {
-        $templates = [
+        $this->seedTemplates($transaction, [
             'Administrativo' => [Key::CompanyManage, Key::UsersManage, Key::RolesManage, Key::RolesAssign, Key::AuditView],
-            'Comercial' => [Key::CustomerRequestsView, Key::CustomerRequestsConvert, Key::CustomersManage, Key::ProposalsManage, Key::ProposalsShare, Key::ProposalsDeliveryHistory, Key::ProposalsRecordDecision, Key::WorkOrdersManage, Key::WorkOrdersRelease, Key::WorkOrdersReconcile],
+            'Comercial' => ImportRoleTemplates::COMMERCIAL,
             'Técnico' => [Key::AssetsManage, Key::ExecutionsRecord, Key::CustodyRecord, Key::CertificatesDraft],
-        ];
+        ]);
+    }
 
+    private function seedTemplates(AuthorizationTransaction $transaction, array $templates): void
+    {
         $transaction->run(function () use ($templates) {
             $catalog = Permission::query()->pluck('id', 'key');
 

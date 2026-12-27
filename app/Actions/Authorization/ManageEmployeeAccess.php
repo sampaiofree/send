@@ -11,7 +11,7 @@ use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
 use App\Services\Authorization\PermissionResolver;
-use App\Services\Platform\AdministratorInvitationDelivery;
+use App\Services\Integrations\TenantMailer;
 use App\Services\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -26,15 +26,10 @@ final readonly class ManageEmployeeAccess
 
     public static function available(Tenant $tenant): bool
     {
-        return $tenant->status === TenantStatus::Active && (self::demo($tenant) || app(AdministratorInvitationDelivery::class)->configured());
+        return $tenant->status === TenantStatus::Active;
     }
 
-    public static function demo(Tenant $tenant): bool
-    {
-        return app()->environment(['local', 'testing']) && config('ui.preview_enabled') && str_starts_with($tenant->slug, 'ui-preview-') && $tenant->status === TenantStatus::Active;
-    }
-
-    public function issue(User $actor, string $name, string $email): ?string
+    public function issue(User $actor, string $name, string $email): void
     {
         [$tenant, $id, $address, $token] = $this->transaction->run(function () use ($actor, $name, $email) {
             Gate::forUser($actor)->authorize(PermissionKey::UsersManage->value);
@@ -54,22 +49,18 @@ final readonly class ManageEmployeeAccess
         });
 
         $path = route('employee.activation', ['tenant' => $tenant->slug], false).'#'.$token;
-        if (self::demo($tenant)) {
-            return url($path);
-        }
-
         try {
-            app(AdministratorInvitationDelivery::class)->sendEmployee($tenant, $address, $path);
+            app(TenantMailer::class)->send($tenant, $address, 'SEND — convite para a equipe', 'mail.employee-invitation', [
+                'tenantName' => $tenant->getFilamentName(), 'acceptUrl' => rtrim(config('app.url'), '/').$path,
+            ]);
         } catch (\Throwable) {
             DB::transaction(function () use ($tenant, $id, $actor) {
                 DB::table('employee_invites')->where('tenant_id', $tenant->id)->where('id', $id)->whereNull('claimed_at')
                     ->whereNull('revoked_at')->update(['revoked_at' => now(), 'updated_at' => now()]);
                 $this->audit->internal($actor, $tenant, $this->context->membership(), 'employee_invite.delivery_failed', 'employee_invite', $id);
             });
-            throw ValidationException::withMessages(['recipient_email' => 'Falha na entrega. Confira o e-mail e envie um novo convite.']);
+            throw ValidationException::withMessages(['recipient_email' => 'Confira o e-mail e o SMTP da empresa em Comunicações → Integrações. Depois, envie um novo convite.']);
         }
-
-        return null;
     }
 
     public function claim(Tenant $tenant, #[\SensitiveParameter] string $token, string $email, #[\SensitiveParameter] string $password): void
@@ -129,6 +120,10 @@ final readonly class ManageEmployeeAccess
             abort_unless($this->permissions->canDelegate($actor, $keys), 403);
             $before = $target->status;
             $target->update(['status' => $active ? MembershipStatus::Active : MembershipStatus::Inactive, 'disabled_at' => $active ? null : now()]);
+            if (! $active) {
+                $target->user()->whereNotNull('initial_password_hash')->exclusiveForFirstAccess()
+                    ->update(['initial_password_expires_at' => now()]);
+            }
             $this->audit->current($actor, 'employee.status_changed', 'tenant_user', $target->id, ['status' => $before->value], ['status' => $target->status->value]);
         });
     }

@@ -4,13 +4,16 @@ namespace App\Filament\Resources\ProposalResource\Pages;
 
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\Proposals\SaveProposalDraft;
+use App\Filament\Pages\Overview;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Resources\ProposalResource;
 use App\Filament\Resources\ServiceCaseResource;
 use App\Filament\Support\EditsItemDetails;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\StartServiceCase;
 use App\Models\ServiceCase;
 use App\Models\TenantSetting;
+use App\Services\Company\CompanyReadiness;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -58,6 +61,12 @@ class CreateProposal extends CreateRecord
         $this->sourceRequestId = request()->integer('source_request');
         abort_if($this->sourceRequestId && ServiceCase::navigation(), 403);
         if (! $this->sourceRequestId && ServiceCase::navigation()) {
+            if (! app(CompanyReadiness::class)->canStart()) {
+                StartServiceCase::notify();
+                $this->redirect(Overview::getUrl());
+
+                return;
+            }
             $this->directKey = (string) Str::uuid();
             parent::fillForm();
             $this->form->fill(TenantSetting::proposalDefaults() + $this->data);
@@ -124,6 +133,10 @@ class CreateProposal extends CreateRecord
 
             return app(ConvertCustomerRequest::class)->execute(Filament::auth()->user(), $this->sourceRequestId, ['source_version' => $this->sourceVersion] + ProposalResource::normalize($data));
         } catch (ValidationException $failure) {
+            if (isset($failure->errors()['setup'])) {
+                StartServiceCase::notify(preserveForm: true);
+                $this->halt();
+            }
             if (isset($failure->errors()['source'])) {
                 Notification::make()->danger()->persistent()->title('Conversão indisponível')->body($failure->errors()['source'][0])->send();
                 $this->halt();

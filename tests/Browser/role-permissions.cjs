@@ -105,6 +105,8 @@ async function check(browser, html, width) {
             return [button.querySelector('span').textContent.trim(), [...panel.querySelectorAll('input[type=checkbox]')].map(input => input.value)];
         })));
         assert.equal(categories.Atendimentos, undefined);
+        assert(categories.Certificados.includes('certificates.import_existing'));
+        assert(categories.Certificados.includes('certificates.print_label'));
         assert(categories['Solicitações'].includes('customer_requests.cancel'));
         assert(categories['Ordens de serviço'].includes('work_orders.cancel'));
         assert.equal(Object.keys(categories).length, 8);
@@ -126,7 +128,7 @@ async function check(browser, html, width) {
         await page.waitForSelector(drawer, {visible:true});
         const name = width === 390 ? 'Técnico de campo' : 'Técnico de laboratório';
         await page.type(drawer+' input[id$=".name"]', name);
-        await page.type(drawer+' textarea', 'Recebimento, execução de serviços e elaboração de certificados');
+        assert.equal(await page.$(drawer+' [id$=".description"]'), null);
         await open('Recebimento e execução');
         await page.waitForSelector(option('asset_custody.record'), {visible:true});
         if (process.env.SEND_PERMISSION_SCREENSHOTS) {
@@ -190,7 +192,7 @@ async function check(browser, html, width) {
         await open('Editar perfil');
         await page.waitForSelector(drawer, {visible:true});
         await count(4);
-        await filter('evidencias e as divergencias');
+        await filter('evidencias, prazos, divergencias');
         await page.waitForSelector(option('executions.record'), {visible:true});
         assert(await page.$eval(option('executions.record'), el => el.checked));
         await open('Desmarcar visíveis');

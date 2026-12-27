@@ -2,7 +2,6 @@
 
 namespace Tests\Unit;
 
-use App\Filament\Resources\CustomerResource;
 use App\Filament\Support\OptionalSection;
 use App\Models\Tenant;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -17,7 +16,6 @@ use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
-use Livewire\Livewire;
 
 class SimplifiedInterfaceTest extends TestCase
 {
@@ -94,35 +92,49 @@ class SimplifiedInterfaceTest extends TestCase
     public function test_portal_keeps_active_filters_visible_and_discloses_errors(): void
     {
         $this->withoutVite();
-        $render = fn (array $filters, ?ViewErrorBag $errors = null) => view('portal.assets', [
+        $render = fn (array $filters, ?ViewErrorBag $errors = null) => view('portal.certificates', [
             'company' => (new Tenant)->forceFill(['slug' => 'demo', 'legal_name' => 'Empresa']),
             'link' => (object) ['customer_name' => 'Cliente'],
-            'equipment' => new LengthAwarePaginator([], 0, 10),
+            'hasOtherCustomers' => false, 'documents' => new LengthAwarePaginator([], 0, 10),
             'filters' => $filters,
             'errors' => $errors ?? new ViewErrorBag,
         ])->render();
         $open = fn (string $html) => preg_match_all('/<details[^>]*\sopen\b/', $html);
-        $this->assertSame(0, $open($render([])));
-        $this->assertSame(1, $open($render(['tag' => '0'])));
+        $empty = $render([]);
+        $this->assertSame(0, $open($empty));
+        $this->assertStringContainsString('Nenhum certificado disponível no momento', $empty);
+        $this->assertStringNotContainsString('Limpar filtros', $empty);
+        $this->assertSame(1, $open($render(['os' => '0'])));
         $this->assertSame(1, $open($render(['service' => 'Calibração'])));
-        $both = $render(['serial' => '1234', 'due_state' => 'overdue']);
-        $this->assertSame(2, $open($both));
-        $this->assertStringContainsString('name="serial" value="1234"', $both);
-        $this->assertStringContainsString('value="overdue" selected', $both);
+        $both = $render(['os' => '1234', 'issued_from' => '2026-12-01']);
+        $this->assertSame(1, $open($both));
+        $this->assertStringContainsString('name="os" value="1234"', $both);
+        $this->assertStringContainsString('value="2026-12-01"', $both);
         $errors = new ViewErrorBag;
-        $errors->put('default', new MessageBag(['due_to' => ['Revise a data.']]));
+        $errors->put('default', new MessageBag(['issued_to' => ['Revise a data.']]));
         $invalid = $render([], $errors);
-        $this->assertSame(2, $open($invalid));
+        $this->assertSame(1, $open($invalid));
         $this->assertStringContainsString('Revise a data.', $invalid);
+        $this->assertStringNotContainsString('Nenhum certificado', $invalid);
     }
 
-    public function test_customer_form_preserves_individual_and_company_fields(): void
+    public function test_portal_paginates_filtered_certificates_and_preserves_original_identifiers(): void
     {
-        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
-        Livewire::test(PresentationForm::class)->assertSee('Pessoa jurídica')->assertSee('Razão social')
-            ->assertSee('CNPJ')->assertSee('Endereço principal')->assertSee('Pessoas de contato')
-            ->set('data.primary_address.city', 'Vitória')->set('data.person_type', 'individual')
-            ->assertSee('Nome completo')->assertSee('CPF')->assertSet('data.primary_address.city', 'Vitória');
+        $this->withoutVite();
+        $document = (object) [
+            'id' => 21, 'number' => 'ARQ-0001', 'revision_no' => 1, 'original_revision' => '002',
+            'issue_date' => '2026-04-01', 'work_order_number' => null, 'service_name' => null,
+            'asset_code' => null, 'asset_name' => null, 'tag' => '0', 'serial_number' => '001',
+        ];
+        $documents = (new LengthAwarePaginator([$document], 16, 15, 2, ['path' => '/portal/demo']))->appends(['q' => 'ARQ']);
+        $this->view('portal.certificates', [
+            'company' => (new Tenant)->forceFill(['slug' => 'demo', 'legal_name' => 'Empresa']),
+            'link' => (object) ['customer_name' => 'Cliente'],
+            'hasOtherCustomers' => true, 'documents' => $documents, 'filters' => ['q' => 'ARQ'],
+            'errors' => new ViewErrorBag,
+        ])->assertSee('Rev. 002')->assertSee('TAG 0 · Série 001')->assertSee('Não informado')
+            ->assertSee('Trocar cliente')->assertSee('Página 2 de 2')->assertSee('/portal/demo?q=ARQ&page=1')
+            ->assertSee('Anterior')->assertDontSee('rel="next"', false);
     }
 }
 
@@ -132,19 +144,4 @@ class PresentationForm extends Component implements HasActions, HasSchemas
     use InteractsWithSchemas;
 
     public array $data = [];
-
-    public function mount(): void
-    {
-        $this->form->fill();
-    }
-
-    public function form(Schema $schema): Schema
-    {
-        return CustomerResource::form($schema->statePath('data'));
-    }
-
-    public function render(): string
-    {
-        return '<div>{{ $this->form }}</div>';
-    }
 }

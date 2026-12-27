@@ -4,6 +4,8 @@
 
 A recomendação inicial é atualizar o cadastro de unidades e instalações. O campo obrigatório “Nome” identifica a instalação, mas aparece logo após o nome, o telefone e o e-mail do responsável. A nova ordem deve esclarecer o que preencher antes de o usuário começar a digitar.
 
+**Atualização de 26/12/2026.** As propostas anteriores sobre unidades, setores e complementos abaixo foram substituídas pelo [formulário simplificado](Mapa_Telas_Navegacao_MVP.md#6-clientes-e-equipamentos).
+
 ## Primeira tela sugerida
 
 | Seção | Campos na ordem de preenchimento |
@@ -75,7 +77,7 @@ Identificar a pessoa que registrou o pedido e o contato do cliente separadamente
 | Solicitações · Atendimento na coluna e Responsável no filtro | Registrado por | Os dois usam o usuário que cadastrou a solicitação. |
 | Solicitada a partir de / Solicitada até | Registrada a partir de / Registrada até | O filtro consulta a data de criação no sistema. |
 | Prazo desejado pelo cliente | Data desejada pelo cliente | O controle recebe uma data, sem quantidade de dias. |
-| Identificação / TAG | TAG do equipamento | Se o cliente ainda não a informou, o campo permanece opcional. |
+| Identificação / TAG | TAG do equipamento | No item, mostrar a TAG dentro da identificação do equipamento selecionado, se cadastrada. Editar apenas no cadastro de equipamento. |
 | Local de execução | Local solicitado para o serviço | No item da solicitação. O local efetivo só será conhecido na execução. |
 | Faixa informada (legado) | Faixa informada na solicitação original | Evita apresentar linguagem de desenvolvimento ao atendente. Preservar o valor anterior. |
 | Contato solicitante | Solicitante | Usar o mesmo nome na solicitação, proposta e OS quando o campo selecionar a mesma pessoa. |

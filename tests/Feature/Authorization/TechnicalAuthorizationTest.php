@@ -17,7 +17,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 {
     public function test_administrator_and_signatory_permission_alone_cannot_approve(): void
     {
-        $membership = TenantMembership::factory()->create();
+        $membership = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($membership);
         $this->roleFor($membership, ...Key::cases());
         $service = Service::factory()->create();
@@ -30,7 +30,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
     public function test_approval_requires_the_operational_permission_and_the_exact_service_and_classification(): void
     {
-        $membership = TenantMembership::factory()->create();
+        $membership = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($membership);
         $service = Service::factory()->create();
         $otherService = Service::factory()->create();
@@ -48,7 +48,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
     public function test_expired_future_revoked_and_unconfirmed_scope_authorizations_are_denied(): void
     {
         $this->travelTo(Carbon::parse('2026-12-18 01:30:00', 'UTC'));
-        $membership = TenantMembership::factory()->create();
+        $membership = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($membership);
         $this->roleFor($membership, Key::CertificatesApprove);
         $service = Service::factory()->create();
@@ -71,7 +71,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
     {
         // 01:30 UTC on the 18th is still the 17th in São Paulo.
         $this->travelTo(Carbon::parse('2026-12-18 01:30:00', 'UTC'));
-        $membership = TenantMembership::factory()->create();
+        $membership = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($membership);
         $this->roleFor($membership, Key::CertificatesApprove);
         $service = Service::factory()->create();
@@ -87,7 +87,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
     public function test_grant_and_revocation_require_a_separate_privilege_and_preserve_the_grant_record(): void
     {
-        $manager = TenantMembership::factory()->create();
+        $manager = TenantMembership::factory()->withServiceApproval()->create();
         $signer = TenantMembership::factory()->for($manager->tenant)->create();
         $this->activate($manager);
         $this->roleFor($manager, Key::TechnicalAuthorizationsManage);
@@ -135,9 +135,9 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
     public function test_grant_action_rejects_cross_tenant_references_inactive_target_and_invalid_dates(): void
     {
-        $manager = TenantMembership::factory()->create();
+        $manager = TenantMembership::factory()->withServiceApproval()->create();
         $target = TenantMembership::factory()->for($manager->tenant)->create();
-        $foreign = TenantMembership::factory()->create();
+        $foreign = TenantMembership::factory()->withServiceApproval()->create();
 
         $this->activate($foreign);
         $foreignService = Service::factory()->create();
@@ -167,7 +167,7 @@ class TechnicalAuthorizationTest extends AuthorizationTestCase
 
     public function test_disabling_membership_invalidates_an_otherwise_current_technical_authorization(): void
     {
-        $membership = TenantMembership::factory()->create();
+        $membership = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($membership);
         $this->roleFor($membership, Key::CertificatesApprove);
         $service = Service::factory()->create();

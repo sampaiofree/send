@@ -193,9 +193,13 @@ class AssetTypeTest extends AuthorizationTestCase
         $this->actingAs($member->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($member->tenant);
-        Livewire::test(CreateAssetType::class)->fillForm($this->data())->call('create')->assertHasNoFormErrors();
+        Livewire::test(CreateAssetType::class)->fillForm($this->data())
+            ->assertFormFieldDoesNotExist('request_attributes')->assertDontSee('Dados básicos na solicitação')
+            ->assertSee('Exibir na solicitação')->call('create')->assertHasNoFormErrors();
         $type = AssetType::query()->sole();
-        Livewire::test(EditAssetType::class, ['record' => $type->id])->fillForm(['name' => 'Editado'])->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditAssetType::class, ['record' => $type->id])
+            ->assertFormFieldDoesNotExist('request_attributes')->assertDontSee('Dados básicos na solicitação')
+            ->assertSee('Exibir na solicitação')->fillForm(['name' => 'Editado'])->call('save')->assertHasNoFormErrors();
         $this->assertSame(1, $type->versions()->count());
         Livewire::test(ListAssetTypes::class)->assertCanSeeTableRecords([$type]);
     }

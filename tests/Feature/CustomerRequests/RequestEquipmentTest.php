@@ -23,6 +23,7 @@ use Filament\Facades\Filament;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 
 class RequestEquipmentTest extends AuthorizationTestCase
 {
@@ -49,7 +50,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
         $this->customer = $this->customer('Indústria Fictícia');
         $this->requests = app(ManageCustomerRequests::class);
         $this->type = app(SaveAssetType::class)->execute($this->actor, null, [
-            'name' => 'Medidor', 'active' => true, 'request_attributes' => ['manufacturer', 'model'], 'fields' => [
+            'name' => 'Medidor', 'active' => true, 'fields' => [
                 ['label' => 'Capacidade', 'type' => 'decimal', 'required' => true, 'show_in_customer_request' => true, 'min' => '0', 'max' => '200', 'unit' => 'bar'],
                 ['label' => 'Digital', 'type' => 'boolean', 'required' => false, 'show_in_customer_request' => true],
                 ['label' => 'Restrito', 'type' => 'string', 'required' => true, 'show_in_customer_request' => false],
@@ -108,10 +109,63 @@ class RequestEquipmentTest extends AuthorizationTestCase
         }
         Livewire::test(EditAssetType::class, ['record' => $this->type->id])->assertSee('Exibir na solicitação')->call('save')->assertHasNoFormErrors();
         $this->assertSame(1, $this->type->versions()->count());
-        Livewire::test(EditAssetType::class, ['record' => $this->type->id])->set('data.request_attributes', [])->call('save')->assertHasNoFormErrors();
-        $this->type->refresh();
-        $this->assertSame(2, $this->type->versions()->count());
-        $this->invalid(fn () => $this->save($this->row(['model' => 'x'])), 'items.0.equipment_data.model');
+        $this->assertArrayNotHasKey('request_attributes', $version->schema);
+        $this->assertSame(['manufacturer', 'model', $capacity, $digital], array_column($version->fresh()->requestFields(), 'key'));
+        $this->invalid(fn () => $this->save($this->row(['model' => str_repeat('M', 161)])), 'items.0.equipment_data.model');
+        $this->invalid(fn () => $this->save($this->row(['manufacturer' => str_repeat('A', 161)])), 'items.0.equipment_data.manufacturer');
+    }
+
+    public function test_basic_fields_are_optional_for_types_without_technical_fields_and_follow_each_item(): void
+    {
+        $type = app(SaveAssetType::class)->execute($this->actor, null, ['name' => 'Termômetro', 'active' => true, 'fields' => []]);
+        $row = ['asset_type_id' => $type->id, 'description' => 'Calibrar', 'quantity' => 1];
+        $values = ['manufacturer' => 'Fábrica A', 'model' => 'T-10'];
+        $request = $this->save($row, $row + ['equipment_data' => $values]);
+        $this->assertSame($type->current_version_id, $request->items[0]->asset_type_version_id);
+        $this->assertNull($request->items[0]->equipment_data);
+        $this->assertSame([['Fabricante', 'Fábrica A'], ['Modelo', 'T-10']], $request->items[1]->reportedFields());
+        $this->invalid(fn () => $this->save($row + ['asset_type_version_id' => $this->type->current_version_id]), 'items.0.asset_type_id');
+        $this->invalid(fn () => $this->save(['description' => 'Sem tipo', 'quantity' => 1, 'equipment_data' => $values]), 'items.0.equipment_data.manufacturer');
+    }
+
+    public function test_existing_type_with_one_basic_field_gets_both_without_modifying_saved_versions(): void
+    {
+        $legacy = $this->type->versions()->create([
+            'version_no' => 2,
+            'schema' => ['fields' => [], 'request_attributes' => ['model']],
+            'created_by_membership_id' => $this->actor->memberships()->sole()->id,
+        ]);
+        $this->type->currentVersion()->associate($legacy);
+        $this->type->save();
+        $row = ['asset_type_id' => $this->type->id, 'asset_type_version_id' => $legacy->id, 'description' => 'Conferir', 'quantity' => 1];
+        $request = $this->save($row + ['equipment_data' => ['model' => 'Anterior']]);
+        Livewire::test(EditAssetType::class, ['record' => $this->type->id])
+            ->assertFormFieldDoesNotExist('request_attributes')
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame($legacy->id, $this->type->fresh()->current_version_id);
+        $this->assertSame(['model'], $legacy->fresh()->schema['request_attributes']);
+        $this->assertSame([['Modelo', 'Anterior']], $request->refresh()->items->sole()->reportedFields());
+        $form = Livewire::test(EditCustomerRequest::class, ['record' => $request->id]);
+        $key = array_key_first($form->get('data.items'));
+        $form->assertSet("data.items.$key.equipment_data.model", 'Anterior')
+            ->assertSet("data.items.$key.equipment_data.manufacturer", null)
+            ->set("data.items.$key.equipment_data.manufacturer", 'Fábrica B')
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame([['Fabricante', 'Fábrica B'], ['Modelo', 'Anterior']], $request->refresh()->items->sole()->reportedFields());
+    }
+
+    public function test_custom_technical_manufacturer_does_not_override_the_basic_field(): void
+    {
+        $fields = $this->fields;
+        $fields[3]['show_in_customer_request'] = true;
+        $this->change($fields);
+        $key = $fields[3]['key'];
+        $definitions = array_column($this->type->currentVersion->requestFields(), 'label', 'key');
+        $this->assertSame('Fabricante', $definitions['manufacturer']);
+        $this->assertSame('Fabricante (campo técnico)', $definitions[$key]);
+        $saved = $this->save($this->row(['manufacturer' => 'Fábrica A', $key => 'Fábrica B']))->items->sole();
+        $this->assertSame('Fábrica A', $saved->equipment_data['manufacturer']);
+        $this->assertSame('Fábrica B', $saved->equipment_data[$key]);
     }
 
     public function test_partial_validation_and_batch_insert_update_remove_first_and_reopen_historical_version(): void
@@ -147,7 +201,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
     public function test_previous_asset_version_suggests_only_compatible_values_and_preserves_blanks(): void
     {
         [$capacity, $digital, $private, $other, $text, $select, $integer] = array_column($this->fields, 'key');
-        $asset = app(SaveAsset::class)->execute($this->actor, null, ['customer_id' => $this->customer, 'asset_type_id' => $this->type->id, 'asset_type_version_id' => $this->type->current_version_id, 'status' => 'active', 'manufacturer' => 'Alfa', 'model' => 'M100', 'specifications' => [$capacity => '100', $digital => false, $private => 'oculto-404', $other => 'não é a marca', $text => 'abc', $select => 'B', $integer => '15']]);
+        $asset = AssetFixture::existing(['customer_id' => $this->customer, 'asset_type_id' => $this->type->id, 'asset_type_version_id' => $this->type->current_version_id, 'status' => 'active', 'manufacturer' => 'Alfa', 'model' => 'M100', 'specifications' => [$capacity => '100', $digital => false, $private => 'oculto-404', $other => 'não é a marca', $text => 'abc', $select => 'B', $integer => '15']]);
         $before = $asset->fresh()->getAttributes();
         $fields = $this->fields;
         $fields[0]['unit'] = 'psi';
@@ -179,7 +233,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
         $data = $converter->prepare($this->actor, $r->id);
         $this->assertNull($data['items'][0]['technical_instructions']);
         $service = Service::factory()->create(['active' => true, 'requires_asset' => true, 'compatibility_mode' => 'all', 'execution_modes' => 'laboratory']);
-        $data['items'][0] = array_replace($data['items'][0], ['service_id' => $service->id, 'unit_price' => '20.00']);
+        $data['items'][0] = array_replace($data['items'][0], ['service_id' => $service->id, 'classification_hint' => 'non_accredited', 'unit_price' => '20.00']);
         $converter->execute($this->actor, $r->id, $data + ['model_type' => 'commercial']);
         $this->assertSame($before, $asset->fresh()->getAttributes());
         app(SaveAsset::class)->execute($this->actor, $asset, [
@@ -206,7 +260,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
 
     public function test_change_can_be_cancelled_and_only_the_affected_row_is_reset(): void
     {
-        $second = app(SaveAssetType::class)->execute($this->actor, null, ['name' => 'Sonda', 'active' => true, 'fields' => [], 'request_attributes' => ['model']]);
+        $second = app(SaveAssetType::class)->execute($this->actor, null, ['name' => 'Sonda', 'active' => true, 'fields' => []]);
         $other = $this->customer('Outra empresa');
         $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
         $key = array_key_first($form->get('data.items'));
@@ -232,7 +286,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
             ->assertSeeInOrder(['data-column="quantity"', 'Editar item', 'Dados do equipamento', 'Instruções do serviço'], false)
             ->assertSee('openItemDetails')
             ->set("data.items.$second.description", 'Balança digital')
-            ->set("$path.tag", 'TAG provisória')
+            ->assertFormFieldDoesNotExist("items.$first.tag")
             ->set("$path.asset_type_id", null)->assertActionMounted('replaceEquipment')->call('unmountAction')
             ->assertSet("$path.asset_type_version_id", $this->type->current_version_id)
             ->assertSet("$path.equipment_data.$capacity", '12')
@@ -276,7 +330,7 @@ class RequestEquipmentTest extends AuthorizationTestCase
     public function test_foreign_versions_rows_and_customer_equipment_cannot_be_imported(): void
     {
         $other = $this->customer('Cliente B');
-        $asset = app(SaveAsset::class)->execute($this->actor, null, ['customer_id' => $other, 'asset_type_id' => $this->type->id, 'status' => 'active', 'manufacturer' => 'Marca exclusiva B']);
+        $asset = AssetFixture::existing(['customer_id' => $other, 'asset_type_id' => $this->type->id, 'status' => 'active', 'manufacturer' => 'Marca exclusiva B']);
         $form = Livewire::test(CreateCustomerRequest::class)->set('data.customer_id', $this->customer);
         $key = array_key_first($form->get('data.items'));
         $form->set("data.items.$key.asset_id", $asset->id);

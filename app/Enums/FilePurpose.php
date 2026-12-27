@@ -9,6 +9,7 @@ enum FilePurpose: string
     case TechnicalEvidence = 'technical_evidence';
     case ExecutionAttachment = 'execution_attachment';
     case CustodyEvidence = 'custody_evidence';
+    case CustodyReceiptPdf = 'custody_receipt_pdf';
     case CertificateSource = 'certificate_source';
     case CertificateCandidate = 'certificate_candidate';
     case CertificateFinal = 'certificate_final';
@@ -21,11 +22,11 @@ enum FilePurpose: string
     public function permission(): PermissionKey
     {
         return match ($this) {
-            self::DemoPdf => PermissionKey::TemplatesManage,
+            self::DemoPdf => throw new \LogicException('Finalidade de arquivo descontinuada.'),
             self::CompanyLogo => PermissionKey::CompanyManage,
             self::TechnicalEvidence => PermissionKey::TechnicalAuthorizationsManage,
             self::ExecutionAttachment => PermissionKey::ExecutionsRecord,
-            self::CustodyEvidence => PermissionKey::CustodyRecord,
+            self::CustodyEvidence, self::CustodyReceiptPdf => PermissionKey::CustodyRecord,
             self::CertificateSource, self::CertificateCandidate => PermissionKey::CertificatesDraft,
             self::CertificateFinal => PermissionKey::CertificatesPublish,
             self::DiscrepancyEvidence => PermissionKey::WorkOrdersReconcile,

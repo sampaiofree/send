@@ -2,6 +2,24 @@
 
 Validação local de 21/12/2026 sobre a base `739afd0`. [Requisitos EQ-01 a EQ-07](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md), RN-TEN-002/003/006/007, RN-ACL-001 a 006, ADR-02 e UX-16.
 
+[Critério de aprovação de certificados e laudos · 26/12/2026](criterio-aprovacao.md)
+
+## Cadastro direto de funcionários
+
+Verificação local de 26/12/2026 para CFG-04, RF-01 e [CA-15 e CA-16](../../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md#7-critérios-de-aceite). PHP 8.5.1 do Herd, MySQL 8.4 em `send_test` e Chrome local via Puppeteer. O cadastro e a reemissão reutilizam `users.manage` e `roles.assign` em Administração e equipe. Sem migração ou nova permissão.
+
+- [Cadastro](../../../tests/Feature/Authorization/EmployeeFirstAccessTest.php) cobre perfil inicial sem SMTP, reversão em falha, convites pendentes, auditoria, reativação, permissões do titular e do gestor, isolamento, conta compartilhada e invalidação por suspensão.
+- [Login](../../../tests/Feature/Authorization/EmployeeLoginTest.php) verifica ausência de sessão antes da troca, perfil efetivo após a troca, uso único, invalidação de troca em curso e proteção do titular no legado.
+- [Interface](../../../tests/Feature/Authorization/EmployeeAccessInterfaceTest.php) e [Chrome](../../../tests/Browser/employee-first-access.cjs) verificam perfis disponíveis, erros no painel, pesquisa, descarte, Escape, cópia em memória, remoção da credencial da página e reemissão em tela de 390 px. O teste usa dados fictícios e não escreve na área de transferência do computador.
+
+```sh
+export PDF_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export PUPPETEER_EXECUTABLE_PATH="$PDF_CHROME_PATH"
+vendor/bin/phpunit -d memory_limit=768M --colors=never tests/Unit/PermissionGroupsTest.php tests/Feature/Authorization tests/Feature/Platform tests/Feature/Filament/AuditHistoryTest.php tests/Feature/Filament/ShellAccessTest.php tests/Feature/Customers/PortalIdentityTest.php
+```
+
+Resultado da rodada final, 109 testes e 1.220 asserções aprovados. Também passaram `composer validate`, `composer check-platform-reqs --lock`, `vendor/bin/pint --test` nos arquivos PHP alterados e `npm run build`. Permanecem pendentes a homologação pela SEND e o ensaio de entrega externa dos convites opcionais.
+
 ## Nomes da equipe local
 
 Em 24/12/2026, a consulta de **Equipe e permissões → Usuários** em `send_dev` retornou 17 nomes fictícios distintos na SEND, sem “Demo” ou códigos de teste. Os 6 vínculos ativos e 11 inativos mantiveram a situação anterior. A comparação antes e depois confirmou a preservação das credenciais, da titularidade, dos perfis atribuídos, das permissões e das autorizações técnicas. A conta compartilhada com a Norte aparece como Marina Costa nas duas empresas. Os convites já aceitos mantêm os dados originais.

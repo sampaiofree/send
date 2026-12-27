@@ -3,6 +3,7 @@
 namespace Tests\Feature\Filament;
 
 use App\Actions\AssetTypes\SaveAssetType;
+use App\Actions\Company\UpdateCompanySettings;
 use App\Actions\Company\UpdateProposalDefaults;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
 use App\Actions\Customers\ManageCustomers;
@@ -10,7 +11,6 @@ use App\Actions\ServiceCases\TransitionCases;
 use App\Enums\PermissionKey;
 use App\Filament\Admin\Resources\TenantResource\Pages\ListTenants;
 use App\Filament\Pages\CompanySettings;
-use App\Filament\Pages\Preview\InterfaceStates;
 use App\Filament\Pages\ProposalDefaults;
 use App\Models\Service;
 use App\Models\Tenant;
@@ -25,15 +25,16 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\VerticalAlignment;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Authorization\AuthorizationTestCase;
 
 class FeedbackTest extends AuthorizationTestCase
 {
-    private function previewMember(): TenantMembership
+    private function companyMember(): TenantMembership
     {
-        $tenant = Tenant::factory()->create(['slug' => 'ui-preview-feedback-test']);
+        $tenant = Tenant::factory()->create(['slug' => 'empresa-feedback-test']);
         $member = TenantMembership::factory()->for($tenant)->create();
         $this->activate($member);
         $this->roleFor($member, PermissionKey::CompanyManage);
@@ -67,7 +68,7 @@ class FeedbackTest extends AuthorizationTestCase
 
     public function test_only_pages_with_unsaved_data_protection_offer_the_discard_dialog(): void
     {
-        $member = $this->previewMember();
+        $member = $this->companyMember();
         $this->roleFor($member, PermissionKey::CustomersManage);
         $base = '/app/'.$member->tenant->slug;
 
@@ -87,13 +88,12 @@ class FeedbackTest extends AuthorizationTestCase
 
     public function test_discard_confirmation_remains_valid_during_slow_browser_navigation(): void
     {
-        $member = $this->previewMember();
+        $member = $this->companyMember();
         $this->roleFor($member, PermissionKey::UsersManage, PermissionKey::CustomersManage, PermissionKey::AssetTypesManage, PermissionKey::ProposalsManage, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage, PermissionKey::CustomerRequestsConvert);
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
 
         $base = '/app/'.$member->tenant->slug;
-        $fixtures = ['preview' => $this->get($base.'/preview/formulario')->assertOk()->getContent()];
-        Livewire::flushState();
+        $fixtures = [];
         $fixtures['company'] = $this->get($base.'/settings/company')->assertOk()->assertDontSee('Política comercial')->assertDontSee('Exigir proposta aprovada')->getContent();
         Livewire::flushState();
         $fixtures['proposalDefaults'] = $this->get($base.'/settings/proposal-defaults')->assertOk()->getContent();
@@ -108,8 +108,9 @@ class FeedbackTest extends AuthorizationTestCase
         $service = Service::factory()->create(['active' => true, 'name' => 'Calibração', 'default_classification' => 'non_accredited']);
         $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '150.00']);
         $type = app(SaveAssetType::class)->execute($member->user, null, ['name' => 'Manômetro digital', 'active' => true, 'fields' => []]);
+        $service->assetTypeLinks()->create(['asset_type_id' => $type->id]);
         $source = $requests->save($member->user, ['customer_id' => $customer->id, 'items' => [[
-            'description' => 'Conferir pressão', 'quantity' => 2, 'asset_type_id' => $type->id, 'tag' => 'MED-01',
+            'description' => 'Conferir pressão', 'quantity' => 2, 'asset_type_id' => $type->id,
             'service_id' => $service->id, 'negotiated_price' => '130.00', 'notes' => 'Urgente',
         ]]]);
         $fixtures['summary'] = $this->get($base.'/customer-requests/'.$source->id)->assertOk()->getContent();
@@ -137,60 +138,47 @@ class FeedbackTest extends AuthorizationTestCase
         $this->assertTrue($process->isSuccessful(), $process->getOutput().$process->getErrorOutput());
     }
 
-    public function test_preview_notifications_and_field_errors_preserve_values(): void
-    {
-        $this->previewMember();
-        foreach (['success' => 'Operação concluída', 'danger' => 'Não foi possível concluir', 'warning' => 'Revisão necessária', 'info' => 'Informação atualizada'] as $status => $title) {
-            Livewire::test(InterfaceStates::class)->call('notification', $status)->assertNotified($title);
-        }
-
-        Livewire::test(InterfaceStates::class)
-            ->fillForm(['name' => 'Nome preservado', 'email' => ''])
-            ->call('validateSample')->assertHasFormErrors(['email' => 'required'])
-            ->assertSet('data.name', 'Nome preservado')
-            ->assertNotNotified('Dados validados')
-            ->fillForm(['email' => 'demo@example.test'])
-            ->call('validateSample')->assertHasNoFormErrors()->assertNotified('Dados validados');
-
-        Livewire::test(InterfaceStates::class)
-            ->callAction('activateSample')->assertNotified('Amostra ativada');
-        Livewire::test(InterfaceStates::class)
-            ->callAction('removeSample')->assertNotified('Amostra removida');
-    }
-
     public function test_proposal_defaults_page_preserves_existing_defaults_and_saves_independently_from_company_settings(): void
     {
-        $member = $this->previewMember();
+        $member = $this->companyMember();
         TenantSetting::firstOrCreate([])->update(['document_defaults' => [
             'footer' => 'Rodapé', 'technical_scope' => 'Técnica anterior', 'conditions' => 'Geral anterior',
         ]]);
         $company = Livewire::test(CompanySettings::class)
             ->assertDontSee('Condições técnicas para realização dos serviços')
-            ->assertSet('data.document_defaults', ['footer' => 'Rodapé']);
+            ->assertDontSee('Configurações documentais')
+            ->assertDontSee('Rodapé padrão')
+            ->assertFormFieldDoesNotExist('document_defaults.footer');
+        $this->assertArrayNotHasKey('document_defaults', $company->get('data'));
         $form = Livewire::test(ProposalDefaults::class)
             ->assertSeeInOrder(['Condições técnicas para realização dos serviços', 'Condições gerais', 'Salvar padrões'])
             ->assertSet('data.technical_scope', 'Técnica anterior')->assertSet('data.general_conditions', 'Geral anterior')
             ->assertDontSee('Rodapé padrão')->assertDontSee('Razão social')
             ->fillForm(['technical_scope' => str_repeat('A', 10001), 'general_conditions' => str_repeat('B', 10001)])
-            ->call('save')->assertHasFormErrors(['technical_scope', 'general_conditions']);
+            ->call('save')->assertHasFormErrors(['technical_scope', 'general_conditions'])->assertNotDispatched('refresh-sidebar');
         $this->assertSame('Geral anterior', TenantSetting::proposalDefaults()['general_conditions']);
         $form->fillForm(['technical_scope' => 'Acesso à bancada', 'general_conditions' => 'Prazo acordado'])
-            ->call('save')->assertHasNoFormErrors()->assertNotified('Padrões da proposta salvos');
+            ->call('save')->assertHasNoFormErrors()->assertNotified('Padrões da proposta salvos')
+            ->assertDispatched('refresh-sidebar')->assertDontSee('data-settings-callout="proposal"', false);
         $this->assertDatabaseHas('activity_logs', ['tenant_id' => $member->tenant_id, 'action' => 'company.proposal_defaults_updated']);
         $this->assertSame('Rodapé', TenantSetting::sole()->document_defaults['footer']);
-        $company->set('data.document_defaults.footer', 'Rodapé atualizado')->call('save')->assertHasNoFormErrors();
+        $company->fillForm(['trade_name' => 'Empresa atualizada'])
+            ->set('data.document_defaults.footer', 'Rodapé alterado')
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('Empresa atualizada', $member->tenant->fresh()->trade_name);
         Livewire::test(ProposalDefaults::class)
             ->assertSet('data.technical_scope', 'Acesso à bancada')
             ->assertSet('data.general_conditions', 'Prazo acordado')
             ->fillForm(['technical_scope' => null, 'general_conditions' => null])
-            ->call('save')->assertHasNoFormErrors();
+            ->call('save')->assertHasNoFormErrors()->assertDispatched('refresh-sidebar')
+            ->assertSee('data-settings-callout="proposal"', false);
         $this->assertSame(['technical_scope' => null, 'general_conditions' => null], TenantSetting::proposalDefaults());
-        $this->assertSame('Rodapé atualizado', TenantSetting::sole()->document_defaults['footer']);
+        $this->assertSame('Rodapé', TenantSetting::sole()->document_defaults['footer']);
     }
 
     public function test_proposal_defaults_navigation_and_writes_follow_the_active_membership(): void
     {
-        $manager = $this->previewMember();
+        $manager = $this->companyMember();
         $other = TenantMembership::factory()->for($manager->user)->create();
         $this->activate($other);
         $this->roleFor($other, PermissionKey::ProposalsManage);
@@ -208,9 +196,37 @@ class FeedbackTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $save->execute($other->user, $input));
     }
 
+    public function test_company_form_omits_and_preserves_the_accreditation_profile(): void
+    {
+        $member = $this->companyMember();
+        $settings = TenantSetting::firstOrCreate([]);
+        $settings->update(['accreditation_profile' => [
+            'organization' => 'Organismo fictício',
+            'identifier' => 'LAB-123',
+            'responsible_name' => 'Responsável fictício',
+            'responsible_registration' => 'REG-123',
+            'reference' => 'Referência interna',
+            'approved_text' => 'Texto de exemplo',
+        ]]);
+        $profile = $settings->refresh()->accreditation_profile;
+
+        $form = Livewire::test(CompanySettings::class)
+            ->assertDontSee('Acreditação e responsabilidade técnica');
+        $this->assertArrayNotHasKey('accreditation_profile', $form->get('data'));
+        foreach (array_keys($profile) as $field) {
+            $form->assertFormFieldDoesNotExist("accreditation_profile.{$field}");
+        }
+
+        $form->set('data.accreditation_profile', ['identifier' => 'Alterado'])
+            ->set('data.phone', '11999990000')
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertSame('11999990000', $member->tenant->fresh()->phone);
+        $this->assertSame($profile, $settings->refresh()->accreditation_profile);
+    }
+
     public function test_company_state_registration_can_be_saved_and_cleared(): void
     {
-        $member = $this->previewMember();
+        $member = $this->companyMember();
         $form = Livewire::test(CompanySettings::class)
             ->assertSeeInOrder(['CNPJ', 'Inscrição Estadual', 'E-mail'])
             ->fillForm(['state_registration' => str_repeat('1', 21)])
@@ -222,16 +238,109 @@ class FeedbackTest extends AuthorizationTestCase
         $this->assertNull($member->tenant->fresh()->state_registration);
     }
 
+    public function test_company_masks_accept_numeric_and_alphanumeric_cnpj_and_keep_initial_zeros(): void
+    {
+        $member = $this->companyMember();
+        $form = Livewire::test(CompanySettings::class)->fillForm([
+            'tax_id' => '12.abc.345/01de-35', 'state_registration' => 'P-01100424.3/002',
+            'phone' => '+55 (11) 91234-5678', 'email' => 'atendimento+sp@empresa.example',
+            'address' => ['country' => 'Brasil', 'state' => 'São Paulo', 'postal_code' => '01001-000'],
+        ])->call('save')->assertHasNoFormErrors();
+        $company = $member->tenant->fresh();
+        $this->assertSame('12ABC34501DE35', $company->tax_id);
+        $this->assertSame('P-01100424.3/002', $company->state_registration);
+        $this->assertSame('11912345678', $company->phone);
+        $this->assertSame('01001000', $company->address['postal_code']);
+        $this->assertSame('atendimento+sp@empresa.example', $company->email);
+
+        $form->fillForm([
+            'tax_id' => '12345678000195', 'phone' => '(11) 3456-7890', 'state_registration' => '000000-01',
+            'address' => ['country' => 'BR', 'state' => 'ba', 'postal_code' => '40000000'],
+        ])->call('save')->assertHasNoFormErrors();
+        $this->assertSame('12345678000195', $company->refresh()->tax_id);
+        $this->assertSame('1134567890', $company->phone);
+        $this->assertSame('000000-01', $company->state_registration);
+        $form->fillForm(['tax_id' => null, 'phone' => null, 'address' => ['postal_code' => null]])
+            ->call('save')->assertHasNoFormErrors();
+        $this->assertNull($company->refresh()->tax_id);
+        $this->assertNull($company->phone);
+        $this->assertNull($company->address['postal_code']);
+    }
+
+    public function test_company_rejects_bad_masks_and_wrong_check_digits_without_partial_writes(): void
+    {
+        $member = $this->companyMember();
+        $form = Livewire::test(CompanySettings::class)->fillForm([
+            'legal_name' => 'Alteração pendente', 'tax_id' => '12.345.678/0001-90', 'phone' => '(00) 91234-5678',
+            'state_registration' => '123456789', 'website' => 'intranet',
+            'address' => ['country' => 'BRA', 'state' => 'SP', 'postal_code' => '01001-00'],
+        ])->call('save')->assertHasFormErrors(['tax_id', 'phone', 'state_registration', 'website', 'address.postal_code'])
+            ->assertSet('data.legal_name', 'Alteração pendente')->assertNotNotified('Configurações salvas');
+        $form->fillForm(['tax_id' => '12.ABC.345/01DE-36', 'state_registration' => 'ISENTO', 'email' => 'contato@local'])
+            ->call('save')->assertHasFormErrors(['tax_id', 'state_registration', 'email']);
+        $form->fillForm(['tax_id' => '...', 'phone' => '+55 011 3456-7890', 'email' => 'contato@example.test'])
+            ->call('save')->assertHasFormErrors(['tax_id', 'phone']);
+        $form->fillForm(['address' => ['country' => 'Canadá'], 'phone' => 'ABC-123'])
+            ->call('save')->assertHasFormErrors(['phone']);
+        $this->assertNotSame('Alteração pendente', $member->tenant->fresh()->legal_name);
+        $this->assertDatabaseMissing('activity_logs', ['tenant_id' => $member->tenant_id, 'action' => 'company.settings_updated']);
+    }
+
+    public function test_company_action_revalidates_masks_and_uses_the_authorized_company(): void
+    {
+        $member = $this->companyMember();
+        $other = TenantMembership::factory()->for($member->user)->create();
+        $member->tenant->update(['address' => ['state' => 'MG']]);
+        $action = app(UpdateCompanySettings::class);
+        $base = ['legal_name' => 'Empresa fictícia', 'timezone' => 'UTC', 'tenant_id' => $other->tenant_id];
+        try {
+            $action->execute($member->user, $base + [
+                'tax_id' => '00000000000000', 'phone' => '11A912345678', 'state_registration' => '123.456.789.012',
+                'email' => 'sem-arroba', 'website' => 'contato@empresa.example',
+            ]);
+            $this->fail('Invalid company data accepted');
+        } catch (ValidationException $failure) {
+            $this->assertEqualsCanonicalizing(['tax_id', 'phone', 'state_registration', 'email', 'website'], array_keys($failure->errors()));
+        }
+        $action->execute($member->user, $base + ['state_registration' => '001.002.003/0001']);
+        $this->assertSame('001.002.003/0001', $member->tenant->fresh()->state_registration);
+        $this->assertNull($other->tenant->fresh()->state_registration);
+        $this->activate($other);
+        $this->assertDenied(fn () => $action->execute($other->user, $base));
+    }
+
+    public function test_company_masks_preserve_unedited_legacy_data_and_allow_foreign_postal_codes(): void
+    {
+        $member = $this->companyMember();
+        $legacy = ['tax_id' => '12345678000190', 'phone' => '(11) 3456-7890', 'state_registration' => '0012345',
+            'address' => ['country' => 'Brasil', 'state' => 'SP', 'postal_code' => '01001-000']];
+        $member->tenant->update($legacy);
+        $action = app(UpdateCompanySettings::class);
+        $base = ['legal_name' => 'Outro nome', 'timezone' => 'UTC'];
+        $action->execute($member->user, $base + [
+            'tax_id' => '12.345.678/0001-90', 'phone' => '1134567890', 'state_registration' => '001.234-5',
+            'address' => ['country' => 'Brasil', 'state' => 'SP', 'postal_code' => '01001000'],
+        ]);
+        $company = $member->tenant->fresh();
+        $this->assertSame('Outro nome', $company->legal_name);
+        $this->assertEquals($legacy, $company->only(array_keys($legacy)));
+        $action->execute($member->user, $base + [
+            'phone' => '+44 20 7946 0000', 'address' => ['country' => 'Reino Unido', 'postal_code' => 'SW1A 1AA'],
+        ]);
+        $this->assertSame('+44 20 7946 0000', $company->refresh()->phone);
+        $this->assertSame('SW1A 1AA', $company->address['postal_code']);
+    }
+
     public function test_company_website_is_optional_and_only_accepts_web_addresses(): void
     {
-        $member = $this->previewMember();
+        $member = $this->companyMember();
         $form = Livewire::test(CompanySettings::class)
             ->assertSeeInOrder(['Telefone', 'Site da empresa', 'Fuso horário'])
             ->fillForm(['website' => 'www.empresa.example/contato'])
             ->call('save')->assertHasNoFormErrors();
         $this->assertSame('https://www.empresa.example/contato', $member->tenant->fresh()->website);
 
-        foreach (['endereço inválido', 'mailto:contato@empresa.example', 'ftp://empresa.example'] as $invalid) {
+        foreach (['endereço inválido', 'mailto:contato@empresa.example', 'ftp://empresa.example', 'https://', 'https://empresa.example:99999', 'http://-empresa.example'] as $invalid) {
             $form->fillForm(['website' => $invalid])->call('save')
                 ->assertHasFormErrors(['website'])->assertSet('data.website', $invalid);
         }
@@ -244,7 +353,7 @@ class FeedbackTest extends AuthorizationTestCase
 
     public function test_company_domain_validation_appears_at_original_field(): void
     {
-        $this->previewMember();
+        $this->companyMember();
 
         Livewire::test(CompanySettings::class)
             ->fillForm(['tax_id' => '!inválido!', 'legal_name' => 'Nome mantido'])
@@ -260,7 +369,7 @@ class FeedbackTest extends AuthorizationTestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::test(ListTenants::class)->mountAction('createTenant')
-            ->fillForm(['slug' => 'ui-preview-reservado', 'legal_name' => 'Nome preservado', 'timezone' => 'America/Sao_Paulo'])
+            ->fillForm(['owner_name' => 'Ana', 'owner_email' => 'ana@example.test', 'slug' => 'login', 'legal_name' => 'Nome preservado', 'timezone' => 'America/Sao_Paulo'])
             ->callMountedAction()->assertHasActionErrors(['slug'])
             ->assertSet('mountedActions.0.data.legal_name', 'Nome preservado')
             ->assertNotNotified('Empresa cadastrada');

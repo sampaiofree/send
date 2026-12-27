@@ -7,7 +7,6 @@ use App\Actions\Registrations\CatalogRegistration;
 use App\Actions\Registrations\RegistrationContext;
 use App\Enums\AssetStatus;
 use App\Enums\SpecificationType;
-use App\Filament\Resources\AssetResource\Pages\CreateAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAsset;
 use App\Filament\Resources\AssetResource\Pages\EditAssetSpecifications;
 use App\Filament\Resources\AssetResource\Pages\ListAssets;
@@ -21,7 +20,6 @@ use App\Models\Asset;
 use App\Models\AssetType;
 use App\Models\Customer;
 use App\Models\CustomerLocation;
-use App\Models\SectorCatalog;
 use App\Services\Interventions\CurrentDueDateQuery;
 use App\Services\Interventions\DueDateFilter;
 use BackedEnum;
@@ -39,7 +37,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
@@ -81,10 +78,6 @@ class AssetResource extends Resource
 
     public static function basicForm(Schema $schema, ?int $customerId = null, ?int $serviceId = null, ?int $preferredType = null, ?RegistrationContext $origin = null): Schema
     {
-        $identification = $schema->getLivewire() instanceof ListAssets
-            ? Group::make()
-            : Section::make('Identificação')->icon('heroicon-o-cube')->compact();
-
         $editing = $schema->getRecord() instanceof Asset;
         $registrations = new RegistrationActions(new CatalogRegistration(
             Asset::class, $editing ? $schema->getRecord()->id : null, $origin, $customerId, $serviceId,
@@ -96,14 +89,13 @@ class AssetResource extends Resource
         ];
 
         return $schema->components([
-            $identification->schema([
+            Section::make('Identificação')->icon('heroicon-o-cube')->compact()->schema([
                 ...($editing ? $codeAndStatus : []),
                 Select::make('customer_id')->label('Cliente')->required()->searchable()->live()->default($customerId)->disabled(fn (?Asset $record) => $customerId !== null || $record !== null)->dehydrated()
-                    ->when(! $editing && $customerId === null, fn (Select $field) => $field->belowContent($registrations->customer()))
                     ->options(fn (?Asset $record) => Customer::query()->when($customerId, fn (Builder $query) => $query->whereKey($customerId))->where(fn (Builder $query) => $query->where('active', true)->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_id)))->orderBy('legal_name')->pluck('legal_name', 'id'))
                     ->afterStateUpdated(function (Set $set): void {
                         $set('customer_location_id', null);
-                        $set('sector_catalog_id', null);
+                        $set('location_detail', null);
                         $set('confirm_duplicates', false);
                     }),
                 Select::make('asset_type_id')->tap(CatalogFields::searchable(...))->tap(Progressive::after('customer_id'))->label('Tipo de equipamento')->required()->live()
@@ -133,7 +125,7 @@ class AssetResource extends Resource
                     TextInput::make('model')->tap(CatalogFields::watch(...))->label('Modelo')->maxLength(160),
                 ]),
             ])->columns(2)->columnSpanFull(),
-            OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'sector_catalog_id', 'location_detail', 'movement_reason'])->tap($identified)->schema([
+            OptionalSection::make('Localização', 'heroicon-o-map-pin', ['customer_location_id', 'location_detail', 'movement_reason'])->tap($identified)->schema([
                 ...self::locationFields($customerId, registrations: $registrations),
                 Textarea::make('movement_reason')->label('Motivo da movimentação (opcional)')->visible(fn (?Asset $record) => $record !== null)->maxLength(10000),
             ])->columns(2)->columnSpanFull(),
@@ -145,32 +137,14 @@ class AssetResource extends Resource
 
     public static function locationFields(?int $customerId = null, ?RegistrationActions $registrations = null): array
     {
-        $sector = Select::make('sector_catalog_id')->label('Setor')->searchable()
-            ->disabled(fn (Get $get) => ! $get('customer_location_id'))
-            ->options(function (Get $get, ?Asset $record) {
-                $location = CustomerLocation::query()->find($get('customer_location_id'));
-                if (! $location) {
-                    return [];
-                }
-                $current = $record?->locationSector?->sector_catalog_id;
-
-                return SectorCatalog::query()->where('customer_location_type_id', $location->customer_location_type_id)
-                    ->where(fn ($query) => $query->where(fn ($q) => $q->where('active', true)->whereHas('locationType', fn ($t) => $t->where('active', true)))->when($current, fn ($q) => $q->orWhereKey($current)))
-                    ->orderBy('name')->get()->mapWithKeys(fn ($item) => [$item->id => $item->name.($item->active ? '' : ' (inativo)')]);
-            });
-        if ($registrations) {
-            $sector->belowContent($registrations->sector($customerId));
-        }
-
         return [
-            Select::make('customer_location_id')->label('Unidade ou instalação do equipamento')->searchable()->live()
+            Select::make('customer_location_id')->label('Unidade ou instalação do equipamento')->searchable()
                 ->when($registrations, fn (Select $field) => $field->belowContent($registrations->location($customerId ?? 'customer_id')))
-                ->afterStateUpdated(fn (Set $set) => $set('sector_catalog_id', null))
-                ->options(fn (Get $get, ?Asset $record) => CustomerLocation::query()->where('customer_id', $customerId ?? $get('customer_id'))
-                    ->where(fn (Builder $query) => $query->where(fn ($q) => $q->where('active', true)->whereHas('locationType', fn ($t) => $t->where('active', true)))->when($record, fn (Builder $query) => $query->orWhereKey($record->customer_location_id)))
-                    ->with('locationType')->orderBy('name')->get()->mapWithKeys(fn (CustomerLocation $location) => [$location->id => $location->name.($location->active && $location->locationType->active ? '' : ' (inativa)')])),
-            $sector,
-            TextInput::make('location_detail')->label('Local exato do equipamento')->placeholder('Painel 3, ao lado da bomba 2.')->maxLength(255),
+                ->options(fn (Get $get, ?Asset $record) => $registrations
+                    ? $registrations->locations($customerId ?? $get('customer_id'), $record?->customer_location_id)
+                    : CustomerLocation::query()->where('customer_id', $customerId)->where('active', true)->orderBy('name')->pluck('name', 'id')),
+            TextInput::make('location_detail')->label('Complemento da localização')->maxLength(512)
+                ->placeholder('Ex.: Sala de máquinas, painel 03'),
         ];
     }
 
@@ -214,9 +188,8 @@ class AssetResource extends Resource
                 TextEntry::make('model')->label('Modelo')->placeholder('—'),
             ])->columns(3)->columnSpanFull(),
             Section::make('Localização')->schema([
-                TextEntry::make('location.name')->label('Unidade ou instalação do equipamento')->placeholder('—')->helperText(fn (Asset $record) => $record->location && (! $record->location->active || ! $record->location->locationType->active) ? 'Vínculo inativo preservado' : null),
-                TextEntry::make('locationSector.catalog.name')->label('Setor')->placeholder('—')->helperText(fn (Asset $record) => $record->locationSector && ! $record->locationSector->catalog->active ? 'Setor inativo' : null),
-                TextEntry::make('location_detail')->label('Local exato do equipamento')->placeholder('—'),
+                TextEntry::make('location.name')->label('Unidade ou instalação do equipamento')->placeholder('—')->helperText(fn (Asset $record) => $record->location && ! $record->location->active ? 'Vínculo inativo preservado' : null),
+                TextEntry::make('location_detail')->label('Complemento da localização')->placeholder('—'),
             ])->columns(2)->columnSpanFull(),
             Section::make('Histórico de movimentações')->collapsible()->collapsed()->schema([
                 View::make('filament.assets.location-movements')->viewData(fn (Asset $record) => [
@@ -253,7 +226,7 @@ class AssetResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query, HasTable $livewire) => $query->with(['customer', 'assetType', 'location', 'locationSector.catalog'])
+        return $table->modifyQueryUsing(fn (Builder $query, HasTable $livewire) => $query->with(['customer', 'assetType', 'location'])
             ->when(DueDateFilter::active($livewire->getTableFilterState('interventions') ?? []), fn (Builder $q) => $q->with(['executionItems' => fn ($items) => $items->where(fn ($occurrences) => $occurrences->whereNotNull('performed_on')->orWhereNotNull('started_at'))->with(['currentTechnicalRecord', 'dueRecords.revision.certificate'])])))
             ->columns([
                 TextColumn::make('internal_code')->label('Identificação')->weight('semibold')->searchable(['internal_code', 'tag', 'serial_number'])->sortable()
@@ -262,12 +235,12 @@ class AssetResource extends Resource
                         filled($record->serial_number) ? 'Série '.$record->serial_number : null,
                     ])))->wrap()->visibleFrom('md'),
                 TextColumn::make('name')->label('Equipamento')->state(fn (Asset $record) => filled($record->name) ? $record->name : $record->assetType->name)
-                    ->searchable()->sortable()->wrap()
+                    ->searchable(['name', 'location_detail'])->sortable()->wrap()
                     ->description(fn (Asset $record) => view('filament.assets.mobile-description', ['record' => $record])),
                 TextColumn::make('customer.legal_name')->label('Cliente')->searchable()->sortable()->wrap()->visibleFrom('md'),
                 TextColumn::make('assetType.name')->label('Tipo')->sortable()->wrap()->visibleFrom('lg'),
-                TextColumn::make('location.name')->label('Localização')->placeholder('—')->sortable()->wrap()->visibleFrom('xl')
-                    ->description(fn (Asset $record) => implode(' · ', array_filter([$record->locationSector?->catalog?->name, $record->location_detail]))),
+                TextColumn::make('location.name')->label('Localização')->placeholder('—')->searchable()->sortable()->wrap()->visibleFrom('xl')
+                    ->description(fn (Asset $record) => $record->location_detail),
                 TextColumn::make('status')->label('Situação')->badge()->sortable(),
                 TextColumn::make('current_interventions')->label('Próximas intervenções')->wrap()->listWithLineBreaks()
                     ->visible(fn (HasTable $livewire) => DueDateFilter::active($livewire->getTableFilterState('interventions') ?? []))
@@ -279,13 +252,11 @@ class AssetResource extends Resource
                             ->map(fn ($row) => $row['service'].' · '.(filled($row['definition']['next_due_date'] ?? null) ? Carbon::parse($row['definition']['next_due_date'])->format('d/m/Y').' · ' : '').DueDateFilter::STATES[$row['date_state']].($row['confirmed'] ? '' : ' (sem confirmação)'))->all();
                     }),
             ])
-            ->searchPlaceholder('TAG, série, código')->searchDebounce('400ms')
+            ->searchPlaceholder('TAG, série, código ou localização')->searchDebounce('400ms')
             ->filters([
                 SelectFilter::make('customer_id')->label('Cliente')->options(fn () => Customer::query()->orderBy('legal_name')->pluck('legal_name', 'id'))->searchable(),
                 SelectFilter::make('asset_type_id')->label('Tipo')->options(fn () => AssetType::query()->orderBy('name')->pluck('name', 'id'))->searchable(),
                 SelectFilter::make('customer_location_id')->label('Localização')->options(fn () => CustomerLocation::query()->with('customer')->orderBy('name')->get()->mapWithKeys(fn (CustomerLocation $location) => [$location->id => $location->name.' · '.$location->customer->legal_name]))->searchable(),
-                SelectFilter::make('sector_catalog')->label('Setor')->options(fn () => SectorCatalog::query()->with('locationType')->orderBy('name')->get()->mapWithKeys(fn ($item) => [$item->id => $item->name.' · '.$item->locationType->name]))
-                    ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null) ? $query->whereHas('locationSector', fn ($q) => $q->where('sector_catalog_id', $data['value'])) : $query)->searchable(),
                 SelectFilter::make('status')->label('Situação')->options(AssetStatus::class),
                 Filter::make('interventions')->label('Próximas intervenções')->schema([
                     TextInput::make('service')->label('Serviço')->maxLength(160),
@@ -298,7 +269,7 @@ class AssetResource extends Resource
             ])->defaultSort('internal_code', 'desc')->paginated([10, 25, 50])->defaultPaginationPageOption(25)
             ->enforcePaginationPageOptions()->loadingSkeleton()
             ->emptyStateHeading('Nenhum equipamento encontrado')
-            ->emptyStateDescription('Cadastre um equipamento ou altere os filtros da busca.')
+            ->emptyStateDescription('Confira os filtros da busca. O cadastro de novos equipamentos é feito no atendimento ou na importação de certificados.')
             ->recordUrl(fn (Asset $record) => self::getUrl('view', ['record' => $record]))
             ->toolbarActions([
                 BulkAction::make('move')->label('Movimentar equipamentos')->icon('heroicon-o-arrows-right-left')
@@ -360,7 +331,6 @@ class AssetResource extends Resource
     {
         return [
             'index' => ListAssets::route('/'),
-            'create' => CreateAsset::route('/create'),
             'view' => ViewAsset::route('/{record}'),
             'edit' => EditAsset::route('/{record}/edit'),
             'specifications' => EditAssetSpecifications::route('/{record}/specifications'),

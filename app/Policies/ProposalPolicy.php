@@ -6,7 +6,6 @@ use App\Enums\PermissionKey;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\Authorization\PermissionResolver;
-use App\Services\Proposals\SharedProposalPdf;
 use App\Services\Tenancy\TenantContext;
 
 final readonly class ProposalPolicy
@@ -16,7 +15,6 @@ final readonly class ProposalPolicy
     public function viewAny(User $actor): bool
     {
         return $this->permissions->activeMembership($actor) !== null
-            && SharedProposalPdf::permitted($this->context->tenant()->slug)
             && ($this->permissions->allows($actor, PermissionKey::ProposalsManage) || $this->permissions->allows($actor, PermissionKey::ProposalsRecordDecision));
     }
 

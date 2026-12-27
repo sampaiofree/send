@@ -2,9 +2,12 @@
 
 return [
     'verification_url' => env('DOCUMENT_VERIFICATION_URL'),
-    'chrome_path' => env('PDF_CHROME_PATH'),
-    'demo_tokens' => [
-        '45ba2b4f-4194-4c69-b8b9-ef7409bcda27',
-        '8fd8f19f-19c1-4662-ade1-a1f9838b73b3',
+    // Illustrative paper size for physical proofs only.
+    'calibration_label' => [
+        'width_mm' => env('CALIBRATION_LABEL_WIDTH_MM', 55),
+        'height_mm' => env('CALIBRATION_LABEL_HEIGHT_MM', 30),
     ],
+    'chrome_path' => env('PDF_CHROME_PATH'),
+    'qpdf_path' => env('PDF_QPDF_PATH', PHP_OS_FAMILY === 'Darwin' && is_executable('/opt/homebrew/bin/qpdf')
+        ? '/opt/homebrew/bin/qpdf' : '/usr/bin/qpdf'),
 ];

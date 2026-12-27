@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Custody;
 
-use App\Actions\Assets\SaveAsset;
 use App\Actions\AssetTypes\SaveAssetType;
 use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
@@ -16,10 +15,10 @@ use App\Filament\Resources\AssetCustodyEventResource\Pages\ListAssetCustodyEvent
 use App\Filament\Resources\CustomerRequestResource\Pages\ViewCustomerRequest;
 use App\Filament\Resources\WorkOrderResource\Pages\ServiceExecutionItemPage;
 use App\Filament\Resources\WorkOrderResource\Pages\ViewWorkOrder;
+use App\Livewire\ServiceCases\CaseCustody;
 use App\Models\Asset;
 use App\Models\AssetCustodyEvent;
 use App\Models\AssetType;
-use App\Models\SectorCatalog;
 use App\Models\Service;
 use App\Models\TenantMembership;
 use App\Models\WorkOrder;
@@ -34,6 +33,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Feature\Authorization\AuthorizationTestCase;
+use Tests\Fixtures\AssetFixture;
 use Tests\Fixtures\WorkOrderFixture;
 
 class AssetCustodyTest extends AuthorizationTestCase
@@ -59,8 +59,8 @@ class AssetCustodyTest extends AuthorizationTestCase
         $customer = app(ManageCustomers::class)->save($manager->user, null, ['person_type' => 'company', 'legal_name' => 'Cliente de custódia fictício', 'new_locations' => [['name' => 'Embarcação fictícia', 'type' => 'vessel']]]);
         $this->type = app(SaveAssetType::class)->execute($manager->user, null, ['name' => 'Manômetro', 'active' => true, 'fields' => []]);
         $data = ['customer_id' => $customer->id, 'asset_type_id' => $this->type->id, 'status' => 'active'];
-        $this->asset = app(SaveAsset::class)->execute($manager->user, null, $data + ['tag' => 'CUST-A', 'customer_location_id' => $customer->locations()->sole()->id, 'sector_catalog_id' => SectorCatalog::query()->where('name', 'ROV')->sole()->id]);
-        $this->second = app(SaveAsset::class)->execute($manager->user, null, $data + ['tag' => 'CUST-B']);
+        $this->asset = AssetFixture::existing($data + ['tag' => 'CUST-A', 'customer_location_id' => $customer->locations()->sole()->id, 'location_detail' => 'ROV']);
+        $this->second = AssetFixture::existing($data + ['tag' => 'CUST-B']);
         $service = Service::factory()->create(['active' => true, 'execution_modes' => 'laboratory', 'requires_asset' => true]);
         $service->assetTypeLinks()->create(['asset_type_id' => $this->type->id]);
         $this->order = WorkOrderFixture::accepted($manager->user, [
@@ -87,7 +87,7 @@ class AssetCustodyTest extends AuthorizationTestCase
         $service = Service::factory()->create(['active' => true, 'default_classification' => 'non_accredited']);
         $service->classificationPrices()->create(['classification' => 'non_accredited', 'suggested_price' => '98765.44']);
         $request = $requests->save($this->manager->user, ['customer_id' => $this->order->customer_id, 'items' => [
-            ['service_id' => $service->id, 'quantity' => 1, 'tag' => 'SOMENTE TEXTO'],
+            ['service_id' => $service->id, 'quantity' => 1, 'description' => 'SOMENTE TEXTO'],
         ]]);
         $this->assertFalse($this->manager->user->can('recordCustody', $request));
         $this->activate($this->receiver);
@@ -101,9 +101,10 @@ class AssetCustodyTest extends AuthorizationTestCase
         $page = Livewire::test(ViewCustomerRequest::class, ['record' => $request->id])->assertActionHidden('edit')->mountAction('receive');
         $drawer = $page->instance()->mountedActionSchema0->toHtml();
         $this->assertStringContainsString('A observação e o anexo valem para todos os selecionados.', $drawer);
-        $this->assertStringContainsString('Cadastrar novo equipamento', $drawer);
-        $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'ENTREGA-REAL'])
-            ->assertHasNoActionErrors()->set('mountedActions.0.data.occurred_at', '2026-01-01 09:00:00')
+        $this->assertStringNotContainsString('Cadastrar novo equipamento', $drawer);
+        $delivered = AssetFixture::existing(['customer_id' => $request->customer_id, 'asset_type_id' => $this->type->id, 'tag' => 'ENTREGA-REAL']);
+        $page->set('mountedActions.0.data.asset_ids', [$delivered->id])
+            ->set('mountedActions.0.data.occurred_at', '2026-01-01 09:00:00')
             ->callMountedAction()->assertHasNoActionErrors()->assertSee('ENTREGA-REAL')->assertSee('Recebido');
         $list = Livewire::withQueryParams(['filters' => ['customer_request_id' => ['value' => $request->id]]])->test(ListAssetCustodyEvents::class);
         $list->assertCountTableRecords(1)->mountAction('receive')->assertSet('mountedActions.0.data.customer_request_id', $request->id)
@@ -153,7 +154,7 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->activate($this->manager);
         $this->roleFor($this->manager, PermissionKey::CustomerRequestsView, PermissionKey::CustomerRequestsManage);
         $other = app(ManageCustomers::class)->save($this->manager->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente fictício']);
-        $otherAsset = app(SaveAsset::class)->execute($this->manager->user, null, ['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $otherAsset = AssetFixture::existing(['customer_id' => $other->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $request = app(ManageCustomerRequests::class)->save($this->manager->user, ['customer_id' => $other->id, 'items' => []]);
         $this->activate($this->receiver);
         $this->roleFor($this->receiver, PermissionKey::CustomerRequestsView);
@@ -194,7 +195,7 @@ class AssetCustodyTest extends AuthorizationTestCase
         $received = $this->record(AssetCustodyEventType::Received, ['asset_ids' => [$this->asset->id, $this->second->id], 'condition_notes' => 'Recebidos com embalagem.'], $key);
         $this->assertCount(2, $received);
         $this->assertSame($this->asset->customer_location_id, $this->asset->fresh()->customer_location_id);
-        $this->assertSame($this->asset->customer_location_sector_id, $this->asset->fresh()->customer_location_sector_id);
+        $this->assertSame('ROV', $this->asset->fresh()->location_detail);
         $this->assertCount(0, $this->asset->locationMovements()->get());
         $retry = $this->record(AssetCustodyEventType::Received, ['asset_ids' => [$this->second->id, $this->asset->id]], $key);
         $this->assertSame($received->pluck('id')->sort()->values()->all(), $retry->pluck('id')->sort()->values()->all());
@@ -241,7 +242,7 @@ class AssetCustodyTest extends AuthorizationTestCase
         }
         $this->activate($this->manager);
         $otherCustomer = app(ManageCustomers::class)->save($this->manager->user, null, ['person_type' => 'company', 'legal_name' => 'Outro cliente']);
-        $otherAsset = app(SaveAsset::class)->execute($this->manager->user, null, ['customer_id' => $otherCustomer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
+        $otherAsset = AssetFixture::existing(['customer_id' => $otherCustomer->id, 'asset_type_id' => $this->type->id, 'status' => 'active']);
         $this->assertDenied(fn () => app(RecordAssetCustody::class)->execute($this->manager->user, $this->order, (string) Str::uuid(), AssetCustodyEventType::Returned, ['asset_ids' => [$this->asset->id], 'occurred_at' => '2025-01-03 12:00:00']));
         $this->activate($this->receiver);
         try {
@@ -301,8 +302,8 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->actingAs($this->receiver->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->receiver->tenant);
-        $page = Livewire::test(ListAssetCustodyEvents::class)->mountAction('receive')
-            ->set('mountedActions.0.data.work_order_id', $this->order->id)
+        $case = WorkOrderFixture::attachCase($this->order);
+        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('receive')
             ->set('mountedActions.0.data.asset_ids', [$this->asset->id, $this->second->id])
             ->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'CUST-C'])
             ->assertHasNoActionErrors();
@@ -324,11 +325,13 @@ class AssetCustodyTest extends AuthorizationTestCase
         $this->actingAs($this->receiver->user);
         Filament::setCurrentPanel(Filament::getPanel('app'));
         Filament::setTenant($this->receiver->tenant);
-        $page = Livewire::test(ListAssetCustodyEvents::class)->mountAction('receive')
-            ->set('mountedActions.0.data.work_order_id', $this->order->id);
+        $case = WorkOrderFixture::attachCase($this->order);
+        $page = Livewire::test(CaseCustody::class, ['caseId' => $case->id])->mountTableAction('receive');
         $page->callAction(TestAction::make('registerAsset')->schemaComponent('asset_ids', 'mountedActionSchema0'), ['asset_type_id' => $this->type->id, 'tag' => 'NOVO-CUST'])
             ->assertHasNoActionErrors();
         $asset = Asset::query()->where('tag', 'NOVO-CUST')->sole();
+        $this->assertDatabaseHas('service_case_assets', ['service_case_id' => $case->id, 'asset_id' => $asset->id]);
+        $this->assertSame(0, $this->order->custodyEvents()->count());
         $this->assertSame($this->order->customer_id, $asset->customer_id);
         $page->assertSet('mountedActions.0.data.asset_ids', [$asset->id])
             ->set('mountedActions.0.data.occurred_at', '2025-01-03 09:00:00')

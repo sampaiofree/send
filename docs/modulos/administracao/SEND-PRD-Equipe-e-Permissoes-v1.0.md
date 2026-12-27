@@ -1,19 +1,47 @@
 # SEND | Proprietário, perfis e modo de atuação
 
+**Operação empresarial · 24/12/2026.** A permissão `templates.manage` de Configurações da empresa foi aposentada com os geradores de exemplo. Preservar atribuições históricas. Convites de funcionários exigem `users.manage` e SMTP verificado da própria empresa. A criação do proprietário permanece independente de e-mail.
+
+[Módulos](../README.md) · [Estado atual](../../planejamento/estado-atual.md) · [Evidências locais](../../evidencias/Equipe-e-perfis/README.md) · [Pendências](../../planejamento/pendencias.md)
+
 **PRD complementar • Equipe e permissões • v1.0 • 21/12/2026**
 **Destino** Codex · **Área** CFG-04 e administração SaaS · **Base** DEV-004, DEV-006 e DEV-040
 
-**Revisão de 23/12/2026.** O [catálogo](../../../app/Enums/PermissionKey.php) tem 38 permissões vigentes em [oito categorias](../../../app/Filament/Support/PermissionGroups.php). A lista de cada gestor depende do que ele pode delegar. As chaves `service_cases.complete` e `service_cases.cancel` são históricas e ficam fora do catálogo ativo. [Evidências da equipe](../../evidencias/Equipe-e-perfis/README.md) · [Decisões de acesso](../../planejamento/pendencias.md#decisões-prioritárias)
+**Primeiro acesso · 24/12/2026.** [Cadastro pelo Super Admin](../../planejamento/primeiro-deploy.md) · [Verificações locais](../../evidencias/Primeiro-acesso/README.md).
+
+**Revisão de 24/12/2026.** O [catálogo](../../../app/Enums/PermissionKey.php) tem 40 permissões vigentes em [oito categorias](../../../app/Filament/Support/PermissionGroups.php). A lista de cada gestor depende do que ele pode delegar. As chaves `service_cases.complete` e `service_cases.cancel` são históricas e ficam fora do catálogo ativo. [Evidências da equipe](../../evidencias/Equipe-e-perfis/README.md) · [Decisões de acesso](../../planejamento/pendencias.md#decisões-prioritárias)
+
+## Critério de aprovação de certificados e laudos
+
+Decisões de 26/12/2026. Aplicam-se RN-ACL-001/002/003/006 e RN-CER-008/009. A empresa escolhe o critério em **Equipe e permissões → Autorizações técnicas**. A escolha vale para o fluxo de emissão e revisão de certificados e laudos individuais.
+
+| Critério | Quem pode aprovar a versão conferida | O que aparece na aba |
+|---|---|---|
+| Por perfil de acesso | Quem possui **Aprovar certificados** em perfil ativo ou é proprietário em acesso total. Abrange todos os serviços e ambas as classificações. | Orientação e atalho **Gerenciar perfis** para quem pode administrá-los. |
+| Por serviço | Além da permissão, cada pessoa, inclusive o proprietário, precisa de autorização vigente para o serviço e a classificação da revisão. | Lista de autorizações, concessão em painel lateral e revogação. |
+
+- **D01–D06.** Novas empresas começam por perfil. Empresas existentes continuam por serviço até a escolha do proprietário. A SEND escolheu por perfil. A aba exige `technical_authorizations.manage` em **Administração e equipe**.
+- **D07–D10.** O critério muda a descrição e o alcance de `certificates.approve` em **Certificados**. A troca é exclusiva do proprietário em acesso total. Quem atua sob um perfil usa apenas as permissões desse perfil. O modal informa quantas pessoas têm a permissão e quantas revisões exigirão nova aprovação. Se o impacto mudar, confirmar de novo.
+- **D11–D13.** As autorizações anteriores ficam preservadas e voltam a ser consideradas por serviço conforme vigência e revogação. Um mesmo profissional pode elaborar, conferir, aprovar e publicar o próprio documento se reunir os requisitos de cada etapa. Nenhuma delas é automática.
+- **D14–D16.** A troca registra auditoria e devolve as versões aprovadas ainda sem publicação a **Para aprovar**, preservando a conferência, o PDF candidato e o histórico. Solicitações de publicação anteriores não podem concluir. A publicação revalida a permissão do aprovador e o critério da aprovação. Nada muda nos documentos publicados.
+
+[Verificação local](../../evidencias/Equipe-e-perfis/criterio-aprovacao.md)
+
+## Certificados · 26/12/2026
+
+Na importação inicial, o operador pode transcrever a próxima calibração e solicitar avisos por e-mail e WhatsApp. Pedir novo envio exige `certificates.publish` em **Certificados**. O atalho de equipamento requer `assets.manage` em **Cadastros**. Em **Configurações da empresa**, `message_templates.manage` permite editar ou restaurar os modelos comuns aos dois canais para propostas e avisos do portal. Nenhuma atribuição nova.
+
+Na categoria **Certificados**, [Importar certificados já emitidos](../certificados/SEND-PRD-Importacao-de-Certificados-v1.0.md) (`certificates.import_existing`) permite reservar a URL, baixar o QR antes do anexo, cadastrar originais e definir a entrega inicial. Após a importação, a autorização para consultar o certificado permite baixar o QR da revisão em **Ver acervo**. [Transferir elaboração de certificados e laudos](../atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md#matriz-de-acesso) (`certificates.assign`) permite redistribuir rascunhos. A edição e a aprovação continuam sujeitas às suas próprias autorizações.
 
 ## Atualização de 22/12/2026 · Permissões por etapa
 
-Em **Perfis**, as permissões globais de encerramento foram retiradas. As atribuições anteriores permanecem registradas sem conceder ações. Em **Solicitações**, selecionar **Consultar solicitações de clientes** e **Cancelar solicitações de clientes** (`customer_requests.cancel`) para permitir o cancelamento justificado de rascunhos. A nova permissão não é atribuída automaticamente aos perfis. Na ficha, é preciso também devolver os equipamentos pendentes e ainda não ter proposta ou OS. Gerenciar permite editar e encaminhar. **Iniciar proposta** exige consultar e converter em **Solicitações** e elaborar em **Propostas comerciais**. A edição comercial fica disponível após a criação do rascunho conforme o perfil. Em **Cadastros**, gerenciar clientes (`customers.manage`) permite consultar os dados do cliente no painel lateral da ficha e abrir o cadastro em outra aba. **Ordens de serviço** mantém o cancelamento da OS. O proprietário em atuação segue o perfil selecionado. [Regras por etapa](../../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-06--referências-que-a-tela-deve-distinguir)
+Em **Perfis**, as permissões globais de encerramento foram retiradas. As atribuições anteriores permanecem registradas sem conceder ações. Em **Solicitações**, selecionar **Consultar solicitações de clientes** e **Cancelar solicitações de clientes** (`customer_requests.cancel`) para permitir o cancelamento justificado de rascunhos. A nova permissão não é atribuída automaticamente aos perfis. Na ficha, é preciso também devolver os equipamentos pendentes e ainda não ter proposta ou OS. Gerenciar permite editar e encaminhar. **Iniciar proposta** exige consultar e converter em **Solicitações** e elaborar em **Propostas comerciais**. A edição comercial fica disponível após a criação do rascunho conforme o perfil. Em **Cadastros**, gerenciar clientes (`customers.manage`) permite consultar os dados do cliente no painel lateral da ficha e abrir o cadastro em outra aba. **Ordens de serviço** mantém o cancelamento da OS. O proprietário em atuação segue o perfil selecionado. [Regras por etapa](../atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-06--referências-que-a-tela-deve-distinguir)
 
 **Prazos por serviço · 23/12/2026.** Em **Cadastros**, `services.manage` permite configurar o prazo no catálogo. Em **Recebimento e execução**, `executions.record` permite ajustar a próxima intervenção nas execuções autorizadas. Para serviços sem documento, a conclusão do item pelo técnico autorizado confirma o prazo informado. A confirmação de certificados e laudos permanece vinculada à publicação. A implementação reaproveita as permissões existentes e preserva as atribuições dos perfis.
 
 ## 1. Resultado esperado
 
-O Super Admin cadastra a empresa e convida seu único proprietário. Quem aceita o convite inicia a operação, configura os perfis e cadastra a equipe. O proprietário pode delegar a gestão de usuários. Mesmo se excluir todos os perfis, continua capaz de administrar a empresa.
+O Super Admin cadastra a empresa e seu único proprietário. O titular recebe a senha temporária diretamente, escolhe uma senha pessoal, configura os perfis e cadastra a equipe. O proprietário pode delegar a gestão de usuários. Mesmo se excluir todos os perfis, continua capaz de administrar a empresa.
 
 No topo do painel, o proprietário pode trocar **Acesso total** por qualquer perfil ativo da empresa e trabalhar com as permissões desse perfil. As operações têm efeito real e ficam registradas em seu nome. A opção **Voltar ao acesso total** permanece disponível.
 
@@ -52,12 +80,10 @@ Bruno cria o perfil **Administrativo** e permite gerenciar usuários, sem conced
 
 ### 3.1 Empresa nova
 
-1. No painel SaaS, reutilizar o cadastro de empresa e a ação de convite inicial. Exibir **Convidar proprietário**. Enquanto o aceite não ocorrer, indicar **Aguardando aceite** quando houver convite válido.
-2. Reaproveitar o propósito `provision`, a confirmação do operador, o envio, a verificação de identidade, a validade atual de 30 minutos, o uso único e a revogação. Não criar outra autenticação.
-3. No aceite, bloquear a empresa e o convite na ordem atual. Revalidar elegibilidade, ausência de proprietário e condições do primeiro acesso. Criar o vínculo do destinatário, registrar a titularidade, provisionar os três perfis e concluir o aceite com auditoria na mesma transação. Falha em qualquer etapa desfaz o conjunto.
-4. Abrir o painel em **Acesso total** no primeiro acesso. Não atribuir um papel obrigatório ao proprietário. A partir daí, o proprietário ou um usuário com permissão pode cadastrar os demais funcionários pelos recursos da equipe.
-
-Um novo envio, aceite repetido ou disputa entre dois aceites nunca cria um segundo proprietário. Manter o fluxo de convite inicial para empresas ainda sem vínculos, inclusive as cadastradas antes da implantação.
+1. Em **Empresas → Nova empresa**, informar nome e e-mail do proprietário. Exigir e-mail inédito. Preservar as credenciais e os vínculos de contas anteriores.
+2. Na mesma transação, criar empresa, identidade e vínculo ativos, titularidade, catálogo de permissões e auditoria. Falha desfaz o conjunto. Dispensar convite e confirmação por e-mail. O operador SaaS permanece fora da equipe.
+3. Exibir uma única vez a senha temporária válida por 24 horas. A entrega é direta. A reemissão só vale antes da conclusão e invalida a anterior. Suspender a empresa invalida o primeiro acesso pendente.
+4. Ao entrar, definir uma senha pessoal diferente e confirmá-la em até 10 minutos. A autenticação concede **Acesso total** ao proprietário sem atribuição de papel. Registrar a conclusão sem incluir segredos.
 
 ### 3.2 Empresas existentes
 
@@ -80,22 +106,32 @@ Preservar a distinção entre `provision` e `recovery`. Recuperar o acesso do ti
 
 ## 4. Equipe e perfis
 
+### Cadastro direto de funcionários · 26/12/2026
+
+Em **Usuários → Novo usuário**, informar nome, e-mail inédito e um perfil inicial. **Gerar acesso** cria a conta, o vínculo da empresa e a atribuição na mesma transação. O cadastro dispensa SMTP, convite e confirmação do e-mail. Revogar os convites pendentes daquele endereço na empresa. Manter a possibilidade de atribuir outros perfis e observar o critério de aprovação da empresa.
+
+- Criar e reemitir exige `users.manage` e `roles.assign` em **Administração e equipe**. Exibir apenas perfis ativos e delegáveis da empresa. Revalidar no servidor, inclusive em atuação restrita. Registrar autoria, atribuição, substituição e conclusão sem segredos.
+- A janela exibe a senha temporária uma vez. Entregar diretamente à pessoa correta. A senha vale por 24 horas. Após informá-la em `/app/login`, definir e confirmar uma senha pessoal diferente em até 10 minutos para entrar. A troca consome a credencial sem marcar o e-mail como verificado.
+- Reemitir somente antes da troca, em vínculo ativo e exclusivo, sem acesso ao portal, após verificar todos os perfis atuais do funcionário. A substituição invalida a senha anterior e a troca em andamento. Desativar a empresa ou o vínculo invalida a temporária, inclusive após reativação. Na definição de titularidade legada, aguardar a conclusão do primeiro acesso.
+- Para vínculo local existente, consultar ou reativar o acesso. Para outra conta elegível, usar **Convites**. Preservar nome, senha e vínculos da conta global e a confidencialidade das demais empresas.
+
 ### 4.1 Três perfis de partida
 
-Somente empresas novas recebem os três modelos no primeiro provisionamento. Todos podem ser renomeados, modificados, desativados ou excluídos. Empresas existentes mantêm inclusive os antigos papéis padrão, com seus nomes e atribuições. Não consolidar nem apagar papéis na migração.
+Empresas novas começam sem perfis. Em **Perfis → Importar modelo**, confirmar a inclusão dos modelos ausentes. Todos podem ser renomeados, modificados, desativados ou excluídos. Empresas existentes mantêm inclusive os antigos papéis padrão, com seus nomes e atribuições. Não consolidar nem apagar papéis na migração.
 
-**Perfis iniciais implementados.** O [TenantRoleSeeder](../../../database/seeders/TenantRoleSeeder.php) usa a composição abaixo no provisionamento. O proprietário pode editar os perfis. O cadastro não atribui esses perfis automaticamente a todos os usuários e não redefine perfis já personalizados.
+**Importação opcional · 26/12/2026.** [ImportRoleTemplates](../../../app/Actions/Authorization/ImportRoleTemplates.php) exige `roles.manage` e delegação de todas as permissões dos perfis ausentes. Preservar nomes já existentes, inclusive inativos, e todas as atribuições. Registrar cada criação pela ação de salvar perfil. Para cadastrar um funcionário, oferecer **Novo usuário** quando houver perfil ativo delegável.
 
 | Perfil | Permissões iniciais |
 |---|---|
-| Administrativo | `company.manage`, `users.manage`, `roles.manage`, `roles.assign`, `audit.view`. |
+| Atendimento | `customers.manage`, `assets.manage`, `customer_requests.view`, `customer_requests.manage`, `asset_custody.record`. |
 | Comercial | `customer_requests.view`, `customer_requests.convert`, `customers.manage`, `proposals.manage`, `proposals.share`, `proposals.delivery_history`, `proposals.record_decision`, `work_orders.manage`, `work_orders.release`, `work_orders.reconcile`. |
-| Técnico | `assets.manage`, `executions.record`, `asset_custody.record`, `certificates.draft`. |
+| Laboratório | `assets.manage`, `executions.record`, `certificates.draft`. |
 
-Comercial e Técnico preservam os conjuntos encontrados no projeto. Administrativo começa com gestão interna. Por exemplo, para atribuir Comercial, um gestor precisa poder delegar todas as permissões desse perfil. O proprietário pode fazer a atribuição em acesso total ou ajustar o perfil do gestor. Não conceder aprovação técnica por padrão.
+O perfil Comercial mantém o conjunto anterior, inclusive liberação de OS. O titular gerencia a equipe e pode ajustar as concessões. Nenhum modelo atribui aprovação técnica. A inicialização por convite de empresa legada mantém Administrativo, Comercial e Técnico.
 
 ### 4.2 Edição, atribuição e exclusão
 
+- **Novo perfil** e **Editar perfil** mostram nome, situação e permissões. A descrição livre do perfil fica oculta. Preservar os textos anteriores em `roles.description`. As descrições das permissões continuam visíveis e pesquisáveis. [Revisão dos campos](../../evidencias/UX-campos/README.md)
 - Em **Equipe e permissões**, identificar o titular com o selo **Proprietário**, separado da lista de papéis. Uma conta com todas as permissões delegáveis continua sendo funcionária.
 - Em acesso total, permitir ao titular criar, editar, desativar, excluir, atribuir e revogar papéis, inclusive no próprio vínculo. Remover o último papel do dono não altera sua titularidade.
 - Preservar as proteções dos usuários comuns. Validar as permissões atuais e pretendidas de cada papel. Ninguém pode conceder poderes que não possui. Proteger o vínculo do dono contra desativação, remoção e alteração de papéis por terceiros.
@@ -136,8 +172,8 @@ Referência consultada no workspace em 21/12/2026, com HEAD local `39914c9`. Con
 | Ponto existente | Ajuste localizado |
 |---|---|
 | `Tenant`, `TenantMembership` e migração | Sugestão de menor impacto — referência anulável `tenants.owner_membership_id`, com FK composta `(id, owner_membership_id) → tenant_user(tenant_id, id)` e exclusão restrita. O vínculo já possui índice único compatível. Permitir nulo para provisionamento e pendência. Impedir troca após definição e escrita por formulários genéricos. |
-| `ListTenants`, `IssueAdministratorInvite`, `ClaimAdministratorInvite` | Adaptar rótulos, aceite e pendência. A associação pelo nome “Administrador da empresa” pertencia ao fluxo anterior. O [aceite inicial](../../../app/Actions/Platform/ClaimAdministratorInvite.php) vincula a titularidade e inicializa os três perfis. A recuperação preserva a titularidade. Preservar eventos históricos e a compatibilidade com convites válidos em aberto. |
-| `TenantRoleSeeder`, `PermissionKey` | Aplicar os três modelos apenas na inicialização nova. Verificar se rotinas de demonstração e testes dependem dos sete modelos antigos. Manter dados específicos de teste fora do provisionamento real. |
+| `ListTenants`, `SaveTenant`, `DefineTenantOwner`, `OwnerFirstAccess` | Cadastro direto do titular, emissão, reemissão e troca de senha inicial. Convites continuam disponíveis para legado e recuperação. |
+| `TenantRoleSeeder`, `PermissionKey` | Manter o seeder para os convites antigos e oferecer os três modelos sob confirmação. Verificar se rotinas de demonstração e testes dependem dos sete modelos antigos. Manter dados específicos de teste fora do provisionamento real. |
 | `PermissionResolver`, `TenantContext` | Concentrar o cálculo de permissões no resolvedor atual. Preservar `activeMembership`, a união de papéis dos funcionários e `canDelegate`. Invalidar projeções temporárias ao trocar de modo. Evitar consultas por linha. |
 | `RolePolicy`, `SaveRole`, `ManageRoleAssignment`, `ManageEmployeeAccess`, `TeamSettings` | Harmonizar as verificações da página e do servidor. A exceção para atuar sobre os próprios papéis exige titularidade e modo total. Proteger o titular mesmo sem papel. Reutilizar `AuthorizationTransaction` para mutações de acesso. |
 | `AppPanelProvider` e componentes compartilhados | Inserir o seletor no topo do painel empresarial. Reutilizar o alerta de descarte e os componentes nativos. Evitar mudanças em cada recurso. |
@@ -159,35 +195,37 @@ Depois do cálculo, manter Gates, Policies e validações das Actions. Não usar
 
 ### 6.2 Convites internos e entrega de e-mail
 
-A versão inicial restringia convites internos à demonstração. Hoje, [ManageEmployeeAccess](../../../app/Actions/Authorization/ManageEmployeeAccess.php) exige empresa ativa e permite o convite em demonstração autorizada ou com [entrega configurada](../../../app/Services/Platform/AdministratorInvitationDelivery.php). A emissão exige `users.manage`. Na demonstração, o operador recebe o link. Fora dela, o serviço tenta enviar o convite ao destinatário. Uma falha revoga o convite ainda não aceito e registra o evento.
+A aba **Convites** mantém a alternativa por e-mail. [ManageEmployeeAccess](../../../app/Actions/Authorization/ManageEmployeeAccess.php) exige empresa ativa, `users.manage` e SMTP verificado da empresa. O link vale por 30 minutos. Uma conta existente exige a senha atual no aceite. Atribuir os perfis depois do aceite. Falha no envio revoga o convite e registra o evento.
 
-Antes do piloto, validar entrega, aceite, revogação, expiração e reenvio em caixa controlada. O convite do proprietário usa o fluxo administrativo da plataforma. O [convite para o portal do cliente](../../../app/Actions/Portal/ManageCustomerPortal.php) é separado e a entrega externa continua pendente.
+Antes do piloto, validar entrega, aceite, revogação, expiração e reenvio em caixa controlada. O convite inicial de empresas legadas usa o fluxo administrativo da plataforma. O [convite para o portal do cliente](../../../app/Actions/Portal/ManageCustomerPortal.php) é separado e a entrega externa continua pendente.
 
 ## 7. Critérios de aceite
 
 | ID | Cenário | Evidência esperada |
 |---|---|---|
-| CA-01 | Criar empresa e aceitar o convite inicial | Um proprietário ativo sem papel obrigatório, acesso total e exatamente três perfis editáveis. |
+| CA-01 | Criar empresa com titular e trocar a senha temporária | Um proprietário ativo em acesso total, sem perfis. Importar os três modelos duas vezes resulta em três perfis editáveis sem atribuição automática. |
 | CA-02 | Disputar dois aceites, repetir convite ou tentar usar vínculo de outra empresa | Apenas um titular. Rejeições sem gravação parcial. A FK composta rejeita referência cruzada no MySQL. |
 | CA-03 | Migrar empresa com aceite inicial válido e convite de recuperação posterior | O destinatário inicial ativo torna-se titular. Papéis e atribuições permanecem idênticos. Segunda execução não altera resultados. |
 | CA-04 | Migrar dados ausentes, ambíguos ou inativos | Sem promoção automática. Super Admin resolve uma única vez, com registro de autoria e motivo. |
-| CA-05 | Renomear ou excluir Administrativo e depois recuperar acesso | Não há dependência de nome, restauração dos modelos excluídos ou transferência da propriedade. |
+| CA-05 | Renomear ou excluir Atendimento e depois recuperar acesso | Não há dependência de nome, restauração dos modelos excluídos ou transferência da propriedade. |
 | CA-06 | Titular atribui e revoga os próprios papéis, edita um papel que possui e exclui todos os perfis | Acesso total permanece, com possibilidade de recriar perfis. Histórico preservado. |
 | CA-07 | Usuário com dois papéis perde um por exclusão confirmada | Mantém a conta e as permissões do outro papel. Cancelar a exclusão preserva tudo. |
 | CA-08 | Funcionário com todas as permissões tenta usar o seletor ou desativar o dono. Gestor limitado tenta delegar permissão ausente | Servidor recusa inclusive chamadas diretas. Nenhuma alteração indevida. |
 | CA-09 | Proprietário escolhe Técnico sem ter esse papel atribuído | Mesmos recursos permitidos ao técnico equivalente. Operação permitida salva de verdade, com ator e modo corretos. Ação proibida falha inclusive por URL e Livewire. |
 | CA-10 | Perfil sem módulos, alterado, inativado ou excluído em outra sessão | Atualização segura, sem dados indevidos ou ampliação automática. Retorno ao acesso total funciona. |
 | CA-11 | Trocar de modo com dados pendentes e usar outra aba, outra empresa ou nova sessão | Um único aviso de descarte. Cancelar preserva os dados. Nenhum envio antigo é processado com autoridade maior. |
-| CA-12 | Tentar aprovar sem autorização técnica vigente ou conceder autorização a si próprio | Negativa em ambos os modos. As demais regras de certificação continuam em vigor. |
+| CA-12 | Aprovar com e sem permissão, alternar o critério e tentar autoconcessão por serviço | Exigir permissão nos dois critérios. Por serviço, exigir também autorização vigente e impedir autoconcessão. Por perfil, aceitar ambas as classificações sem cadastro adicional. Exigir nova aprovação das revisões afetadas pela troca. |
 | CA-13 | Titular sem papéis convida funcionário e delegado repete a operação | Emissão e aceite respeitam a capacidade do emissor. Quem não tem permissão não convida. Informar o ambiente validado. |
 | CA-14 | Conferir no computador, celular e teclado | Seletor acessível, aviso persistente, retorno visível e navegação coerente. Nenhum seletor no portal ou painel SaaS. |
+| CA-15 | Cadastrar funcionário sem SMTP e abrir o painel | Vínculo e perfil gravados juntos. Mostrar a senha uma vez. Exigir senha pessoal antes da sessão. |
+| CA-16 | Reemitir ou interromper o primeiro acesso e tentar usar conta compartilhada | Recusar senha e sessão intermediária anteriores. Nenhuma troca da senha de conta existente ou de outra empresa. |
 
 ## 8. Entrega ao Codex
 
 Implementar na ordem abaixo para permitir revisão por etapa. Cada etapa deve incluir os testes correspondentes.
 
 1. **Titularidade e convites** — migração aditiva, aceite inicial, identificação das empresas antigas, pendências e recuperação.
-2. **Equipe e permissões** — resolução de acesso total, três modelos para novas empresas, gestão dos próprios papéis, proteção do titular e exclusão auditada.
+2. **Equipe e permissões** — resolução de acesso total, três modelos opcionais, gestão dos próprios papéis, proteção do titular e exclusão auditada.
 3. **Modo de atuação** — seleção, autorização efetiva, interface, auditoria e regressão dos fluxos existentes.
 
 Entregar a prévia da migração com totais de empresas elegíveis, pendentes, já definidas e ainda sem vínculos. Testar em base controlada antes de aplicar aos dados reais. Não apagar titularidades em reversão automática. Documentar a recuperação da versão anterior e o tratamento de titulares sem papel, que perderiam acesso se apenas o código antigo fosse restaurado.

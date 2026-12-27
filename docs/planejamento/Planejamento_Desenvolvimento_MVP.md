@@ -1,5 +1,21 @@
 # Planejamento de desenvolvimento — Gestão de Serviços de Inspeção e Certificados
 
+**Operação empresarial · 24/12/2026.** Conferir o [primeiro deploy](primeiro-deploy.md) em empresa comum. A operação depende do vínculo, das permissões e das configurações da empresa. Verificar entrega externa e aceites técnicos separadamente.
+
+**Base v0.1 de 17/12/2026** · Revisão documental de 24/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
+
+[Índice](../README.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md) · [Roteiro por área](homologacao.md)
+
+[Marcos](#3-roadmap-e-marcos) · [Backlog](#4-backlog-executável) · [Definição de pronto](#5-definição-de-pronto-dod) · [Permissões](#verificação-de-permissões-antes-da-entrega) · [Decisões](#6-gates-de-decisão-e-riscos)
+
+**Piloto:** SEND Metrologia e Engenharia
+
+## Execução, elaboração e acervo
+
+**RF-06 a RF-12 · 24/12/2026.** As quatro etapas e a matriz CA01–CA10 estão em [Execução e Certificados e laudos no Atendimento](../modulos/atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md). [Evidências locais](../evidencias/Atendimento-documentos/README.md).
+
+**RF-09 · Acervo anterior · 24/12/2026.** Implementação local do [PRD de importação individual](../modulos/certificados/SEND-PRD-Importacao-de-Certificados-v1.0.md), AC01–AC27, incluindo [unidade e contato no próprio painel](../evidencias/Importacao-de-certificados/cadastros/README.md), [PDFs modernos no acervo](../evidencias/Importacao-de-certificados/pdf-moderno/README.md), [contatos, WhatsApp e diagnóstico do PDF](../evidencias/Importacao-de-certificados/contatos/README.md), [prazo, equipamento e avisos](../evidencias/Importacao-de-certificados/prazo-envio/README.md) e o [QR opcional da revisão](../evidencias/Importacao-de-certificados/qr/README.md) de 26/12/2026. Conferir [testes e limites](../evidencias/Importacao-de-certificados/README.md) antes de homologar. DEV-033 permanece separado.
+
 ## Atendimento centralizado · 21/12/2026
 
 As etapas DEV-ATD-00 a 05 têm implementação e evidências locais. A DEV-ATD complementa a DEV-029A e as entregas DEV-029 a DEV-031. Antes de ativar o piloto, validar CA-ATD-01 a CA-ATD-20 com a SEND. Manter a navegação anterior nas empresas sem conciliação e registrar exceções e comparações de arquivos por empresa. A [situação por empresa](estado-atual.md#o-que-muda-conforme-a-empresa) e as [decisões prioritárias](pendencias.md#decisões-prioritárias) orientam a próxima revisão do piloto.
@@ -8,16 +24,10 @@ As etapas DEV-ATD-00 a 05 têm implementação e evidências locais. A DEV-ATD c
 |---|---|
 | DEV-ATD-00/01 · RF-14 | Simular associação por empresa, identificar colisões e reservas, preservar históricos, conferir a prévia única em Numeração e validar a série de produção em PV-09. |
 | DEV-ATD-02/03 · RF-04/05/16 | Conferir navegação, consulta, edição, cancelamento e sigilo por perfil. Fazer a jornada com itens incompletos e repetir após complementação. Testar mudanças de classificação e preço conforme CA-PRC-01 a 18. |
-| DEV-ATD-04/05 · RF-06 a RF-11 | Percorrer o [exemplo 14757](../SEND-PRD-Atendimento-Centralizado-v1.0.md#roteiro-prioritário-para-o-responsável-pelo-produto), imprimir a OS liberada com PDF pendente, repetir a geração sem alterar a revisão e conferir histórico, custódia, execução e certificados. |
+| DEV-ATD-04/05 · RF-06 a RF-11 | Percorrer o [exemplo 14757](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md#roteiro-prioritário-para-o-responsável-pelo-produto), imprimir a OS liberada com PDF pendente, repetir a geração sem alterar a revisão e conferir histórico, custódia, execução e certificados. |
 | DEV-042 a 045 · Operação | Repetir backup e restauração com o esquema atualizado e registrar aceite da SEND, ambiente de destino, implantação e verificações posteriores. |
 
-[Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
-
-**Base v0.1 de 17/12/2026** · Revisão documental de 23/12/2026 · Fases, requisitos de entrega e critérios de conclusão.
-
-[Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
-
-**Piloto:** SEND Metrologia e Engenharia
+[Especificação DEV-ATD](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
 ## 1. Objetivo e referências
 
@@ -26,6 +36,8 @@ Entregar o MVP web responsivo multiempresa, com prioridade na jornada cliente �
 Fontes normativas do projeto (preservar versões originais): [PRD_1.md](../produto/PRD_1.md) (RF/CA), [BRD_2.md](../produto/BRD_2.md) (RN/CT/PV), [Modelagem_Banco_Dados_MVP.md](../engenharia/Modelagem_Banco_Dados_MVP.md), [Arquitetura_Laravel_MVP.md](../engenharia/Arquitetura_Laravel_MVP.md) (ADR), [Mapa_Telas_Navegacao_MVP.md](../ux/Mapa_Telas_Navegacao_MVP.md) (UX/telas) e `AGENTS.md`. Em conflito, registrar a divergência e solicitar decisão antes de implementar a regra afetada. Não interpretar ordem de implementação como exclusão de requisito.
 
 ## 2. Estratégia
+
+**26/12/2026 · CFG-04 e RF-01.** Cadastro direto de funcionários com perfil inicial e senha temporária. Reaproveita gestão de usuários e atribuição de perfis em Administração e equipe. [Critérios CA-15 e CA-16](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md#7-critérios-de-aceite) · [Verificações locais](../evidencias/Equipe-e-perfis/README.md#cadastro-direto-de-funcionários).
 
 **21/12/2026 · Complemento de DEV-004, DEV-006 e DEV-040.** [Equipe e permissões](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) implementado localmente em três etapas. O aceite e a identificação de titulares precedem a gestão de perfis e a atuação restrita. Antes da implantação, revisar pendências por empresa, validar o transporte de e-mail e coordenar versão web e workers. Ver [critérios, evidências e reversão](../evidencias/Equipe-e-perfis/README.md).
 
@@ -74,8 +86,10 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
 | DEV-009 | Cadastro de clientes, contatos e endereços | 005/007 | CLI-01–03; PF/PJ, um endereço principal com opção de adicionar; unidades gerenciadas dentro do cliente, sem menu próprio; tenant isolado; RF-02 |
+| DEV-009 · CEP | [Consulta de endereço pelo CEP](../evidencias/Cadastros/cep.md) em Clientes, instalações e Empresa | 006/009 | RF-01/02, RN-TEN-003 e RN-INS-008 · Isolar endereços, preservar edições e permitir preenchimento manual sem o ViaCEP. |
+| DEV-009A | [Menu lateral da ficha do cliente](../modulos/cadastros/menu-do-cliente.md) · [local](../evidencias/DEV-009A/README.md) | DEV-009 | CLI-02 · Navegação contextual, acesso por seção, links antigos e retorno à lista filtrada. Verificar cenários 01 a 08. |
 | DEV-010 | Tipos e schemas técnicos versionados | 009 | CFG-01; campos tipados, chave estável, validação server-side, versão histórica; RF-03 |
-| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro básico sem especificações, seção técnica independente com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
+| DEV-011 | Equipamentos e instrumentos | 010 | ATV-01–03; base permanente, cadastro em atendimento salvo com identificação imediata ou no acervo (RN-ATV-008, AC18), dados básicos sem especificações, seção técnica independente com valores informados validados e schema histórico; ativo pertence ao cliente e local corretos; RN-ATV, CA-13 |
 | DEV-012 | Catálogo de serviços | 010 | CFG-02; categorias, compatibilidade, preços sugeridos por classificação, padrão de documento e classificação; RN-SRV |
 | DEV-013 | Numeração transacional e configuração | 003/007, G02 | Séries por tenant/período/tipo, reserva única sob concorrência MySQL, sem reutilização cancelada; CT-22, RF-14 |
 
@@ -94,10 +108,10 @@ A tabela mantém os identificadores, dependências e critérios originais para r
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
 | DEV-019 | Identidade documental, versões e editor manual | 008/013/016/018, G04 | Rascunho de manômetro não acreditado; snapshot, dados técnicos e padrões manuais; layout Blade versionado; nenhuma fórmula metrológica; RF-09 |
-| DEV-020 | Conferência e aprovação | 019/004, G03/G04 | Enviar, conferir completude das informações técnicas aplicáveis, devolver, aprovar por signatário com escopo; aprovação ligada ao conteúdo exato, alteração invalida aprovação; CT-12/13/26 |
+| DEV-020 | Conferência e aprovação | 019/004, G03/G04 | Enviar, conferir completude das informações técnicas aplicáveis, devolver, aprovar conforme o critério da empresa por perfil ou por serviço, aprovação ligada ao conteúdo exato, alteração invalida aprovação; CT-12/13/26 |
 | DEV-021 | Geração e publicação segura | 020/007/008/013 | Job idempotente, PDF final privado, hash SHA-256, numeração/token, publicação só após arquivo íntegro e pendências aplicáveis resolvidas; falha não publica; CT-15/16 |
 | DEV-022 | Página pública por QR | 021, G05 | Token opaco por revisão, metadados mínimos, sem download, rate limit; rascunho não aparece como válido; autenticidade separada de prazo; CT-19/20 |
-| DEV-023 | Portal: conta, lista básica e PDF individual | 009/021/022 | Uma conta ativa por cliente; download autorizado no servidor; cliente B não acessa A, inclusive URL direta; CA-02/09 |
+| DEV-023 | Portal: conta, lista básica e PDF individual | 009/021/022 | Uma conta ativa por contato; download autorizado no servidor; cliente B não acessa A, inclusive URL direta; CA-02/09 |
 | DEV-024 | Jornada integrada e revisão de UX | 014–023 | Demonstrar fluxo de ponta a ponta com dados sintéticos; validar teclado, desktop/celular, loading, mensagens de erro e consultas; nenhum documento real emitido |
 
 ### F05 — Flexibilidade operacional
@@ -159,7 +173,7 @@ Ver [escopo inicial](../historico/solicitacao-inicial.md), [cenários de atendim
 
 #### DEV-029A.1 — Preservação das instruções técnicas por item
 
-**Implementada em 19/12/2026, aguardando homologação do desenvolvedor.** O comercial confere e pode corrigir no rascunho a faixa, TAG, pontos e observações técnicas copiadas da solicitação. Desde 22/12/2026, a unidade do serviço é um vínculo separado, conforme [regra de localização por item](../produto/BRD_2.md#5-propostas-comerciais-e-técnicas-rf-05). O mesmo campo está disponível em propostas diretas. A formalização preserva os dois textos destinados ao cliente, com identificação separada no PDF.
+**Implementada em 19/12/2026, aguardando homologação do desenvolvedor.** O comercial confere e pode corrigir no rascunho a faixa, os pontos e as observações técnicas copiadas da solicitação. Desde 27/12/2026, a TAG é consultada no equipamento e deixou de ser copiada do item para as instruções. Desde 22/12/2026, a unidade do serviço é um vínculo separado, conforme [regra de localização por item](../produto/BRD_2.md#5-propostas-comerciais-e-técnicas-rf-05). O mesmo campo está disponível em propostas diretas. A formalização preserva os dois textos destinados ao cliente, com identificação separada no PDF.
 
 O aceite transfere as instruções para o planejamento. Mudanças técnicas seguem o processo de revisão e liberação da OS. Valores, descontos, pagamento, faturamento e observações comerciais ficam fora da execução. O técnico consulta a instrução da linha liberada. A observação operacional manual é independente. Se não for possível identificar seu destino com segurança, a aplicação do aceite aguarda conferência.
 
@@ -184,13 +198,15 @@ Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-036 | Portal completo | 023/034/035, G05 | Equipamentos, histórico, filtros TAG/série/OS/endereço/prazo; política de histórico aplicada; RF-13 |
+| DEV-036 | Portal multiusuário | 023/034/035, G05 | Acesso por contato, correção de e-mail com preservação de escopo, bloqueio manual, envio do acesso por canal, retenção, filtros, recuperação, avisos e ZIP privado. RF-13 e AC01–28 |
 | DEV-037 | Download em lote | 036/007 | ZIP privado; revalidar autorização e situação no momento da entrega; arquivos mistos/cancelados não vazam; CT-02/23 |
 | DEV-038 | Consulta de vencimentos | 018/034/035, G05 | Prazos independentes por serviço; registro tardio e cancelamento tratados; sem dashboard avançado ou notificações; CA-11 |
 | DEV-039 | Visão geral e auditoria administrativa | 028/031/035 | Indicadores acionáveis por perfil, acesso restrito ao histórico; sem registros privados em logs; RF-15/16 |
 | DEV-040 | Revisão funcional e visual transversal | 036–039 | Conferir inventário de telas, regras RF/RN, estados de interface, paginação, N+1, responsividade e acessibilidade; UX-01–17 |
 
 ### F09 — Homologação e implantação
+
+**DEV-006 e DEV-044 · 26/12/2026.** [Primeira empresa](primeiro-deploy.md) com [titular direto e senha temporária](../evidencias/Primeiro-acesso/README.md), [checklist e modelos opcionais](../evidencias/Configuracao-inicial/README.md). Permanecem pendentes a verificação da infraestrutura do piloto e o ensaio em base vazia.
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
@@ -200,17 +216,17 @@ Aplicam-se RN-TEN-002/003, RN-ACL-001/006, RN-ATV-001–005/007, RN-PRO-002/005/
 | DEV-044 | Preparação de implantação | 043, G07 | Confirmar domínio, licenciamento, contadores iniciais, dados a importar, plano de rollback e suporte; ambiente de produção autorizado e validado para PHP 8.5.x em CLI/FPM/workers, extensões, Composer e dependências do renderizador PDF |
 | DEV-045 | Implantação piloto e verificação pós-release | 044 | Backup pré-migration, release com lockfiles/build, workers reiniciados, smoke tests autorizados e monitoramento; sem testes destrutivos em produção |
 
-### Evolução incremental — instalações, setores e localização (19/12/2026)
+### Instalações e localização · revisão de 26/12/2026
 
 | ID | Tarefa | Depende de | Aceite verificável / referência |
 |---|---|---|---|
-| DEV-046 | Tipos de instalação e embarcações | 009 | RN-INS, CT-INS-01–03 |
-| DEV-047 | Catálogo de setores e equipamentos | 046/011 | RN-SET, CT-SET-01–03, CT-SEC-01 |
+| DEV-046 | Tipo livre, nome e endereço opcional | 009 | RN-INS, CT-INS-01–03 |
+| DEV-047 | Complemento pesquisável e preservação de setores antigos | 046/011 | RN-SET, CT-SET-01–03, CT-SEC-01 |
 | DEV-048 | Histórico e movimentações | 047 | RN-MOV, CT-MOV-01–04 |
 | DEV-049 | Locais de execução da OS | 046/027 | RN-LOC-001/002, CT-LOC-01/02 |
 | DEV-050 | Snapshots e localização documental | 047/048/049/021 | RN-LOC-003/004, CT-CER-01–04, CT-LEG-01, CT-POR-01 |
 
-A sequência [DEV-046–050](../evidencias/DEV-046-050/README.md) foi implementada localmente, preservando DEV-026/027 e as evoluções existentes. Portal multiusuário permanece no backlog futuro. Modelos de referência já disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração. O desenvolvimento dos modelos nativos acreditado e não acreditado pode utilizar essas referências enquanto PV-04/G04 aguardam exclusivamente validação e homologação para uso oficial.
+A sequência [DEV-046–050](../evidencias/DEV-046-050/README.md) foi implementada localmente, preservando DEV-026/027 e as evoluções existentes. O [portal multiusuário](../modulos/portal/SEND-PRD-Portal-do-Cliente-Multiusuario-v1.0.md) substitui o escopo anterior da DEV-036. Modelos de referência já disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração. O desenvolvimento dos modelos nativos acreditado e não acreditado pode utilizar essas referências enquanto PV-04/G04 aguardam exclusivamente validação e homologação para uso oficial.
 
 ## 5. Definição de pronto (DoD)
 
@@ -273,4 +289,6 @@ Estados sugeridos: `pendente`, `em execução`, `bloqueado`, `em revisão`, `con
 
 ## 9. Limites do escopo
 
-Continuam fora: cálculos metrológicos, gestão centralizada dos padrões, editor visual, modelos nativos além dos dois de manômetro, múltiplos usuários por cliente, acesso por unidade, offline, dashboard avançado de vencimentos, notificações, gestão fiscal, cobrança SaaS, etiquetas automatizadas e migração em massa não aprovada.
+A [impressão individual de etiqueta de calibração](../modulos/certificados/etiqueta-de-calibracao.md) está disponível para prova de bancada nos dois modelos nativos de manômetro. O uso oficial depende de homologação.
+
+Continuam fora: cálculos metrológicos, gestão centralizada dos padrões, editor visual, modelos nativos além dos dois de manômetro, acesso por unidade, offline, dashboard avançado de vencimentos, notificações automáticas de vencimento, gestão fiscal, cobrança SaaS, etiquetas automatizadas e migração em massa não aprovada.

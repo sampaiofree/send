@@ -2,6 +2,8 @@
 
 namespace App\Services\Executions;
 
+use App\Actions\ServiceCases\ItemEquipment;
+use App\Enums\ExecutionItemStatus;
 use App\Models\ServiceExecutionItem;
 use App\Models\WorkOrderRevision;
 use App\Models\WorkOrderRevisionItem;
@@ -24,12 +26,16 @@ final readonly class RevisionCoverage
     /** Explicit assignments of historical occurrences to a new planning revision. */
     public function inherit(WorkOrderRevision $revision, WorkOrderRevision $base, Collection $differences): void
     {
-        $baseItems = $base->items()->with(['executionItems', 'carriedExecutions'])->get()->keyBy('id');
-        $newItems = $revision->items;
+        $baseItems = $base->items()->with(['executionItems', 'carriedExecutions', 'equipmentLinks'])->get()->keyBy('id');
+        $newItems = $revision->items->load('equipmentLinks');
         $mapped = [];
         foreach ($newItems as $line) {
             $previous = $baseItems->get($line->previous_item_id);
             if ($previous) {
+                // Links can be added to the active plan while this revision is being prepared.
+                if ($line->service_id === $previous->service_id) {
+                    ItemEquipment::inherit($line, $previous);
+                }
                 foreach ($previous->coveredExecutions() as $item) {
                     if ($this->compatible($line, $item)) {
                         $mapped[$item->id] = $line->id;
@@ -71,6 +77,6 @@ final readonly class RevisionCoverage
 
     private function compatible(WorkOrderRevisionItem $line, ServiceExecutionItem $item): bool
     {
-        return $this->progress->matches($line, $item->service_id, $item->asset_id, $item->asset_snapshot['asset_type_id'] ?? null);
+        return $item->status !== ExecutionItemStatus::Cancelled && $this->progress->matches($line, $item->service_id, $item->asset_id, $item->asset_snapshot['asset_type_id'] ?? null);
     }
 }

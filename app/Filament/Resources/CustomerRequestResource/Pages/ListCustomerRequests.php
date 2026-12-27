@@ -5,9 +5,10 @@ namespace App\Filament\Resources\CustomerRequestResource\Pages;
 use App\Enums\CustomerRequestStatus;
 use App\Filament\Resources\CustomerRequestResource;
 use App\Filament\Support\AuthorizedListRecords;
+use App\Filament\Support\StartServiceCase;
 use Filament\Actions\Action;
-use Filament\Actions\CreateAction;
 use Filament\Schemas\Components\Tabs\Tab;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 
 class ListCustomerRequests extends AuthorizedListRecords
@@ -23,8 +24,13 @@ class ListCustomerRequests extends AuthorizedListRecords
                     'statuses' => CustomerRequestResource::visibleStatuses()->sortBy(fn (CustomerRequestStatus $status) => $status === CustomerRequestStatus::Linked),
                 ]))
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar')->unsavedChangesAlert(false),
-            CreateAction::make()->label('Nova solicitação')->icon('heroicon-m-plus'),
+            StartServiceCase::make('create'),
         ];
+    }
+
+    public function getSubheading(): ?Htmlable
+    {
+        return StartServiceCase::listNotice();
     }
 
     public function getTabs(): array

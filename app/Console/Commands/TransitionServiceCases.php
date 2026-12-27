@@ -11,7 +11,7 @@ class TransitionServiceCases extends Command
 {
     protected $signature = 'send:service-cases {tenant} {initial} {--prefix=} {--suffix=} {--year=none} {--annual} {--padding=1} {--apply}';
 
-    protected $description = 'Simula a conciliação de atendimentos de uma empresa de demonstração. Use --apply para ativar.';
+    protected $description = 'Simula a conciliação de atendimentos de uma empresa. Use --apply para ativar.';
 
     public function handle(TenantContext $context, TransitionCases $transition): int
     {

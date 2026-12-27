@@ -1,8 +1,14 @@
 # Catálogo de status do atendimento e dos certificados
 
-SEND · Referência da implementação local em 23/12/2026
+SEND · Referência da implementação local em 24/12/2026
 
-[Índice](../README.md) · [Atendimento centralizado](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Regras de negócio](BRD_2.md)
+[Índice](../README.md) · [Atendimento centralizado](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Regras de negócio](BRD_2.md)
+
+## Execução e elaboração · 24/12/2026
+
+Em **Certificados e laudos**, **A elaborar** reúne as ocorrências executadas com obrigação documental em aberto e sem documento. Em elaboração, Devolvidos, Para conferir, Para aprovar, Aprovados, Publicados e Cancelados refletem a revisão em trabalho. Uma revisão nova pode coexistir com um PDF publicado vigente. O contador do menu representa A elaborar.
+
+**Aguardando responsável** indica um rascunho devolvido à fila. **Aguardando correção técnica** indica um pedido associado à versão do registro técnico. Nenhum dos dois altera o estado físico **Executado**. Ver [D01–D10](../modulos/atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md).
 
 ## Status por etapa
 
@@ -133,7 +139,7 @@ O status pertence à revisão do certificado. Há **sete códigos e oito rótulo
 
 **Correções após a publicação.** A nova revisão mantém o número do certificado. A revisão publicada continua vigente durante a preparação da correção, salvo cancelamento. A substituição ocorre quando a nova revisão é publicada.
 
-**Filtros da fila.** “Não iniciados” identifica serviços que ainda precisam de documento. “Para publicar” reúne revisões aprovadas. “Certificados que posso aprovar” considera as autorizações técnicas do usuário. Esses filtros não criam novos códigos de status.
+**Filtros da fila.** “Não iniciados” identifica serviços que ainda precisam de documento. “Para publicar” reúne revisões aprovadas. “Certificados que posso aprovar” exige a permissão de aprovação e, por serviço, a autorização técnica aplicável. Trocar o critério devolve revisões aprovadas ainda não publicadas a **Para aprovar**, mantendo a conferência. Esses filtros não criam novos códigos de status.
 
 **Campo** `certificate_revisions.status` · [Códigos e rótulos](../../app/Enums/CertificateStatus.php) · [Conferência da revisão](../../app/Models/CertificateRevision.php) · [Fila de trabalho](../../app/Services/Certificates/CertificateWorkQueue.php) · [BRD, seções 9.1 e 10](BRD_2.md#91-estados-da-revisão-documental)
 
@@ -147,6 +153,8 @@ Uma visita reúne ocorrências individuais de serviço. Concluir a visita preser
 | [Item](../../app/Enums/ExecutionItemStatus.php) | `pending` · Pendente, `in_progress` · Em execução, `performed` · Executado, `not_performed` · Não realizado, `interrupted` · Interrompido | Os três últimos são estados finais da ocorrência. A [repetição do serviço](../../app/Actions/Executions/RecordExecutionItem.php) preserva a ocorrência anterior. |
 
 ## 7. Custódia por equipamento
+
+Na [lista do atendimento](../../app/Livewire/ServiceCases/CaseCustody.php), **Não recebido** indica um equipamento identificado ou vinculado sem movimentação física nesse atendimento. A situação é calculada para exibição e filtro. A ação **Receber** depende da autorização e da origem de custódia. Não há evento gravado nem entrada para recibo até a confirmação.
 
 O [último evento](../../app/Enums/AssetCustodyEventType.php) determina a situação do equipamento. A liberação para devolução ainda deixa o equipamento sob custódia. O [registro de movimentação](../../app/Actions/Custody/RecordAssetCustody.php) verifica acesso, contexto e pendências do equipamento antes de aceitar o próximo evento.
 

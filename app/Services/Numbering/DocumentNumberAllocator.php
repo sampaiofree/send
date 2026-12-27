@@ -32,6 +32,7 @@ final readonly class DocumentNumberAllocator
     public function __construct(
         private AuthorizationTransaction $transaction,
         private SequenceCounters $counters,
+        private ArchiveNumbers $archive,
         private NumberConflicts $conflicts,
         private TenantContext $context,
         private ActivityRecorder $audit,
@@ -257,6 +258,15 @@ final readonly class DocumentNumberAllocator
         $counter->save();
 
         return $number;
+    }
+
+    public function recordArchive(User $actor, array $data): DocumentNumber
+    {
+        [$sequence, $year, $counter, $display] = $this->archive->resolve($actor, $data);
+        $number = $this->persist($actor, $sequence, $year, $counter, $display, DocumentNumberSource::Imported,
+            'archive.'.Str::uuid(), $this->counters->timezone(), ['origin' => 'archive', 'classification' => $data['classification']]);
+
+        return $this->applyTransition($actor, $number, DocumentNumberState::Assigned, DocumentType::Certificate);
     }
 
     // Historical year and exact displayed identification come from the import

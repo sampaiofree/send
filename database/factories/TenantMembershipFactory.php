@@ -21,6 +21,11 @@ class TenantMembershipFactory extends Factory
         ];
     }
 
+    public function withServiceApproval(): static
+    {
+        return $this->for(Tenant::factory()->state(['certificate_approval_mode' => 'service']));
+    }
+
     public function inactive(): static
     {
         return $this->state(['status' => MembershipStatus::Inactive, 'disabled_at' => now()]);

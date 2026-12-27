@@ -6,13 +6,13 @@
             $this->getRecord()->customer, array_slice($lines, 0, 3), $this->proposalBaseline['default_mode'] ?? null,
         );
     @endphp
-    <section class="proposal-items-summary" data-proposal-items aria-label="Equipamentos e serviços">
+    <section class="proposal-items-summary" data-proposal-items aria-label="{{ \App\Filament\Support\CaseItemsSection::TITLE }}">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <x-filament::icon icon="heroicon-o-queue-list" class="size-5 text-gray-500"/>
-            <h2 class="font-semibold text-gray-950 dark:text-white">Equipamentos e serviços</h2>
+            <h2 class="font-semibold text-gray-950 dark:text-white">{{ \App\Filament\Support\CaseItemsSection::TITLE }}</h2>
             <span class="text-sm text-gray-600 dark:text-gray-400">{{ $count === 1 ? '1 item' : $count.' itens' }}</span>
             <x-filament::link class="ms-auto" :href="$this->proposalTabUrl('itens')" color="gray" size="sm" icon="heroicon-o-pencil-square"
-                aria-label="Editar equipamentos e serviços" data-proposal-destination="itens">Editar</x-filament::link>
+                aria-label="Editar serviços" data-proposal-destination="itens">Editar</x-filament::link>
         </div>
         @if($count)
             <ul class="mt-2 grid grid-cols-1 gap-1 text-sm">

@@ -5,6 +5,7 @@ namespace Tests\Feature\Authorization;
 use App\Actions\Authorization\DeleteRole;
 use App\Actions\Authorization\ManageEmployeeAccess;
 use App\Actions\Authorization\SwitchActingMode;
+use App\Actions\Certificates\ArchiveQr;
 use App\Actions\Platform\DefineTenantOwner;
 use App\Enums\PermissionKey as Key;
 use App\Enums\TechnicalClassification;
@@ -35,7 +36,7 @@ class ActingModeTest extends AuthorizationTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->member = TenantMembership::factory()->create();
+        $this->member = TenantMembership::factory()->withServiceApproval()->create();
         $this->base = '/app/'.$this->member->tenant->slug;
         $this->context = app(TenantContext::class);
         app(DefineTenantOwner::class)->resolve(User::factory()->platformAdmin()->create(), $this->member->tenant, $this->member->id, 'Empresa legada', 'password');
@@ -47,6 +48,18 @@ class ActingModeTest extends AuthorizationTestCase
     private function change(?Role $role): void
     {
         app(SwitchActingMode::class)->execute($this->member->user, $role?->id, $this->context->modeStamp());
+    }
+
+    public function test_owner_cannot_use_a_pending_archive_qr_after_switching_to_a_role_without_import_access(): void
+    {
+        $qr = app(ArchiveQr::class);
+        $reservation = $qr->reserve($this->member->user);
+        $this->assertSame($this->member->id, $reservation->membership_id);
+        $this->change($this->roleWith([Key::CertificatesDraft]));
+        $this->assertDenied(fn () => $qr->reserve($this->member->user));
+        $this->get(route('certificates.archive-qr', [
+            'tenant' => $this->member->tenant->slug, 'reservation' => $reservation->id,
+        ]))->assertForbidden();
     }
 
     public function test_mode_replaces_even_attached_grants_keeps_real_actor_and_does_not_grant_technical_approval(): void
@@ -173,6 +186,21 @@ class ActingModeTest extends AuthorizationTestCase
         $this->get($download)->assertForbidden();
     }
 
+    public function test_registry_menu_follows_the_owners_selected_profile(): void
+    {
+        $profile = $this->roleWith([Key::AssetTypesManage]);
+        $this->get($this->base)->assertOk()
+            ->assertSeeInOrder(['Cadastros', 'Tipos de equipamentos', 'Catálogo de serviços', 'Configurações']);
+
+        $this->activate($this->member);
+        $this->change($profile);
+        Livewire::flushState();
+        $this->get($this->base)->assertOk()
+            ->assertSeeInOrder(['Cadastros', 'Tipos de equipamentos'])
+            ->assertDontSee('/settings/services')->assertDontSee('Configurações');
+        $this->get($this->base.'/settings/services')->assertForbidden();
+    }
+
     public function test_switch_keeps_authorized_destination_or_returns_to_overview_when_denied(): void
     {
         $profile = $this->roleWith([Key::UsersManage]);
@@ -191,10 +219,9 @@ class ActingModeTest extends AuthorizationTestCase
     public function test_selector_with_unsaved_changes_in_desktop_and_mobile_browser(): void
     {
         Vite::useHotFile(storage_path('framework/testing/no-vite-hot-file'));
-        $this->member->tenant->update(['slug' => 'ui-preview-acting-owner']);
-        $profile = $this->roleWith([Key::UsersManage]);
+        $profile = $this->roleWith([Key::CompanyManage]);
         $profile->update(['name' => 'Atendimento']);
-        $url = '/app/ui-preview-acting-owner/preview/formulario';
+        $url = $this->base.'/settings/company';
         $full = $this->get($url)->assertOk()->getContent();
         $this->activate($this->member);
         $this->change($profile);

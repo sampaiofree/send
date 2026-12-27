@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class WorkOrderRegistration implements RegistrationContext
 {
-    public function __construct(private ?WorkOrder $order, private bool $revision = false) {}
+    public function __construct(public ?WorkOrder $order, public bool $revision = false) {}
 
     public function authorize(User $actor, string $model, ?int $customerId = null, ?int $serviceId = null): void
     {

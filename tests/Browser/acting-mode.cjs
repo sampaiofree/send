@@ -36,7 +36,7 @@ async function verify(browser, width, { full, restricted, role }) {
     });
     const trigger = '#acting-mode button.fi-btn';
     const modal = '#discard-changes.fi-modal-open';
-    const field = 'input[id="form.title"]';
+    const field = 'input[id="form.legal_name"]';
     const choose = async () => {
         await page.focus(trigger);
         await page.keyboard.press('Enter');

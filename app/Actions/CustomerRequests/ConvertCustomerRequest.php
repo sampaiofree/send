@@ -44,7 +44,7 @@ final readonly class ConvertCustomerRequest
                 $original = $services->get($item->service_id);
                 $service = $original?->active ? $original : null;
                 $notes = [];
-                foreach (['measurement_range' => 'Faixa', 'tag' => 'TAG', 'calibration_points' => 'Pontos de calibração'] as $field => $label) {
+                foreach (['measurement_range' => 'Faixa', 'calibration_points' => 'Pontos de calibração'] as $field => $label) {
                     if (filled($item->$field)) {
                         $notes[] = $label.': '.$item->$field;
                     }

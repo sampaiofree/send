@@ -41,6 +41,8 @@ final readonly class ResolvePlanning
             'items.*' => 'array', 'items.*.id' => [...$id, 'distinct'], 'items.*.service_id' => 'required|integer|min:1',
             'items.*.asset_id' => $id, 'items.*.asset_type_id' => $id, 'items.*.customer_location_id' => $id, 'items.*.location_kind' => 'nullable|in:inherit,asset_unlocated,own_laboratory,customer_location,other', 'items.*.location_name' => 'nullable|string|max:255',
             'items.*.description' => $text, 'items.*.notes' => $text,
+            'items.*.link_ids' => 'sometimes|array|list',
+            'items.*.link_ids.*' => 'required|integer|min:1',
             'items.*.quantity' => ['required', 'regex:/^[0-9]{1,9}(\.[0-9]{1,3})?$/D', 'numeric', 'gt:0'],
             'default_mode' => 'nullable|in:field,laboratory',
             'items.*.mode_override' => 'nullable|in:field,laboratory',
@@ -86,7 +88,7 @@ final readonly class ResolvePlanning
         $defaultSnapshot = ExecutionLocation::snapshot($revision['default_location_kind'], $location, $revision['default_location_name'], $this->context->tenant(), 'default_location_kind');
         $services = Service::query()->where('active', true)->whereKey($lines->pluck('service_id')->all())->with(['assetTypeLinks' => fn ($q) => $q->lockForUpdate()])->lockForUpdate()->get()->keyBy('id');
         $assets = Asset::query()->where('customer_id', $customer->id)->where('status', AssetStatus::Active)->whereKey($lines->pluck('asset_id')->filter()->all())->lockForUpdate()->get()->keyBy('id');
-        $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->filter()->all())->lockForUpdate()->get()->keyBy('id');
+        $types = AssetType::query()->where('active', true)->whereKey($lines->pluck('asset_type_id')->concat($assets->pluck('asset_type_id'))->concat($services->map->soleAssetTypeId())->filter()->all())->lockForUpdate()->get()->keyBy('id');
 
         $items = [];
         foreach ($lines as $i => $line) {
@@ -94,14 +96,14 @@ final readonly class ResolvePlanning
             $line = array_replace(array_fill_keys(WorkOrderRevisionItem::FIELDS, null), Arr::only($line, [...WorkOrderRevisionItem::FIELDS, 'id']));
             $service = $services->get($line['service_id']) ?? $this->invalid("items.$i.service_id");
             $asset = $line['asset_id'] ? ($assets->get($line['asset_id']) ?? $this->invalid("items.$i.asset_id")) : null;
-            $typeId = $asset?->asset_type_id ?? $line['asset_type_id'];
+            $typeId = $asset?->asset_type_id ?? $line['asset_type_id'] ?? $service?->soleAssetTypeId();
             $type = $types->get($typeId);
             $target = $asset ? 'asset_id' : 'asset_type_id';
-            if ((! $type && ($service->requires_asset || $typeId)) || ($asset && $line['asset_type_id'] && (int) $line['asset_type_id'] !== $typeId)
+            if ((! $type && $typeId) || ($asset && $line['asset_type_id'] && (int) $line['asset_type_id'] !== $typeId)
                 || ($type && ! $service->acceptsAssetType($typeId))) {
                 $this->invalid("items.$i.$target", 'Selecione um equipamento ou tipo ativo compatível com o serviço.');
             }
-            if (($type && ! preg_match('/^\d+(\.0+)?$/D', (string) $line['quantity'])) || ($asset && (int) $line['quantity'] !== 1)) {
+            if ((($type || $service->requires_asset) && ! preg_match('/^\d+(\.0+)?$/D', (string) $line['quantity'])) || ($asset && (int) $line['quantity'] !== 1)) {
                 $this->invalid("items.$i.quantity", $asset ? 'Use quantidade 1 para equipamento identificado.' : 'Informe uma quantidade inteira de equipamentos.');
             }
             $mode = $service->execution_modes;
@@ -132,7 +134,7 @@ final readonly class ResolvePlanning
             $line['description'] = filled($line['description']) ? $line['description'] : $service->name;
             $items[] = $line + ['classification_hint' => $original?->source_proposal_item_id && (int) $line['service_id'] === $original->service_id
                     ? $original->classification_hint : $service->default_classification?->value,
-                'service' => $service->only('id', 'code', 'name', 'billing_unit', 'requires_document', 'requires_technical_approval', 'default_classification'),
+                'service' => $service->only('id', 'code', 'name', 'billing_unit', 'requires_asset', 'requires_document', 'requires_technical_approval', 'default_classification'),
                 'asset' => $asset?->only('id', 'internal_code', 'name', 'tag', 'serial_number', 'manufacturer', 'model'),
                 'type' => $type?->only('id', 'name'), 'location' => $localSnapshot];
         }

@@ -8,6 +8,7 @@ use App\Enums\IntegrationError;
 use App\Enums\PermissionKey;
 use App\Filament\Support\DrawerDiscard;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\SettingsNotices;
 use App\Models\TenantIntegration;
 use App\Services\Tenancy\TenantContext;
 use Filament\Actions\Action;
@@ -206,6 +207,7 @@ class IntegrationSettings extends CommunicationSettings
                     $this->failure('Não foi possível salvar. Confira os dados e informe a credencial novamente.');
                     $action->halt();
                 }
+                $this->refreshNotices();
                 $action->successNotificationTitle('Configuração salva')->success();
             });
 
@@ -295,6 +297,7 @@ class IntegrationSettings extends CommunicationSettings
                 try {
                     if ($name === 'test') {
                         $error = $manage->test($channel, $arguments['version'], $data['recipient'] ?? null);
+                        $this->refreshNotices();
                         if ($error) {
                             $this->failure($error->guidance());
 
@@ -308,6 +311,7 @@ class IntegrationSettings extends CommunicationSettings
                         return;
                     }
                     $manage->setEnabled($channel, $arguments['version'], $name === 'enable');
+                    $this->refreshNotices();
                     $action->successNotificationTitle($name === 'enable' ? 'Integração habilitada' : 'Integração desativada')->success();
                 } catch (ValidationException $failure) {
                     if (isset($failure->errors()['recipient'])) {
@@ -321,6 +325,12 @@ class IntegrationSettings extends CommunicationSettings
                     $this->failure('Não foi possível confirmar a operação. Verifique o resultado antes de repetir.');
                 }
             });
+    }
+
+    private function refreshNotices(): void
+    {
+        app(SettingsNotices::class)->forget();
+        $this->dispatch('refresh-sidebar');
     }
 
     private function failure(string $message): void

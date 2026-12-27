@@ -3,13 +3,17 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Numbering\ConfigureDocumentNumbering;
+use App\Actions\Numbering\ConfigureServiceCaseNumbering;
+use App\Actions\Numbering\ImportNumberingDefaults;
 use App\Actions\Numbering\SaveDocumentSequence;
 use App\Enums\DocumentType;
 use App\Enums\DocumentYearFormat;
 use App\Enums\IssuanceScope;
 use App\Filament\Support\FormErrors;
+use App\Filament\Support\SettingsNotices;
 use App\Models\DocumentSequence;
 use App\Models\ServiceCase;
+use App\Services\Company\CompanyReadiness;
 use App\Services\Numbering\NumberFormat;
 use App\Services\Numbering\NumberingDefaults;
 use App\Services\Numbering\SequenceCounters;
@@ -23,6 +27,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -51,6 +56,44 @@ class NumberingSettings extends Page
     public function getBreadcrumbs(): array
     {
         return [Overview::getUrl() => 'Visão geral', 'Configurações', 'Numeração de documentos'];
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('importNumbering')->label('Importar modelo')->outlined()->icon('heroicon-o-arrow-down-tray')
+                ->authorize(fn () => static::canAccess())
+                ->visible(fn () => app(ConfigureServiceCaseNumbering::class)->pending()
+                    || DocumentSequence::query()->whereIn('document_type', array_keys($this->configurableTypes()))->distinct()->count('document_type') < count($this->configurableTypes()))
+                ->requiresConfirmation()->modalHeading('Importar modelo de numeração?')
+                ->modalDescription(function (): string {
+                    $cases = app(ConfigureServiceCaseNumbering::class)->pending()
+                        ? 'Confirma a sequência contínua de atendimentos a partir de 1. '
+                        : '';
+                    $prefixes = ServiceCase::enabled() ? 'CERT- e LAU-' : 'PROP-, OS-, CERT- e LAU-';
+
+                    return $cases."Cria apenas séries ausentes ($prefixes), com cinco dígitos, ano e reinício anual em 1. Preserva as configurações existentes e não reserva números. Se já emitiu documentos, confira o próximo número livre antes de usar.";
+                })
+                ->modalSubmitActionLabel('Importar e confirmar')
+                ->action(function (Action $action, ImportNumberingDefaults $import): void {
+                    try {
+                        $import->execute(Filament::auth()->user());
+                    } catch (ValidationException $error) {
+                        Notification::make()->danger()->persistent()->title('Não foi possível importar a numeração')
+                            ->body(implode(' ', Arr::flatten($error->errors())))->send();
+                        $action->halt();
+                    }
+                    $this->refreshSettings();
+                    $action->successNotificationTitle('Modelo de numeração importado')->success();
+                }),
+        ];
+    }
+
+    private function refreshSettings(): void
+    {
+        app(CompanyReadiness::class)->forget();
+        app(SettingsNotices::class)->forget();
+        $this->dispatch('refresh-sidebar');
     }
 
     protected function configurableTypes(): array
@@ -83,7 +126,7 @@ class NumberingSettings extends Page
             ->reject(fn (Collection $routes) => $routes->contains('active', true))
             ->keys()->map(fn (string $type) => NumberingDefaults::TYPES[$type]);
 
-        return ['number' => $preview, 'annual' => $sequence->reset_annually, 'blocked' => $blocked];
+        return ['pending' => app(ConfigureServiceCaseNumbering::class)->pending(), 'number' => $preview, 'annual' => $sequence->reset_annually, 'blocked' => $blocked];
     }
 
     protected function overview(): Collection
@@ -107,6 +150,29 @@ class NumberingSettings extends Page
     {
         return DocumentSequence::query()->where('document_type', $type)->whereNotNull('issuance_scope')
             ->withExists(['counters', 'numbers'])->get()->keyBy(fn ($sequence) => $sequence->issuance_scope->value);
+    }
+
+    public function configureCasesAction(): Action
+    {
+        return Action::make('configureCases')->label(fn () => app(ConfigureServiceCaseNumbering::class)->pending() ? 'Configurar' : 'Editar')->icon('heroicon-o-pencil-square')->outlined()
+            ->authorize(fn () => static::canAccess() && app(ConfigureServiceCaseNumbering::class)->editable())
+            ->slideOver()->modalWidth(Width::TwoExtraLarge)->closeModalByClickingAway(false)->unsavedChangesAlert()
+            ->modalHeading('Numeração · Atendimentos')
+            ->modalDescription('A série ficará fixa após o primeiro atendimento. A proposta e a OS herdam o número do atendimento.')
+            ->modalSubmitActionLabel(fn () => app(ConfigureServiceCaseNumbering::class)->pending() ? 'Salvar e confirmar' : 'Salvar configuração')
+            ->fillForm(fn () => app(ConfigureServiceCaseNumbering::class)->pending()
+                ? ['initial_counter' => null] + NumberingDefaults::SERVICE_CASE
+                : app(TenantContext::class)->tenant()->service_case_format)
+            ->schema(fn () => $this->formatFields(null, null))
+            ->action(function (array $data, Action $action, ConfigureServiceCaseNumbering $configure): void {
+                try {
+                    $configure->execute(Filament::auth()->user(), $data);
+                } catch (ValidationException $failure) {
+                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
+                }
+                $this->refreshSettings();
+                $action->successNotificationTitle('Numeração configurada')->success();
+            });
     }
 
     public function configureAction(): Action
@@ -139,6 +205,9 @@ class NumberingSettings extends Page
                 foreach (IssuanceScope::cases() as $scope) {
                     $record = $configured->get($scope->value);
                     $defaults = NumberingDefaults::format($type, $scope);
+                    if (! $record && app(CompanyReadiness::class)->required()) {
+                        $defaults = ['prefix' => null, 'initial_counter' => null] + NumberingDefaults::SERVICE_CASE;
+                    }
                     $data[$scope->value] = $record ? array_intersect_key($record->attributesToArray(), $defaults) : $defaults;
                 }
 
@@ -150,11 +219,12 @@ class NumberingSettings extends Page
                 } catch (ValidationException $failure) {
                     throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
                 }
+                $this->refreshSettings();
                 $action->successNotificationTitle('Numeração configurada')->success();
             });
     }
 
-    private function formatFields(DocumentType $type, ?DocumentSequence $sequence): array
+    private function formatFields(?DocumentType $type, ?DocumentSequence $sequence): array
     {
         $used = $sequence?->counters_exists || $sequence?->numbers_exists;
 
@@ -162,7 +232,7 @@ class NumberingSettings extends Page
             TextInput::make('prefix')->label('Prefixo')->maxLength(40)->live(debounce: 350),
             TextInput::make('initial_counter')->label('Número inicial da sequência')->integer()->minValue(1)->maxValue(4294967295)
                 ->disabled($sequence !== null)->required()->live(debounce: 350)
-                ->helperText($sequence ? 'Use Ajustar contador no menu ao lado de Editar.' : null),
+                ->helperText($sequence ? 'Use Ajustar contador no menu ao lado de Editar.' : ($type === DocumentType::Certificate ? 'Informe o primeiro número livre após a última reserva do sistema anterior.' : null)),
             Select::make('year_format')->label('Formato do ano')->options(DocumentYearFormat::class)
                 ->required()->selectablePlaceholder(false)->live(),
             Toggle::make('reset_annually')->label('Reiniciar a numeração a cada ano')->live()->disabled($used)
@@ -173,9 +243,13 @@ class NumberingSettings extends Page
             ]),
             Placeholder::make('number_preview')->label('Prévia do próximo número')->columnSpanFull()
                 ->content(function (Get $get) use ($sequence, $type): string {
+                    $type ??= DocumentType::Proposal;
                     $data = ['series_key' => 'preview', 'document_type' => $type, 'active' => true];
                     foreach (array_keys(NumberingDefaults::format($type)) as $field) {
                         $data[$field] = $get($field);
+                    }
+                    if (blank($data['initial_counter'])) {
+                        return 'Informe o número inicial.';
                     }
                     try {
                         $preview = $sequence ? clone $sequence : new DocumentSequence;
@@ -230,7 +304,9 @@ class NumberingSettings extends Page
                     $next = null;
                 }
 
-                return ['initial_counter' => $sequence->initial_counter, 'next_counter' => $next, 'expected_period' => NumberFormat::period($sequence, $year)];
+                return ['certificate_series' => $sequence->document_type === DocumentType::Certificate,
+                    'current_limit' => $sequence->counters()->where('period_key', NumberFormat::period($sequence, $year))->value('archive_limit') ?? $sequence->initial_counter - 1,
+                    'initial_counter' => $sequence->initial_counter, 'next_counter' => $next, 'expected_period' => NumberFormat::period($sequence, $year)];
             })
             ->schema([
                 Hidden::make('expected_period')->required(),
@@ -238,6 +314,11 @@ class NumberingSettings extends Page
                     ->content(fn (Get $get) => (int) $get('expected_period') === 0 ? 'Contínuo' : (string) $get('expected_period')),
                 TextInput::make('initial_counter')->label('Número inicial da sequência')->integer()->required()->minValue(1)->maxValue(4294967295),
                 TextInput::make('next_counter')->label('Próximo número do período')->inputMode('numeric')->required()->maxLength(19),
+                Hidden::make('certificate_series')->dehydrated(false),
+                Hidden::make('current_limit')->dehydrated(false),
+                TextInput::make('archive_limit')->label('Corrigir limite histórico')->integer()->minValue(0)
+                    ->visible(fn (Get $get) => (bool) $get('certificate_series'))
+                    ->helperText(fn (Get $get) => 'Limite atual de '.$get('current_limit').'. Na primeira virada, deixe em branco para usar o próximo número menos um. Depois, preencha apenas para corrigir o limite.'),
                 Textarea::make('reason')->label('Motivo do ajuste')->required()->rows(2)->maxLength(1000),
             ])->action(function (Action $action, array $arguments, array $data, ConfigureDocumentNumbering $configure): void {
                 try {

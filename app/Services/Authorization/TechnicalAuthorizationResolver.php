@@ -4,6 +4,7 @@ namespace App\Services\Authorization;
 
 use App\Enums\PermissionKey;
 use App\Enums\TechnicalClassification;
+use App\Models\CertificateReviewEvent;
 use App\Models\Service;
 use App\Models\TechnicalAuthorization;
 use App\Models\TenantMembership;
@@ -30,13 +31,61 @@ final class TechnicalAuthorizationResolver
         return $this->validQuery($membership, $service, $classification)->orderByDesc('valid_from')->orderByDesc('id')->first();
     }
 
-    public function recordedStillValid(TechnicalAuthorization $authorization, Service $service, TechnicalClassification $classification, TenantMembership $member): bool
+    /** The Gate and the approval event must use the same authority for this document. */
+    public function approvalSnapshot(User $actor, Service $service, TechnicalClassification $classification): ?array
     {
-        if ($service->tenant_id !== $this->context->tenantId() || ! $this->permissions->allowsMembership($member, PermissionKey::CertificatesApprove)) {
+        if (! $this->permissions->allows($actor, PermissionKey::CertificatesApprove)) {
+            return null;
+        }
+
+        $tenant = $this->context->tenant();
+        $snapshot = [
+            'mode' => $tenant->certificate_approval_mode,
+            'version' => $tenant->certificate_approval_version,
+            'permission' => PermissionKey::CertificatesApprove->value,
+            'acting_role_id' => $this->context->actingRoleId(),
+            'tenant_user_id' => $this->context->membership()->id,
+            'service_id' => $service->id,
+            'classification' => $classification->value,
+        ];
+        if ($tenant->usesProfileCertificateApproval()) {
+            return $service->tenant_id === $tenant->id && Service::query()->whereKey($service->id)->exists() ? $snapshot : null;
+        }
+
+        $authorization = $this->current($actor, $service, $classification);
+
+        return $authorization ? $snapshot + $authorization->only([
+            'id', 'valid_from', 'valid_until', 'scope_notes', 'granted_by_membership_id', 'evidence_file_id',
+        ]) : null;
+    }
+
+    public function recordedStillValid(CertificateReviewEvent $approval, Service $service, TechnicalClassification $classification): bool
+    {
+        $tenant = $this->context->tenant();
+        $snapshot = $approval->authorization_snapshot ?? [];
+        // Before company-level configuration, every approval required a service grant.
+        if (! array_key_exists('mode', $snapshot) && ! array_key_exists('version', $snapshot) && $approval->technical_authorization_id !== null) {
+            $snapshot += ['mode' => 'service', 'version' => 1, 'permission' => PermissionKey::CertificatesApprove->value];
+        }
+
+        if ($approval->tenant_id !== $tenant->id || $service->tenant_id !== $tenant->id
+            || ($snapshot['mode'] ?? null) !== $tenant->certificate_approval_mode
+            || ($snapshot['version'] ?? null) !== $tenant->certificate_approval_version
+            || ($snapshot['permission'] ?? null) !== PermissionKey::CertificatesApprove->value
+            || ($snapshot['tenant_user_id'] ?? null) !== $approval->actor_membership_id
+            || ($snapshot['service_id'] ?? null) !== $service->id
+            || ($snapshot['classification'] ?? null) !== $classification->value
+            || ! $this->permissions->allowsRecordedApproval($approval->actor, $snapshot['acting_role_id'] ?? null)) {
             return false;
         }
 
-        return $this->validQuery($member, $service, $classification)->whereKey($authorization->id)->exists();
+        if ($tenant->usesProfileCertificateApproval()) {
+            return $approval->technical_authorization_id === null;
+        }
+
+        return $approval->technical_authorization_id !== null
+            && ($snapshot['id'] ?? null) === $approval->technical_authorization_id
+            && $this->validQuery($approval->actor, $service, $classification)->whereKey($approval->technical_authorization_id)->exists();
     }
 
     public function eligibleApprovals(User $actor): Builder

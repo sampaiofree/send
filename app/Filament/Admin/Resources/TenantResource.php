@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources;
 
 use App\Filament\Admin\Resources\TenantResource\Pages\ListTenants;
 use App\Filament\Admin\Resources\TenantResource\Pages\TenantHistory;
+use App\Filament\Support\RegistrationFields;
 use App\Models\Tenant;
 use BackedEnum;
 use Filament\Forms\Components\Select;
@@ -32,10 +33,10 @@ class TenantResource extends Resource
         $fields = [
             TextInput::make('legal_name')->label('Razão social')->required()->maxLength(255),
             TextInput::make('trade_name')->label('Nome fantasia')->maxLength(255),
-            TextInput::make('tax_id')->label('CNPJ')->maxLength(20),
+            RegistrationFields::cnpj(),
             TextInput::make('state_registration')->label('Inscrição Estadual')->maxLength(20),
-            TextInput::make('email')->label('E-mail de contato')->email()->maxLength(255),
-            TextInput::make('phone')->label('Telefone')->tel()->maxLength(40),
+            RegistrationFields::email()->label('E-mail de contato'),
+            RegistrationFields::phone(),
             TextInput::make('website')->label('Site da empresa')->inputMode('url')->autocomplete('url')->placeholder('www.empresa.com.br')->maxLength(255),
             Select::make('timezone')->label('Fuso horário')->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
                 ->searchable()->default('America/Sao_Paulo')->required(),

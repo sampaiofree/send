@@ -30,8 +30,7 @@ final readonly class TransitionCases
     {
         return $this->transaction->run(function () use ($actor, $format, $apply) {
             $tenant = $this->context->tenant();
-            throw_unless($this->permissions->allows($actor, PermissionKey::NumberingManage)
-                && (app()->runningUnitTests() || (app()->environment('local') && config('ui.preview_enabled') && str_starts_with($tenant->slug, 'ui-preview-'))), AuthorizationException::class);
+            throw_unless($this->permissions->allows($actor, PermissionKey::NumberingManage), AuthorizationException::class);
             $format = Validator::make($format, [
                 'prefix' => 'nullable|string|max:40|not_regex:/[\p{C}<>]/u', 'suffix' => 'nullable|string|max:40|not_regex:/[\p{C}<>]/u',
                 'year_format' => 'required|in:none,yy,yyyy', 'padding' => 'required|integer|between:1,19',

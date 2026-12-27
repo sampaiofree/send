@@ -115,12 +115,10 @@ class AppServiceProvider extends ServiceProvider
             Gate::define($permission->value, fn (User $actor) => app(PermissionResolver::class)->allows($actor, $permission));
         }
 
-        // Approval has two independent requirements and fails closed when
-        // the service or the effective classification is missing.
+        // Both approval modes require a service and the document's effective classification.
         Gate::define(PermissionKey::CertificatesApprove->value,
             fn (User $actor, ?Service $service = null, ?TechnicalClassification $classification = null) => $service !== null && $classification !== null
-                && app(PermissionResolver::class)->allows($actor, PermissionKey::CertificatesApprove)
-                && app(TechnicalAuthorizationResolver::class)->current($actor, $service, $classification) !== null
+                && app(TechnicalAuthorizationResolver::class)->approvalSnapshot($actor, $service, $classification) !== null
         );
 
         Livewire::addPersistentMiddleware([ResolveTenantContext::class]);

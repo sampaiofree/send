@@ -1,6 +1,6 @@
 # Atendimento centralizado · DEV-ATD
 
-[PRD aprovado](../../SEND-PRD-Atendimento-Centralizado-v1.0.md) · base 276db8f, 21/12/2026. O inventário encontrou a reorganização local da documentação e alterações em Perfis, mantidas separadas.
+[PRD aprovado](../../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · base 276db8f, 21/12/2026. O inventário encontrou a reorganização local da documentação e alterações em Perfis, mantidas separadas.
 
 **Guia de leitura de 23/12/2026.** As verificações abaixo foram feitas em etapas. O inventário inicial descreve o ponto de partida. Para o comportamento mais recente, veja [status por etapa](#status-por-etapa), [início da proposta](#iniciar-proposta), [preços e folha v3](../Precos-por-classificacao/README.md) e [revisão visual por perfil](../UX-por-perfil/README.md). A previsão na proposta em rascunho passou a ser editável por linha.
 
@@ -125,6 +125,18 @@ A [página](../../../app/Filament/Resources/ServiceCaseResource/Pages/ViewServic
 **Verificação local em PHP 8.5.1 e MySQL 8.4.** Passaram 21 cenários distintos de [integração](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) em grupos, incluindo os casos repetidos após disputa de locks no banco de testes e a atualização dos arquivos do Vite durante uma captura. A verificação cobriu acesso restrito, cadastro compartilhado, OS direta, um ativo com três serviços, revisão de valores e progresso de execução e devoluções. Pint, build Vite e sintaxe do roteiro de navegador passaram.
 
 O [roteiro de navegador](../../../tests/Browser/service-cases.cjs) usa `CASE_SUMMARY_SCREENSHOTS=1` para a consulta e `CASE_ATTACHMENTS_SCREENSHOTS=1` para o painel de anexos. No Chrome, verificamos navegação por teclado, margens dos cartões, edição sob demanda e confirmação de descarte. A [homologação com a SEND](../../planejamento/pendencias.md) continua pendente. As capturas abaixo desta seção registram as versões anteriores.
+
+## Contatos e unidades na aba Cliente
+
+**27/12/2026 · RF-02, RN-CLI-001/002, RN-ACL-001, CA-ATD-03 e UX-16.** Em **Atendimento → Cliente**, cada seção mostra a contagem e uma linha por registro. O contato reúne nome, cargo, primeiro telefone e e-mail. O indicador ao lado do telefone conta os números adicionais. A unidade mostra nome, tipo e cidade/UF. O endereço principal permanece em Dados cadastrais. Os selos identificam solicitante, local do atendimento, contato principal e registros inativos.
+
+[Computador](cliente-na-ficha/tabelas/cliente-1366.png) · [Tablet](cliente-na-ficha/tabelas/cliente-820.png) · [Celular](cliente-na-ficha/tabelas/cliente-390.png) · [Celular em tema escuro](cliente-na-ficha/tabelas/cliente-390-escuro.png)
+
+- **Ver** abre o [contato](cliente-na-ficha/tabelas/ver-contato-1366.png) ou a [instalação](cliente-na-ficha/tabelas/ver-unidade-390.png) em um modal de leitura. O detalhe inclui os telefones, e-mail e observações. Para instalações, inclui também os códigos, responsável, dados da embarcação e endereço informados.
+- **Editar** mantém o painel lateral e atualiza o cadastro compartilhado. Para trocar o vínculo do pedido, usar **Atendimento → Resumo → Informações do atendimento → Editar** quando a etapa permitir.
+- **Acesso.** A [consulta e a edição](../../../app/Filament/Resources/ServiceCaseResource/Pages/ManagesCaseCustomer.php) exigem acesso ao atendimento e `customers.manage` em **Cadastros**. O servidor restringe a consulta ao cliente da ficha e rejeita o endereço principal como unidade adicional. Nenhuma permissão, tabela de banco ou regra de negócio mudou.
+
+**Verificação local.** No PHP 8.5.1 com MySQL de testes, passaram quatro [testes da ficha](../../../tests/Feature/Proposals/CommercialIntegrationTest.php) com 220 asserções. Cobertura de leitura, edição, manutenção do pedido, identificadores inválidos, outro cliente, perfil restrito e outra empresa. O [roteiro do Chrome](../../../tests/Browser/service-cases.cjs) com `CASE_CUSTOMER_SCREENSHOTS=1` em `test_case_attachments_obey_request_view_and_manage_permissions` conferiu 1366, 820 e 390 px com dados fictícios. Incluiu atalhos de telefone e e-mail, Enter, Escape, Fechar, ausência de campos editáveis na consulta, descarte e salvamento. Passaram o Pint nos arquivos PHP alterados, a verificação de sintaxe do roteiro e o build Vite. A [homologação com a SEND](../../planejamento/homologacao.md) continua pendente.
 
 ## Cadastro do cliente na ficha
 
@@ -1262,3 +1274,19 @@ Em 23/12/2026, o painel de itens da proposta no Atendimento deixou de exibir **C
 - **Numeração.** A [tela](../../../app/Filament/Pages/NumberingSettings.php) mostra a próxima referência do Atendimento sem consumir o contador. A [suíte específica](../../../tests/Feature/Numbering/DocumentNumberingTest.php) verificou empresa, período, prévias, bloqueio de ajustes independentes em proposta e OS, fluxos anteriores e alertas de séries sem vínculo.
 - **Atlas em desenvolvimento.** A simulação `php artisan send:service-cases ui-preview-atlas 1000` sem `--apply` encontrou 31 grupos para 31 atendimentos e nenhuma exceção antes e depois da limpeza. O contador estava em 1013 e a referência 1014 estava livre. Foi removida exclusivamente a série fictícia de laudo `demo-laudo`, inativa, sem vínculo, contador ou número. O [preparo de demonstração](../../../app/Console/Commands/PrepareUiPreview.php) deixou de criá-la. A conferência manteve 27 números de proposta e OS e o mesmo manifesto de 37 arquivos.
 - **Resultados.** `vendor/bin/phpunit tests/Feature/Numbering/DocumentNumberingTest.php` passou com 19 testes e 317 asserções. A seleção de OS e propostas passou com 11 testes e 464 asserções. Validação dirigida, sem execução integral da suíte.
+
+## Modalidade de atendimento
+
+27/12/2026 · ATD-02 · RN-LOC-001
+
+Em **Novo atendimento** e na criação avulsa de solicitação, o [campo de modalidade](../../../app/Filament/Support/ItemModes.php) exibe **Externo** com “Nas instalações do cliente” e **Laboratório** com “Nas instalações permanentes”. Laboratório começa selecionado. Clicar na opção ativa limpa a escolha. Os seletores, filtros e resumos usam os nomes curtos. Os códigos gravados, as regras de modalidade exclusiva e os modelos de documentos foram preservados.
+
+| Largura | Laboratório · tema claro | Externo · tema escuro |
+| --- | --- | --- |
+| 1366 px | [Desktop](modalidade-1366.png) | [Desktop](modalidade-1366-escuro.png) |
+| 820 px | [Tablet](modalidade-820.png) | [Tablet](modalidade-820-escuro.png) |
+| 390 px | [Celular](modalidade-390.png) | [Celular](modalidade-390-escuro.png) |
+
+Verificação local no Chrome com dados fictícios nas três larguras. Seleção por clique, Enter e espaço, troca de foco por Tab, limpeza da escolha e ausência de rolagem horizontal. CustomerRequestTest verifica o padrão, a rejeição de `both` na abertura e a gravação de `field`. As permissões existentes de **Solicitações** continuam sendo `customer_requests.view` e `customer_requests.manage`. Sem alterações no banco e nas políticas de acesso.
+
+Validação local conjunta da modalidade e da [lista de tipos de instalação](../Cadastros/localizacao.md#lista-de-tipos-de-instalação) com PHP 8.5.1 e MySQL de testes. Passaram 70 testes com 1.191 asserções na seleção de solicitações, modalidade, propostas, serviços, OS, permissões, descarte, CEP e clientes, incluindo duas verificações temporárias no Chrome. Uma verificação complementar temporária no WebKit passou com 21 asserções. Também passaram Pint nos arquivos PHP alterados, a verificação de sintaxe dos três testes de navegador, o build e a conferência de espaços nas alterações rastreadas. Homologação pela SEND pendente.

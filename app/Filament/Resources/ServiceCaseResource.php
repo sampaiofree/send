@@ -40,6 +40,11 @@ class ServiceCaseResource extends Resource
         return 'cases.'.app(TenantContext::class)->modeStamp();
     }
 
+    public static function itemsUrl(ServiceCase|int $case, string $section, array $filters = []): string
+    {
+        return self::getUrl('view', ['record' => $case, 'aba' => 'itens', 'subaba' => $section] + $filters);
+    }
+
     public static function orderUrl(ServiceCase $case, string $page): string
     {
         return self::getUrl('view', ['record' => $case, 'aba' => 'os', 'subaba' => $page]);
@@ -58,6 +63,10 @@ class ServiceCaseResource extends Resource
     public static function forSource(Model $source, string $tab = 'atendimento'): ?string
     {
         $id = self::sourceQuery($source)?->value('id');
+
+        if ($id && $tab === 'recebimento') {
+            return self::itemsUrl($id, 'recebimento');
+        }
 
         return $id ? self::getUrl('view', ['record' => $id, 'aba' => $tab]) : null;
     }
@@ -78,15 +87,7 @@ class ServiceCaseResource extends Resource
     {
         $access = new CaseAccess(Filament::auth()->user());
 
-        $query = $access->visible(parent::getEloquentQuery())->with($access->relations());
-
-        // Atlas demonstrates the approval flow. Keep legacy orders and their execution history intact.
-        if (app()->environment('local', 'testing') && config('ui.preview_enabled')
-            && app(TenantContext::class)->tenant()->slug === 'ui-preview-atlas') {
-            $query->whereDoesntHave('workOrder', fn (Builder $order) => $order->where('origin', 'direct'));
-        }
-
-        return $query;
+        return $access->visible(parent::getEloquentQuery())->with($access->relations());
     }
 
     public static function table(Table $table): Table

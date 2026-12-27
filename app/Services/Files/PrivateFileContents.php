@@ -2,7 +2,6 @@
 
 namespace App\Services\Files;
 
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /** Integrity check shared by already-authorized internal and portal readers. */
@@ -10,9 +9,9 @@ final class PrivateFileContents
 {
     public function read(int $tenantId, string $identifier, string $disk, string $key, int $size, string $hash): string
     {
-        abort_unless(in_array($disk, ['private', 's3'], true) && $key === "tenants/{$tenantId}/{$identifier}", 404);
+        abort_unless(in_array($disk, PrivateStorage::DISKS, true) && $key === "tenants/{$tenantId}/{$identifier}", 404);
         try {
-            $bytes = Storage::disk($disk)->get($key);
+            $bytes = PrivateStorage::disk($disk, $tenantId)->get($key);
         } catch (Throwable) {
             abort(409, 'Arquivo indisponível.');
         }

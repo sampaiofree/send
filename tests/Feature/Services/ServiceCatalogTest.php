@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Services;
 
+use App\Actions\Registrations\CatalogRegistration;
+use App\Actions\Registrations\RegisterFormOption;
 use App\Actions\Services\SaveService;
 use App\Actions\Services\SaveServiceCategory;
 use App\Enums\PermissionKey;
@@ -32,7 +34,7 @@ class ServiceCatalogTest extends AuthorizationTestCase
 {
     private function manager(): TenantMembership
     {
-        $member = TenantMembership::factory()->create();
+        $member = TenantMembership::factory()->withServiceApproval()->create();
         $this->activate($member);
         $this->roleFor($member, PermissionKey::ServicesManage);
 
@@ -113,6 +115,46 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $ids = [$existing->id, AssetType::where('name', 'Novo instrumento')->sole()->id];
         $page->assertSet('mountedActions.0.data.asset_type_ids', $ids)->callMountedAction()->assertHasNoActionErrors();
         $this->assertEqualsCanonicalizing($ids, Service::sole()->assetTypeLinks()->pluck('asset_type_id')->all());
+    }
+
+    public function test_all_types_works_without_a_type_catalog_or_permission_to_manage_types(): void
+    {
+        $member = $this->manager();
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $this->assertDenied(fn () => app(RegisterFormOption::class)->assetType(
+            $member->user, new CatalogRegistration(Service::class), null, ['name' => 'Não autorizado'],
+        ));
+        Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm(['name' => 'Inspeção geral', 'service_category_id' => $this->category($member)->id])
+            ->assertDontSee('Cadastrar tipo de equipamento')
+            ->set('mountedActions.0.data.compatibility_mode', 'specific')
+            ->assertDontSee('Cadastrar tipo de equipamento')
+            ->set('mountedActions.0.data.compatibility_mode', 'all')
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame(0, AssetType::count());
+        $this->assertSame(ServiceCompatibility::All, Service::sole()->equipmentCompatibility());
+    }
+
+    public function test_reusing_a_type_from_all_types_selects_it_once_without_saving_the_service(): void
+    {
+        $member = $this->manager();
+        $this->roleFor($member, PermissionKey::AssetTypesManage);
+        $this->actingAs($member->user);
+        Filament::setCurrentPanel(Filament::getPanel('app'));
+        Filament::setTenant($member->tenant);
+        $type = $this->type();
+        Livewire::test(ListServices::class)->mountAction('create')
+            ->fillForm(['name' => 'Inspeção'])
+            ->mountAction(TestAction::make('registerAssetType')->schemaComponent('compatibility_mode', 'mountedActionSchema0'))
+            ->fillForm(['name' => $type->name])
+            ->call('mountAction', 'reuseRegistration', ['id' => $type->id])
+            ->assertSet('mountedActions.0.data.compatibility_mode', 'specific')
+            ->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
+            ->assertSet('mountedActions.0.data.name', 'Inspeção');
+        $this->assertSame(1, AssetType::count());
+        $this->assertSame(0, Service::count());
     }
 
     public function test_save_update_and_deactivate_preserve_identity_authorization_and_audit(): void
@@ -333,7 +375,9 @@ class ServiceCatalogTest extends AuthorizationTestCase
             ['billing_unit' => 'UND'],
             ['billing_unit' => ''],
             ['compatibility_mode' => 'specific'],
-            ['compatibility_mode' => 'none', 'asset_type_ids' => [$type->id]],
+            ['compatibility_mode' => 'none'],
+            ['requires_asset' => 'invalid'],
+            ['requires_asset' => false, 'compatibility_mode' => 'specific', 'asset_type_ids' => [$foreignType->id]],
             ['compatibility_mode' => 'optional'],
             ['asset_type_ids' => [$type->id]],
             ['compatibility_mode' => 'specific', 'asset_type_ids' => [$foreignType->id]],
@@ -367,7 +411,7 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertDenied(fn () => $save->execute($member->user, $foreignService, $this->data($category)));
         $this->assertDenied(fn () => app(SaveServiceCategory::class)->execute($member->user, $foreignCategory, ['name' => 'Invasão', 'active' => true]));
         $service = $save->execute($member->user, null, array_replace($this->data($category), [
-            'compatibility_mode' => 'none', 'requires_document' => false, 'requires_technical_approval' => false, 'document_kinds' => [],
+            'requires_asset' => false, 'requires_document' => false, 'requires_technical_approval' => false, 'document_kinds' => [],
         ]));
         $this->assertSame(0, $service->documentDefaults()->count());
         $this->assertFalse($service->requires_asset);
@@ -378,7 +422,7 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $this->assertDenied(fn () => app(SaveServiceCategory::class)->execute($unprivileged->user, null, ['name' => 'Negado', 'active' => true]));
     }
 
-    public function test_equipment_compatibility_alone_controls_the_service_in_create_and_edit(): void
+    public function test_compatibility_and_execution_requirement_are_independent_in_create_and_edit(): void
     {
         $member = $this->manager();
         $this->actingAs($member->user);
@@ -388,33 +432,36 @@ class ServiceCatalogTest extends AuthorizationTestCase
         $category = $this->category($member);
         Livewire::test(ListServices::class)->mountAction('create')
             ->fillForm(['name' => 'Consultoria', 'service_category_id' => $category->id])
-            ->assertFormFieldDoesNotExist('requires_asset')
+            ->assertSet('mountedActions.0.data.requires_asset', true)
             ->assertFormFieldExists('compatibility_mode', fn ($field) => $field->getOptions() === [
-                'none' => 'Não se aplica', 'all' => 'Todos os tipos', 'specific' => 'Tipos específicos',
+                'all' => 'Todos os tipos', 'specific' => 'Tipos específicos',
             ])
             ->set('mountedActions.0.data.compatibility_mode', 'specific')
             ->assertFormFieldIsVisible('asset_type_ids')
             ->set('mountedActions.0.data.asset_type_ids', [$type->id])
-            ->set('mountedActions.0.data.compatibility_mode', 'none')
-            ->assertSet('mountedActions.0.data.asset_type_ids', [])
-            ->assertFormFieldIsHidden('asset_type_ids')
-            ->assertFormFieldIsHidden('has_recurrence')
-            ->assertFormFieldExists('billing_unit', fn ($field) => $field->getOptions()['unidade'] === 'Unidade (por serviço)')
+            ->set('mountedActions.0.data.requires_asset', false)
+            ->assertSet('mountedActions.0.data.asset_type_ids', [$type->id])
             ->callMountedAction()->assertHasNoActionErrors();
         $service = Service::sole();
         $this->assertFalse($service->requires_asset);
-        $this->assertFalse($service->acceptsAssetType($type->id));
-        $this->assertSame(ServiceCompatibility::NotApplicable, $service->equipmentCompatibility());
-        $this->assertSame(0, $service->assetTypeLinks()->count());
-        Livewire::test(ListServices::class)->assertSee('Não se aplica')
-            ->mountAction(TestAction::make('edit')->table($service))
-            ->assertSet('mountedActions.0.data.compatibility_mode', 'none')
-            ->set('mountedActions.0.data.compatibility_mode', 'all')
-            ->assertFormFieldIsVisible('has_recurrence')
-            ->callMountedAction()->assertHasNoActionErrors();
-        $this->assertTrue($service->refresh()->requires_asset);
         $this->assertTrue($service->acceptsAssetType($type->id));
-        $this->assertSame(ServiceCompatibility::All, $service->equipmentCompatibility());
+        $this->assertSame(ServiceCompatibility::Specific, $service->equipmentCompatibility());
+        $this->assertNull($service->soleAssetTypeId());
+        $code = $service->code;
+        Livewire::test(ListServices::class)->mountAction(TestAction::make('edit')->table($service))
+            ->assertFormFieldDoesNotExist('code')
+            ->assertFormFieldIsVisible('commercial_description')
+            ->assertSet('mountedActions.0.data.requires_asset', false)
+            ->set('mountedActions.0.data.compatibility_mode', 'all')
+            ->assertSet('mountedActions.0.data.asset_type_ids', [])
+            ->assertFormFieldIsHidden('asset_type_ids')
+            ->assertSet('mountedActions.0.data.requires_asset', false)
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertSame(ServiceCompatibility::All, $service->refresh()->equipmentCompatibility());
+        $this->assertFalse($service->requires_asset);
+        $this->assertTrue($service->acceptsAssetType($type->id));
+        $this->assertSame($code, $service->code);
+        $this->assertSame(0, $service->assetTypeLinks()->count());
     }
 
     public function test_category_status_and_compatibility_changes_preserve_existing_links(): void

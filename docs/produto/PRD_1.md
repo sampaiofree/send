@@ -1,8 +1,36 @@
 # PRD — Gestão de Serviços de Inspeção e Certificados
 
+**Operação empresarial · 24/12/2026.** RF-05 a RF-11 e RF-13 usam a empresa ativa e as permissões efetivas em qualquer ambiente. O primeiro cadastro inclui Atendimentos com série contínua a partir de 1. Convites da equipe e do portal, recuperação do portal e avisos por e-mail usam o SMTP verificado da empresa.
+
+**Base v0.1 de 16/12/2026** · Revisão documental de 24/12/2026 · Escopo acordado com o desenvolvedor e critérios de aceite. Uso oficial sujeito à validação da SEND e do responsável técnico.
+
+[Índice](../README.md) · [Módulos](../modulos/README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
+
+[Requisitos](#4-requisitos-funcionais-mvp) · [Fluxos](#5-fluxos-principais) · [Critérios de aceite](#8-critérios-de-aceite-essenciais) · [Fora do escopo](#9-fora-do-escopo-inicial)
+
+**Produto:** aplicação web multiempresa para gestão comercial, execução de serviços de metrologia e inspeção, emissão e disponibilização de certificados.
+
+**Cliente piloto:** SEND Metrologia e Engenharia. **Referência funcional:** Metroex (não se trata de reprodução integral).
+
+**RF-02 e RF-13 · 26/12/2026.** Em Clientes → Contatos, corrigir o e-mail conserva as permissões do contato. A equipe pode bloquear o acesso ou enviar o link do portal por e-mail, WhatsApp ou ambos, independentemente de um certificado. A ativação continua por convite individual no e-mail.
+
+## Execução, elaboração e acervo
+
+**RF-09, RF-12 e RF-13 · 26/12/2026.** Na importação, registrar a próxima calibração indicada em cada revisão e escolher unidade, equipamento e contatos do cliente. Oferecer o cadastro de cada um no painel. Incluir o novo contato na seleção para aquele certificado. Permitir avisos por e-mail, WhatsApp ou ambos. Usar os contatos selecionados uma única vez. Com consentimento confirmado, o aviso de disponibilidade por WhatsApp pode preceder a ativação do portal. Permitir mais de um telefone por pessoa. Não agendar lembretes. Ver [prazo, equipamento e avisos](../evidencias/Importacao-de-certificados/prazo-envio/README.md).
+
+**RF-06 a RF-12 · 24/12/2026.** [Execução e Certificados e laudos no Atendimento](../modulos/atendimento/SEND-PRD-Atendimento-Execucao-Certificados-v1.0.md) separa as etapas para todos os perfis. A elaboração exige conclusão individual e ação explícita. A central continua disponível.
+
+**RF-09 · Acervo anterior.** O [registro individual de certificados já emitidos](../modulos/certificados/SEND-PRD-Importacao-de-Certificados-v1.0.md) guarda o PDF original e sua revisão, com equipamento opcional. Aceitar índices e objetos comprimidos quando o leitor conseguir verificar o documento sem alterar o arquivo oficial. Antes do anexo, a equipe pode copiar o link ou baixar a imagem de verificação. A URL identifica a revisão após o registro e o QR continua disponível no detalhe (RF-11, CA-08). A importação durante uma execução atual continua sujeita ao fluxo técnico.
+
+**Complemento de 24/12/2026.** [Execução de serviços](../modulos/operacao/SEND-PRD-Execucao-de-Servicos-v1.0.md) detalha a tabela com uma linha por serviço, o vínculo do equipamento, a atribuição na confirmação do início, a fila, a repetição e a conclusão técnica. A submissão para conferência fica no editor de documentos.
+
+## Serviços e equipamentos no atendimento · 24/12/2026
+
+RF-05 a RF-07, RN-PRO-002, RN-OS-003/004, RN-EXE-002 a 005 e 011. A linha comercial pode ter de zero até a quantidade contratada de equipamentos distintos. Cada serviço consome sua própria quantidade. Um aparelho pode receber vários serviços e conta uma vez na custódia. A identificação compatível dentro do saldo dispensa revisão. [Decisões e critérios de aceite](../modulos/atendimento/SEND-PRD-Servicos-e-Equipamentos-v1.0.md)
+
 ## Atendimento centralizado · 22/12/2026
 
-**Como ler esta revisão.** Os requisitos e critérios de aceite continuam sendo referências para o piloto. Os [fluxos locais](../planejamento/estado-atual.md) têm restrições de demonstração. A operação oficial depende das [validações da SEND](../planejamento/pendencias.md).
+**Como ler esta revisão.** Os requisitos e critérios de aceite continuam sendo referências para o piloto. Os [fluxos locais](../planejamento/estado-atual.md) seguem a autorização da empresa e do perfil. A operação oficial depende das [validações da SEND](../planejamento/pendencias.md).
 
 RF-05, RF-06, RF-07, RF-14 e RF-16 passam a compartilhar uma ficha por pedido. Após a ativação por empresa, o primeiro salvamento válido atribui o número do atendimento. O pedido em texto e a proposta direta preservam caminhos próprios. Toda nova OS depende do aceite da proposta. Na fila **Aguardando proposta**, a ficha permanece em consulta até que **Iniciar proposta** crie o rascunho a partir da solicitação concluída e abra a edição. Uma alteração em elaboração pode coexistir com um aceite vigente, um plano liberado e certificados publicados. A decisão comercial continua restrita à revisão emitida. O laboratório trabalha com a revisão operacional liberada. Aplicam-se CA-ATD-01 a 20 e as validações de piloto já previstas.
 
@@ -12,19 +40,11 @@ RF-05, RF-06, RF-07, RF-14 e RF-16 passam a compartilhar uma ficha por pedido. A
 
 A ficha mostra o status do documento mais avançado que o perfil pode consultar. A OS tem prioridade sobre a proposta e a proposta sobre a solicitação. O Atendimento não tem status, cancelamento ou conclusão próprios. **Encaminhar ao comercial** exige cliente ativo, solicitante ativo desse cliente e pelo menos um item salvo. A confirmação conclui a solicitação e preserva seus dados, itens e anexos para consulta. Os ajustes seguintes são feitos na proposta. Cancelar a solicitação requer rascunho, acesso de consulta, permissão própria e justificativa. Na ficha, é necessário devolver os equipamentos pendentes antes do cancelamento. [Catálogo de status](Catalogo_de_Status.md)
 
-Em empresas com Atendimento ativo, **Recebimentos e devoluções** é a única entrada para movimentações físicas (CA-05 e CA-ATD-05). **Certificados** reúne a situação e as ações por execução da OS, inclusive quando ainda falta elaborar o documento. O acesso à central de várias OS continua disponível. A publicação permanece individual (CA-06).
+Em empresas com Atendimento ativo, **Equipamentos e serviços → Equipamentos** é a única entrada para movimentações físicas (CA-05 e CA-ATD-05). A lista inclui também os ativos identificados ou vinculados que ainda aguardam recebimento. Somente entradas físicas podem compor recibos. A equipe vincula equipamentos pela linha do serviço ou escolhe um serviço na linha do equipamento. A inclusão sem recebimento atende também ao trabalho em campo. **Certificados** reúne a situação e as ações por execução da OS, inclusive quando ainda falta elaborar o documento. O acesso à central de várias OS continua disponível. A publicação permanece individual (CA-06).
 
 A aba **Fluxo** permite acompanhar etapas, revisões, execução, equipamentos, certificados e pendências de um atendimento. A etapa atual deriva dos registros visíveis. Ver [indicadores do fluxo](Catalogo_de_Status.md#etapa-atual-e-indicadores-do-fluxo).
 
-[Especificação DEV-ATD](../SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
-
-**Base v0.1 de 16/12/2026** · Revisão documental de 23/12/2026 · Escopo acordado com o desenvolvedor e critérios de aceite. Uso oficial sujeito à validação da SEND e do responsável técnico.
-
-[Índice](../README.md) · [Implementação local](../planejamento/estado-atual.md) · [Pendências e decisões](../planejamento/pendencias.md)
-
-**Produto:** aplicação web multiempresa para gestão comercial, execução de serviços de metrologia e inspeção, emissão e disponibilização de certificados.
-
-**Cliente piloto:** SEND Metrologia e Engenharia. **Referência funcional:** Metroex (não se trata de reprodução integral).
+[Especificação DEV-ATD](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md) · [Evidências e limites](../evidencias/DEV-ATD/README.md)
 
 ## 1. Problema e objetivo
 
@@ -45,7 +65,7 @@ A prioridade do MVP é emitir, aprovar, localizar e disponibilizar certificados 
 
 ## 3. Usuários e acesso
 
-O [PRD de equipe e permissões](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) distingue titularidade, perfil e autorização técnica. O aceite inicial define um único proprietário por empresa e cria os perfis editáveis Administrativo, Comercial e Técnico. Os demais exemplos abaixo descrevem responsabilidades que a empresa pode distribuir. Empresas existentes conservam seus papéis.
+O [PRD de equipe e permissões](../modulos/administracao/SEND-PRD-Equipe-e-Permissoes-v1.0.md) distingue titularidade, perfil e autorização técnica. O cadastro SaaS cria a empresa e um único proprietário com senha temporária. A empresa pode criar perfis próprios ou importar os modelos editáveis Atendimento, Comercial e Laboratório. Antes de iniciar atendimentos, as novas empresas concluem a [configuração inicial](../planejamento/primeiro-deploy.md#3-cadastro-da-empresa-e-primeiro-acesso). O primeiro acesso dispensa e-mail e exige senha pessoal. Em **Equipe e permissões**, o gestor cadastra funcionários com nome, e-mail novo e perfil inicial. O acesso por senha temporária também dispensa convite e SMTP. Contas existentes preservam suas credenciais. Os demais exemplos abaixo descrevem responsabilidades que a empresa pode distribuir. Empresas existentes conservam seus papéis.
 
 | Participante ou função | Responsabilidade |
 |---|---|
@@ -59,7 +79,7 @@ O [PRD de equipe e permissões](../modulos/administracao/SEND-PRD-Equipe-e-Permi
 | Signatário autorizado | Aprovação técnica e emissão/publicação conforme autorização |
 | Cliente | Consulta e download dos próprios documentos publicados |
 
-RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica do signatário não deve ser presumida apenas pelo nome do papel. No MVP, uma conta de portal por cliente, com acesso a todas as suas unidades; a estrutura deve admitir múltiplas contas futuramente. Sem gestão de acesso por unidade no MVP.
+RBAC por tenant, papéis configuráveis e acumuláveis. A empresa define em **Autorizações técnicas** se a permissão **Aprovar certificados** abrange todos os serviços e classificações ou exige também autorização por serviço e classificação. Somente o proprietário em acesso total altera esse critério. O portal admite vários contatos com autorizações independentes por cliente. Sem gestão de acesso por unidade no MVP.
 
 ## 4. Requisitos funcionais (MVP)
 
@@ -67,8 +87,8 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 |---|---|---|
 | RF-01 | Multiempresa | Banco compartilhado, isolamento por `tenant_id`, cadastro administrativo de empresas, razão social, CNPJ, inscrição estadual e site opcionais, endereço, logotipo, contatos, informações de acreditação, responsáveis técnicos, configurações e sequências próprias. Um cadastro de empresa emissora por tenant; outros CNPJs de faturamento tratados manualmente. |
 | RF-02 | Clientes | Cadastro de clientes PF/PJ, contatos, solicitantes, endereços e unidades/instalações (inclusive embarcações). Consulta e histórico. |
-| RF-03 | Equipamentos e instrumentos | Base permanente de equipamentos dos clientes (`assets`), com cliente, tipo, identificador interno automático, TAG, série, fabricante, modelo, unidade/local, situação e observações. Cadastro básico independente das especificações, que ficam em seção própria para usuários autorizados. Schemas configuráveis e versionados por tenant; valores preenchidos validados em JSON (`specifications`). Exigir as informações técnicas aplicáveis na conferência e aprovação. Permitir cadastrar ou selecionar equipamento durante o recebimento ou a execução em campo. |
-| RF-04 | Serviços | Categorias, código, nome, descrição, preços sugeridos por classificação, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Compatibilidade muitos-para-muitos. Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
+| RF-03 | Equipamentos e instrumentos | Base permanente de equipamentos dos clientes (`assets`), com cliente, tipo, identificador interno automático, TAG, série, fabricante, modelo, unidade/local, situação e observações. Cadastro básico independente das especificações, que ficam em seção própria para usuários autorizados. Schemas configuráveis e versionados por tenant; valores preenchidos validados em JSON (`specifications`). Exigir as informações técnicas aplicáveis na conferência e aprovação. Criar equipamento em atendimento salvo, inclusive no recebimento ou na execução em campo, e vinculá-lo à ficha na mesma operação. Manter o cadastro opcional do acervo como exceção (AC18). A lista geral e a ficha do cliente permitem consultar e editar os equipamentos existentes. |
+| RF-04 | Serviços | Categorias, código, nome, descrição, preços sugeridos por classificação, local de execução, tipos de ativos compatíveis, exigência de ativo/documento/aprovação e modelo documental. Cadastrar sem ativo prévio. Oferecer Todos os tipos ou Tipos específicos (um ou mais), independentemente da exigência de identificação na execução (RN-SRV-003). Permitir serviços sem ativo ou documento, embora a SEND emita certificado como padrão. Classificação efetiva acreditada/não acreditada confirmada na execução, não inferida automaticamente do catálogo. |
 | RF-05 | Propostas | Rascunho único com itens, quantidades, preços negociados, descontos, escopo, instruções técnicas, prazos, condições, validade e revisão. Copiar as condições técnicas e gerais da empresa ao iniciar a proposta, com edição individual e opção de restaurar o padrão atual após confirmação. Gerenciar os dois padrões em página própria de Configurações. Exigir os dois textos e a validade na emissão. Sem responsabilidades, o PDF se intitula “Proposta comercial”. Com responsabilidades da empresa, do cliente ou de ambos, o PDF se intitula “Proposta técnico-comercial” e mostra as partes preenchidas. A equipe autorizada consulta na OS as responsabilidades aceitas e aplicadas à revisão exibida. Permitir orçar equipamentos sem TAG/série ou cadastro individual. Em campo, usar a unidade escolhida para o item ou herdar a unidade geral. Se ambas faltarem, deixar a definir. A regra também vale para equipamentos identificados. A escolha do local do serviço preserva o cadastro do equipamento. Em laboratório, planejar o laboratório próprio. Permitir movimentação permanente e autorizada pelo formulário. Aprovação registrada manualmente com evidências quando aplicáveis. |
 | RF-06 | Ordens de serviço | Em todas as empresas, o primeiro aceite válido gera uma OS em **Aguardando abertura** ou aproveita um vínculo legado válido. Bloquear criação direta e vínculo manual. **Abrir OS** inicia o planejamento e atribui a coordenação a quem confirmou. Para coordenar, exigir vínculo ativo do proprietário ou permissão de preparar OS na empresa, conforme RN-OS-005. Exigir liberação operacional separada. Manter número permanente e revisões do planejamento. Vários itens por OS; previsão de entrega, local, responsável, cliente, condições e referências comerciais. |
 | RF-07 | Execução | Uma OS pode possuir várias execuções/visitas e itens efetivamente realizados. Antes do aceite, vincular a custódia à solicitação salva e aos equipamentos entregues. Após o aceite, continuar pela OS sem duplicar entradas ou anexos. Recebimento e devolução são registrados quando aplicáveis e facultativos em campo. Permitir selecionar/cadastrar equipamento durante recebimento ou execução e complementar especificações durante a execução por técnico autorizado. Registrar técnico, datas, ativos identificados, serviços, resultados metrológicos da execução, fotos, planilhas externas e observações. Permitir inclusão, substituição, omissão e mudança de serviço com justificativa. |
@@ -77,7 +97,7 @@ RBAC por tenant, papéis configuráveis e acumuláveis. A autorização técnica
 | RF-10 | Aprovação e publicação | Rascunho, envio à conferência/aprovação, devolução, aprovação autorizada e publicação. Exigir a completude das informações técnicas aplicáveis na conferência e aprovação. Liberar por item/documento, independentemente da conclusão integral da OS, após resolução das pendências impeditivas que lhe dizem respeito. Preservar PDF, dados da emissão, versão do modelo, aprovador e datas. |
 | RF-11 | Revisões e autenticidade | Número permanente, revisão independente e identificador público não sequencial por revisão. QR Code, hash SHA-256 do PDF final, status publicado/substituído/cancelado e motivo de revisão ou cancelamento. Página pública sem download de PDF, com somente metadados autorizados, sem expor resultados confidenciais. |
 | RF-12 | Próximas intervenções | Configurar periodicidade opcional no serviço. Sugerir a data por equipamento a partir da realização, permitir ajuste manual e manter o histórico. Confirmar na publicação do certificado ou laudo exigido ou na conclusão autorizada do serviço sem documento. |
-| RF-13 | Portal do cliente | Login, lista de certificados publicados, histórico, consulta a equipamentos, filtros por TAG, série, unidade, OS e próxima intervenção; download individual e em lote (ZIP). Página inicial simples com documentos recentes e atalhos. Sem dashboard visual avançado ou notificações. |
+| RF-13 | Portal do cliente | Contas individuais por contato, escopo restrito ou total, liberação independente da publicação, convites e avisos opcionais, recuperação de senha, busca e filtros, PDF vigente e ZIP privado. [PRD multiusuário](../modulos/portal/SEND-PRD-Portal-do-Cliente-Multiusuario-v1.0.md) |
 | RF-14 | Numeração | Configurar prefixo, sequência inicial, formatação, ano e reinício anual opcional. Com Atendimento ativo, numerar no primeiro salvamento válido. Proposta e OS recebem a mesma referência em registros próprios na emissão e na liberação. Preservar números anteriores e as séries independentes de certificados e laudos. Sem ativação, manter sequências por empresa, tipo e série documental. Não reutilizar números cancelados; revisões preservam número original. Emissão concorrente sem duplicidades. |
 | RF-15 | Auditoria | Registrar ações críticas, autoria, data/hora, alterações, aprovações, revisões, cancelamentos e conciliações. Proteger o histórico contra alterações e exclusões indevidas. |
 | RF-16 | Interface | Web responsiva para computador, tablet e celular; sem funcionamento offline. Interface operacional simplificada para técnicos. Painel inicial básico, sem análises avançadas. |
@@ -88,7 +108,7 @@ O administrador com `company.manage` pode cadastrar e testar uma conta SMTP e um
 
 ### DEV-INT-02 · Compartilhar proposta emitida
 
-Na revisão emitida da proposta, a equipe autorizada pode copiar um link ou confirmar o envio por e-mail, WhatsApp ou ambos. Na ficha centralizada, **Proposta → Enviar ao cliente** reúne a revisão emitida, a conferência por destinatário e o histórico autorizado. A barra de avanço oferece o envio após a emissão. A resposta do cliente pode ser registrada mesmo quando a proposta foi entregue por outro meio. Na navegação anterior, a entrada é **Comercial → Propostas → Detalhes**. O cliente consulta o PDF original da revisão vigente sem login. Em **Configurações → Comunicações**, a empresa acompanha a fila de envios, mantém modelos por canal e pode liberar a edição pontual. Reenvios são individuais e exigem nova confirmação. A abertura do PDF é independente da decisão comercial, que continua manual. Emissão, recebimento, aceite, OS e publicação de certificado não enviam mensagens. Permanecem fora do escopo os avisos automáticos e o acesso público ao PDF de certificados.
+Na revisão emitida da proposta, a equipe autorizada pode copiar um link ou confirmar o envio por e-mail, WhatsApp ou ambos. Na ficha centralizada, **Proposta → Enviar ao cliente** reúne a revisão emitida, a conferência por destinatário e o histórico autorizado. A barra de avanço oferece o envio após a emissão. A resposta do cliente pode ser registrada mesmo quando a proposta foi entregue por outro meio. Na navegação anterior, a entrada é **Comercial → Propostas → Detalhes**. O cliente consulta o PDF original da revisão vigente sem login. Em **Configurações → Comunicações**, a empresa acompanha a fila de envios, mantém um modelo por evento para os dois canais e pode liberar a edição pontual. Reenvios são individuais e exigem nova confirmação. A abertura do PDF é independente da decisão comercial, que continua manual. Emissão, recebimento, aceite, OS e publicação de certificado não enviam mensagens. Permanecem fora do escopo os avisos automáticos e o acesso público ao PDF de certificados.
 
 Ver [RF-COM-01 a 09 e critérios de aceite](../modulos/integracoes/DEV-INT-02-envio-de-propostas.md) e [homologação local](../evidencias/DEV-INT-02/README.md).
 
@@ -179,7 +199,7 @@ Os registros de padrões usados no certificado serão preenchidos manualmente e 
 
 ## 8. Critérios de aceite essenciais
 
-Os cenários abaixo são complementados por [CA-ATD-01 a 20](../SEND-PRD-Atendimento-Centralizado-v1.0.md#9-homologação-funcional) e pelos critérios de [preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md). A aprovação formal de cada fluxo depende das evidências de homologação.
+Os cenários abaixo são complementados por [CA-ATD-01 a 20](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md#9-homologação-funcional) e pelos critérios de [preços por classificação](../modulos/comercial/SEND-PRD-Precos-por-Classificacao-v1.0.md). A aprovação formal de cada fluxo depende das evidências de homologação.
 
 | ID | Cenário verificável |
 |---|---|
@@ -199,7 +219,7 @@ Os cenários abaixo são complementados por [CA-ATD-01 a 20](../SEND-PRD-Atendim
 
 ## 9. Fora do escopo inicial
 
-Cálculos metrológicos no Laravel; automação de macros/planilhas; cadastro, histórico e controle de padrões de referência; modelos nativos além dos dois manômetros; editor visual de documentos; dashboard avançado de vencimentos; avisos automáticos e propostas de renovação; múltiplos usuários por cliente e permissões por unidade; aprovações de propostas no portal; acompanhamento de execução no portal; WhatsApp automático; offline/PWA com sincronização; aplicativo nativo; faturamento e emissão fiscal; assinaturas SaaS, cobrança, cadastro autônomo de tenants e domínios personalizados. Etiquetas automatizadas não foram priorizadas no escopo final; ficam fora até decisão específica.
+Cálculos metrológicos no Laravel; automação de macros/planilhas; cadastro, histórico e controle de padrões de referência; modelos nativos além dos dois manômetros; editor visual de documentos; dashboard avançado de vencimentos; avisos automáticos e propostas de renovação; permissões por unidade; aprovações de propostas no portal; acompanhamento de execução no portal; WhatsApp automático; offline/PWA com sincronização; aplicativo nativo; faturamento e emissão fiscal; assinaturas SaaS, cobrança, cadastro autônomo de tenants e domínios personalizados. Etiquetas automatizadas não foram priorizadas no escopo final; ficam fora até decisão específica.
 
 ## 10. Indicadores de sucesso (sem metas numéricas aprovadas)
 
@@ -218,7 +238,7 @@ Cálculos metrológicos no Laravel; automação de macros/planilhas; cadastro, h
 | PDF e assinatura | Validar o fluxo de QR Code para arquivos importados, em especial documentos já assinados, sem modificar conteúdo assinado. |
 | Dados manuais | Conferência técnica permanece indispensável; não há verificação automática de cálculos ou validade dos padrões no MVP. |
 | Campo sem internet | Técnicos mantêm planilhas externas e registram dados posteriormente. |
-| Portal com uma conta por cliente | Restrição deliberada do MVP; não resolve acesso individual por unidade. Evitar compartilhamento de credenciais entre pessoas; múltiplas contas ficam para fase posterior. |
+| Credenciais compartilhadas | Usar uma conta por pessoa e revisar o alcance do acesso total antes da confirmação. |
 | Dados públicos | Validar com a SEND quais metadados podem ser exibidos, especialmente identificação do ativo e informações do cliente. |
 | Numeração e modelos | Confirmar formatos reais, séries, escopo de acreditação e homologar os modelos nativos com a SEND. Os modelos de referência já estão no Google Drive da SEND, inclusive nas planilhas de calibração. |
 | Migração histórica | Estratégia e volume de importação de clientes, ativos e certificados antigos ainda não definidos; não presumir migração em massa como requisito contratado. |
@@ -235,8 +255,8 @@ A especificação original evoluiu com o [BRD](BRD_2.md), as entregas de [equipe
 **Ajuste de homologação DEV-011 (17/12/2026):** os esclarecimentos de RF-03, RF-06, RF-07, CA-05 e CA-13 relativos à identificação, complementação técnica e custódia estão aprovados. A implantação das etapas operacionais e da conferência/aprovação segue o planejamento correspondente.
 
 
-## Evolução incremental aprovada em 19/12/2026
+## Localização de equipamentos · decisão de 26/12/2026
 
-RF-02 e RF-03 passam a abranger tipos de instalação configuráveis, embarcações, catálogo de setores por tipo, vínculo opcional de instalação/setor e histórico de movimentação individual ou em massa. RF-06/07 distinguem localização permanente, local planejado e local efetivo. RF-09 incorpora snapshots de instalação/setor e apresentação conforme modelo documental. Aplicam-se RN-INS, RN-SET, RN-MOV e RN-LOC do BRD. A conta ativa única do portal permanece vigente.
+RF-02 e RF-03 permitem cadastrar uma instalação na ficha do cliente ou no fluxo autorizado de equipamento. O tipo é livre com sugestões da empresa, o nome é obrigatório e o endereço é opcional. A instalação e o complemento textual são opcionais no equipamento. A pesquisa inclui o complemento e as movimentações individuais e em massa mantêm histórico. RF-06/07 distinguem localização permanente, local planejado e local efetivo. RF-09 conserva a leitura das versões documentais. A personalização dos certificados será analisada separadamente. Ver RN-INS, RN-MOV e RN-LOC do BRD.
 
 Os modelos de referência estão disponibilizados no Google Drive da SEND, inclusive nas planilhas de calibração com diversas versões dos certificados. A implementação local dos dois modelos de manômetro está registrada na [DEV-032](../evidencias/DEV-032/README.md). PV-04/G04 tratam exclusivamente das validações e homologações necessárias ao uso oficial, com desenvolvimento permitido.

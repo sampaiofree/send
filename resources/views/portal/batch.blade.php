@@ -6,7 +6,7 @@
         @if($failed ?? false)
             <x-filament::icon icon="heroicon-o-exclamation-triangle" class="size-9 text-amber-600"/>
             <h1 class="mt-4 text-xl font-semibold">Lote indisponível</h1>
-            <p class="mt-2 text-sm text-slate-600">Os documentos podem ter mudado, o lote pode ter expirado ou excedido o limite de 20 MB. Volte aos certificados e faça uma nova seleção.</p>
+            <p class="mt-2 text-sm text-slate-600">Os documentos podem ter mudado, o lote pode ter expirado ou excedido o limite de 20 MiB. Volte aos certificados e faça uma nova seleção.</p>
         @else
             <x-filament::icon icon="heroicon-o-check-circle" class="size-9 text-green-600"/>
             <h1 class="mt-4 text-xl font-semibold">ZIP preparado</h1>

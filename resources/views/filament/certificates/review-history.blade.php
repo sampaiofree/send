@@ -12,7 +12,13 @@
                 <p class="mt-2 whitespace-pre-wrap break-words text-sm">{{ $event->reason }}</p>
             @endif
             @if($event->authorization_snapshot)
-                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Autorização técnica registrada #{{ $event->technical_authorization_id }}</p>
+                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    @if(($event->authorization_snapshot['mode'] ?? 'service') === 'profile')
+                        Aprovação por perfil de acesso
+                    @else
+                        Aprovação por serviço · Autorização técnica registrada #{{ $event->technical_authorization_id }}
+                    @endif
+                </p>
             @endif
             <div class="mt-3 border-t border-gray-200 pt-2 dark:border-white/10">
                 <x-filament::link :href="route('private-files.download', ['tenant' => filament()->getTenant()->slug, 'identifier' => $event->candidate->identifier])" icon="heroicon-o-document-arrow-down">PDF candidato</x-filament::link>

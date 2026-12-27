@@ -2,15 +2,13 @@
 
 namespace App\Policies;
 
-use App\Enums\PermissionKey;
 use App\Models\ServiceExecution;
 use App\Models\User;
-use App\Services\Authorization\PermissionResolver;
 use App\Services\Tenancy\TenantContext;
 
 class ServiceExecutionPolicy
 {
-    public function __construct(private TenantContext $context, private PermissionResolver $permissions) {}
+    public function __construct(private TenantContext $context) {}
 
     public function view(User $actor, ServiceExecution $execution): bool
     {
@@ -21,7 +19,6 @@ class ServiceExecutionPolicy
     public function record(User $actor, ServiceExecution $execution): bool
     {
         return $this->view($actor, $execution) && $actor->can('recordExecution', $execution->workOrder)
-            && ($execution->responsible_membership_id === $this->context->membership()->id
-                || $this->permissions->allows($actor, PermissionKey::WorkOrdersAssign));
+            && $execution->responsible_membership_id === $this->context->membership()->id;
     }
 }

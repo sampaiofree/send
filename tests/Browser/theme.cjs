@@ -98,12 +98,86 @@ async function check(browser, html, width) {
     await page.goto('http://localhost/fixture', { waitUntil: 'networkidle2' });
     await dark(false);
     if (process.argv[2] === 'app') {
+        const brand = '.fi-topbar-start';
+        const logo = brand + ' .send-active-context img';
+        const company = 'Laboratório de Metrologia e Engenharia de Instrumentos Ltda.';
+        const brandText = () => page.$eval(brand, el => el.innerText.trim().replace(/\s+/g, ' '));
+        const captureBar = async name => {
+            if (!process.env.SEND_THEME_SCREENSHOTS) return;
+            await page.evaluate(() => document.fonts.ready);
+            await (await page.$('.fi-topbar')).screenshot({
+                path: path.join(process.env.SEND_THEME_SCREENSHOTS, name + '-' + width + '.png'),
+            });
+        };
+        assert.equal(await brandText(), 'SEND ' + company);
+        await captureBar('barra-sem-logo');
+        const home = await page.$eval(brand + ' .fi-logo', el => el.closest('a').href);
+        const png = fs.readFileSync('tests/Fixtures/documents/logo.png').toString('base64');
+        await page.$eval(logo, (img, data) => {
+            img.src = 'data:image/png;base64,' + data;
+            return img.decode();
+        }, png);
+        await page.waitForSelector(logo, { visible: true });
+        assert.equal(await brandText(), '');
+        assert.equal(await page.$eval(logo, img => img.alt), company);
+        assert.equal(await page.$eval(logo, img => img.closest('a').href), home);
+        assert.equal(await page.$$eval(brand + ' a', links => links.filter(link => link.offsetWidth).length), 1);
+        await captureBar('barra-com-logo');
+        await page.$eval(logo, img => img.src = 'data:image/png;base64,AAAA');
+        await page.waitForSelector(logo, { hidden: true });
+        assert.equal(await brandText(), 'SEND ' + company);
+
         if (width < 1024) {
             await page.focus('.fi-topbar-open-sidebar-btn');
             await page.keyboard.press('Enter');
         }
-        await page.waitForSelector('#fi-main-sidebar.fi-sidebar-open .fi-tenant-menu-trigger', { visible: true });
+        await page.waitForSelector('#fi-main-sidebar.fi-sidebar-open .fi-tenant-menu-trigger-tenant-name', { visible: true });
         await page.evaluate(() => document.fonts.ready);
+        const navigation = await page.$eval('#fi-main-sidebar', el => el.innerText);
+        assert.match(navigation, /Atendimentos/);
+        assert.match(navigation, /Certificados/);
+        assert.doesNotMatch(navigation, /Homologação visual|Listagem de exemplo/);
+        const labels = group => page.$$eval(
+            `#fi-main-sidebar [data-group-label="${group}"] .fi-sidebar-item-label`,
+            items => items.map(item => item.textContent.trim()),
+        );
+        assert.deepEqual(await labels('Cadastros'), [
+            'Clientes', 'Equipamentos', 'Tipos de equipamentos', 'Catálogo de serviços',
+        ]);
+        assert.deepEqual(await labels('Configurações'), [
+            'Empresa', 'Padrões da proposta', 'Comunicações', 'Numeração de documentos', 'Equipe e permissões', 'Auditoria',
+        ]);
+        const settings = '#fi-main-sidebar .send-settings';
+        const toggle = settings + ' .fi-sidebar-group-collapse-btn';
+        const groupNotice = settings + ' .fi-sidebar-group-btn [data-settings-notice="group"][data-level="warning"]';
+        await page.waitForSelector(groupNotice, { visible: true });
+        await capture('configuracoes-recolhidas');
+        await page.focus(toggle);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(groupNotice, { hidden: true });
+        const itemNotice = key => settings + ' .fi-sidebar-group-items [data-settings-notice="' + key + '"]';
+        await page.waitForSelector(itemNotice('proposal') + '[data-level="info"]', { visible: true });
+        await page.waitForSelector(itemNotice('communications') + '[data-level="warning"]', { visible: true });
+        await page.waitForFunction(selector => !document.querySelector(selector).getAnimations().length, {}, settings + ' .fi-sidebar-group-items');
+        await page.waitForFunction(selector => document.querySelector(selector).getBoundingClientRect().bottom <= innerHeight, {}, itemNotice('communications'));
+        await capture('configuracoes-abertas');
+        const proposal = settings + ' .fi-sidebar-group-items a[href$="/settings/proposal-defaults"]';
+        await page.focus(proposal);
+        await page.waitForFunction(selector => [...document.querySelectorAll('.tippy-content')].some(t =>
+            t.offsetWidth && t.textContent.includes(document.querySelector(selector).getAttribute('aria-label'))), {}, itemNotice('proposal'));
+        await capture('configuracoes-dica');
+        assert(await page.$$eval('.tippy-content', items => items.some(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.width && rect.left >= 0 && rect.right <= innerWidth;
+        })));
+        // Filament consumes Escape to dismiss a visible tooltip and keeps the link focused.
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-tippy-root]', { hidden: true });
+        assert(await page.$(proposal + ':focus'));
+        await page.focus(toggle);
+        await page.keyboard.press('Enter');
+        await page.waitForSelector(groupNotice, { visible: true });
+        await page.waitForSelector(settings + ' .fi-sidebar-group-items', { hidden: true });
         const compact = await page.$eval('.fi-tenant-menu-trigger', button => {
             const name = button.querySelector('.fi-tenant-menu-trigger-tenant-name');
             const style = getComputedStyle(name);

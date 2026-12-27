@@ -3,94 +3,95 @@
 namespace App\Filament\Resources\CustomerResource\Pages;
 
 use App\Actions\Customers\ManageCustomers;
-use App\Actions\Portal\ManageCustomerPortal;
 use App\Filament\Resources\CustomerResource;
-use App\Filament\Support\FormErrors;
+use App\Filament\Support\CustomerNavigation;
+use App\Filament\Support\CustomerSections;
+use App\Filament\Support\HasRegistrationDrawer;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
-use Filament\Support\Enums\Width;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
-use Throwable;
+use Livewire\Attributes\Locked;
 
 class ViewCustomer extends ViewRecord
 {
+    use HasCustomerDrawer;
+    use HasRegistrationDrawer;
+
     protected static string $resource = CustomerResource::class;
+
+    #[Locked]
+    public string $section = '';
+
+    // The legacy relation query is read only on entry. Filament must not rewrite the URL.
+    #[Locked]
+    public ?string $activeRelationManager = null;
+
+    protected string $sectionLabel;
+
+    protected function authorizeAccess(): void
+    {
+        parent::authorizeAccess();
+
+        $available = CustomerSections::available($this->getRecord());
+        $query = request()->query();
+        $this->section = CustomerSections::resolve(
+            $available,
+            $this->section !== '' ? $this->section : ($query['aba'] ?? null),
+            $query['relation'] ?? null,
+        );
+        $this->sectionLabel = $available[$this->section];
+        CustomerNavigation::register($this->getRecord(), $available, $this->section);
+    }
+
+    protected function getAllRelationManagers(): array
+    {
+        $manager = CustomerResource::getRelations()[$this->section] ?? null;
+
+        return $manager ? [$this->section => $manager::make(['lazy' => false])] : [];
+    }
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $this->section === 'portal' ? CustomerResource::portalInfolist($schema) : parent::infolist($schema);
+    }
+
+    public function content(Schema $schema): Schema
+    {
+        return $schema->components([
+            in_array($this->section, ['dados', 'portal'], true)
+                ? $this->getInfolistContentComponent()
+                : $this->getRelationManagersContentComponent(),
+        ]);
+    }
 
     public function getTitle(): string
     {
         return $this->record->legal_name;
     }
 
-    public function portalInviteAction(): Action
+    public function getBreadcrumbs(): array
     {
-        return Action::make('portalInvite')->label('Gerar convite')->icon('heroicon-o-envelope')
-            ->authorize(fn () => Gate::allows('managePortal', $this->record))
-            ->slideOver()->modalWidth(Width::ExtraLarge)->closeModalByClickingAway(false)->unsavedChangesAlert()
-            ->modalHeading('Convidar para o portal')
-            ->modalDescription('Gere um link individual válido por 30 minutos. Envie-o somente ao destinatário autorizado. Um novo convite invalida o anterior.')
-            ->fillForm(fn () => ['recipient_email' => $this->record->email])
-            ->schema([
-                TextInput::make('recipient_name')->label('Nome do usuário')->required()->maxLength(255),
-                TextInput::make('recipient_email')->label('E-mail de acesso')->email()->required()->maxLength(255),
-            ])->modalSubmitActionLabel('Gerar convite')
-            ->action(function (array $data, ManageCustomerPortal $manage, Action $action): void {
-                try {
-                    $url = $manage->issue(Filament::auth()->user(), $this->record, $data['recipient_name'], $data['recipient_email']);
-                } catch (ValidationException $failure) {
-                    throw FormErrors::forSchema($failure, $this->getMountedActionSchema());
-                } catch (Throwable $failure) {
-                    report($failure);
-                    Notification::make()->danger()->persistent()->title('Não foi possível gerar o convite')->body('Confira o acesso e tente novamente.')->send();
-                    $action->halt();
-                }
-                $this->replaceMountedAction('portalInviteReady', ['url' => $url]);
-            });
+        return [
+            CustomerResource::listUrl() => 'Clientes',
+            CustomerResource::getUrl('view', ['record' => $this->record]) => $this->getTitle(),
+            $this->sectionLabel,
+        ];
     }
 
-    public function portalInviteReadyAction(): Action
+    public function getSubheading(): string
     {
-        return Action::make('portalInviteReady')->authorize(fn () => Gate::allows('managePortal', $this->record))
-            ->modalHeading('Convite gerado')->modalDescription('Copie o link e compartilhe com o cliente por um canal seguro. O link será usado uma única vez.')
-            ->fillForm(fn (array $arguments) => ['invitation' => $arguments['url'] ?? ''])
-            ->schema([TextInput::make('invitation')->label('Link de ativação')->readOnly()->dehydrated(false)->copyable()
-                ->extraInputAttributes(['x-on:focus' => '$el.select()'])->helperText('Você também pode selecionar e copiar o endereço diretamente.')])
-            ->modalSubmitAction(false)->modalCancelActionLabel('Fechar');
-    }
-
-    public function portalRevokeAction(): Action
-    {
-        return Action::make('portalRevoke')->label('Cancelar convite')->authorize(fn () => Gate::allows('managePortal', $this->record))
-            ->color('danger')->requiresConfirmation()->modalHeading('Cancelar convite?')
-            ->modalDescription('O link emitido ficará indisponível. Será possível gerar um novo convite.')
-            ->modalSubmitActionLabel('Cancelar convite')
-            ->action(function (array $arguments, ManageCustomerPortal $manage): void {
-                $manage->revokeInvite(Filament::auth()->user(), $this->record, (int) ($arguments['invite'] ?? 0));
-                Notification::make()->success()->title('Convite cancelado')->send();
-            });
-    }
-
-    public function portalDisableAction(): Action
-    {
-        return Action::make('portalDisable')->label('Desativar acesso')->authorize(fn () => Gate::allows('managePortal', $this->record))
-            ->color('danger')->requiresConfirmation()->modalHeading('Desativar acesso ao portal?')
-            ->modalDescription('O usuário perderá o acesso a este cliente, inclusive em sessões abertas. Os registros serão preservados.')
-            ->modalSubmitActionLabel('Desativar acesso')
-            ->action(function (array $arguments, ManageCustomerPortal $manage): void {
-                $manage->disable(Filament::auth()->user(), $this->record, (int) ($arguments['link'] ?? 0), (int) ($arguments['version'] ?? 0));
-                Notification::make()->success()->title('Acesso desativado')->send();
-            });
+        return $this->sectionLabel.' · '.($this->record->active ? 'Ativo' : 'Inativo');
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            EditAction::make()->label('Editar cadastro'),
+            $this->customerDrawer(editing: true)->label('Editar cadastro')
+                ->successRedirectUrl(fn () => CustomerResource::getUrl('view', ['record' => $this->record, 'aba' => $this->section])),
             ActionGroup::make([
                 Action::make('changeStatus')
                     ->authorize(fn () => Gate::allows('update', $this->record))
@@ -101,8 +102,8 @@ class ViewCustomer extends ViewRecord
                     ->modalSubmitActionLabel(fn () => $this->record->active ? 'Desativar cliente' : 'Ativar cliente')
                     ->action(function (ManageCustomers $manage): void {
                         $manage->changeStatus(Filament::auth()->user(), $this->record, ! $this->record->active);
-                        $this->record->refresh();
                         Notification::make()->success()->title('Situação atualizada')->send();
+                        $this->redirect(CustomerResource::getUrl('view', ['record' => $this->record, 'aba' => $this->section]));
                     }),
             ])->label('Mais ações')->icon('heroicon-m-ellipsis-vertical')->button()->color('gray'),
         ];

@@ -101,12 +101,12 @@ trait ShowsCaseAdvance
             CaseAdvance::OpenOrder => $this->startPlanningAction,
             CaseAdvance::ReleaseOrder => $this->orderAdvance($order, $onOrderSheet),
             CaseAdvance::StartExecution => Gate::allows('recordExecution', $order)
-                ? $link('Iniciar execução', WorkOrderResource::getUrl('execution-item', ['record' => $order])) : null,
+                ? $link('Iniciar execução', $area('execucao')) : null,
             CaseAdvance::ContinueExecution => Gate::allows('recordExecution', $order)
-                ? $link('Continuar execução', WorkOrderResource::getUrl('view', ['record' => $order, 'tab' => 'executions'])) : null,
+                ? $link('Continuar execução', $active === 'execucao' ? '#execution-board' : $area('execucao')) : null,
             CaseAdvance::Certificates => $link('Regularizar documentação', $active === 'certificados' ? '#case-certificates' : $area('certificados')),
             CaseAdvance::Returns => Gate::allows('recordCustody', $order)
-                ? $link('Registrar devolução', $active === 'recebimento' ? '#case-custody' : $area('recebimento')) : null,
+                ? $link('Registrar devolução', $active === 'recebimento' ? '#case-custody' : ServiceCaseResource::itemsUrl($this->record, 'recebimento')) : null,
             CaseAdvance::CheckClosure, CaseAdvance::CloseOrder => Gate::allows('close', $order)
                 ? $link($next === CaseAdvance::CloseOrder ? 'Concluir OS' : 'Conferir pendências da OS',
                     WorkOrderResource::getUrl('view', ['record' => $order, 'tab' => 'closure'])) : null,

@@ -14,7 +14,7 @@ class ExecutionDiscrepancy extends Model
 {
     use BelongsToTenant;
 
-    protected $fillable = ['customer_id', 'work_order_id', 'reference_revision_id', 'planned_item_id', 'execution_item_id', 'kind', 'dedupe_key', 'detected_at', 'detected_by_membership_id', 'description', 'expected_quantity', 'actual_quantity'];
+    protected $fillable = ['commercial_addition', 'customer_id', 'work_order_id', 'reference_revision_id', 'planned_item_id', 'execution_item_id', 'kind', 'dedupe_key', 'detected_at', 'detected_by_membership_id', 'description', 'expected_quantity', 'actual_quantity'];
 
     public function getDateFormat(): string
     {
@@ -90,8 +90,22 @@ class ExecutionDiscrepancy extends Model
         };
     }
 
+    public function blocksPublication(): bool
+    {
+        return $this->blocking_status === 'blocking' || ($this->blocking_status === 'unassessed' && ! $this->commercial_addition);
+    }
+
+    public function scopeBlockingPublication($query)
+    {
+        return $query->where(fn ($q) => $q->where('blocking_status', 'blocking')->orWhere(fn ($pending) => $pending->where('blocking_status', 'unassessed')->where('commercial_addition', false)));
+    }
+
     public function blockingLabel(): string
     {
+        if ($this->commercial_addition && $this->blocking_status === 'unassessed') {
+            return 'Adicional comercial pendente • sem impedimento documental';
+        }
+
         return match ($this->blocking_status) {
             'non_blocking' => 'Sem impedimento por esta divergência',
             'blocking' => $this->status === 'resolved' ? 'Não publicar' : 'Publicação impedida',

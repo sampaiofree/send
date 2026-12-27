@@ -2,6 +2,7 @@
 
 namespace App\Actions\WorkOrders;
 
+use App\Actions\ServiceCases\ItemEquipment;
 use App\Enums\PermissionKey;
 use App\Models\ServiceCase;
 use App\Models\User;
@@ -45,10 +46,12 @@ final readonly class ManageWorkOrderRevisions
                 'revision_no' => $order->revisions()->max('revision_no') + 1, 'registration_key' => $key, 'change_reason' => $reason,
             ]);
             $revision->refresh();
+            $base->items->load('equipmentLinks');
             foreach ($base->items as $line) {
-                $revision->items()->create($line->only([...WorkOrderRevisionItem::PLANNING_FIELDS, 'mode_override', 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
+                $copy = $revision->items()->create($line->only([...WorkOrderRevisionItem::PLANNING_FIELDS, 'mode_override', 'classification_hint', 'line_no', 'lineage_key', 'source_proposal_item_id']) + [
                     'customer_id' => $order->customer_id, 'work_order_id' => $order->id, 'previous_item_id' => $line->id,
                 ]);
+                ItemEquipment::inherit($copy, $line);
             }
             $revision->load('items');
             $this->syncLinks($actor, $order, $revision, $differenceIds);

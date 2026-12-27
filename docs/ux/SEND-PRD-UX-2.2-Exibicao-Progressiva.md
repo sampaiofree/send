@@ -22,7 +22,7 @@ O restante da UX 2.1 continua válido. Não restaurar arquivos de versões antig
 
 ## 1. Experiência esperada em Nova solicitação
 
-A tabela descreve **Nova solicitação** nas empresas com navegação anterior. No [Atendimento centralizado](../SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-02--abertura-e-edição-da-ficha), a seleção do cliente revela os campos do cliente e do atendimento diretamente. O primeiro item é incluído na aba **Equipamentos e serviços** após salvar o rascunho.
+A tabela descreve **Nova solicitação** nas empresas com navegação anterior. No [Atendimento centralizado](../modulos/atendimento/SEND-PRD-Atendimento-Centralizado-v1.0.md#atd-02--abertura-e-edição-da-ficha), a seleção do cliente revela os campos do cliente e do atendimento diretamente. O primeiro item é incluído na aba **Equipamentos e serviços** após salvar o rascunho.
 
 O atendente abre uma solicitação nova e vê o seletor de cliente e o atalho **Novo cliente**, quando autorizado. Após selecionar o cliente, já pode registrar o pedido. Não há botões de avançar, passos numerados ou troca de página.
 
@@ -83,7 +83,7 @@ As sequências abaixo organizam a leitura. Cada uma vale apenas para campos, aç
 | Cadastro | Primeiro grupo | Quando revelar os demais | Proteção específica |
 | --- | --- | --- | --- |
 | Cliente, inclusive cadastro rápido | Tipo de pessoa e identificação correspondente. Se PJ já vier marcado, mostrar Razão social e CNPJ na abertura. | Com nome ou razão social preenchidos, apresentar e-mail, telefones e acessos aos dados adicionais do formulário atual. | CPF/CNPJ, telefone e endereço opcionais não travam avanço. Preservar múltiplos telefones, máscaras e campos legados. |
-| Contato ou unidade do cliente | Nome do contato ou tipo e nome do local. | Ao identificar a pessoa ou o local, oferecer complementos. Ao escolher embarcação, exibir imediatamente os dados específicos já previstos. | Manter tipo, nome da embarcação, IMO, setor e campos condicionais conforme as regras existentes. |
+| Contato ou unidade do cliente | Nome do contato ou tipo livre e nome do local. | Oferecer endereço opcional na unidade. | O complemento fica no equipamento. |
 | Equipamento individual | Cliente ou contexto de cliente já definido. | Cliente selecionado revela tipo. Tipo escolhido ou resolvido pelo sistema revela identificação, situação, nome, TAG, série e complementos aplicáveis. | Mostrar geração de código, duplicidades e confirmações necessárias. Não obrigar nome, TAG ou série para acessar a gravação se hoje forem opcionais. Especificações permanecem separadas. |
 | Solicitação | Cliente e atalho autorizado. | Conforme a seção 1. Identificar o pedido por texto **ou** serviço. | Equipamento e cadastro rápido disponíveis sem exigir serviço quando já permitido. Anexos seguem a regra atual. |
 | Proposta | Cliente ou solicitação de origem preenchida. | Cliente definido revela datas, contato/local opcional, itens, serviço e modalidade. Serviço selecionado revela campos aplicáveis do item e valores autorizados. Exibir o resumo quando aplicável e os acessos às condições existentes. | Não exigir modalidade manual antes de mostrar valores se o serviço já a definiu. Preservar cotação por tipo, seleção individual e serviço sem equipamento. Não bloquear dados comerciais já acessíveis. |

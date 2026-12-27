@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Custody\IssueCustodyReceipt;
 use App\Actions\Custody\RecordAssetCustody;
 use App\Actions\CustomerRequests\ConvertCustomerRequest;
 use App\Actions\CustomerRequests\ManageCustomerRequests;
@@ -10,7 +11,9 @@ use App\Enums\AssetCustodyEventType;
 use App\Models\CustomerRequest;
 use App\Models\ServiceCase;
 use App\Models\User;
+use App\Services\Documents\PdfRenderer;
 use App\Services\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,6 +72,24 @@ try {
             'decision' => 'approved', 'decided_at' => $value, 'method' => 'email', 'authorized_by_name' => 'Cliente', 'reference' => 'Teste',
         ]);
         $outcome = $decision->decision;
+    } elseif ($operation === 'receipt-document') {
+        app()->instance(PdfRenderer::class, new class extends PdfRenderer
+        {
+            public function renderCustodyReceipt(array $snapshot, CarbonImmutable $issuedAt): string
+            {
+                $pdf = new FPDF;
+                $pdf->AddPage();
+                $pdf->SetFont('Arial', '', 12);
+                $pdf->Cell(40, 10, 'RECIBO FICTICIO');
+
+                return $pdf->Output('S');
+            }
+        });
+        $case = ServiceCase::whereCustomerRequestId($request->id)->sole();
+        $action = app(IssueCustodyReceipt::class);
+        $receipt = $action->prepare($actor, $case->id, (string) Str::uuid(), [(int) $value]);
+        $action->generate($actor, $case->id, $receipt->id);
+        $outcome = 'issued';
     } elseif ($operation === 'receipt') {
         app(RecordAssetCustody::class)->execute($actor, $request, (string) Str::uuid(), AssetCustodyEventType::Received, [
             'asset_ids' => [(int) $value], 'occurred_at' => '2026-01-02 13:00:00',
@@ -82,6 +103,7 @@ try {
     $field = match ($operation) {
         'open' => 'order',
         'receipt' => 'asset_ids',
+        'receipt-document' => 'selection',
         'generate' => 'registration_key',
         default => 'source',
     };

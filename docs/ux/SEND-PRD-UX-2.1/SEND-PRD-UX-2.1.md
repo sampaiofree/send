@@ -141,7 +141,7 @@ Usar singular e plural corretos, contagem junto ao texto e ação legível à di
 - **Lista.** Busca por nome, documento e contato conforme disponibilidade atual. Priorizar nome, cidade, contato e situação. Documento e nome fantasia com destaque secundário. Criar ou editar pela apresentação curta adequada, com lista preservada atrás.
 - **Novo cliente.** Usar o painel lateral da referência ao iniciar pela lista. Escolha PF/PJ com duas opções legíveis. Rótulos e máscaras atuais para nome e documento. E-mail e telefones no bloco principal, preservando múltiplos números, DDI e validação. “Cancelar” e “Salvar cliente” sempre alcançáveis.
 - **Dados adicionais.** Quatro linhas próximas entre si, com ícones e expansão independente — endereço principal, pessoas de contato, unidades e instalações, nome fantasia e observações. Evitar quatro grandes cartões separados. Exibir um resumo curto quando houver dados.
-- **Detalhe e edição.** Situação e identificação primeiro, relações no contexto do cliente. Em embarcações, respeitar os campos de nome, tipo, IMO e setor aplicáveis. Manter os atalhos de cadastro rápido nos formulários de origem, com “Salvar e selecionar” e o aviso de que o cadastro será preservado mesmo se a origem for descartada.
+- **Detalhe e edição.** Situação e identificação primeiro, relações no contexto do cliente. Toda unidade usa tipo livre, nome e endereço opcional. Manter os atalhos de cadastro rápido nos formulários de origem, com “Salvar e selecionar” e o aviso de que o cadastro será preservado mesmo se a origem for descartada.
 
 ### 5.8 Cadastros · Equipamentos e instrumentos
 
@@ -156,7 +156,6 @@ Usar singular e plural corretos, contagem junto ao texto e ação legível à di
 | Empresa | Identidade e contato primeiro. Agrupar endereço, acreditação, dados documentais e comunicação. Expor as opções comerciais críticas e seus efeitos antes da edição. |
 | Tipos de equipamentos | Lista e campos técnicos organizados por tipo. No editor, priorizar nome, tipo, unidade e obrigatoriedade. Mostrar limites e opções conforme aplicabilidade. Conservar prévia, ordem e versões. |
 | Serviços e categorias | Nome, categoria, modalidade e unidade de cobrança em destaque. Preço somente se autorizado. Agrupar descrição, compatibilidade e documentação, mantendo visíveis classificações e requisitos ativos. |
-| Instalações e setores | Apresentar tipo, situação e ações existentes. Manter alertas sobre vínculos e inativação. |
 | Numeração | Nome do documento e sequência atual em primeiro plano. Ajustes avançados sob demanda, com riscos e exemplos já disponíveis. |
 | Equipe e autorizações | Pessoa, perfil e situação em destaque. Evidenciar escopo e vigência das autorizações técnicas. Não deduzir autorização pelo cargo. |
 | Integrações e mensagens | Mostrar estado da configuração e ações existentes. Separar edição de credenciais, modelos de mensagem e exemplos. Nunca revelar segredos para facilitar a interface. |

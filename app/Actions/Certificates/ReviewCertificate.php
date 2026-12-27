@@ -8,7 +8,6 @@ use App\Models\Certificate;
 use App\Models\CertificateReviewEvent;
 use App\Models\CertificateRevision;
 use App\Models\StoredFile;
-use App\Models\TechnicalAuthorization;
 use App\Models\User;
 use App\Services\Audit\ActivityRecorder;
 use App\Services\Authorization\AuthorizationTransaction;
@@ -93,7 +92,7 @@ final readonly class ReviewCertificate
             }
 
             $service = $revision->certificate->item->service;
-            $authorization = $this->authorizations->current($actor, $service, TechnicalClassification::from($revision->classification));
+            $authorization = $this->authorizations->approvalSnapshot($actor, $service, TechnicalClassification::from($revision->classification));
             abort_unless($authorization, 403);
             $event = $this->event($actor, $revision, $candidate, 'approved', authorization: $authorization);
             $this->transition($revision, 'approved', ['approved_event_id' => $event->id]);
@@ -170,13 +169,13 @@ final readonly class ReviewCertificate
         return $candidate;
     }
 
-    private function event(User $actor, CertificateRevision $revision, StoredFile $candidate, string $type, ?string $reason = null, ?TechnicalAuthorization $authorization = null, ?array $content = null): CertificateReviewEvent
+    private function event(User $actor, CertificateRevision $revision, StoredFile $candidate, string $type, ?string $reason = null, ?array $authorization = null, ?array $content = null): CertificateReviewEvent
     {
         $event = $revision->reviewEvents()->create([
             'customer_id' => $revision->customer_id, 'candidate_file_id' => $candidate->id,
             'event_type' => $type, 'actor_membership_id' => $this->context->membership()->id,
             'content_hash' => $revision->content_hash, 'pdf_sha256' => $candidate->sha256,
-            'technical_authorization_id' => $authorization?->id, 'authorization_snapshot' => $authorization?->only(['id', 'tenant_user_id', 'service_id', 'classification', 'valid_from', 'valid_until', 'scope_notes', 'granted_by_membership_id', 'evidence_file_id']),
+            'technical_authorization_id' => $authorization['id'] ?? null, 'authorization_snapshot' => $authorization,
             'content_snapshot' => $content, 'reason' => $reason, 'occurred_at' => now('UTC'),
         ]);
         $this->audit->current($actor, 'certificate.'.$type, 'certificate_review_event', $event->id, after: [

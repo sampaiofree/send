@@ -50,6 +50,7 @@ final readonly class CreateCertificateRevision
                 'due_date_source', 'recurrence_value', 'recurrence_unit', 'due_date_notes',
             ]) + [
                 'revision_no' => $latest->revision_no + 1, 'status' => 'draft',
+                'drafter_membership_id' => $actor->can('create', Certificate::class) ? $this->context->membership()->id : null,
                 'template_version_id' => $template?->id, 'base_revision_id' => $base->id, 'change_reason' => $reason,
                 'performed_on' => $base->performed_on, 'issue_date' => now($this->context->tenant()->timezone)->toDateString(),
                 'next_due_date' => $base->next_due_date, 'created_by_membership_id' => $this->context->membership()->id,

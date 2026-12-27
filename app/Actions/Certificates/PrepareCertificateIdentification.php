@@ -41,7 +41,7 @@ final readonly class PrepareCertificateIdentification
                 return $revision;
             }
 
-            $template = $revision->generation_mode === 'native' ? PressureGaugeTemplate::numberedVersion($revision->template) : null;
+            $template = $revision->generation_mode === 'native' ? PressureGaugeTemplate::numberedVersion(PressureGaugeTemplate::forRendering($revision->template)) : null;
             if ($template) {
                 PressureGaugeTemplate::assertRenderer($template);
             }

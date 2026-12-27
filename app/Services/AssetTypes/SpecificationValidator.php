@@ -3,7 +3,6 @@
 namespace App\Services\AssetTypes;
 
 use App\Enums\SpecificationType;
-use App\Models\AssetTypeVersion;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -12,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 final class SpecificationValidator
 {
-    public function schema(array $fields, array $currentFields = [], array $requestAttributes = []): array
+    public function schema(array $fields, array $currentFields = []): array
     {
         $fields = array_values($fields);
         Validator::make(['fields' => $fields], [
@@ -72,12 +71,7 @@ final class SpecificationValidator
             $normalized[] = $result;
         }
 
-        $schema = ['fields' => $normalized];
-        if ($requestAttributes) {
-            $schema['request_attributes'] = array_values(array_intersect(array_keys(AssetTypeVersion::REQUEST_ATTRIBUTES), $requestAttributes));
-        }
-
-        return $schema;
+        return ['fields' => $normalized];
     }
 
     public function values(array $schema, array $values, bool $requireComplete = true): array

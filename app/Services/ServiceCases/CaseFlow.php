@@ -28,7 +28,7 @@ final readonly class CaseFlow
         $cancelled = $status === WorkOrderStatus::Cancelled;
         $active = $case->allowsChanges() && ! $cancelled && $request?->status !== CustomerRequestStatus::Cancelled;
         $equipment = null;
-        if (! $currentOnly && isset($tabs['recebimento'])) {
+        if (! $currentOnly && isset($tabs['recebimento']) && ($order || ($request && Gate::allows('recordCustody', $request)))) {
             $plan = $order?->releasedRevision ?? ($access->drafts ? $order?->draftRevision : null);
             $lines = $plan?->items ?? $proposal?->currentRevision?->items ?? $proposal?->draftRevision?->items ?? $request?->items ?? collect();
             $equipment = $this->progress->equipment($order ?? $request, $lines);

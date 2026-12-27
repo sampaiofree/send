@@ -6,9 +6,11 @@ use App\Actions\WorkOrders\ResolvePlanning;
 use App\Actions\WorkOrders\StartWorkOrderPlanning;
 use App\Actions\WorkOrders\UpdateWorkOrderDraft;
 use App\Models\ProposalDecision;
+use App\Models\ServiceCase;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Proposals\ProposalSnapshot;
+use App\Services\ServiceCases\CaseRegistry;
 use App\Services\Tenancy\TenantContext;
 use App\Services\WorkOrders\ProposalOperationalPlan;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +78,15 @@ final class WorkOrderFixture
 
             return app(UpdateWorkOrderDraft::class)->execute($actor, $input, $order, $order->fingerprint());
         });
+    }
+
+    public static function attachCase(WorkOrder $order): ServiceCase
+    {
+        $tenant = app(TenantContext::class)->tenant();
+        $tenant->service_case_format = ['initial_counter' => 1, 'year_format' => 'none', 'reset_annually' => false, 'padding' => 1];
+        $tenant->save();
+
+        return app(CaseRegistry::class)->register(order: $order);
     }
 
     // Historical direct drafts predate RN-OS-002 and have no creation endpoint.

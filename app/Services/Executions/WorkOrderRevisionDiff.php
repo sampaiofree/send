@@ -3,6 +3,7 @@
 namespace App\Services\Executions;
 
 use App\Services\Locations\ExecutionLocation;
+use App\Services\PlannedMode;
 use Illuminate\Support\Arr;
 
 final class WorkOrderRevisionDiff
@@ -52,9 +53,7 @@ final class WorkOrderRevisionDiff
     {
         return ['Serviço' => $this->identity($line['service'] ?? null, 'code', 'name'), 'Equipamento' => $this->identity($line['asset'] ?? null, 'internal_code', 'tag', 'name', 'serial_number', 'manufacturer', 'model'),
             'Tipo' => $this->identity($line['type'] ?? null, 'name'), 'Quantidade' => isset($line['quantity']) ? rtrim(rtrim(bcadd($line['quantity'], '0', 3), '0'), '.') : null,
-            'Modalidade' => match ($line['planned_mode'] ?? null) {
-                'field' => 'Campo', 'laboratory' => 'Laboratório', default => null
-            },
+            'Modalidade' => PlannedMode::OPTIONS[$line['planned_mode'] ?? ''] ?? null,
             'Local' => $this->location($line['location'] ?? null), 'Descrição' => $line['description'] ?? null, 'Instruções técnicas' => $line['technical_instructions'] ?? null, 'Observações' => $line['notes'] ?? null];
     }
 

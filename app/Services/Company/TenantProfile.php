@@ -2,15 +2,23 @@
 
 namespace App\Services\Company;
 
+use App\Models\Tenant;
+use App\Services\Customers\TaxIdentifier;
+use App\Services\RegistrationNames;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 final class TenantProfile
 {
-    public static function validate(array $data, bool $creating = false): array
+    public static function validate(array $data, bool $creating = false, ?Tenant $current = null): array
     {
+        $data = RegistrationNames::normalize($data);
         if (is_string($data['tax_id'] ?? null)) {
-            $data['tax_id'] = strtoupper(preg_replace('/[.\/\s-]/', '', $data['tax_id']));
+            $original = trim($data['tax_id']);
+            $data['tax_id'] = TaxIdentifier::normalize($original);
+            if ($data['tax_id'] === '') {
+                $data['tax_id'] = $original === '' ? null : $original;
+            }
         }
 
         if (is_string($data['state_registration'] ?? null)) {
@@ -47,12 +55,15 @@ final class TenantProfile
 
         if ($creating) {
             $rules['slug'] = ['required', 'string', 'max:100', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/',
-                'not_regex:/^ui-preview(?:-|$)/', Rule::notIn(['login', 'logout', 'register', 'password-reset']), Rule::unique('tenants', 'slug')];
+                Rule::notIn(['login', 'logout', 'register', 'password-reset']), Rule::unique('tenants', 'slug')];
         }
 
-        return Validator::make($data, $rules, [
+        $validator = Validator::make($data, $rules, [
+            'tax_id.regex' => 'Informe um CNPJ válido.',
             'website.url' => 'Informe um site válido, como www.empresa.com.br.',
             'website.max' => 'O endereço do site deve ter até 255 caracteres, incluindo o protocolo.',
-        ])->validate();
+        ]);
+
+        return CompanyFields::validate($validator, $current ?? new Tenant);
     }
 }

@@ -21,6 +21,7 @@ final class ProposalDecisionFields
             ToggleButtons::make('decision')->label('Decisão do cliente')->required()->inline()->columnSpanFull()
                 ->options(($expired ? [] : ['approved' => 'Aprovada']) + ['rejected' => 'Recusada'])
                 ->icons(['approved' => 'heroicon-o-check-circle', 'rejected' => 'heroicon-o-x-circle'])
+                ->extraAttributes(['class' => 'send-choice'])
                 ->colors(['approved' => 'success', 'rejected' => 'danger']),
             TextInput::make('authorized_by_name')->label('Nome de quem respondeu pelo cliente')->required()->maxLength(255),
             DateTimePicker::make('decided_at')->label('Data e hora da resposta ('.str_replace('_', ' ', $zone).')')->format('Y-m-d H:i:s')
