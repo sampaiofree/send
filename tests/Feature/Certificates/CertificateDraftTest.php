@@ -91,6 +91,7 @@ use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Spatie\Browsershot\Browsershot;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\InputStream;
@@ -1162,8 +1163,14 @@ class CertificateDraftTest extends AuthorizationTestCase
     {
         foreach (['accredited' => 1, 'non_accredited' => 5] as $classification => $previousVersion) {
             $current = PressureGaugeTemplate::version($classification);
-            $this->assertSame($previousVersion + 6, $current->version_no);
-            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V4, $current->renderer_key);
+            $this->assertSame($previousVersion + 8, $current->version_no);
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V5, $current->renderer_key);
+            $v4 = CertificateTemplateVersion::query()->where('template_key', $current->template_key)
+                ->where('version_no', $previousVersion + 6)->sole();
+            $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V4, $v4->renderer_key);
+            $this->assertTrue(PressureGaugeTemplate::forRendering($v4)->is($current));
+            $numberedV4 = PressureGaugeTemplate::numberedVersion($v4);
+            $this->assertTrue(PressureGaugeTemplate::forRendering($numberedV4)->is($numberedV4));
             $v3 = CertificateTemplateVersion::query()->where('template_key', $current->template_key)
                 ->where('version_no', $previousVersion + 4)->sole();
             $this->assertSame(PressureGaugeTemplate::REFERENCE_RENDERER_V3, $v3->renderer_key);
@@ -1189,6 +1196,32 @@ class CertificateDraftTest extends AuthorizationTestCase
         $current->renderer_checksum = $previous->renderer_checksum;
         $this->expectException(ValidationException::class);
         PressureGaugeTemplate::assertRenderer($current);
+    }
+
+    public function test_numbered_sheet_keeps_the_qr_clear_of_the_number_and_the_client_address(): void
+    {
+        Storage::fake('private');
+        $revision = $this->approveNumberedCertificate()->workingRevision()->sole();
+        $overlaps = <<<'JS'
+            (() => {
+                const qr = document.querySelector('.qr').getBoundingClientRect();
+                return [...document.querySelectorAll('.brand, .logo, h1, .issuer div, .client div')].filter(element => {
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    const boxes = element.matches('img') ? [element.getBoundingClientRect()] : [...range.getClientRects()];
+                    return boxes.some(box => box.left < qr.right && box.right > qr.left && box.top < qr.bottom && box.bottom > qr.top);
+                }).map(element => element.textContent.trim() || 'logo').join(' | ') || 'none';
+            })()
+            JS;
+        $png = base64_encode(app(QrCode::class)->encode($revision->verification_url));
+        foreach (['sem logotipo' => null, 'com logotipo' => $png] as $case => $logo) {
+            $html = view($revision->template->renderer_key, ['revision' => $revision, 'qr' => $png, 'logo' => $logo])->render();
+            $shot = Browsershot::html($html)->setNodeModulePath(base_path('node_modules'))->windowSize(794, 1123);
+            if ($chrome = config('documents.chrome_path')) {
+                $shot->setChromePath($chrome);
+            }
+            $this->assertSame('none', $shot->evaluate($overlaps), $case);
+        }
     }
 
     public function test_calibration_sheet_preserves_long_tables_and_uses_the_frozen_company_logo(): void
@@ -1267,7 +1300,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertSame('0,100', $draft->technical_snapshot['rows'][0]['indicated_si']);
         $review = app(ReviewCertificate::class);
         $candidate = $review->submit($actor, $certificate, $draft->workflowFingerprint());
-        $this->assertSame(8, $candidate->template->version_no);
+        $this->assertSame(10, $candidate->template->version_no);
         $numbered = view($candidate->template->renderer_key, ['revision' => $candidate])->render();
         $this->assertStringContainsString('Insc. Estadual: 001.234.567', $numbered);
         $this->assertStringNotContainsStringIgnoringCase('demonstração', $numbered);
@@ -1770,7 +1803,7 @@ class CertificateDraftTest extends AuthorizationTestCase
         $this->assertStringStartsWith('DEMO-CERT-', $number);
         $this->assertTrue(Str::isUuid($token));
         $this->assertStringContainsString($token, $revision->verification_url);
-        $this->assertSame(12, $revision->template->version_no);
+        $this->assertSame(14, $revision->template->version_no);
         $html = view($revision->template->renderer_key, ['revision' => $revision])->render();
         $this->assertStringNotContainsString('Insc. Estadual', $html);
         $this->assertStringContainsString('Não acreditado', $html);

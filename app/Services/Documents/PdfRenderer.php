@@ -12,9 +12,9 @@ use Spatie\Browsershot\Browsershot;
 
 class PdfRenderer
 {
-    public const ORDER_TEMPLATE = 'pdf.work-order-v4';
+    public const ORDER_TEMPLATE = 'pdf.work-order-v5';
 
-    public const ORDER_TEMPLATES = ['pdf.work-order-v1', 'pdf.work-order-v2', 'pdf.work-order-v3', self::ORDER_TEMPLATE];
+    public const ORDER_TEMPLATES = ['pdf.work-order-v1', 'pdf.work-order-v2', 'pdf.work-order-v3', 'pdf.work-order-v4', self::ORDER_TEMPLATE];
 
     public function renderCertificateDraft(CertificateRevision $revision): string
     {

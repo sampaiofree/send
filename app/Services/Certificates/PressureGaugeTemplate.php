@@ -20,6 +20,8 @@ final class PressureGaugeTemplate
 
     public const REFERENCE_RENDERER_V4 = 'pdf.pressure-gauge-reference-v4';
 
+    public const REFERENCE_RENDERER_V5 = 'pdf.pressure-gauge-reference-v5';
+
     public const RENDERER = 'pdf.pressure-gauge-non-accredited-v1';
 
     public const NUMBERED_RENDERER = 'pdf.pressure-gauge-non-accredited-v2';
@@ -103,7 +105,7 @@ final class PressureGaugeTemplate
 
     public static function isReference(CertificateTemplateVersion $version): bool
     {
-        return in_array($version->renderer_key, [self::REFERENCE_RENDERER, self::REFERENCE_RENDERER_V2, self::REFERENCE_RENDERER_V3, self::REFERENCE_RENDERER_V4], true);
+        return in_array($version->renderer_key, [self::REFERENCE_RENDERER, self::REFERENCE_RENDERER_V2, self::REFERENCE_RENDERER_V3, self::REFERENCE_RENDERER_V4, self::REFERENCE_RENDERER_V5], true);
     }
 
     public static function supportsLocation(?CertificateTemplateVersion $version): bool
@@ -120,14 +122,14 @@ final class PressureGaugeTemplate
 
     public static function version(string $classification = 'non_accredited'): CertificateTemplateVersion
     {
-        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 7 : 11)->where('active', true)->firstOrFail();
+        return CertificateTemplateVersion::query()->where('template_key', self::keyForClassification($classification))->where('version_no', $classification === 'accredited' ? 9 : 13)->where('active', true)->firstOrFail();
     }
 
     // Before number allocation, compatible drafts preview the same layout that will be frozen at submission.
     public static function forRendering(CertificateTemplateVersion $version): CertificateTemplateVersion
     {
         self::assertRenderer($version);
-        if (self::isReference($version) && ! self::isNumbered($version) && $version->renderer_key !== self::REFERENCE_RENDERER_V4) {
+        if (self::isReference($version) && ! self::isNumbered($version) && $version->renderer_key !== self::REFERENCE_RENDERER_V5) {
             $version = self::version($version->classification);
             self::assertRenderer($version);
         }
@@ -183,8 +185,18 @@ final class PressureGaugeTemplate
 
     public static function referenceV4Checksum(): string
     {
+        return self::referenceChecksum(self::REFERENCE_RENDERER_V4);
+    }
+
+    public static function referenceV5Checksum(): string
+    {
+        return self::referenceChecksum(self::REFERENCE_RENDERER_V5);
+    }
+
+    private static function referenceChecksum(string $renderer): string
+    {
         $files = [
-            'views/pdf/pressure-gauge-reference-v4.blade.php',
+            'views/'.str_replace('.', '/', $renderer).'.blade.php',
             'pdf/gauge-v4/cambria-regular-subset.ttf',
             'pdf/gauge-v4/cambria-bold-subset.ttf',
             'pdf/gauge-v4/send.png',
@@ -204,11 +216,12 @@ final class PressureGaugeTemplate
             [self::KEY, 7], [self::KEY, 8], [self::ACCREDITED_KEY, 3], [self::ACCREDITED_KEY, 4] => self::REFERENCE_RENDERER_V2,
             [self::KEY, 9], [self::KEY, 10], [self::ACCREDITED_KEY, 5], [self::ACCREDITED_KEY, 6] => self::REFERENCE_RENDERER_V3,
             [self::KEY, 11], [self::KEY, 12], [self::ACCREDITED_KEY, 7], [self::ACCREDITED_KEY, 8] => self::REFERENCE_RENDERER_V4,
+            [self::KEY, 13], [self::KEY, 14], [self::ACCREDITED_KEY, 9], [self::ACCREDITED_KEY, 10] => self::REFERENCE_RENDERER_V5,
             default => null,
         };
         if ($version->template_key !== self::keyForClassification($version->classification) || $renderer === null || $version->renderer_key !== $renderer
             || $version->field_schema != self::schema(self::isReference($version))
-            || ! hash_equals($version->renderer_checksum, $renderer === self::REFERENCE_RENDERER_V4 ? self::referenceV4Checksum() : hash_file('sha256', resource_path('views/'.str_replace('.', '/', $renderer).'.blade.php')))) {
+            || ! hash_equals($version->renderer_checksum, in_array($renderer, [self::REFERENCE_RENDERER_V4, self::REFERENCE_RENDERER_V5], true) ? self::referenceChecksum($renderer) : hash_file('sha256', resource_path('views/'.str_replace('.', '/', $renderer).'.blade.php')))) {
             throw ValidationException::withMessages(['template' => 'A versão do modelo não está disponível para a prévia.']);
         }
     }
