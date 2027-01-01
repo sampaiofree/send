@@ -62,6 +62,8 @@ A [235902](../../database/migrations/2026_12_26_235902_add_company_setup_to_tena
 
 A [000011](../../database/migrations/2026_12_24_000011_add_pressure_gauge_reference_v4_templates.php) cadastra o modelo de manômetro v4 em `certificate_template_versions`. O modelo não acreditado recebe as versões 11 e 12 e o acreditado recebe as versões 7 e 8. A versão [v4](../../resources/views/pdf/pressure-gauge-reference-v4.blade.php) mantém o aviso de ausência de validade técnica.
 
+A [2027_01_01_000001](../../database/migrations/2027_01_01_000001_add_pressure_gauge_reference_v5_templates.php) cadastra o modelo de manômetro v5, com as versões 13 e 14 para o não acreditado e 9 e 10 para o acreditado. As versões anteriores permanecem registradas.
+
 A [000009](../../database/migrations/2026_12_24_000009_assign_certificate_drafts.php) registra em `certificate_revisions` o responsável pela elaboração (`drafter_membership_id`, FK composta com `tenant_id`) e a versão de atribuição (`assignment_version`). Mantém os autores e usa o criador como responsável inicial das revisões internas em trabalho.
 
 A [000008](../../database/migrations/2026_12_24_000008_certificate_delivery_channels.php) inclui `channel` na unicidade de `portal_certificate_deliveries`, preservando o histórico como e-mail. O Chait exige `phone_key` (HMAC), `integration_version` e `event_uuid` único.

@@ -3664,7 +3664,7 @@ class CommercialIntegrationTest extends AuthorizationTestCase
         $this->assertSame('open', $order->refresh()->operational_status->value);
         $document = $order->releasedRevision->document;
         $this->assertNotNull($document->refresh()->stored_file_id);
-        $this->assertSame('pdf.work-order-v4', $document->template);
+        $this->assertSame('pdf.work-order-v5', $document->template);
         Livewire::withQueryParams(['tab' => 'executions'])->test(ViewWorkOrder::class, ['record' => $order->id])
             ->assertSee('Resumo do atendimento')->assertSee('Planejamento da OS')->assertSee('Quantidades planejadas')
             ->assertDontSee('Consultar execuções')->set('tab', 'planning')->assertSee('Itens planejados');
@@ -6217,6 +6217,14 @@ e) Os instrumentos serão identificados pela respectiva TAG.',
         $this->assertSame(['field', 'field', 'laboratory'], array_column($snapshot['items'], 'planned_mode'));
         $this->view(PdfRenderer::ORDER_TEMPLATE, compact('snapshot'))->assertSee('Externo · Navio I')
             ->assertSee('Externo · Navio II')->assertSee('Laboratório ·')->assertDontSee('Campo ·');
+        $dated = array_replace($snapshot, ['released_at' => '2027-01-01T01:11:35+00:00', 'expected_start_date' => '2027-01-02', 'expected_delivery_date' => null]);
+        $dated['tenant']['timezone'] = 'America/Sao_Paulo';
+        $dated['items'][0]['quantity'] = '1.000';
+        $dated['items'][1]['quantity'] = '2.500';
+        $this->view(PdfRenderer::ORDER_TEMPLATE, ['snapshot' => $dated])
+            ->assertSee('31/12/2026 22:11')->assertSee('Início previsto · 02/01/2027 · Entrega prevista · —')
+            ->assertSee('· 1 unidade')->assertSee('· 2,5 unidade')->assertDontSee('1.000')->assertDontSee('T01:11');
+        $this->assertContains('pdf.work-order-v4', PdfRenderer::ORDER_TEMPLATES);
         $this->assertContains('pdf.work-order-v3', PdfRenderer::ORDER_TEMPLATES);
         $this->view('pdf.work-order-v3', compact('snapshot'))->assertSee('Campo · Navio I');
         if ($extractor = (new ExecutableFinder)->find('pdftotext')) {

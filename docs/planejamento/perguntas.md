@@ -48,7 +48,7 @@ O modelo de manômetro apresenta o número e a revisão em campos distintos, com
 
 **Decisão solicitada.** Para o exemplo da SEND, usar **Nº SME 4890/26 · Revisão 01** ou **Nº SME 4890/26 01**? Confirmar também como exibir a primeira emissão, revisão 00.
 
-[Modelo v4](../../resources/views/pdf/pressure-gauge-reference-v4.blade.php) · [Numeração documental](../produto/BRD_2.md#13-numeração-documental-rf-14)
+[Modelo v5](../../resources/views/pdf/pressure-gauge-reference-v5.blade.php) · [Numeração documental](../produto/BRD_2.md#13-numeração-documental-rf-14)
 
 ### 6. O que significa “Próxima calibração” para a SEND?
 

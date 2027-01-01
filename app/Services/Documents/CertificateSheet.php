@@ -17,7 +17,7 @@ final readonly class CertificateSheet
         throw_unless($revision->tenant_id === app(TenantContext::class)->tenantId() && $revision->hasHtmlPreview(), InvalidArgumentException::class);
         $template = PressureGaugeTemplate::forRendering($revision->template);
         $revision = self::forDisplay($revision);
-        if ($template->renderer_key === PressureGaugeTemplate::REFERENCE_RENDERER_V4) {
+        if (in_array($template->renderer_key, [PressureGaugeTemplate::REFERENCE_RENDERER_V4, PressureGaugeTemplate::REFERENCE_RENDERER_V5], true)) {
             $numbered = PressureGaugeTemplate::isNumbered($template);
             throw_unless($numbered ? $revision->public_token && $revision->verification_url && $revision->certificate->number : ! $revision->public_token, InvalidArgumentException::class);
 
